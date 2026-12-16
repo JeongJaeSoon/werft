@@ -4832,6 +4832,47 @@ function checkApiStop(): string[] {
 }
 errors.push(...checkApiStop());
 
+/**
+ * The api's grace period is one value: the cut-turn-retry-since hook waits it
+ * out and its Job's deadline adds it to the wait, so a value other than the
+ * default must move all three together.
+ */
+function checkApiGraceFollowers(): string[] {
+  const found: string[] = [];
+  const fail = (message: string) => found.push(`api grace: ${message}`);
+  // Above every other component's grace, so the hook's longest grace is the api's.
+  const probe = API_GRACE_SECONDS + 20;
+  const manifests = render([
+    "-f",
+    ciDigests,
+    "--set",
+    `api.terminationGracePeriodSeconds=${probe}`,
+  ]);
+  const api = manifests.find(
+    (m) => m.kind === "Deployment" && m.metadata.name === "ap-werft-api",
+  );
+  const job = manifests.find(
+    (m) => m.kind === "Job" && componentOf(m) === CUT_TURN_RETRY_SINCE,
+  );
+  if (api === undefined || job === undefined) {
+    return [...found, "api grace: no api Deployment or cut-turn Job"];
+  }
+  const grace = podSpecOf(api).terminationGracePeriodSeconds;
+  const args: string[] = podSpecOf(job).containers[0].args;
+  const waited = args[args.indexOf("--grace-seconds") + 1];
+  const wait = Number(args[args.indexOf("--wait-seconds") + 1]);
+  const deadline = job.spec.activeDeadlineSeconds;
+  if (grace !== probe) fail(`the api grace is ${grace}, not ${probe}`);
+  if (waited !== String(probe)) {
+    fail(`the hook waits ${waited} s of grace, not ${probe}`);
+  }
+  if (deadline !== wait + probe + 60) {
+    fail(`the hook Job's deadline is ${deadline}, not ${wait} + ${probe} + 60`);
+  }
+  return found;
+}
+errors.push(...checkApiGraceFollowers());
+
 // The test dependency examples a chart-only reader applies (examples/): the
 // package carries them, the LocalStack init script is the bundle's, the
 // images are kind's, and the values follow the chart's own defaults.
@@ -4940,5 +4981,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler alone), worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler alone), worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it`,
 );
