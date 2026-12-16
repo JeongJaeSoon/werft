@@ -16,6 +16,7 @@ import {
   isConnectionFailure,
   JOB_POOL_TIMEOUTS,
   LINE_STALL_MS,
+  type LinePlace,
   type LineRank,
   LookupEveryTimeSocket,
   RequestDeadline,
@@ -707,15 +708,20 @@ describe("the line in front of the pool", () => {
 
   test("the line's order is rank first, then when each is read to have lined up", () => {
     const at = (rank: LineRank, since: number) => ({ rank, since });
+    // Read at a fixed time, so no one of the rest has waited past the stall
+    // and the order does not depend on how long this process has been running.
+    const now = 10_000;
+    const goesFirst = (a: LinePlace, b: LinePlace) =>
+      goesFirstInLine(a, b, now);
     // A higher rank goes first however much later it lined up.
-    expect(goesFirstInLine(at("finishing", 9_000), at("person", 0))).toBe(true);
-    expect(goesFirstInLine(at("person", 9_000), at("other", 0))).toBe(true);
-    expect(goesFirstInLine(at("other", 0), at("person", 9_000))).toBe(false);
+    expect(goesFirst(at("finishing", 9_000), at("person", 5_000))).toBe(true);
+    expect(goesFirst(at("person", 9_000), at("other", 5_000))).toBe(true);
+    expect(goesFirst(at("other", 5_000), at("person", 9_000))).toBe(false);
     // Within a rank, the earlier time goes first, wherever it stands.
-    expect(goesFirstInLine(at("other", 1), at("other", 2))).toBe(true);
-    expect(goesFirstInLine(at("other", 2), at("other", 1))).toBe(false);
+    expect(goesFirst(at("other", 5_001), at("other", 5_002))).toBe(true);
+    expect(goesFirst(at("other", 5_002), at("other", 5_001))).toBe(false);
     // Neither of two equal places goes ahead: arrival decides.
-    expect(goesFirstInLine(at("person", 5), at("person", 5))).toBe(false);
+    expect(goesFirst(at("person", 5_005), at("person", 5_005))).toBe(false);
   });
 
   test("one of the rest behind people who keep the line moving goes ahead of them once it has waited past 5 seconds, and not a millisecond sooner", async () => {
