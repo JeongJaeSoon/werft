@@ -1105,10 +1105,8 @@ function seatHandover(open: () => Promise<Opened>) {
 
   test("with a slot handed over the line is read for a person past an owner's source's limit, though the caller asked for no person's seat", async () => {
     const s = await staged();
-    const ahead: string[] = [];
-    for (const waitedS of [900, 800, 700]) {
-      ahead.push(await s.inLine(KEY, "agent:a", waitedS));
-    }
+    const first = await s.inLine(KEY, "agent:a", 900);
+    for (const waitedS of [800, 700]) await s.inLine(KEY, "agent:a", waitedS);
     const person = await s.inLine(WEB, "agent:a", 60);
     const worker = await s.background();
     expect(await s.ask(worker)).toBe("requested");
@@ -1120,7 +1118,7 @@ function seatHandover(open: () => Promise<Opened>) {
     expect(line.handedOver).toBe(1);
     const mine = line.waiting.filter((w) => w.owner === "agent:a");
     expect(mine.map((w): string => w.sessionId).sort()).toEqual(
-      [ahead[0], person].sort(),
+      [first, person].sort(),
     );
     expect(mine.find((w) => w.sessionId === person)?.awaitedByPerson).toBe(
       true,

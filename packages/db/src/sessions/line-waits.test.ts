@@ -730,7 +730,10 @@ describe("whether a person waits on a session in line", () => {
     const asked = await lineRead(1, 1);
 
     expect(
-      asked.waiting.map((w) => [w.sessionId, w.returnedForRoom]),
+      asked.waiting.map((w): [string, boolean | undefined] => [
+        w.sessionId,
+        w.returnedForRoom,
+      ]),
     ).toEqual([
       [oldest.sessionId, false],
       [usable.sessionId, false],
