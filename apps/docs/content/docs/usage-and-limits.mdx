@@ -23,7 +23,7 @@ description: 팀 월 예산 한도와 설치 실행 설정을 관리하고 사�
 2. **월 비용 한도 (USD)**(0~99,999,999, 소수 여섯째 자리까지)와 **월 토큰 한도 (개)** 중 하나 이상을 입력한다(비워 두면 해당 항목 제한 없음).
 3. **저장**을 눌러 반영한다. 상태 줄에는 **한도 없음**, **비용 한도만**, **토큰 한도만**, **비용·토큰 한도** 가운데 하나가 표시된다.
 
-API로는 `GET /v1/teams/{team_id}/budget-limit`으로 읽고 `PUT /v1/teams/{team_id}/budget-limit`으로 바꾼다(읽기·쓰기 모두 admin 전용). `PUT`은 `cost_usd`와 `tokens`를 함께 교체하며 둘 다 `null`이면 한도를 해제한다. 저장한 한도는 다음 모델 호출 예약부터 이번 달 기사용량과 예약량 합계에 비교되며, 값이 바뀌면 `set_team_budget_limit` receipt가 남는다.
+API로는 `GET /v1/teams/{team_id}/budget-limit`으로 읽고 `PUT /v1/teams/{team_id}/budget-limit`으로 바꾼다(읽기·쓰기 모두 admin 전용). `PUT`은 `cost_usd`와 `tokens`를 함께 교체하며 둘 다 `null`이면 한도를 해제한다. 저장한 한도는 다음 모델 호출 예약부터 이번 달 기사용량과 예약량 합계에 비교되며, 값이 바뀌면 `set_team_budget_limit` receipt가 남는다. 모든 팀의 예산은 `GET /v1/team-budgets`로 한 번에 읽는다(admin 전용, 한 쪽에 최대 100팀). 팀마다 이번 달 날마다 그 팀 계정에 매긴 돈 `days`가 함께 오며, 그 합은 `usage`의 `spent`와 같다.
 
 ## 실행 설정 바꾸기
 
