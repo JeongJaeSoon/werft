@@ -285,9 +285,11 @@ scheduler:
   # true also creates a PodDisruptionBudget that allows no eviction of worker
   # Pods, so a node drain, or a Cluster Autoscaler or Karpenter scale-down,
   # waits until the node's workers exit on their own instead of cutting a turn.
-  # Worker Pods have no controller, so `kubectl drain` then also needs --force
-  # and stalls until the node is emptied by hand; see the Kubernetes upgrade
-  # page. false creates none.
+  # Worker Pods have no controller, so `kubectl drain` needs --force whatever
+  # this value is; with it true, even --force evicts none, so the PDB blocks it
+  # and the drain stalls until the node is emptied by hand; see the Kubernetes
+  # upgrade page. disruptionsAllowed stays 0, so some cluster alerts (a PDB is
+  # blocking eviction) can keep firing while it is on. false creates none.
   workerDisruptionBudget:
     enabled: false
 
