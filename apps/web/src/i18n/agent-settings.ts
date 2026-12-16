@@ -69,7 +69,7 @@ export const agentSettingsKo = {
   "agent.draft.pending":
     "저장했지만 아직 쓰지 않는 내용입니다. 게시하기 전에는 저장만 하니, 시험해 본 뒤 게시하세요.",
   "agent.draft.saved":
-    "앞서 저장만 해 둔 설정이라 아직 쓰지 않습니다. 저장하거나 버리세요.",
+    "앞서 저장만 해 둔 설정이라 아직 쓰지 않습니다. 아래 상세 설정 편집에서 저장하면 지금 설정이 됩니다.",
   "agent.draft.retry": "다시 시도",
   "agent.draft.discard": "버리기",
   "agent.draft.done": "이제 이 설정을 씁니다.",
@@ -182,7 +182,7 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
   "agent.draft.pending":
     "This was saved but is not in use yet. Before publishing, saving only keeps it, so test it, then publish.",
   "agent.draft.saved":
-    "These settings were only saved earlier and are not in use. Save them or discard them.",
+    "These settings were only saved earlier and are not in use. Save them from Edit settings below to make them the current settings.",
   "agent.draft.retry": "Try again",
   "agent.draft.discard": "Discard",
   "agent.draft.done": "These settings are now in use.",
@@ -293,7 +293,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
   "agent.draft.pending":
     "保存しましたが、まだ使っていない内容です。公開前は保存だけするので、テストしてから公開してください。",
   "agent.draft.saved":
-    "以前に保存だけした設定のため、まだ使っていません。保存するか破棄してください。",
+    "以前に保存だけした設定のため、まだ使っていません。下の「詳細設定を編集」で保存すると、現在の設定になります。",
   "agent.draft.retry": "再試行",
   "agent.draft.discard": "破棄",
   "agent.draft.done": "この設定を使い始めました。",

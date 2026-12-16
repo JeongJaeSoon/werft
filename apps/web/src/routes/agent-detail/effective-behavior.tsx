@@ -78,9 +78,8 @@ export function EffectiveBehavior({
   const waiting = detail.draft;
   const unpublished = detail.agent.active_release_id === null;
   // A published agent's save kept unused, from before every save was used:
-  // it is saved again to be used, or discarded.
+  // the editor's one save below uses it, or it is discarded here.
   const saved = detail.active_release !== null && waiting?.failure === null;
-  const messageId = useId();
   const result = useRef<HTMLOutputElement>(null);
   // A resave that clears the alert removes the button that had the keyboard;
   // it goes to the result instead of the page, unless it went elsewhere
@@ -119,16 +118,18 @@ export function EffectiveBehavior({
     onMutate: () => setOutcome(null),
     onSuccess: async ({ release, ...updated }) => {
       cleared.current = updated.draft === null;
+      // A status this page does not know is told as not used: saying the
+      // settings are in use would claim what the server did not answer.
       setOutcome(
-        release.status === "failed"
-          ? t("agent.save.failed", {
-              reason: saveFailureText(t, release.reason),
-            })
-          : release.status === "superseded"
-            ? t("agent.save.superseded")
-            : release.status === "saved"
-              ? t("agent.save.savedOnly")
-              : t("agent.draft.done"),
+        release.status === "superseded"
+          ? t("agent.save.superseded")
+          : release.status === "saved"
+            ? t("agent.save.savedOnly")
+            : release.status === "applied" || release.status === "unchanged"
+              ? t("agent.draft.done")
+              : t("agent.save.failed", {
+                  reason: saveFailureText(t, release.reason),
+                }),
       );
       queryClient.setQueryData(
         queryKeysOf(client).agent(detail.agent.id),
@@ -178,7 +179,7 @@ export function EffectiveBehavior({
                   ? t("agent.draftPending.title")
                   : t("agent.draft.pendingTitle")}
             </Heading>
-            <output id={messageId}>
+            <output>
               {waiting.failure
                 ? t("agent.save.failed", {
                     reason: saveFailureText(t, waiting.failure),
@@ -196,16 +197,16 @@ export function EffectiveBehavior({
               again would change nothing. */}
           {manages && (waiting.failure || !unpublished) ? (
             <AlertActions>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={resave.isPending}
-                // Told apart from the editor's own save button by what it saves.
-                aria-describedby={messageId}
-                onClick={() => resave.mutate("retry")}
-              >
-                {saved ? t("agent.card.save") : t("agent.draft.retry")}
-              </Button>
+              {saved ? null : (
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={resave.isPending}
+                  onClick={() => resave.mutate("retry")}
+                >
+                  {t("agent.draft.retry")}
+                </Button>
+              )}
               {detail.active_release ? (
                 <Button
                   type="button"
