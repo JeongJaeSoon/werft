@@ -1482,7 +1482,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
 
     usageToolDays(filter, tools) {
       return toolCallDays(db, filter, {
-        name: tools.name,
+        ...(tools.name === undefined ? {} : { name: tools.name }),
         since: tools.period.since,
         ...(tools.period.until === undefined
           ? {}
