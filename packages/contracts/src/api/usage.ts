@@ -976,6 +976,9 @@ const usageBreakdownFiguresSchema = z
     cache_read_input_tokens: countSchema,
     // The 1-hour cache writes are part of it, not a fifth column.
     cache_creation_input_tokens: countSchema,
+    // That part: the 5-minute writes are the rest. Optional for readers of
+    // an API from before it.
+    cache_creation_1h_input_tokens: countSchema.optional(),
     // The four columns' sum, the summary's `token_count` for the totals.
     token_count: countSchema,
     cost_usd: costUsdSchema,

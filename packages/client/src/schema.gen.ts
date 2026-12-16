@@ -13275,6 +13275,7 @@ export interface components {
                 output_tokens: number;
                 cache_read_input_tokens: number;
                 cache_creation_input_tokens: number;
+                cache_creation_1h_input_tokens?: number;
                 token_count: number;
                 cost_usd: string | null;
                 unknown_price?: {
@@ -13305,6 +13306,7 @@ export interface components {
                 output_tokens: number;
                 cache_read_input_tokens: number;
                 cache_creation_input_tokens: number;
+                cache_creation_1h_input_tokens?: number;
                 token_count: number;
                 cost_usd: string;
                 unknown_price?: {

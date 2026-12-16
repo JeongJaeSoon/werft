@@ -132,7 +132,7 @@ const MIGRATIONS_ONLY = [
   "function sessions_clear_pause_reason() trigger language plpgsql volatility=v parallel=u body md5 42f7916898b6ee5d3ea948c318a3d61c",
   // 0127, capped by 0129: a session's provider tokens are counted as usage
   // rows are inserted; usage_breakdown_rollup also keeps session_model_usage.
-  "function sessions_count_provider_tokens() trigger language plpgsql volatility=v parallel=u body md5 d379ea7e669588977ef342b8f7d882d5",
+  "function sessions_count_provider_tokens() trigger language plpgsql volatility=v parallel=u body md5 e8e33b91b9024da0b330422f2e2421a1",
   // 0259, 0270: a live session of a release needs a spec pin on its model.
   "function sessions_pin_required() trigger language plpgsql volatility=v parallel=u body md5 8c7a7d0511d31a3e8cb3167922d9b680",
   // 0273: entering paused stamps the workspace TTL's clock, leaving clears it.

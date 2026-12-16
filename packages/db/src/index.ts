@@ -581,5 +581,6 @@ export * from "./surface/slack-settings.ts";
 export * from "./surface/slack-source-marks.ts";
 export * from "./surface/task-proposal-messages.ts";
 export * from "./usage/agent-usage.ts";
+export { fillCacheHourWrites } from "./usage/cache-hour-writes.ts";
 export * from "./usage/metrics-reader.ts";
 export * from "./usage/usage-reader.ts";
