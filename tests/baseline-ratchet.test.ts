@@ -593,9 +593,8 @@ describe("baseline ratchet", () => {
       expect(deleted.out).toContain(message);
 
       // The same list, kept where it was, is judged by its size alone.
-      expect(run({ [path]: listText(name, name, 2) + "// edited\n" }).code).toBe(
-        0,
-      );
+      const kept = `${listText(name, name, 2)}// edited\n`;
+      expect(run({ [path]: kept }).code).toBe(0);
     },
     60_000,
   );
