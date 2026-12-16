@@ -127,8 +127,8 @@ export async function carryEgressAllowlist(
  * the credential lists migrate is given and names resolved afresh.
  */
 export function carryEgressAllowlistOnMigrate(
-  env: Record<string, string | undefined>,
   db: Database,
+  env: Record<string, string | undefined>,
 ): Promise<string[]> {
   return carryEgressAllowlist(env, createPostgresEgressDestinationStore(db), {
     listed: workspaceMcpHostsFromEnv(env),
@@ -176,7 +176,7 @@ async function main(): Promise<void> {
         process.env,
         createPostgresInstallationConfigStore(db),
       );
-      warnings.push(...(await carryEgressAllowlistOnMigrate(process.env, db)));
+      warnings.push(...(await carryEgressAllowlistOnMigrate(db, process.env)));
       warnings.push(
         ...(await carrySnapshotRates(() => carrySnapshotModelRates(db))),
       );

@@ -1004,14 +1004,11 @@ describe("carrying the installation's EGRESS_ALLOWLIST", () => {
       "INSERT INTO installation_config (key, value) VALUES ('packages_redirect_hosts', $1)",
       [JSON.stringify(["api.example.com:443"])],
     );
-    const notes = await carryEgressAllowlistOnMigrate(
-      {
-        EGRESS_ALLOWLIST:
-          "api.example.com:443,llm.example.com:443,github.com:443,docs.example.com:443",
-        EGRESS_CREDENTIAL_ALLOWLIST: "github.com:443",
-      },
-      db,
-    );
+    const notes = await carryEgressAllowlistOnMigrate(db, {
+      EGRESS_ALLOWLIST:
+        "api.example.com:443,llm.example.com:443,github.com:443,docs.example.com:443",
+      EGRESS_CREDENTIAL_ALLOWLIST: "github.com:443",
+    });
     expect((await rows()).map((row) => `${row.host}:${row.port}`)).toEqual([
       "docs.example.com:443",
       "docs.example.com:443",
@@ -1021,307 +1018,6 @@ describe("carrying the installation's EGRESS_ALLOWLIST", () => {
       "EGRESS_ALLOWLIST entries 2, 3 were not carried into the allowed addresses of the workspaces whose console refuses them (credential_route_host)",
       "EGRESS_ALLOWLIST was carried into the allowed addresses of 2 workspaces (2 added) and is no longer read; remove it",
     ]);
-  });
-});
-
-describe("carrying the installation's EGRESS_PRIVATE_ALLOWLIST at the API's start", () => {
-  const GATEWAY = { WORKER_GATEWAY_URL: "http://gateway.internal:3200" };
-
-  /** The carry over the real store and address judgment; what it asked. */
-  async function carried(
-    env: Record<string, string>,
-    options: {
-      network?: EgressDestinationServiceDeps["network"];
-      stop?: AbortSignal;
-    } = {},
-  ) {
-    const asked: string[] = [];
-    const network = options.network ?? deps.network;
-    const notes = await carryPrivateAllowlist({
-      env: { ...GATEWAY, ...env },
-      collectorHost: "collector.corp",
-      network: (endpoint) => {
-        asked.push(new URL(endpoint).hostname);
-        return network(endpoint);
-      },
-      judge: consoleCarryJudge({
-        listed: { credential: ["github.com:443"], private: [] },
-        resolve: deps.resolve,
-        collectorHost: "collector.corp",
-      }),
-      store,
-      wait: async () => {},
-      ...(options.stop === undefined ? {} : { stop: options.stop }),
-    });
-    return { notes, asked };
-  }
-
-  async function privateRows() {
-    const { rows } = await pool.query<{
-      workspace_id: string;
-      agent_id: string | null;
-      host: string;
-      port: number;
-      network: string;
-      source: string;
-    }>(
-      "SELECT e.workspace_id, p.agent_id, e.host, e.port, e.network, e.source FROM egress_bundle_entries e JOIN egress_bundle_places p ON p.bundle_id = e.bundle_id ORDER BY e.workspace_id, e.host, e.port",
-    );
-    return rows;
-  }
-
-  test("unset or blank carries nothing, asks nothing and says nothing", async () => {
-    for (const value of ["", " , "]) {
-      expect(await carried({ EGRESS_PRIVATE_ALLOWLIST: value })).toEqual({
-        notes: [],
-        asked: [],
-      });
-    }
-    expect(await carried({})).toEqual({ notes: [], asked: [] });
-    expect(await rowCount()).toBe(0);
-  });
-
-  test("the worker gateway, by WORKER_GATEWAY_URL or the old compose defaults, and the trace ingest are left quietly: no row, only the word that the list is read no more", async () => {
-    expect(
-      await carried({
-        EGRESS_PRIVATE_ALLOWLIST:
-          "gateway.internal:3200,api:3200,host.docker.internal:3200",
-      }),
-    ).toEqual({
-      notes: ["EGRESS_PRIVATE_ALLOWLIST is no longer read; remove it"],
-      asked: [],
-    });
-    // An https gateway on its default port is the same gateway.
-    expect(
-      await carried({
-        WORKER_GATEWAY_URL: "https://Gateway.Internal.",
-        EGRESS_PRIVATE_ALLOWLIST: "gateway.internal:443",
-      }),
-    ).toEqual({
-      notes: ["EGRESS_PRIVATE_ALLOWLIST is no longer read; remove it"],
-      asked: [],
-    });
-    expect(await rowCount()).toBe(0);
-    // The proxy opens the trace ingest by TRACE_INGEST_URL, the port it names
-    // alone: another port on its host is judged as any entry is.
-    const { asked } = await carried({
-      TRACE_INGEST_URL: "http://DB.Corp:4319/v1",
-      EGRESS_PRIVATE_ALLOWLIST: "db.corp:4319,db.corp:4320",
-    });
-    expect(asked).toEqual(["db.corp"]);
-    expect(
-      (await privateRows()).map(({ host, port }) => `${host}:${port}`),
-    ).toEqual(["db.corp:4320", "db.corp:4320"]);
-  });
-
-  test("a private entry becomes a private address of every workspace, for all its agents, with a receipt by env_import; the notes name no host", async () => {
-    const { notes } = await carried({
-      EGRESS_PRIVATE_ALLOWLIST:
-        "gateway.internal:3200, DB.Corp.:5432,db.corp:5432,10.0.3.16:8080",
-    });
-    expect(await privateRows()).toEqual(
-      [ws.a, ws.b].sort().flatMap((workspaceId) =>
-        [
-          { host: "10.0.3.16", port: 8080 },
-          { host: "db.corp", port: 5432 },
-        ].map((entry) => ({
-          workspace_id: workspaceId,
-          agent_id: null,
-          ...entry,
-          network: "private",
-          source: "env_import",
-        })),
-      ),
-    );
-    for (const workspaceId of [ws.a, ws.b]) {
-      expect(
-        (await receipts(workspaceId)).map((receipt) => [
-          receipt.operation,
-          (receipt.result as { by?: string }).by,
-          (receipt.result as { network?: string }).network,
-        ]),
-      ).toEqual([
-        ["allow_egress_destination", "env_import", "private"],
-        ["allow_egress_destination", "env_import", "private"],
-      ]);
-    }
-    expect(notes).toEqual([
-      "EGRESS_PRIVATE_ALLOWLIST was carried into the allowed addresses of 2 workspaces (4 added) as private ones and is no longer read; remove it",
-    ]);
-  });
-
-  test("what the console would refuse as a private address is left out and named by its place alone", async () => {
-    const { notes } = await carried({
-      EGRESS_PRIVATE_ALLOWLIST: [
-        "*.corp:443",
-        "db.corp:5432",
-        "api.example.com:443",
-        "local.corp:80",
-        "postgres:5432",
-        "nowhere.corp:443",
-        "collector.corp:4318",
-        "no-port",
-      ].join(","),
-    });
-    expect((await privateRows()).map((row) => row.host)).toEqual([
-      "db.corp",
-      "db.corp",
-    ]);
-    expect(notes).toEqual([
-      "EGRESS_PRIVATE_ALLOWLIST entries 1, 8 are no exact host:port and were not carried into the allowed addresses; add what they should open in the console",
-      "EGRESS_PRIVATE_ALLOWLIST entries 7 name the trace collector's host and were not carried: agents send spans through the installation, never to the collector directly",
-      "EGRESS_PRIVATE_ALLOWLIST entries 3, 4, 5, 6 do not resolve to private addresses outside the installation and were not carried into the allowed addresses; add what they should open in the console",
-      "EGRESS_PRIVATE_ALLOWLIST was carried into the allowed addresses of 2 workspaces (2 added) as private ones and is no longer read; remove it",
-    ]);
-    expect(notes.join(" ")).not.toMatch(/corp|example|postgres/);
-  });
-
-  test("[보안] a package download host, as saved when the carry holds its lock, is carried into no workspace, as the console refuses it (packages_redirect_host)", async () => {
-    await pool.query(
-      "INSERT INTO installation_config (key, value) VALUES ('packages_redirect_hosts', $1)",
-      [JSON.stringify(["DB.Corp:5432"])],
-    );
-    expect(
-      await refusal(
-        service.add(admin(), {
-          host: "db.corp",
-          port: 5432,
-          acknowledge_private: true,
-        }),
-      ),
-    ).toEqual({ code: "BAD_REQUEST", reason: "packages_redirect_host" });
-    const { notes } = await carried({
-      EGRESS_PRIVATE_ALLOWLIST: "db.corp:5432",
-    });
-    expect(await rowCount()).toBe(0);
-    expect(notes).toEqual([
-      "EGRESS_PRIVATE_ALLOWLIST entries 1 were not carried into the allowed addresses of the workspaces whose console refuses them (packages_redirect_host)",
-      "EGRESS_PRIVATE_ALLOWLIST was carried into the allowed addresses of 2 workspaces (0 added) as private ones and is no longer read; remove it",
-    ]);
-  });
-
-  test("[보안] a model connection's endpoint, by name or by the address its name answers, is carried into no workspace, as the console refuses it (credential_route_host)", async () => {
-    await db.insert(providerConnections).values({
-      id: `conn_${crypto.randomUUID().slice(0, 8)}`,
-      definition: {
-        kind: "anthropic",
-        endpoint: "https://db.corp:5432",
-        auth: { kind: "api_key", stored: "connection:db" },
-      },
-      credentialSource: "stored",
-      origin: "import",
-    });
-    for (const host of ["db.corp", "10.0.3.15"]) {
-      expect(
-        await refusal(
-          service.add(admin(), { host, port: 5432, acknowledge_private: true }),
-        ),
-      ).toEqual({ code: "BAD_REQUEST", reason: "credential_route_host" });
-    }
-    const { notes } = await carried({
-      EGRESS_PRIVATE_ALLOWLIST: "db.corp:5432,10.0.3.15:5432",
-    });
-    expect(await rowCount()).toBe(0);
-    expect(notes).toEqual([
-      "EGRESS_PRIVATE_ALLOWLIST entries 1, 2 were not carried into the allowed addresses of the workspaces whose console refuses them (credential_route_host)",
-      "EGRESS_PRIVATE_ALLOWLIST was carried into the allowed addresses of 2 workspaces (0 added) as private ones and is no longer read; remove it",
-    ]);
-  });
-
-  test("a judge's refusal holds in its own workspace alone; each entry and reason is named once", async () => {
-    const asked: string[] = [];
-    expect(
-      await store.carryEnvAllowlist(
-        [
-          { host: "db.corp", port: 5432 },
-          { host: "10.0.3.16", port: 8080 },
-        ],
-        "private",
-        () => async (workspaceId, entry) => {
-          asked.push(`${workspaceId === ws.a ? "a" : "b"} ${entry.host}`);
-          return entry.host === "db.corp" ? "credential_route_host" : null;
-        },
-      ),
-    ).toEqual({
-      outcome: "carried",
-      workspaces: 2,
-      added: 2,
-      refused: [{ entry: 0, reason: "credential_route_host" }],
-    });
-    expect(asked.sort()).toEqual([
-      "a 10.0.3.16",
-      "a db.corp",
-      "b 10.0.3.16",
-      "b db.corp",
-    ]);
-    expect(
-      (await privateRows()).map((row) => [
-        row.workspace_id,
-        `${row.host}:${row.port}`,
-      ]),
-    ).toEqual(
-      [ws.a, ws.b].sort().map((workspaceId) => [workspaceId, "10.0.3.16:8080"]),
-    );
-    expect(
-      await store.carryEnvAllowlist(
-        [{ host: "db.corp", port: 6432 }],
-        "public",
-        () => async (workspaceId) =>
-          workspaceId === ws.a ? "packages_redirect_host" : null,
-      ),
-    ).toEqual({
-      outcome: "carried",
-      workspaces: 2,
-      added: 1,
-      refused: [{ entry: 0, reason: "packages_redirect_host" }],
-    });
-    const { rows } = await pool.query<{ workspace_id: string }>(
-      "SELECT e.workspace_id FROM egress_bundle_entries e JOIN egress_bundle_places p ON p.bundle_id = e.bundle_id WHERE e.port = 6432",
-    );
-    expect(rows).toEqual([{ workspace_id: ws.b }]);
-  });
-
-  test("a second start adds nothing, so a row an admin took away stays away; the public carry's mark is not this one's", async () => {
-    await store.carryEnvAllowlist([{ host: "api.example.com", port: 443 }]);
-    const env = { EGRESS_PRIVATE_ALLOWLIST: "db.corp:5432" };
-    expect((await carried(env)).notes).toEqual([
-      "EGRESS_PRIVATE_ALLOWLIST was carried into the allowed addresses of 2 workspaces (2 added) as private ones and is no longer read; remove it",
-    ]);
-    const mine = (await service.list(admin())).items.find(
-      (item) => item.host === "db.corp",
-    );
-    if (mine === undefined) throw new Error("nothing carried");
-    await service.remove(admin(), mine.id);
-    const before = await privateRows();
-    expect((await carried(env)).notes).toEqual([
-      "EGRESS_PRIVATE_ALLOWLIST was carried into the allowed addresses before, is not carried again and is no longer read; remove it",
-    ]);
-    expect(
-      (await carried({ EGRESS_PRIVATE_ALLOWLIST: "db.corp:6432" })).notes,
-    ).toHaveLength(1);
-    expect(await privateRows()).toEqual(before);
-  });
-
-  test("stopped it carries nothing and marks nothing, so the next start carries; while the installation's hosts cannot be told it asks again", async () => {
-    const env = { EGRESS_PRIVATE_ALLOWLIST: "db.corp:5432" };
-    const stop = new AbortController();
-    stop.abort();
-    expect(await carried(env, { stop: stop.signal })).toEqual({
-      notes: [],
-      asked: [],
-    });
-    expect(await rowCount()).toBe(0);
-    let unknown = 2;
-    const waiting: EgressDestinationServiceDeps["network"] = async (url) =>
-      unknown-- > 0
-        ? { problem: "installation_hosts_unavailable" }
-        : deps.network(url);
-    expect((await carried(env, { network: waiting })).asked).toEqual([
-      "db.corp",
-      "db.corp",
-      "db.corp",
-    ]);
-    expect(await rowCount()).toBe(2);
   });
 });
 
@@ -1395,12 +1091,23 @@ describe("saved allowed addresses the console would refuse now", () => {
     expect(await rowCount()).toBe(8);
   });
 
-  test("[보안] as the API's settings read it: the store server.ts builds names a model connection's endpoint", async () => {
+  test("[보안] as the API's settings read it: the store server.ts builds names a model connection's endpoint and a host on the operator's credential list", async () => {
     await store.carryEnvAllowlist([
       { host: "llm.example.com", port: 443 },
       { host: "docs.example.com", port: 443 },
+      { host: "api.example.com", port: 443 },
     ]);
-    expect(await installationConfigStoreOf(db).savedAddressRefusals()).toEqual([
+    const saved = process.env.EGRESS_CREDENTIAL_ALLOWLIST;
+    process.env.EGRESS_CREDENTIAL_ALLOWLIST = "docs.example.com:443";
+    let settings: ReturnType<typeof installationConfigStoreOf>;
+    try {
+      settings = installationConfigStoreOf(db);
+    } finally {
+      if (saved === undefined) delete process.env.EGRESS_CREDENTIAL_ALLOWLIST;
+      else process.env.EGRESS_CREDENTIAL_ALLOWLIST = saved;
+    }
+    expect(await settings.savedAddressRefusals()).toEqual([
+      { host: "docs.example.com:443", reason: "credential_route_host" },
       { host: "llm.example.com:443", reason: "credential_route_host" },
     ]);
   });

@@ -1921,6 +1921,28 @@ describe("설정 › 실행 설정의 패키지 다운로드 주소", () => {
     expect(within(area).queryByRole("status")).toBe(null);
   });
 
+  test("[보안] 계약에 없는 까닭이 와도 화면은 서 있고 경고 줄에 주소와 까닭 글자가 그대로 보인다", async () => {
+    renderAt(
+      PAGE,
+      routes(
+        () =>
+          ({
+            ...withHosts(["cdn.example.com:443"]),
+            allowed_address_refusals: [
+              { host: "c.example.com:443", reason: "trace_collector_host" },
+              { host: "d.example.com:443", reason: "toString" },
+            ],
+          }) as unknown as InstallationConfig,
+      ),
+      "ko",
+      "warn",
+    );
+    const area = await hostsSection();
+    const warning = within(area).getByRole("status").textContent ?? "";
+    expect(warning).toContain("c.example.com:443 (trace_collector_host)");
+    expect(warning).toContain("d.example.com:443 (toString)");
+  });
+
   test("겹친 주소가 없으면 경고가 없다", async () => {
     renderAt(
       PAGE,

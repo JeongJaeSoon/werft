@@ -1178,8 +1178,11 @@ function RedirectsRow({
       : refusals.length > 0
         ? t("networkAccess.savedRefusals", {
             hosts: refusals
-              .map(
-                ({ host, reason }) => `${host} (${t(SAVED_REFUSALS[reason])})`,
+              .map(({ host, reason }) =>
+                // A newer API can name a reason this web does not know.
+                Object.hasOwn(SAVED_REFUSALS, reason)
+                  ? `${host} (${t(SAVED_REFUSALS[reason])})`
+                  : `${host} (${reason})`,
               )
               .join(", "),
           })
