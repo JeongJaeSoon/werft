@@ -200,7 +200,9 @@ function AuthedShell() {
   const me = useMe();
   useSavedLocale();
   // One stream per tab: the waiting badge, the inbox and the session lists
-  // take what others change from it before their own next read.
+  // take what others change from it before their own next read. Here and
+  // nowhere else: the shell mounts again on every sign-in, so a stream a
+  // refusal ended opens again with it.
   useConsoleStream(useCan("sessions:read"));
   const groups = useNavGroups();
   const { client } = useWerft();

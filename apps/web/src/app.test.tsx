@@ -720,38 +720,41 @@ describe("i18n·반응형·키보드", () => {
     [401, "UNAUTHORIZED"],
     [403, "FORBIDDEN"],
     [404, "NOT_FOUND"],
-  ] as const)("콘솔 스트림이 %d로 끝난 뒤 다시 로그인하면 스트림을 다시 연다", async (status, code) => {
-    let signedIn = true;
-    const { api, services } = renderAt("/", {
-      ...meOk,
-      "GET /v1/auth/me": () => (signedIn ? json(200, me()) : signedOut()),
-      "GET /v1/console/stream": () => apiError(status, code, "refused"),
-      "POST /v1/auth/login": () => {
-        signedIn = true;
-        return json(200, {
-          user_id: me().user?.id,
-          workspace_id: me().workspace?.id,
-          role: "admin",
-          scopes: me().scopes,
-          expires_at: "2026-10-12T00:00:00.000Z",
-        });
-      },
-    });
-    const streams = () => callsTo(api.calls, "/v1/console/stream").length;
-    await screen.findByRole("heading", { name: "홈" });
-    await waitFor(() => expect(streams()).toBe(1));
-    signedIn = false;
-    await services.queryClient.refetchQueries({ queryKey: ["me"] });
-    const user = await setupUser();
-    await user.type(
-      await screen.findByLabelText("이메일"),
-      "owner@example.com",
-    );
-    await user.type(screen.getByLabelText("비밀번호"), "long enough to pass");
-    await user.click(screen.getByRole("button", { name: "로그인" }));
-    await screen.findByRole("heading", { name: "홈" });
-    await waitFor(() => expect(streams()).toBe(2));
-  });
+  ] as const)(
+    "콘솔 스트림이 %d로 끝난 뒤 다시 로그인하면 스트림을 다시 연다",
+    async (status, code) => {
+      let signedIn = true;
+      const { api, services } = renderAt("/", {
+        ...meOk,
+        "GET /v1/auth/me": () => (signedIn ? json(200, me()) : signedOut()),
+        "GET /v1/console/stream": () => apiError(status, code, "refused"),
+        "POST /v1/auth/login": () => {
+          signedIn = true;
+          return json(200, {
+            user_id: me().user?.id,
+            workspace_id: me().workspace?.id,
+            role: "admin",
+            scopes: me().scopes,
+            expires_at: "2026-10-12T00:00:00.000Z",
+          });
+        },
+      });
+      const streams = () => callsTo(api.calls, "/v1/console/stream").length;
+      await screen.findByRole("heading", { name: "홈" });
+      await waitFor(() => expect(streams()).toBe(1));
+      signedIn = false;
+      await services.queryClient.refetchQueries({ queryKey: ["me"] });
+      const user = await setupUser();
+      await user.type(
+        await screen.findByLabelText("이메일"),
+        "owner@example.com",
+      );
+      await user.type(screen.getByLabelText("비밀번호"), "long enough to pass");
+      await user.click(screen.getByRole("button", { name: "로그인" }));
+      await screen.findByRole("heading", { name: "홈" });
+      await waitFor(() => expect(streams()).toBe(2));
+    },
+  );
 
   test("세션을 읽지 못하는 사람은 콘솔 스트림을 열지 않는다", async () => {
     const { api } = renderAt("/", {
