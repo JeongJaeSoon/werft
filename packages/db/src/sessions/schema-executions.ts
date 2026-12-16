@@ -1016,6 +1016,8 @@ export const egressAllowRequestAgents = pgTable(
     }).notNull(),
     lastDeniedAt: timestamp("last_denied_at", { withTimezone: true }).notNull(),
     recordedDeniedTurns: integer("recorded_denied_turns").notNull(),
+    // Null on an ask from before it was kept, and when no method was read.
+    deniedMethods: text("denied_methods").array(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

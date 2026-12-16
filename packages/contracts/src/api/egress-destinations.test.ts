@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { decideEgressAllowRequestSchema } from "./egress-allow-requests.ts";
+import {
+  decideEgressAllowRequestSchema,
+  egressAllowRequestAgentSchema,
+} from "./egress-allow-requests.ts";
 import {
   createEgressDestinationRequestSchema,
   egressDestinationSchema,
@@ -77,5 +80,36 @@ describe("an allowed address's methods and path patterns, as a body names them",
     expect(
       egressDestinationSchema.safeParse({ ...row, methods: [] }).success,
     ).toBe(false);
+  });
+});
+
+describe("an ask to allow an address, with the methods its refusals were refused for", () => {
+  const ask = {
+    agent_id: crypto.randomUUID(),
+    requested_by: null,
+    note: null,
+    first_denied_at: "2026-12-16T00:00:00.000Z",
+    last_denied_at: "2026-12-16T00:05:00.000Z",
+    recorded_denied_turns: 2,
+    requested_at: "2026-12-16T00:06:00.000Z",
+  };
+  const reads = (value: unknown) =>
+    egressAllowRequestAgentSchema.safeParse(value).success;
+
+  test("the methods are optional: an ask from an api before them reads, and one with them reads them back", () => {
+    expect(reads(ask)).toBe(true);
+    expect(
+      egressAllowRequestAgentSchema.parse({
+        ...ask,
+        denied_methods: ["DELETE", "POST"],
+      }).denied_methods,
+    ).toEqual(["DELETE", "POST"]);
+  });
+
+  test("a method is letters as the proxy read them, and null is not how none is said", () => {
+    expect(reads({ ...ask, denied_methods: ["PROPFIND"] })).toBe(true);
+    expect(reads({ ...ask, denied_methods: ["GET /"] })).toBe(false);
+    expect(reads({ ...ask, denied_methods: [""] })).toBe(false);
+    expect(reads({ ...ask, denied_methods: null })).toBe(false);
   });
 });
