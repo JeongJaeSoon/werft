@@ -58,6 +58,41 @@ export const sessionListKo = {
   "session.adminStop.meta": "관리자 종료 · {at}",
   "session.adminStop.refused":
     "관리자가 종료한 세션이라 이어 갈 수 없습니다. 새 세션을 시작하세요.",
+  "session.shareChange": "바꾸기",
+  "session.shareChange.label": "누가 보나 바꾸기",
+  "session.shareChange.title": "누가 보나",
+  "session.shareChange.description":
+    "이 세션을 볼 사람을 고릅니다. 저장하면 바로 바뀝니다.",
+  "session.shareChange.workspace": "팀이 보기",
+  "session.shareChange.team": "고른 팀",
+  "session.shareChange.people": "지정한 사람 {count}명(그대로)",
+  "session.shareChange.people.one": "지정한 사람 1명(그대로)",
+  "session.shareChange.private": "나만 보기",
+  "session.shareChange.workspaceHint": "워크스페이스 모두가 봅니다.",
+  "session.shareChange.workspaceLimitedHint": "이 에이전트의 팀 사람이 봅니다.",
+  "session.shareChange.teamHint":
+    "고른 팀의 지금 멤버가 봅니다. 내가 속한 팀에서 고릅니다.",
+  "session.shareChange.peopleHint":
+    "지정한 사람을 그대로 둡니다. 이 창에서는 사람을 더하거나 빼지 않습니다.",
+  "session.shareChange.privateWarning":
+    "좁히면 다시 넓힐 수 없습니다. 이 세션은 나만 보게 되고, 팀과 이어가려면 새 팀 세션을 엽니다.",
+  "session.shareChange.teams": "팀",
+  "session.shareChange.teamsLoading": "내 팀을 읽는 중…",
+  "session.shareChange.teamsFailed": "내 팀 목록을 읽지 못했습니다.",
+  "session.shareChange.teamsNone": "내가 속한 팀이 없습니다.",
+  "session.shareChange.teamsOther":
+    "내가 속하지 않은 팀 {count}개는 그대로 둡니다.",
+  "session.shareChange.teamsOther.one":
+    "내가 속하지 않은 팀 1개는 그대로 둡니다.",
+  "session.shareChange.teamsRequired": "팀을 하나 이상 고르세요.",
+  "session.shareChange.cancel": "취소",
+  "session.shareChange.submit": "저장",
+  "session.shareChange.narrow": "나만 보기로 좁히기",
+  "session.shareChange.submitting": "저장하는 중…",
+  "session.shareChange.privateRefused":
+    "나만 보는 세션은 넓힐 수 없습니다. 팀과 이어가려면 새 팀 세션을 엽니다.",
+  "session.shareChange.conflict":
+    "그사이 누가 보나가 바뀌었습니다. 창을 닫고 지금 값을 확인한 뒤 다시 하세요.",
 };
 
 export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
@@ -123,6 +158,41 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "session.adminStop.meta": "Admin stop · {at}",
   "session.adminStop.refused":
     "An admin stopped this session, so it cannot go on. Start a new session.",
+  "session.shareChange": "Change",
+  "session.shareChange.label": "Change who can see it",
+  "session.shareChange.title": "Who can see it",
+  "session.shareChange.description":
+    "Choose who sees this session. Saving changes it at once.",
+  "session.shareChange.workspace": "Team",
+  "session.shareChange.team": "Chosen teams",
+  "session.shareChange.people": "{count} named people (as they are)",
+  "session.shareChange.people.one": "1 named person (as they are)",
+  "session.shareChange.private": "Only me",
+  "session.shareChange.workspaceHint": "Everyone in the workspace can see it.",
+  "session.shareChange.workspaceLimitedHint":
+    "People on this agent's team can see it.",
+  "session.shareChange.teamHint":
+    "Current members of the chosen teams can see it. Choose from teams you are in.",
+  "session.shareChange.peopleHint":
+    "The named people stay as they are; this window does not add or remove anyone.",
+  "session.shareChange.privateWarning":
+    "Once narrowed, it cannot be widened again. Only you will see this session; to carry on with your team, open a new team session.",
+  "session.shareChange.teams": "Teams",
+  "session.shareChange.teamsLoading": "Reading your teams…",
+  "session.shareChange.teamsFailed": "Could not read your teams.",
+  "session.shareChange.teamsNone": "You are not in any team.",
+  "session.shareChange.teamsOther":
+    "{count} teams you are not in stay as they are.",
+  "session.shareChange.teamsOther.one": "1 team you are not in stays as it is.",
+  "session.shareChange.teamsRequired": "Choose at least one team.",
+  "session.shareChange.cancel": "Cancel",
+  "session.shareChange.submit": "Save",
+  "session.shareChange.narrow": "Narrow to only me",
+  "session.shareChange.submitting": "Saving…",
+  "session.shareChange.privateRefused":
+    "A session only you see cannot be widened. To carry on with your team, open a new team session.",
+  "session.shareChange.conflict":
+    "Who can see it changed meanwhile. Close this, check the current value and try again.",
 };
 
 export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
@@ -187,4 +257,40 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "session.adminStop.meta": "管理者による終了 · {at}",
   "session.adminStop.refused":
     "管理者が終了したセッションのため、続けられません。新しいセッションを開始してください。",
+  "session.shareChange": "変更",
+  "session.shareChange.label": "表示できる人を変更",
+  "session.shareChange.title": "表示できる人",
+  "session.shareChange.description":
+    "このセッションを見られる人を選びます。保存するとすぐに変わります。",
+  "session.shareChange.workspace": "チーム",
+  "session.shareChange.team": "選んだチーム",
+  "session.shareChange.people": "指定した人 {count} 人（そのまま）",
+  "session.shareChange.people.one": "指定した人 1 人（そのまま）",
+  "session.shareChange.private": "自分だけ",
+  "session.shareChange.workspaceHint": "ワークスペースの全員が見られます。",
+  "session.shareChange.workspaceLimitedHint":
+    "このエージェントのチームの人が見られます。",
+  "session.shareChange.teamHint":
+    "選んだチームの現在のメンバーが見られます。自分が所属するチームから選びます。",
+  "session.shareChange.peopleHint":
+    "指定した人はそのままにします。この画面では人を追加・削除しません。",
+  "session.shareChange.privateWarning":
+    "狭めると再び広げられません。このセッションは自分だけが見られるようになり、チームと続けるには新しいチームのセッションを開きます。",
+  "session.shareChange.teams": "チーム",
+  "session.shareChange.teamsLoading": "自分のチームを読み込んでいます…",
+  "session.shareChange.teamsFailed": "自分のチーム一覧を読み込めませんでした。",
+  "session.shareChange.teamsNone": "所属しているチームがありません。",
+  "session.shareChange.teamsOther":
+    "所属していないチーム {count} 件はそのままにします。",
+  "session.shareChange.teamsOther.one":
+    "所属していないチーム 1 件はそのままにします。",
+  "session.shareChange.teamsRequired": "チームを 1 つ以上選んでください。",
+  "session.shareChange.cancel": "キャンセル",
+  "session.shareChange.submit": "保存",
+  "session.shareChange.narrow": "自分だけに狭める",
+  "session.shareChange.submitting": "保存しています…",
+  "session.shareChange.privateRefused":
+    "自分だけのセッションは広げられません。チームと続けるには新しいチームのセッションを開きます。",
+  "session.shareChange.conflict":
+    "その間に表示できる人が変わりました。閉じて現在の値を確認し、もう一度行ってください。",
 };

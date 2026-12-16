@@ -407,6 +407,12 @@ export const agentSchema = z
     managing_team_id: z.uuid(),
     /** The managing team's name, for whoever reads the row, team member or not. */
     managing_team_name: z.string().min(1),
+    /**
+     * True when a `workspace` session of the agent reaches only those inside
+     * it: its managing team is not the holding team that took agents which
+     * had none. Absent from a server before the field.
+     */
+    audience_limited: z.boolean().optional(),
     status: agentStatusSchema,
     emergency_stop: z
       .object({

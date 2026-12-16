@@ -9,6 +9,7 @@ import {
   type ExecutionRef,
   hashWorkerToken,
   type LaunchIntent,
+  lineOrderOf,
   runScheduler,
   type SchedulerLogger,
   type SchedulerRunSummary,
@@ -32,6 +33,7 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
+import { LINE_ORDER } from "../sessions/line-facts.ts";
 import { sessionPinColumns, testClaimCatalog } from "../testing/spec-pins.ts";
 
 /**
@@ -355,8 +357,10 @@ async function stuckBehindNoOne(admission: "active" | "resuming") {
         .where(eq(unassignedSessions.sessionId, stuck)),
     ).toEqual([{ id: stuck }]);
 
-    // The session behind it gives the slot up in turn: the stuck one is
-    // next in line, and is tried again on a new launch.
+    // Its mark goes by, and the session behind it gives the slot up in
+    // turn: the stuck one is next in line, and is tried again on a new
+    // launch. While marked it would stand behind the session behind it.
+    await windowGoesBy(stuck);
     const ahead = await heldLaunch(behind);
     if (!ahead) throw new Error("nothing launched behind");
     await db
@@ -876,6 +880,99 @@ describe("a turn carried back after a yield, whose Pod never places", () => {
     expect(summaries.flatMap((s) => s.failedLaunches)).toEqual([]);
     expect(logged.filter((e) => e.level === "error")).toEqual([]);
   }, 120_000);
+});
+
+describe("one slot, a short session whose Pod never places, long work in line", () => {
+  /** X held the slot fifteen minutes for room and just gave it back. */
+  async function gaveItBack(sameOwner: boolean) {
+    const backend = new PinnedRoomBackend();
+    const x = await queuedSession();
+    backend.pinned.add(x);
+    await pass(backend);
+    expect(await heldLaunch(x)).toBeDefined();
+    const l = await longSession();
+    if (sameOwner) {
+      await client.query(
+        `UPDATE turns SET queue_owner = 'agent:shared'
+          WHERE session_id = ANY($1) AND status = 'queued'`,
+        [[x, l]],
+      );
+    }
+    await pass(backend);
+    expect(await heldLaunch(l)).toBeUndefined();
+    await age(x, "15 minutes 1 second");
+    expect((await pass(backend)).slotsReturnedForRoom).toHaveLength(1);
+    return { backend, x, l };
+  }
+
+  test("another owner's long session takes the slot X gave back, and X does not take it again while marked", async () => {
+    const { backend, x, l } = await gaveItBack(false);
+    for (let i = 0; i < 4; i += 1) await pass(backend);
+    expect(await heldLaunch(l)).toBeDefined();
+    expect(await heldLaunch(x)).toBeUndefined();
+    expect(await launchesOf(x)).toHaveLength(1);
+    expect(await launchesOf(l)).toHaveLength(1);
+  }, 120_000);
+
+  test("the same owner's long session takes it too: the line is read in the order it is picked in", async () => {
+    const { backend, x, l } = await gaveItBack(true);
+    for (let i = 0; i < 4; i += 1) await pass(backend);
+    expect(await heldLaunch(l)).toBeDefined();
+    expect(await heldLaunch(x)).toBeUndefined();
+    expect(await launchesOf(x)).toHaveLength(1);
+  }, 120_000);
+
+  test("once the mark is gone X is ahead of long work again: it takes the slot L's worker gives back, not the long session behind it", async () => {
+    const { backend, x, l } = await gaveItBack(false);
+    await passUntil(backend, async () => (await heldLaunch(l)) !== undefined);
+    const l2 = await longSession();
+    await windowGoesBy(x);
+    const held = await heldLaunch(l);
+    if (!held) throw new Error("L holds nothing");
+    await db
+      .update(executions)
+      .set({ desiredState: "terminated" })
+      .where(eq(executions.id, held.executionId));
+    await db
+      .delete(unassignedSessions)
+      .where(eq(unassignedSessions.sessionId, l));
+    await passUntil(backend, async () => (await heldLaunch(x)) !== undefined);
+    expect(await heldLaunch(l2)).toBeUndefined();
+    expect(await launchesOf(x)).toHaveLength(2);
+  }, 120_000);
+});
+
+describe("LINE_ORDER", () => {
+  test("gives lineOrderOf's answer for every long_work, carries_yield and returned_for_room, a null returned_for_room as never returned", async () => {
+    const cells = [true, false].flatMap((long) =>
+      [true, false].flatMap((carriesYield) =>
+        [true, false, null].map((returnedForRoom) => ({
+          long,
+          carriesYield,
+          returnedForRoom,
+        })),
+      ),
+    );
+    const rows = await db.execute<{ order: number }>(sql`
+      SELECT ${LINE_ORDER} AS "order"
+      FROM (VALUES ${sql.join(
+        cells.map(
+          (c, i) =>
+            sql`(${i}::int, ${c.long}::boolean, ${c.carriesYield}::boolean, ${c.returnedForRoom}::boolean)`,
+        ),
+        sql`, `,
+      )}) AS cell(i, long_work, carries_yield, returned_for_room)
+      ORDER BY i`);
+    expect(rows.rows.map((row) => Number(row.order))).toEqual(
+      cells.map((c) =>
+        lineOrderOf({
+          long: c.long,
+          carriesYield: c.carriesYield,
+          returnedForRoom: c.returnedForRoom === true,
+        }),
+      ),
+    );
+  });
 });
 
 /** A turn of `sessionId`'s claimed worker that has run `minutes`. */
