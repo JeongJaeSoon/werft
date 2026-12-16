@@ -87,9 +87,21 @@ describe("the gate's stack", () => {
 
   test("waits for both of those lines, the connection's and the repository's", () => {
     // One line each; the loop's exit and its final check both count them.
-    const waitedFor = [
-      ...read("scripts/d2-gate/run.sh").matchAll(/\[ "\$kept" -ge (\d+) \]/g),
-    ].map(([, lines]) => lines);
-    expect(waitedFor).toEqual(["2", "2"]);
+    const waitedFor = (script: string) =>
+      [...script.matchAll(/\[ "\$kept" -ge (\d+) \]/g)].map(
+        ([, lines]) => lines,
+      );
+    const script = read("scripts/d2-gate/run.sh");
+    expect(waitedFor(script)).toEqual(["2", "2"]);
+    // A copy that waits for one line, in the loop or at the end, is not that.
+    const relaxed = (nth: number) => {
+      let seen = -1;
+      return script.replace(/\[ "\$kept" -ge 2 \]/g, (found) =>
+        ++seen === nth ? '[ "$kept" -ge 1 ]' : found,
+      );
+    };
+    for (const nth of [0, 1]) {
+      expect(waitedFor(relaxed(nth))).not.toEqual(["2", "2"]);
+    }
   });
 });
