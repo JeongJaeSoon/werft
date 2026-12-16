@@ -83,6 +83,14 @@ export const CONVERSATION_REPOSITORY_READ_REFUSAL_VALUES = [
 export type ConversationRepositoryReadRefusal =
   (typeof CONVERSATION_REPOSITORY_READ_REFUSAL_VALUES)[number];
 
+/** What a repository read came to, as it is counted: read, or why refused. */
+export const REPOSITORY_READ_OUTCOME_VALUES = [
+  "read",
+  ...CONVERSATION_REPOSITORY_READ_REFUSAL_VALUES,
+] as const;
+export type RepositoryReadOutcome =
+  (typeof REPOSITORY_READ_OUTCOME_VALUES)[number];
+
 /** The most characters of a path a read takes. */
 export const REPOSITORY_PATH_CHARS = 1_024;
 

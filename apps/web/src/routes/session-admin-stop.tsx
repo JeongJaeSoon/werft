@@ -193,5 +193,10 @@ function NewSessionWith({ agentId }: { readonly agentId: string }) {
 }
 
 function NewSessionFrom({ detail }: { readonly detail: AgentDetail }) {
-  return <NewSessionButton start={useNewSessionStart(detail)} />;
+  return (
+    <NewSessionButton
+      start={useNewSessionStart(detail)}
+      audienceLimited={detail.agent.audience_limited}
+    />
+  );
 }

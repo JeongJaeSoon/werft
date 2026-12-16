@@ -38,7 +38,10 @@ import { directSourceDeletedAt, servedTitle } from "./deleted-sources.ts";
 import { turnAnswerTexts } from "./input-texts.ts";
 import { leaseHeldUnder } from "./runtime-tokens.ts";
 import { dmTaskHere, standaloneTaskOf } from "./standalone-tasks.ts";
-import { recordTurnRepositoryRead } from "./turn-repository-reads.ts";
+import {
+  recordTurnRepositoryRead,
+  tallyRepositoryRead,
+} from "./turn-repository-reads.ts";
 
 // What the turn keeps of a spawn_task decision: the model's reading alone.
 const taskDraftOf = (
@@ -343,6 +346,10 @@ export function createPostgresConversationReadToolStore(
 
     recordRepositoryRead(turnId, place) {
       return recordTurnRepositoryRead(db, { turnId, place });
+    },
+
+    tallyRepositoryRead(tool, outcome) {
+      return tallyRepositoryRead(db, tool, outcome);
     },
 
     async closeThreadReads(turnId) {
