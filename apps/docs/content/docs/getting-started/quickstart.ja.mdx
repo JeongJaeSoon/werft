@@ -14,7 +14,7 @@ description: "@werft-ai/sdk をインストールしてクライアントを作�
 | ランタイム | Node 20.3 以上または Bun |
 | エージェントリリース ID | 環境変数 `WERFT_AGENT_RELEASE_ID` |
 
-サーバーがない場合は[開発用サーバー](/run-server/dev-server)を `--fake-model` で起動し、[API キー](/run-server/dev-server#api-キーを取得する)を取得します。運用中のサーバーでは Webコンソールで発行します（[API キー](/api-keys)）。リリースがまだない場合は[エージェントの作成](/agents/create)の手順でエージェントを作り、`fake-messages` 接続でリリースを作成します。
+サーバーがない場合は[開発用サーバー](/run-server/dev-server)を `--fake-model` で起動し、[API キー](/run-server/dev-server#api-キーを取得する)を取得します。運用中のサーバーでは Webコンソールで発行します（[API キー](/api-keys)）。リリースがまだない場合は[エージェントの作成](/agents/create)の手順でエージェントを作り、`fake-messages` 接続でリリースを作成し、現在の設定として使います。作成するだけで使わないと、セッションの作成が `AGENT_NOT_RUNNABLE`（`release_unapproved`）で拒否されます。使うには `POST /v1/agents/{id}/activate` に `{"release_id": "<release ID>", "expected_revision": -1}` を送ります（`-1` は初回の有効化の値です。呼び出せるのはコンソールのログイン cookie だけで、API キーでは呼び出せません。[現在の設定にする](/agents/create#有効化)を参照）。
 
 ## 1. パッケージをインストールする
 
