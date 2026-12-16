@@ -159,6 +159,71 @@ describe("긴급 정지 대화상자", () => {
   });
 });
 
+describe("긴급 정지된 에이전트의 개요 활성화 단계와 설정 카드 부제", () => {
+  /** A released agent that reads stopped: a paused status and the stop. */
+  const stoppedRoutes = async (status: "paused" | "archived") => {
+    const server = agentServer();
+    await server.routes[`PATCH /v1/agents/${AGENT_ID}`](
+      new Request("https://console.test/", {
+        method: "PATCH",
+        body: JSON.stringify({
+          card: server.versions.at(-1)?.card,
+          connection_id: "anthropic-main",
+        }),
+      }),
+    );
+    const live = server.detail();
+    return {
+      ...server.routes,
+      [`GET /v1/agents/${AGENT_ID}`]: () =>
+        json(200, {
+          ...live,
+          agent: { ...live.agent, status, emergency_stop: STOPPED },
+        }),
+    };
+  };
+
+  test("개요의 활성화 단계는 일시 정지가 아니라 긴급 정지라고 한다", async () => {
+    const { container } = renderAt(`/agents/${AGENT_ID}`, {
+      ...(await stoppedRoutes("paused")),
+      "GET /v1/auth/me": () => json(200, me()),
+    });
+    const section = (
+      await within(container).findByRole("heading", { name: "켜기까지" })
+    ).closest("section") as HTMLElement;
+    await within(section).findByText(
+      "에이전트가 긴급 정지되어 새 세션이 이 에이전트를 쓰지 않습니다. 관리자가 다시 켜면 쓰입니다.",
+    );
+    expect(section.textContent).not.toContain("일시 정지");
+  });
+
+  test("상세 설정 카드 부제도 일시 정지가 아니라 긴급 정지라고 한다", async () => {
+    const { container } = renderAt(SETTINGS, {
+      ...(await stoppedRoutes("paused")),
+      "GET /v1/auth/me": () => json(200, me()),
+    });
+    const summary = await within(container).findByRole("region", {
+      name: "에이전트 카드",
+    });
+    await within(summary).findByText(
+      "지금 설정의 버전이지만 에이전트가 긴급 정지되어 새 세션은 쓰지 않습니다. 읽기 전용.",
+    );
+    expect(summary.textContent).not.toContain("일시 정지");
+  });
+
+  test("보관된 에이전트는 멈춘 기록이 남아 있어도 보관됨이라고 한다", async () => {
+    const { container } = renderAt(SETTINGS, {
+      ...(await stoppedRoutes("archived")),
+      "GET /v1/auth/me": () => json(200, me()),
+    });
+    const kept = await within(container).findByRole("region", {
+      name: "에이전트 카드",
+    });
+    await within(kept).findByText(/보관됨 상태라 새 세션은 쓰지 않습니다/);
+    expect(kept.textContent).not.toContain("긴급 정지");
+  });
+});
+
 describe("긴급 정지 상태 글", () => {
   const listed = {
     status: "paused",
