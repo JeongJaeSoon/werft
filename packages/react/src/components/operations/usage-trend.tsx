@@ -72,29 +72,31 @@ function TrendLine({
   dates,
   top,
   tick,
-  label,
 }: {
   readonly values: readonly number[];
   readonly dates: readonly string[];
   readonly top: number;
   readonly tick: (value: number) => string;
-  readonly label: string;
 }) {
   const first = dates[0];
   const middle = dates[Math.floor(dates.length / 2)];
   const last = dates.at(-1);
+  // Hidden whole: the card's table carries the same days for screen readers.
   return (
-    <figure
+    <div
       data-slot="trend-line"
-      aria-label={label}
-      className="m-0 grid grid-cols-[48px_1fr] gap-x-2"
+      aria-hidden="true"
+      className="grid grid-cols-[48px_1fr] gap-x-2"
     >
-      <div
-        aria-hidden="true"
-        className="flex h-40 -translate-y-2 flex-col justify-between text-right text-caption text-subtle-foreground leading-4 tabular-nums"
-      >
+      <div className="relative h-40 text-right text-caption text-subtle-foreground leading-4 tabular-nums">
         {TICKS.map((share) => (
-          <span key={share}>{tick(top * share)}</span>
+          <span
+            key={share}
+            className="absolute right-0 -translate-y-1/2"
+            style={{ top: `${(1 - share) * 100}%` }}
+          >
+            {tick(top * share)}
+          </span>
         ))}
       </div>
       <svg
@@ -113,10 +115,7 @@ function TrendLine({
           vectorEffect="non-scaling-stroke"
         />
       </svg>
-      <div
-        aria-hidden="true"
-        className="col-start-2 flex justify-between pt-1 text-caption text-subtle-foreground leading-4 tabular-nums"
-      >
+      <div className="col-start-2 flex justify-between pt-1 text-caption text-subtle-foreground leading-4 tabular-nums">
         {first && middle && last
           ? [first, middle, last].map((date, index) => (
               // biome-ignore lint/suspicious/noArrayIndexKey: one day is first, middle and last
@@ -124,7 +123,7 @@ function TrendLine({
             ))
           : null}
       </div>
-    </figure>
+    </div>
   );
 }
 
@@ -175,16 +174,10 @@ export function UsageTrendCard({
                 yMax={yMax}
                 formatX={monthDay}
                 formatY={tick}
-                formatTip={(d) => `${monthDay(d.x)} · ${text(d.y)}`}
+                formatTip={(d) => `${monthDay(d.x)} · ${title} ${text(d.y)}`}
               />
             ) : (
-              <TrendLine
-                values={values}
-                dates={dates}
-                top={yMax}
-                tick={tick}
-                label={label}
-              />
+              <TrendLine values={values} dates={dates} top={yMax} tick={tick} />
             )}
             <table className="sr-only">
               <caption>{label}</caption>

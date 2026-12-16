@@ -693,15 +693,20 @@ export function OperationsUsageScreen() {
             </UsageCell>
             <UsageCell span={6}>
               {shown?.agents.error ? null : (
-                <UsageInitiatorSplit
-                  totals={agentTotals}
-                  people={shown?.people?.data?.people}
-                  sessionsLink={(children) => (
-                    <Link to="/sessions" className={linkVariants()}>
-                      {children}
-                    </Link>
-                  )}
-                />
+                <div className="flex min-w-0 flex-col gap-3">
+                  <UsageInitiatorSplit
+                    totals={agentTotals}
+                    people={shown?.people?.data?.people}
+                    sessionsLink={(children) => (
+                      <Link to="/sessions" className={linkVariants()}>
+                        {children}
+                      </Link>
+                    )}
+                  />
+                  {shown?.people?.error
+                    ? failure(shown.people.error, people.refetch)
+                    : null}
+                </div>
               )}
             </UsageCell>
             <UsageCell span={6}>
@@ -716,11 +721,6 @@ export function OperationsUsageScreen() {
                   ) : undefined
                 }
               />
-            </UsageCell>
-            <UsageCell span={12}>
-              {shown?.agents.error || !shown?.people?.error
-                ? null
-                : failure(shown.people.error, people.refetch)}
             </UsageCell>
             <UsageCell span={12}>
               <UsageAdminZeroed

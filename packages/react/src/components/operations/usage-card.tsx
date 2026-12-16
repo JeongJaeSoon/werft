@@ -53,7 +53,7 @@ export function UsageCard({
       data-card={card}
       aria-labelledby={titleId}
       className={cn(
-        "flex h-full min-w-0 flex-col gap-3 rounded-card border bg-card py-4 text-card-foreground",
+        "flex min-w-0 flex-1 flex-col gap-3 rounded-card border bg-card py-4 text-card-foreground",
         className,
       )}
     >

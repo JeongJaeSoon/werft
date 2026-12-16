@@ -1042,8 +1042,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       usageTotals: {
         title: "期間の合計",
-        perSession: "セッションあたりの費用",
-        perSessionNote: "費用 ÷ セッション数",
+        perSession: "セッションあたりのコスト",
+        perSessionNote: "セッションのコスト ÷ セッション数",
         cacheHit: "キャッシュヒット率",
         cacheHitNote: "キャッシュから読んだ入力",
       },

@@ -52,10 +52,14 @@ interface Notes {
   readonly unknownPrice: UsageSeriesResponse["unknown_price"] | undefined;
 }
 
-/** The cost's two parts, its calls of unknown price, and whether it is whole. */
+/**
+ * The cost's two parts, its calls of unknown price, and whether it is whole.
+ * `lead` opens the first line, so a tile without a badge keeps its height.
+ */
 export function costNote(
   totals: UsageTotals | undefined,
   { messages, format, unpriced, unknownPrice }: Notes,
+  lead?: string,
 ): ReactNode {
   const unknownCalls = unknownPrice?.call_count ?? 0;
   const unknown =
@@ -71,24 +75,28 @@ export function costNote(
     // Most periods hold a running turn; keeping its room stops the card
     // growing when the figures come.
     return (
-      <span aria-hidden="true" className="invisible">
-        {messages.costIncomplete}
-      </span>
+      <>
+        {lead === undefined ? null : <span className="block">{lead}</span>}
+        <span aria-hidden="true" className="invisible">
+          {messages.costIncomplete}
+        </span>
+      </>
     );
-  if (totals.conversation_cost_usd === 0 && unknown === null)
+  const split =
+    totals.conversation_cost_usd === 0
+      ? null
+      : messages.costSplit(
+          totals.session_cost_usd === 0 && unknownCalls > 0
+            ? unpriced.noAmount
+            : format.usd(totals.session_cost_usd),
+          format.usd(totals.conversation_cost_usd),
+        );
+  if (lead === undefined && split === null && unknown === null)
     return totals.cost_complete ? undefined : messages.costIncomplete;
+  const first = [lead, split].filter((part) => part != null).join(" · ");
   return (
     <>
-      {totals.conversation_cost_usd === 0 ? null : (
-        <span className="block">
-          {messages.costSplit(
-            totals.session_cost_usd === 0 && unknownCalls > 0
-              ? unpriced.noAmount
-              : format.usd(totals.session_cost_usd),
-            format.usd(totals.conversation_cost_usd),
-          )}
-        </span>
-      )}
+      {first === "" ? null : <span className="block">{first}</span>}
       {unknown}
       {totals.cost_complete ? null : (
         <span className="block">{messages.costIncomplete}</span>

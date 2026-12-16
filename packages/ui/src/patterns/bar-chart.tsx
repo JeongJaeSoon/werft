@@ -235,12 +235,19 @@ function FullChart({
     >
       <div
         aria-hidden="true"
-        className="flex h-40 -translate-y-2 flex-col justify-between text-right text-caption text-subtle-foreground leading-4 tabular-nums"
+        className="relative h-40 text-right text-caption text-subtle-foreground leading-4 tabular-nums"
       >
         {ticks.map((tick, index) => (
           // Ticks can repeat once rounded ("$0" twice), so the place is the key.
-          // biome-ignore lint/suspicious/noArrayIndexKey: see above
-          <span key={index}>{tick}</span>
+          <span
+            // biome-ignore lint/suspicious/noArrayIndexKey: see above
+            key={index}
+            // Centred on its grid line, not spread between the label heights.
+            className="absolute right-0 -translate-y-1/2"
+            style={{ top: `${(index / (ticks.length - 1)) * 100}%` }}
+          >
+            {tick}
+          </span>
         ))}
       </div>
       {/* biome-ignore lint/a11y/noStaticElementInteractions: arrow keys move focus between the bars inside; the bars are the controls. */}

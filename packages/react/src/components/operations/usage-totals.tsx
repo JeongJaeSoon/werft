@@ -104,12 +104,7 @@ export function UsageTotalsCard({
           <Tile
             label={kpis.messages.cost}
             value={value("5rem", (t) => usd(t.cost_usd))}
-            note={
-              <>
-                <span className="block">{kpis.messages.estimated}</span>
-                {costNote(totals, notes)}
-              </>
-            }
+            note={costNote(totals, notes, kpis.messages.estimated)}
           />
           <Tile
             label={kpis.messages.sessions}

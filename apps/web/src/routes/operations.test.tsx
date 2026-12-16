@@ -1513,7 +1513,7 @@ describe("사용량·한도", () => {
     expect(await within(agents).findByText("slack-helper")).toBeTruthy();
     expect(within(agents).getByText("대화 턴 $0.05")).toBeTruthy();
     expect(screen.queryByText("이 기간에 시작한 세션이 없습니다.")).toBeNull();
-    expect(screen.getByText("세션 $0.00 · 대화 $0.06")).toBeTruthy();
+    expect(screen.getByText("추정 · 세션 $0.00 · 대화 $0.06")).toBeTruthy();
   });
 
   const splitTalk = {
@@ -1590,6 +1590,21 @@ describe("사용량·한도", () => {
     ]);
     expect(api.calls.some((call) => call.path === "/v1/usage/people")).toBe(
       false,
+    );
+  });
+
+  test("사용량 탭: 사람별 몫을 못 읽으면 그 실패는 '누가 시작했나' 카드 바로 아래, 같은 칸에 나온다", async () => {
+    setSystemTime(NOW);
+    renderAt("/operations/usage", {
+      ...splitRoutes(me),
+      "GET /v1/usage/people": () =>
+        json(500, { error: { code: "INTERNAL", message: "x" } }),
+    });
+    const retry = await screen.findByRole("button", { name: "다시 시도" });
+    const initiator = document.querySelector('[data-card="initiator"]');
+    expect(initiator?.contains(retry)).toBe(false);
+    expect(initiator?.parentElement?.lastElementChild?.contains(retry)).toBe(
+      true,
     );
   });
 

@@ -100,6 +100,10 @@ describe("기간 합계 카드", () => {
     expect(
       within(card).getByText("세션당 비용").parentElement?.textContent,
     ).toBe("세션당 비용$2.00세션 비용 ÷ 세션 수");
+    // "추정" opens the split's line instead of taking one of its own.
+    expect(
+      within(card).getByText("추정 · 세션 $16.00 · 대화 $2.00"),
+    ).toBeTruthy();
     expect(card.querySelector('[data-slot="usage-card-views"]')).toBeNull();
   });
 
@@ -152,14 +156,21 @@ describe("세션 수·실행 시간·토큰 카드", () => {
     }
   });
 
-  test("선은 색만으로 말하지 않는다: 그림에 이름이 있고 선 자체는 숨기며 값은 표가 읽는다", () => {
+  test("선은 색만으로 말하지 않는다: 그림은 통째로 숨기고 이름과 값은 표 하나가 읽는다", () => {
     const { getByRole, container } = withPlatform(
       <UsageTrendCard kind="runTime" buckets={BUCKETS} />,
     );
-    const figure = getByRole("figure", { name: "일자별 실행 시간, 3일" });
-    expect(figure.querySelector("svg")?.getAttribute("aria-hidden")).toBe(
-      "true",
-    );
+    const line = container.querySelector('[data-slot="trend-line"]');
+    expect(line?.getAttribute("aria-hidden")).toBe("true");
+    // The name is read once, from the table, not again from the picture.
+    expect(container.querySelectorAll("[aria-label]").length).toBe(0);
+    expect(getByRole("table", { name: "일자별 실행 시간, 3일" })).toBeTruthy();
+    // Each tick sits on its grid line, top to bottom.
+    expect(
+      [...(line?.firstElementChild?.children ?? [])].map(
+        (tick) => (tick as HTMLElement).style.top,
+      ),
+    ).toEqual(["0%", "25%", "50%", "75%", "100%"]);
     // The total is written above the chart.
     expect(getByRole("region", { name: "실행 시간" }).textContent).toContain(
       "1시간 20분",
@@ -186,8 +197,15 @@ describe("세션 수·실행 시간·토큰 카드", () => {
     const none = withPlatform(<UsageTrendCard kind="sessions" buckets={[]} />);
     expect(none.getByText("이 기간의 기록이 없습니다.")).toBeTruthy();
     expect(none.queryByRole("table")).toBeNull();
-    expect(none.queryByRole("figure")).toBeNull();
+    expect(none.container.querySelector('[data-slot="trend-line"]')).toBeNull();
     none.unmount();
+  });
+
+  test("세션 수 막대는 날짜와 함께 무엇을 센 값인지 말한다", () => {
+    const { getByRole } = withPlatform(
+      <UsageTrendCard kind="sessions" buckets={BUCKETS} />,
+    );
+    expect(getByRole("button", { name: "10/23 · 세션 수 5" })).toBeTruthy();
   });
 
   test("세 말로 제목과 표 이름을 쓴다", () => {
