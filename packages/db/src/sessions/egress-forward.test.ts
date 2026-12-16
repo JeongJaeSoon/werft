@@ -31,6 +31,7 @@ import { fixtureTeam } from "../testing/fixture-team.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
+import { cutTurnTrace } from "./cut-turn-trace.ts";
 import {
   insertEgressBundleEntries,
   placedBundle,
@@ -39,7 +40,6 @@ import {
   createPostgresEgressForwardBinding,
   createPostgresEgressForwardRead,
 } from "./egress-forward.ts";
-import { cutTurnTrace } from "./cut-turn-trace.ts";
 import { createPostgresEgressForwardMark } from "./forward-allowed-turn.ts";
 
 const OWNER = testCaller(crypto.randomUUID());

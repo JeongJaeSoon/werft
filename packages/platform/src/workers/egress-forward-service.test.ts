@@ -471,14 +471,7 @@ describe("the question about a destination on the proxy's own lists", () => {
         held.marks,
         held.revokes,
         held.moves,
-      ]).toEqual([
-        bindFinding.outcome,
-        "address",
-        ["10.0.9.9"],
-        [],
-        [],
-        [],
-      ]);
+      ]).toEqual([bindFinding.outcome, "address", ["10.0.9.9"], [], [], []]);
     }
     // Held to no one at the asking address either: the lists say.
     const nobody = service(LISTED("public"), {}, { outcome: "unbound" });
