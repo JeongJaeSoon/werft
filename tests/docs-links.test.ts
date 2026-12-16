@@ -516,3 +516,18 @@ describe("Operator settings", () => {
     expect(missing).toEqual([]);
   });
 });
+
+// A renamed heading keeps the id its old title gave it, so links readers and
+// other pages already hold still land on it.
+test.each([
+  ["agents/create.mdx", "게시하기-전에-미리-써-보기"],
+  ["agents/create.en.mdx", "try-it-before-you-publish"],
+  ["agents/create.ja.mdx", "公開する前に試す"],
+])("%s keeps the heading anchor #%s", (page, anchor) => {
+  const text = readFileSync(join(root, "apps/docs/content/docs", page), "utf8");
+  expect(
+    text
+      .split("\n")
+      .some((line) => /^#{2,6} /.test(line) && line.endsWith(` [#${anchor}]`)),
+  ).toBe(true);
+});

@@ -1401,6 +1401,60 @@ describe("홈 요약", () => {
     );
   });
 
+  const installationAt = (idle: number | null) =>
+    ({
+      ...homeRoutes(),
+      "GET /v1/limits": () =>
+        json(200, {
+          ...limits,
+          usage: {
+            ...limits.usage,
+            sessions: {
+              queued: 0,
+              running: 4,
+              needs_input: 2,
+              idle,
+              failed: 0,
+              stopped: 0,
+              total: idle,
+            },
+          },
+        }),
+    }) as const;
+  const progress = async () =>
+    cards(await screen.findByRole("region", { name: "한눈에 보기" })).find(
+      (card) => card.title === "진행 상황",
+    );
+
+  test("설치 관리자의 진행 상황은 /v1/limits의 설치 전체 수를 쓴다", async () => {
+    renderAt("/", installationAt(1_412_003));
+    await waitFor(async () =>
+      expect(await progress()).toMatchObject({
+        value: "1,412,009",
+        rows: [
+          ["답변 대기", "2"],
+          ["작업 중", "4"],
+          ["쉬는 중", "1,412,003"],
+        ],
+      }),
+    );
+    expect(screen.getByText("설치 전체 세션")).toBeTruthy();
+  });
+
+  test("설치 전체 쉬는 중이 null(1,000 넘음)이면 진행 상황은 1,000+로 쓴다", async () => {
+    renderAt("/", installationAt(null));
+    await waitFor(async () =>
+      expect(await progress()).toMatchObject({
+        value: "1,000+",
+        rows: [
+          ["답변 대기", "2"],
+          ["작업 중", "4"],
+          ["쉬는 중", "1,000+"],
+        ],
+      }),
+    );
+  });
+
   const mentionsWaitingAt = (count: number) =>
     ({
       ...homeRoutes(),

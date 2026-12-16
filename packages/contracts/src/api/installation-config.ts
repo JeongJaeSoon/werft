@@ -145,7 +145,9 @@ export const INSTALLATION_CONFIG = {
   worker_idle_sec: {
     removedEnv: "WORKER_IDLE_TIMEOUT_SEC",
     schema: z.number().int().min(60).max(7200),
-    default: 1800,
+    // A worker started again inside the five-minute prompt cache still reads
+    // nearly all of it, so coming back after two minutes costs about 3 s.
+    default: 120,
   },
   /**
    * Days a session stays idle before its events move into held objects;

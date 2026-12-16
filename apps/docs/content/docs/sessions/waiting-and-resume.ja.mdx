@@ -61,11 +61,11 @@ curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY
 
 ### セッション中の許可（`remember: "session"`）
 
-リクエストがルールを提案しているツール権限は、`allow` 応答に `remember: "session"`（Slack カードの **このセッション中は許可**、Web コンソール未対応）を付けると同一セッションでの再確認を省けます。この許可は承認者に紐づき毎回 `session.approve`（非公開チャンネルは現在メンバー）を再確認します。別 worker へ移ると引き継がれません（park 後の worker 切替時のみ引継ぎ）。`deny`、ルール提案のないリクエスト、質問、`auto` モードの要確認リスト、サーバー許可リスト外のツールには使えません。
+リクエストがルールを提案しているツール権限は、`allow` 応答に `remember: "session"`（Slack カードの **このセッション中は許可**、Webコンソール未対応）を付けると同一セッションでの再確認を省けます。この許可は承認者に紐づき毎回 `session.approve`（非公開チャンネルは現在メンバー）を再確認します。別 worker へ移ると引き継がれません（park 後の worker 切替時のみ引継ぎ）。`deny`、ルール提案のないリクエスト、質問、`auto` モードの要確認リスト、サーバー許可リスト外のツールには使えません。
 
 ## 2. 権限リクエストに回答する
 
-ワークスペース API キーでは回答できないため、Web コンソール・Slack または Web ログイン cookie（`EMAIL`・`PASSWORD`）で `POST /v1/sessions/{id}/answers` を呼びます。
+ワークスペース API キーでは回答できないため、Webコンソール・Slack または Web ログイン cookie（`EMAIL`・`PASSWORD`）で `POST /v1/sessions/{id}/answers` を呼びます。
 
 ```bash
 COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" \
@@ -199,7 +199,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{admissio
 
 ### 新しく始める（`restart`）
 
-`restart` は未コミットの作業ファイルを含めそのまま残しつつ会話文脈だけ初期化して同じセッションを続けます（実行中ターンは停止し、待機メッセージとリクエストは破棄されます）。Web コンソールの **新しく始める** を押すか、[`POST /v1/sessions/{id}/restart`](/reference/http-api/session-control/restartSession) を空本文で呼びます。
+`restart` は未コミットの作業ファイルを含めそのまま残しつつ会話文脈だけ初期化して同じセッションを続けます（実行中ターンは停止し、待機メッセージとリクエストは破棄されます）。Webコンソールの **新しく始める** を押すか、[`POST /v1/sessions/{id}/restart`](/reference/http-api/session-control/restartSession) を空本文で呼びます。
 
 ```bash
 curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)"
