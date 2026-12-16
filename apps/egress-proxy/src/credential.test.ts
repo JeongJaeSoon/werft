@@ -6,10 +6,12 @@ import {
   expect,
   test,
 } from "bun:test";
+import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { connect, createServer, type Socket } from "node:net";
 import { networkInterfaces, tmpdir } from "node:os";
 import { join } from "node:path";
+import { UPSTREAM_UNREACHED_HEADER as STORAGE_UNREACHED_HEADER } from "@werft-ai/storage";
 import { egressProxyConfigFromEnv } from "./config.ts";
 import {
   type Authorized,
@@ -36,7 +38,13 @@ import {
   upstreamPolicy,
   upstreamRequestHeaders,
 } from "./credential.ts";
+import {
+  MCP_SERVER_UNAUTHORIZED,
+  UPSTREAM_UNREACHED_HEADER,
+} from "./credential-constants.ts";
 import { createProxyLogger } from "./logger.ts";
+import { listenerOptions } from "./main.ts";
+import { connectionsWithin } from "./open-files.ts";
 import { classifyAddress, type EgressPolicy } from "./policy.ts";
 import { decidedWithin } from "./provider-line-hold.ts";
 
@@ -951,6 +959,13 @@ describe("secretGuard", () => {
 
   test("does not look for values too short to tell from chance", async () => {
     expect((await through(["pass word"], ["pass"])).broken).toBe(false);
+  });
+});
+
+describe("UPSTREAM_UNREACHED_HEADER", () => {
+  test("is the name the worker's object store client reads", () => {
+    expect(UPSTREAM_UNREACHED_HEADER).toBe(STORAGE_UNREACHED_HEADER);
+    expect(UPSTREAM_UNREACHED_HEADER).toBe("x-werft-upstream-unreached");
   });
 });
 
@@ -2999,6 +3014,36 @@ describe("startCredentialProxy", () => {
       expect(auth.asked).toHaveLength(1);
       expect(up.seen).toEqual([]);
     });
+
+    test("an object store whose address the installation has not judged yet is a 503 to send again that names it, never a refusal", async () => {
+      const up = upstream(() => new Response("ok"));
+      const auth = authorizer(() =>
+        Response.json(
+          {
+            code: "BACKEND_UNAVAILABLE",
+            message: "The object store's address is not judged yet",
+            retryable: true,
+            details: { reason_code: "object_store_unjudged" },
+          },
+          { status: 503 },
+        ),
+      );
+      const server = proxy(auth.url, up.port, { undecidedHold: quick });
+      const response = await fetch(
+        `http://127.0.0.1:${server.port}/object-store/bucket/key`,
+        {
+          headers: {
+            authorization: `AWS4-HMAC-SHA256 Credential=${WORKER_TOKEN}/20261008/auto/s3/aws4_request, SignedHeaders=host, Signature=0`,
+          },
+        },
+      );
+      expect(response.status).toBe(503);
+      expect(response.headers.get("retry-after")).toBe("1");
+      expect(await response.text()).toContain(
+        "<Code>ServiceUnavailable</Code><Message>object_store_unjudged: the installation has not judged the object store's address yet, so the call was not sent; retry in a few seconds</Message>",
+      );
+      expect(up.seen).toEqual([]);
+    });
   });
 
   describe("an authorizer that cannot be reached or fails is an outage, not a refusal", () => {
@@ -4024,6 +4069,298 @@ describe("startCredentialProxy", () => {
     });
     expect((await messages(server.port)).status).toBe(403);
     expect(up.seen).toEqual([]);
+  });
+
+  describe("the mark on an answer the proxy gave because the store was never reached", () => {
+    const storeAt =
+      (
+        port: number,
+        // A null target is none signed.
+        signed: { headers?: Array<[string, string]>; target?: null } = {},
+      ) =>
+      (body: { token: string }) =>
+        body.token === WORKER_TOKEN
+          ? Response.json({
+              session_id: "sess-1",
+              attempt_id: "att-1",
+              upstream: {
+                url: `http://upstream.test:${port}`,
+                headers: signed.headers ?? [],
+                ...(signed.target === null ? {} : { target: "/bucket/key" }),
+              },
+            })
+          : new Response("unknown", { status: 401 });
+    const AUTHORIZATION = `AWS4-HMAC-SHA256 Credential=${WORKER_TOKEN}/20261008/auto/s3/aws4_request, SignedHeaders=host, Signature=0`;
+    const objectGet = (port: number) =>
+      fetch(`http://127.0.0.1:${port}/object-store/bucket/key`, {
+        headers: { authorization: AUTHORIZATION },
+      });
+    const MARK = "x-werft-upstream-unreached";
+    /** A store that does as `onRequest` says once the request's first bytes came. */
+    async function listening(
+      onRequest: (socket: Socket) => void,
+    ): Promise<number> {
+      const raw = createServer((socket) => {
+        // The proxy hangs up on what it refuses, mid-write.
+        socket.on("error", () => {});
+        socket.once("data", () => onRequest(socket));
+      });
+      await new Promise<void>((resolve) => raw.listen(0, "127.0.0.1", resolve));
+      servers.push({ stop: () => raw.close() });
+      return (raw.address() as { port: number }).port;
+    }
+    // Raw, so a header name reaches the proxy spelled as written here.
+    const rawStore = (head: string) =>
+      listening((socket) =>
+        socket.end(`${head}\r\ncontent-length: 0\r\nconnection: close\r\n\r\n`),
+      );
+    async function relayedThrough(port: number) {
+      const auth = authorizer(storeAt(port));
+      const server = proxy(auth.url, port);
+      const response = await objectGet(server.port);
+      return {
+        status: response.status,
+        mark: response.headers.get(MARK),
+        body: await response.text(),
+      };
+    }
+
+    test("a store whose connection is cut before its answer's head: 502, marked", async () => {
+      const port = await listening((socket) => socket.destroy());
+      const answer = await relayedThrough(port);
+      expect(answer.status).toBe(502);
+      expect(answer.mark).toBe("1");
+      expect(answer.body).toContain(
+        "<Message>upstream connection failed</Message>",
+      );
+    });
+
+    // A reset is a different error from a FIN: ECONNRESET, not a close.
+    test("a store that resets the connection before its answer's head: 502, marked", async () => {
+      const port = await listening((socket) => socket.resetAndDestroy());
+      const answer = await relayedThrough(port);
+      expect(answer.status).toBe(502);
+      expect(answer.mark).toBe("1");
+      expect(answer.body).toContain(
+        "<Message>upstream connection failed</Message>",
+      );
+    });
+
+    test("a store that resets the connection while a large upload is sent: 502, marked", async () => {
+      const port = await listening((socket) => socket.resetAndDestroy());
+      const size = 8 * 1024 * 1024;
+      const auth = authorizer(
+        storeAt(port, { headers: [["content-length", String(size)]] }),
+      );
+      const server = proxy(auth.url, port);
+      const response = await fetch(
+        `http://127.0.0.1:${server.port}/object-store/bucket/key`,
+        {
+          method: "PUT",
+          headers: { authorization: AUTHORIZATION },
+          body: new Uint8Array(size),
+        },
+      );
+      expect([
+        response.status,
+        response.headers.get(MARK),
+        (await response.text()).includes("upstream connection failed"),
+      ]).toEqual([502, "1", true]);
+    });
+
+    test("a store that has not answered by the exchange's deadline: 502, marked", async () => {
+      const up = upstream(() => new Promise<Response>(() => {}));
+      const auth = authorizer(storeAt(up.port));
+      const deadline = new AbortController();
+      const server = proxy(auth.url, up.port, {
+        exchangeDeadline: () => deadline.signal,
+      });
+      const answering = objectGet(server.port);
+      await until(() => up.seen.length === 1);
+      deadline.abort(new DOMException("exchange deadline", "TimeoutError"));
+      const response = await answering;
+      expect(response.status).toBe(502);
+      expect(response.headers.get(MARK)).toBe("1");
+      await response.text();
+    });
+
+    test("a store that sent a head, however malformed, answered: 502, unmarked", async () => {
+      const answers = [];
+      for (const head of [
+        "HTTP/1.1 2x0 OK",
+        "HTTP/1.1 200 OK\r\nno colon here",
+        `HTTP/1.1 200 OK\r\nx-long: ${"a".repeat(65 * 1024)}`,
+      ]) {
+        const { status, mark, body } = await relayedThrough(
+          await rawStore(head),
+        );
+        answers.push([
+          status,
+          mark,
+          body.includes("upstream connection failed"),
+        ]);
+      }
+      expect(answers).toEqual([
+        [502, null, true],
+        [502, null, true],
+        [502, null, true],
+      ]);
+    });
+
+    test("a store whose connection ends after its head, before any of its body: 502, unmarked", async () => {
+      const port = await listening((socket) =>
+        socket.end("HTTP/1.1 200 OK\r\ncontent-length: 10\r\n\r\n"),
+      );
+      const answer = await relayedThrough(port);
+      expect(answer.status).toBe(502);
+      expect(answer.mark).toBeNull();
+      expect(answer.body).toContain(
+        "<Message>upstream connection failed</Message>",
+      );
+    });
+
+    test("an upload whose body disagrees with its signed length fails unmarked, shorter or longer", async () => {
+      const answers = [];
+      for (const [signed, sent] of [
+        [10, "abc"],
+        [2, "abcde"],
+      ] as const) {
+        const up = upstream(() => new Promise<Response>(() => {}));
+        const auth = authorizer(
+          storeAt(up.port, { headers: [["content-length", String(signed)]] }),
+        );
+        const server = proxy(auth.url, up.port);
+        const response = await fetch(
+          `http://127.0.0.1:${server.port}/object-store/bucket/key`,
+          {
+            method: "PUT",
+            headers: { authorization: AUTHORIZATION },
+            body: sent,
+          },
+        );
+        answers.push([
+          response.status,
+          response.headers.get(MARK),
+          (await response.text()).includes("upstream connection failed"),
+        ]);
+      }
+      expect(answers).toEqual([
+        [502, null, true],
+        [502, null, true],
+      ]);
+    });
+
+    test("a 502 the proxy made for another reason than no answer is unmarked", async () => {
+      const redirecting = await relayedThrough(
+        await rawStore(
+          "HTTP/1.1 302 Found\r\nlocation: http://elsewhere.test/",
+        ),
+      );
+      const up = upstream(() => new Response("ok"));
+      const unsigned = authorizer(storeAt(up.port, { target: null }));
+      const noTarget = await objectGet(proxy(unsigned.url, up.port).port);
+      expect([
+        [redirecting.status, redirecting.mark, redirecting.body],
+        [noTarget.status, noTarget.headers.get(MARK), await noTarget.text()],
+      ]).toEqual([
+        [502, null, expect.stringContaining("upstream redirected")],
+        [
+          502,
+          null,
+          expect.stringContaining("the authorizer signed no request"),
+        ],
+      ]);
+      expect(up.seen).toEqual([]);
+    });
+
+    test("a mark the store repeats, lists or names in its Connection header does not reach the worker", async () => {
+      const relayed = [];
+      for (const fields of [
+        `${MARK}: 1\r\n${MARK}: 1`,
+        `${MARK}: 1, 1`,
+        `connection: ${MARK}\r\n${MARK}: 1`,
+      ]) {
+        const { status, mark } = await relayedThrough(
+          await rawStore(`HTTP/1.1 502 Bad Gateway\r\n${fields}`),
+        );
+        relayed.push([status, mark]);
+      }
+      expect(relayed).toEqual([
+        [502, null],
+        [502, null],
+        [502, null],
+      ]);
+    });
+
+    test("a store that refuses the connection: 502 in the S3 shape, marked", async () => {
+      const auth = authorizer(storeAt(REFUSING_PORT));
+      const server = proxy(auth.url, REFUSING_PORT);
+      const response = await objectGet(server.port);
+      expect(response.status).toBe(502);
+      expect(response.headers.get("x-werft-upstream-unreached")).toBe("1");
+      expect(await response.text()).toContain(
+        "<Message>upstream connection failed</Message>",
+      );
+    });
+
+    test("a store whose name does not resolve: 502, marked", async () => {
+      const up = upstream(() => new Response("ok"));
+      const auth = authorizer(storeAt(up.port));
+      const server = proxy(auth.url, up.port, { resolve: async () => [] });
+      const response = await objectGet(server.port);
+      expect(response.status).toBe(502);
+      expect(response.headers.get("x-werft-upstream-unreached")).toBe("1");
+      expect(await response.text()).toContain(
+        "<Message>host does not resolve</Message>",
+      );
+      expect(up.seen).toEqual([]);
+    });
+
+    test("a 502 the store sent itself goes through unmarked", async () => {
+      const up = upstream(
+        () =>
+          new Response("<Error><Code>BadGateway</Code></Error>", {
+            status: 502,
+          }),
+      );
+      const auth = authorizer(storeAt(up.port));
+      const server = proxy(auth.url, up.port);
+      const response = await objectGet(server.port);
+      expect(response.status).toBe(502);
+      expect(response.headers.get("x-werft-upstream-unreached")).toBeNull();
+      expect(await response.text()).toBe(
+        "<Error><Code>BadGateway</Code></Error>",
+      );
+    });
+
+    test("the mark a store sends is dropped, however it is spelled", async () => {
+      const relayed: Array<[number, string | null]> = [];
+      for (const status of ["502 Bad Gateway", "200 OK"]) {
+        for (const name of [
+          "x-werft-upstream-unreached",
+          "X-Werft-Upstream-Unreached",
+          "X-WERFT-UPSTREAM-UNREACHED",
+        ]) {
+          const port = await rawStore(`HTTP/1.1 ${status}\r\n${name}: 1`);
+          const auth = authorizer(storeAt(port));
+          const server = proxy(auth.url, port);
+          const response = await objectGet(server.port);
+          await response.text();
+          relayed.push([
+            response.status,
+            response.headers.get("x-werft-upstream-unreached"),
+          ]);
+        }
+      }
+      expect(relayed).toEqual([
+        [502, null],
+        [502, null],
+        [502, null],
+        [200, null],
+        [200, null],
+        [200, null],
+      ]);
+    });
   });
 
   test("an allowlisted upstream that does not resolve gets 502, not 403", async () => {
@@ -5463,29 +5800,21 @@ describe("startCredentialProxy", () => {
     expect(up.seen).toEqual([]);
   });
 
-  test("an upstream on EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST that resolves to metadata gets no login", async () => {
+  test("an upstream a private policy names that resolves to metadata gets no login", async () => {
     const up = upstream(() => Response.json({ id: "msg_1" }));
     const auth = authorizer(
       granting(`http://upstream.test:${up.port}`, [
         ["x-api-key", PROVIDER_KEY],
       ]),
     );
-    // The policy the proxy builds from its environment today.
-    const { credential } = egressProxyConfigFromEnv({
-      EGRESS_ALLOWLIST: "api.anthropic.com:443",
-      EGRESS_AUTHORIZER_URL: "http://api:3100",
-      EGRESS_AUTHORIZER_TOKEN: "a".repeat(32),
-      EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: `upstream.test:${up.port}`,
-    });
-    if (credential === null) throw new Error("no credential config");
     for (const address of [
       "100.100.100.200",
       "fd00:ec2::254",
       "::ffff:100.100.100.200",
       "64:ff9b::a9fe:a9fe",
     ]) {
+      // The helper's policy names upstream.test:<port> as private.
       const server = proxy(auth.url, up.port, {
-        policy: { allow: [], allowPrivate: credential.allowPrivate },
         resolve: async () => [address],
       });
       expect((await messages(server.port)).status, address).toBe(403);
@@ -5860,6 +6189,8 @@ describe("startCredentialProxy", () => {
       });
     const TOOLS_CALL =
       '{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"whoami"}}';
+    const UNAUTHORIZED =
+      "mcp_server_unauthorized: the MCP server did not accept the credential sent for it (HTTP 401)\n";
 
     test("asks with the server and call, and sends the service account's bearer", async () => {
       const up = upstream(() =>
@@ -6481,6 +6812,53 @@ describe("startCredentialProxy", () => {
           "/bucket/key",
         ]);
       });
+
+      // Lists left over from an older release name the upstream; the route
+      // policy the proxy builds from that environment is still empty, so the
+      // grant's mark, from the setting, alone opens it.
+      test.skipIf(lan === undefined)(
+        "with both credential lists left set, a private mark opens the upstream and the same grant with no mark is refused",
+        async () => {
+          const up = inside(() => new Response("reached"));
+          const listed = `${INSIDE}:${up.port}`;
+          const config = egressProxyConfigFromEnv({
+            WORKER_GATEWAY_URL: "http://api:3200",
+            EGRESS_AUTHORIZER_URL: "http://api:3100",
+            EGRESS_AUTHORIZER_TOKEN: "a".repeat(32),
+            EGRESS_CREDENTIAL_ALLOWLIST: listed,
+            EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: listed,
+          });
+          const routePolicy = listenerOptions(config, {
+            logger: createProxyLogger("error"),
+            connections: connectionsWithin(1024, null),
+            queueRoomMib: 64,
+            rooms: { stored: 1, called: 1, other: 1 },
+          }).credential?.policy;
+          expect(routePolicy).toEqual({ allow: [], allowPrivate: [] });
+          let mark: Record<string, unknown> = PRIVATE;
+          const { server, lines } = marked(
+            () => grantOf(`http://${listed}/base`, mark),
+            async () => [lan ?? ""],
+            {
+              selfAddresses: () => [],
+              policy: routePolicy ?? { allow: [], allowPrivate: [] },
+            },
+          );
+          const ask = async () =>
+            (
+              await fetch(
+                `http://127.0.0.1:${server.port}/repository/info/refs?service=git-upload-pack`,
+                { headers: { authorization: `Bearer ${WORKER_TOKEN}` } },
+              )
+            ).status;
+          expect(await ask()).toBe(200);
+          mark = {};
+          lines.length = 0;
+          expect(await ask()).toBe(403);
+          expect(lines.join("\n")).toContain("not allowlisted");
+          expect(up.seen.map(({ path }) => path)).toEqual(["/base/info/refs"]);
+        },
+      );
 
       describe("asked about once more when the connection stands", () => {
         const granted = (port: number, mark: Record<string, unknown>) =>
@@ -7934,7 +8312,7 @@ describe("startCredentialProxy", () => {
       expect(up.seen).toEqual([]);
     });
 
-    test("an upstream 401 reaches the worker as 403 with no challenge", async () => {
+    test("an upstream 401 with a challenge reaches the worker as 401 mcp_server_unauthorized, with no challenge", async () => {
       const up = upstream(
         () =>
           new Response("bad credential", {
@@ -7949,8 +8327,271 @@ describe("startCredentialProxy", () => {
       );
       const server = proxy(auth.url, up.port);
       const response = await call(server.port, TOOLS_CALL);
-      expect(response.status).toBe(403);
+      expect(response.status).toBe(401);
+      expect(await response.text()).toBe(UNAUTHORIZED);
       expect(response.headers.get("www-authenticate")).toBeNull();
+    });
+
+    test("an upstream 401 reaches the worker as 401 mcp_server_unauthorized, with none of the server's body or headers, and the next call goes through", async () => {
+      const value = `mcp_${randomBytes(24).toString("base64url")}`;
+      let refusing = true;
+      const up = upstream(() => {
+        if (!refusing) {
+          return Response.json({ jsonrpc: "2.0", id: 1, result: {} });
+        }
+        refusing = false;
+        return new Response(`token ${value} has expired`, {
+          status: 401,
+          headers: {
+            "www-authenticate": `Bearer error="invalid_token", error_description="${value}"`,
+            "x-account": value,
+            "mcp-session-id": value,
+          },
+        });
+      });
+      const auth = authorizer(
+        granting(`http://upstream.test:${up.port}/mcp`, [
+          ["authorization", `Bearer ${SERVICE_ACCOUNT}`],
+        ]),
+      );
+      const lines: string[] = [];
+      const server = proxy(auth.url, up.port, {
+        logger: createProxyLogger("debug", (line) => lines.push(line)),
+      });
+      const response = await call(server.port, TOOLS_CALL);
+      expect(response.status).toBe(401);
+      expect(await response.text()).toBe(UNAUTHORIZED);
+      expect(response.headers.get("www-authenticate")).toBeNull();
+      expect(response.headers.get("x-account")).toBeNull();
+      expect(response.headers.get("mcp-session-id")).toBeNull();
+      expect(JSON.stringify([...response.headers])).not.toContain(value);
+      const next = await call(server.port, TOOLS_CALL);
+      expect(next.status).toBe(200);
+      expect(await next.json()).toEqual({ jsonrpc: "2.0", id: 1, result: {} });
+      expect(up.seen).toHaveLength(2);
+      const logged = lines.join("\n");
+      expect(logged).toContain('"status":401');
+      expect(logged).not.toContain(value);
+    });
+
+    test("an upstream 403, 404 or 500 is relayed as before: its status and body, no challenge, never the 401 mark", async () => {
+      for (const status of [403, 404, 500]) {
+        const up = upstream(
+          () =>
+            new Response(`refused with ${status}`, {
+              status,
+              headers: {
+                "www-authenticate": 'Bearer error="insufficient_scope"',
+              },
+            }),
+        );
+        const auth = authorizer(
+          granting(`http://upstream.test:${up.port}/mcp`, [
+            ["authorization", `Bearer ${SERVICE_ACCOUNT}`],
+          ]),
+        );
+        const server = proxy(auth.url, up.port);
+        const response = await call(server.port, TOOLS_CALL);
+        expect([
+          response.status,
+          await response.text(),
+          response.headers.get("www-authenticate"),
+        ]).toEqual([status, `refused with ${status}`, null]);
+      }
+    });
+
+    test("a refusal the proxy makes itself on the MCP route never carries the server's mark", async () => {
+      const up = upstream(() => new Response("ok"));
+      const receipt = "0a1b2c3d-0000-5000-8000-000000000002";
+      const answers: Array<[string, () => Response, number, string]> = [
+        [
+          "a refusal with no receipt",
+          () => new Response("x", { status: 403 }),
+          403,
+          "egress token refused\n",
+        ],
+        [
+          "a refusal with a receipt",
+          () =>
+            Response.json(
+              { code: "CREDENTIAL_UNBOUND", message: "x", receipt_id: receipt },
+              { status: 403 },
+            ),
+          403,
+          `egress denied: credential_unbound (receipt ${receipt})\n`,
+        ],
+        [
+          "a body that is not one JSON-RPC message",
+          () => new Response("unreached"),
+          400,
+          "one JSON-RPC message is required\n",
+        ],
+      ];
+      for (const [shape, answer, status, said] of answers) {
+        const server = proxy(authorizer(answer).url, up.port);
+        const response = await call(
+          server.port,
+          status === 400 ? `[${TOOLS_CALL}]` : TOOLS_CALL,
+        );
+        const text = await response.text();
+        expect([shape, response.status, text]).toEqual([shape, status, said]);
+        expect(text).not.toContain(MCP_SERVER_UNAUTHORIZED);
+      }
+      expect(up.seen).toEqual([]);
+    });
+
+    test("an upstream 401 off the MCP route is relayed with its own status and body, not the server's mark", async () => {
+      const up = upstream(
+        () => new Response("provider says no", { status: 401 }),
+      );
+      const auth = authorizer((body) =>
+        body.token === WORKER_TOKEN
+          ? Response.json({
+              session_id: "s",
+              attempt_id: "a",
+              upstream: {
+                url: `http://upstream.test:${up.port}/base`,
+                headers: [["authorization", "Basic cmVhZGVyOnBhc3M="]],
+                ...(body.purpose === "object_store"
+                  ? { target: "/bucket/key" }
+                  : {}),
+              },
+            })
+          : new Response("no", { status: 401 }),
+      );
+      const server = proxy(auth.url, up.port);
+      const ask = (path: string, headers: Record<string, string>) =>
+        fetch(`http://127.0.0.1:${server.port}${path}`, { headers });
+      const bearer = { authorization: `Bearer ${WORKER_TOKEN}` };
+      const outcomes: Array<[string, number, string]> = [];
+      for (const [name, response] of [
+        [
+          "repository",
+          await ask("/repository/info/refs?service=git-upload-pack", bearer),
+        ],
+        [
+          "object store",
+          await ask("/object-store/bucket/key", {
+            authorization: `AWS4-HMAC-SHA256 Credential=${WORKER_TOKEN}/20261008/auto/s3/aws4_request, SignedHeaders=host, Signature=0`,
+          }),
+        ],
+        ["packages", await ask("/packages/npm/left-pad", bearer)],
+      ] as const) {
+        outcomes.push([name, response.status, await response.text()]);
+      }
+      expect(outcomes).toEqual([
+        ["repository", 401, "provider says no"],
+        ["object store", 401, "provider says no"],
+        ["packages", 401, "provider says no"],
+      ]);
+    });
+
+    test("a built-in server's 401 is not mcp_server_unauthorized: its own body, as a 403, with no challenge", async () => {
+      const api = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        async fetch(request) {
+          if (new URL(request.url).pathname === "/authorize") {
+            return Response.json({
+              session_id: "sess-1",
+              attempt_id: "att-1",
+              upstream: { url: "/mcp/github", headers: [] },
+            });
+          }
+          return new Response("grant rejected by the api", {
+            status: 401,
+            headers: { "www-authenticate": 'Bearer realm="werft"' },
+          });
+        },
+      });
+      servers.push(api);
+      const server = proxy(`http://127.0.0.1:${api.port}`, 1, {
+        resolve: async (host) => (host === "127.0.0.1" ? ["127.0.0.1"] : []),
+      });
+      const response = await fetch(
+        `http://127.0.0.1:${server.port}/mcp/github`,
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${WORKER_TOKEN}`,
+            "content-type": "application/json",
+          },
+          body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
+        },
+      );
+      const text = await response.text();
+      expect([response.status, text]).toEqual([
+        403,
+        "grant rejected by the api",
+      ]);
+      expect(text).not.toContain(MCP_SERVER_UNAUTHORIZED);
+      expect(response.headers.get("www-authenticate")).toBeNull();
+    });
+
+    test("an upstream 401's body is cancelled, so its connection is released", async () => {
+      let released = false;
+      const up = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch(request) {
+          if (new URL(request.url).pathname === "/usage") {
+            return new Response("not an authorizer", { status: 404 });
+          }
+          // Never ends: only the proxy letting go of it releases it.
+          return new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode("expired"));
+              },
+              cancel() {
+                released = true;
+              },
+            }),
+            { status: 401 },
+          );
+        },
+      });
+      servers.push(up);
+      const auth = authorizer(
+        granting(`http://upstream.test:${up.port}/mcp`, [
+          ["authorization", `Bearer ${SERVICE_ACCOUNT}`],
+        ]),
+      );
+      const server = proxy(auth.url, up.port ?? 0);
+      const response = await call(server.port, TOOLS_CALL);
+      expect([response.status, await response.text()]).toEqual([
+        401,
+        UNAUTHORIZED,
+      ]);
+      await until(() => released);
+    });
+
+    test("an upstream that cannot be reached is the proxy's 502, marked unreached", async () => {
+      const auth = authorizer(
+        granting(`http://upstream.test:${REFUSING_PORT}/mcp`, [
+          ["authorization", `Bearer ${SERVICE_ACCOUNT}`],
+        ]),
+      );
+      const server = proxy(auth.url, REFUSING_PORT);
+      const response = await call(
+        server.port,
+        TOOLS_CALL,
+        "POST",
+        AbortSignal.timeout(REFUSAL_DEADLINE_MS),
+      );
+      expect(response.status).toBe(502);
+      expect(response.headers.get(UPSTREAM_UNREACHED_HEADER)).toBe("1");
+      expect(await response.text()).toBe("upstream connection failed\n");
+    });
+
+    test("the authorizer's own 401 on the MCP route is still the egress token's refusal", async () => {
+      const up = upstream(() => new Response("ok"));
+      const auth = authorizer(() => new Response("x", { status: 401 }));
+      const server = proxy(auth.url, up.port);
+      const response = await call(server.port, TOOLS_CALL);
+      expect(response.status).toBe(401);
+      expect(await response.text()).toBe("egress token refused\n");
+      expect(up.seen).toEqual([]);
     });
 
     test("asks again as a regrant while the exchange is open", async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { PlatformMetricsSnapshot } from "@werft-ai/db";
+import { type PlatformMetricsSnapshot, TOOL_DENIAL_BASES } from "@werft-ai/db";
 import { createLogger } from "@werft-ai/observability";
 import {
   firstSeen,
@@ -20,6 +20,8 @@ function snapshot(
   overrides: Partial<PlatformMetricsSnapshot> = {},
 ): PlatformMetricsSnapshot {
   return {
+    recentEgressDenials: { total: 0, topSession: 0 },
+    recentToolDenials: TOOL_DENIAL_BASES.map((basis) => ({ basis, count: 0 })),
     sessions: [],
     settledTurns: [],
     outcomeUnknownTurns: 0,
@@ -38,9 +40,13 @@ function snapshot(
       }),
     ),
     overheardUnlistenedDropped: 0,
+    repositoryReads: [],
     sessionWorkerImages: [],
     inputStorage: { usedBytes: 0, limitBytes: null },
     providerThrottles: [],
+    providerLineWaits: [],
+    providerLineOuts: [],
+    schedulerPasses: null,
     ...overrides,
   };
 }
@@ -56,6 +62,20 @@ const row = (
   awaitingAnswer: awaiting.answer ?? false,
   count: 1,
 });
+
+// A 3 s pass then a 12 s one that stopped launching at its time.
+const PASSES: NonNullable<PlatformMetricsSnapshot["schedulerPasses"]> = {
+  completed: 1,
+  more: 1,
+  durationSeconds: 15,
+  durationLe: [0, 0, 0, 0, 0, 1, 1, 2, 2, 2, 2],
+  launches: 5,
+  reconciled: 9,
+  idleStops: 1,
+  workspacesScanned: 16,
+  phaseSeconds: { reconcile: 1.5, make_room: 0.25, fill: 11.25, workspaces: 2 },
+  lastPassEndAt: at(30),
+};
 
 const image = (
   image: string,
@@ -136,15 +156,37 @@ const ALLOWED_LABELS: Record<string, string[]> = {
   provider_cost_usd_total: ["model", "priced_by"],
   provider_throttled: ["connection", "model"],
   provider_throttles_total: ["connection", "model"],
+  provider_line_waiting: ["connection", "model", "grade"],
+  provider_line_oldest_wait_seconds: ["connection", "model", "grade"],
+  provider_line_agent_waiting: ["connection", "model", "grade", "agent"],
+  provider_line_agent_oldest_wait_seconds: [
+    "connection",
+    "model",
+    "grade",
+    "agent",
+  ],
+  provider_line_agent_sent_last_minute: ["connection", "model", "agent"],
   launch_queue_sessions: [],
   launch_queue_oldest_wait_seconds: [],
+  scheduler_pass_duration_seconds: ["le"],
+  scheduler_passes_total: ["outcome"],
+  scheduler_pass_launches_total: [],
+  scheduler_pass_reconciled_total: [],
+  scheduler_pass_idle_stops_total: [],
+  scheduler_pass_workspaces_scanned_total: [],
+  scheduler_pass_phase_seconds_total: ["phase"],
+  scheduler_last_pass_end_timestamp_seconds: [],
   sessions_waiting_for_capacity: [],
   held_replies_unanswered: [],
   input_queue_oldest_age_seconds: [],
+  egress_denials_last_10m: [],
+  egress_denials_top_session_last_10m: [],
+  tool_denials_last_10m: ["basis"],
   conversation_turns_waiting: ["class"],
   conversation_turns_oldest_wait_seconds: ["class"],
   conversation_turns_running: ["class"],
   conversation_overheard_unlistened_dropped_total: [],
+  conversation_repository_reads_total: ["tool", "outcome"],
   input_storage_used_bytes: [],
   input_storage_limit_bytes: [],
   input_storage_limit_reached: ["threshold"],
@@ -193,6 +235,21 @@ describe("cardinality", () => {
       count: 1,
       firstAt: at(i),
     })),
+    providerLineWaits: Array.from({ length: 80 }, (_, i) => ({
+      connectionId: "anthropic-main",
+      model: `model-${i}`,
+      grade: i % 2 === 0 ? ("first" as const) : ("second" as const),
+      agent: `agent-${i}`,
+      waiting: 1,
+      oldestWaitSeconds: i,
+    })),
+    providerLineOuts: Array.from({ length: 80 }, (_, i) => ({
+      connectionId: "anthropic-main",
+      model: `model-${i}`,
+      agent: `agent-${i}`,
+      sent: 1,
+    })),
+    schedulerPasses: PASSES,
   });
 
   test("every label is a known one and no value is an id", () => {
@@ -410,6 +467,49 @@ describe("conversation turns", () => {
   });
 });
 
+describe("refusals of the last ten minutes", () => {
+  const samples = (overrides: Partial<PlatformMetricsSnapshot>) =>
+    renderMetrics(snapshot(overrides))
+      .trimEnd()
+      .split("\n")
+      .filter(
+        (line) =>
+          !line.startsWith("#") &&
+          (line.startsWith("werft_egress_denials_") ||
+            line.startsWith("werft_tool_denials_")),
+      );
+
+  test("blocked destinations: the sum and one session's most, with no label; tool refusals by every denying basis", () => {
+    expect(
+      samples({
+        recentEgressDenials: { total: 31, topSession: 24 },
+        recentToolDenials: TOOL_DENIAL_BASES.map((basis, i) => ({
+          basis,
+          count: i * 2,
+        })),
+      }),
+    ).toEqual([
+      "werft_egress_denials_last_10m 31",
+      "werft_egress_denials_top_session_last_10m 24",
+      'werft_tool_denials_last_10m{basis="not_permitted"} 0',
+      'werft_tool_denials_last_10m{basis="hook_deny"} 2',
+      'werft_tool_denials_last_10m{basis="approval_denied"} 4',
+      'werft_tool_denials_last_10m{basis="approval_expired"} 6',
+      'werft_tool_denials_last_10m{basis="approval_cancelled"} 8',
+    ]);
+  });
+
+  test("none: every sample is there at 0, so an alert reads a series from the start", () => {
+    expect(samples({})).toEqual([
+      "werft_egress_denials_last_10m 0",
+      "werft_egress_denials_top_session_last_10m 0",
+      ...TOOL_DENIAL_BASES.map(
+        (basis) => `werft_tool_denials_last_10m{basis="${basis}"} 0`,
+      ),
+    ]);
+  });
+});
+
 describe("overheard posts dropped as listening stopped", () => {
   test("one counter with no label, zero included", () => {
     const of = (overheardUnlistenedDropped: number) =>
@@ -429,6 +529,49 @@ describe("overheard posts dropped as listening stopped", () => {
     expect(of(0).at(-1)).toBe(
       "werft_conversation_overheard_unlistened_dropped_total 0",
     );
+  });
+});
+
+describe("repository reads of agents' own turns", () => {
+  const lines = (repositoryReads: PlatformMetricsSnapshot["repositoryReads"]) =>
+    renderMetrics(snapshot({ repositoryReads }))
+      .trimEnd()
+      .split("\n")
+      .filter((line) =>
+        line.includes("werft_conversation_repository_reads_total"),
+      );
+
+  test("one counter by tool and outcome, as the tallies hold them", () => {
+    const out = lines([
+      { tool: "read_repository_file", outcome: "read", count: 4 },
+      {
+        tool: "read_repository_file",
+        outcome: "private_repository",
+        count: 2,
+      },
+      { tool: "read_ci_status", outcome: "unavailable", count: 1 },
+    ]);
+    expect(out).toEqual([
+      "# HELP werft_conversation_repository_reads_total Repository reads by agents' own conversation turns, by tool and outcome: read, or the reason it was refused (such as private_repository, repository_not_allowed or unavailable).",
+      "# TYPE werft_conversation_repository_reads_total counter",
+      'werft_conversation_repository_reads_total{tool="read_repository_file",outcome="read"} 4',
+      'werft_conversation_repository_reads_total{tool="read_repository_file",outcome="private_repository"} 2',
+      'werft_conversation_repository_reads_total{tool="read_ci_status",outcome="unavailable"} 1',
+    ]);
+  });
+
+  test("no agent, repository or path is a label, so series do not grow with them", () => {
+    const [family] = metricFamilies(
+      snapshot({
+        repositoryReads: [
+          { tool: "list_repositories", outcome: "read", count: 1 },
+        ],
+      }),
+    ).filter((each) => each.name === "conversation_repository_reads_total");
+    expect(
+      family?.samples.flatMap((sample) => Object.keys(sample.labels)),
+    ).toEqual(["tool", "outcome"]);
+    expect(lines([]).length).toBe(2);
   });
 });
 
@@ -524,6 +667,92 @@ describe("provider throttles", () => {
   });
 });
 
+describe("provider line waits", () => {
+  const throttle = {
+    connectionId: "anthropic-main",
+    model: "claude-sonnet-5-5",
+    throttled: true,
+    count: 1,
+    firstAt: at(0),
+  };
+  const wait = (
+    grade: "first" | "second",
+    agent: string,
+    waiting: number,
+    oldestWaitSeconds: number,
+  ) => ({
+    connectionId: "anthropic-main",
+    model: "claude-sonnet-5-5",
+    grade,
+    agent,
+    waiting,
+    oldestWaitSeconds,
+  });
+  const lines = (
+    providerLineWaits: PlatformMetricsSnapshot["providerLineWaits"],
+  ) =>
+    renderMetrics(
+      snapshot({ providerThrottles: [throttle], providerLineWaits }),
+    )
+      .split("\n")
+      .filter((line) => line.startsWith("werft_provider_line_"));
+  const place = 'connection="anthropic-main",model="claude-sonnet-5-5"';
+
+  test("two first and three second: 2 and 3 by grade, each with its longest wait, and by agent", () => {
+    expect(
+      lines([
+        wait("first", "helper", 1, 12),
+        wait("first", "triage", 1, 40),
+        wait("second", "helper", 3, 75),
+      ]),
+    ).toEqual([
+      `werft_provider_line_waiting{${place},grade="first"} 2`,
+      `werft_provider_line_waiting{${place},grade="second"} 3`,
+      `werft_provider_line_oldest_wait_seconds{${place},grade="first"} 40`,
+      `werft_provider_line_oldest_wait_seconds{${place},grade="second"} 75`,
+      `werft_provider_line_agent_waiting{${place},grade="first",agent="helper"} 1`,
+      `werft_provider_line_agent_waiting{${place},grade="first",agent="triage"} 1`,
+      `werft_provider_line_agent_waiting{${place},grade="second",agent="helper"} 3`,
+      `werft_provider_line_agent_oldest_wait_seconds{${place},grade="first",agent="helper"} 12`,
+      `werft_provider_line_agent_oldest_wait_seconds{${place},grade="first",agent="triage"} 40`,
+      `werft_provider_line_agent_oldest_wait_seconds{${place},grade="second",agent="helper"} 75`,
+    ]);
+  });
+
+  test("an empty line is 0 in both grades, with no agent series", () => {
+    expect(lines([])).toEqual([
+      `werft_provider_line_waiting{${place},grade="first"} 0`,
+      `werft_provider_line_waiting{${place},grade="second"} 0`,
+      `werft_provider_line_oldest_wait_seconds{${place},grade="first"} 0`,
+      `werft_provider_line_oldest_wait_seconds{${place},grade="second"} 0`,
+    ]);
+  });
+
+  test("calls let out in the last minute are given by agent, only for agents with one", () => {
+    const sent = (
+      providerLineOuts: PlatformMetricsSnapshot["providerLineOuts"],
+    ) =>
+      renderMetrics(
+        snapshot({ providerThrottles: [throttle], providerLineOuts }),
+      )
+        .split("\n")
+        .filter((line) =>
+          line.startsWith("werft_provider_line_agent_sent_last_minute"),
+        );
+    const out = (agent: string, count: number) => ({
+      connectionId: "anthropic-main",
+      model: "claude-sonnet-5-5",
+      agent,
+      sent: count,
+    });
+    expect(sent([out("helper", 12), out("_unknown", 2)])).toEqual([
+      `werft_provider_line_agent_sent_last_minute{${place},agent="helper"} 12`,
+      `werft_provider_line_agent_sent_last_minute{${place},agent="_unknown"} 2`,
+    ]);
+    expect(sent([])).toEqual([]);
+  });
+});
+
 describe("input storage", () => {
   const lines = (usedBytes: number, limitBytes: number | null) =>
     renderMetrics(snapshot({ inputStorage: { usedBytes, limitBytes } })).split(
@@ -554,5 +783,84 @@ describe("input storage", () => {
     expect(
       out.filter((line) => line.startsWith("werft_input_storage_limit")),
     ).toEqual([]);
+  });
+});
+
+describe("scheduler passes", () => {
+  const lines = (schedulerPasses: PlatformMetricsSnapshot["schedulerPasses"]) =>
+    renderMetrics(snapshot({ schedulerPasses }))
+      .split("\n")
+      .filter((line) => line.includes("werft_scheduler_"));
+
+  test("the totals render as one histogram, the counters and the last end", () => {
+    expect(lines(PASSES)).toEqual([
+      "# HELP werft_scheduler_pass_duration_seconds Wall-clock time of each scheduler pass that ran under the pass lock, from taking the lock to its summary line.",
+      "# TYPE werft_scheduler_pass_duration_seconds histogram",
+      'werft_scheduler_pass_duration_seconds_bucket{le="0.1"} 0',
+      'werft_scheduler_pass_duration_seconds_bucket{le="0.25"} 0',
+      'werft_scheduler_pass_duration_seconds_bucket{le="0.5"} 0',
+      'werft_scheduler_pass_duration_seconds_bucket{le="1"} 0',
+      'werft_scheduler_pass_duration_seconds_bucket{le="2.5"} 0',
+      'werft_scheduler_pass_duration_seconds_bucket{le="5"} 1',
+      'werft_scheduler_pass_duration_seconds_bucket{le="10"} 1',
+      'werft_scheduler_pass_duration_seconds_bucket{le="20"} 2',
+      'werft_scheduler_pass_duration_seconds_bucket{le="30"} 2',
+      'werft_scheduler_pass_duration_seconds_bucket{le="60"} 2',
+      'werft_scheduler_pass_duration_seconds_bucket{le="180"} 2',
+      'werft_scheduler_pass_duration_seconds_bucket{le="+Inf"} 2',
+      "werft_scheduler_pass_duration_seconds_sum 15",
+      "werft_scheduler_pass_duration_seconds_count 2",
+      "# HELP werft_scheduler_passes_total Scheduler passes that ran under the pass lock: completed, or more (it stopped launching at its time with sessions still in line).",
+      "# TYPE werft_scheduler_passes_total counter",
+      'werft_scheduler_passes_total{outcome="completed"} 1',
+      'werft_scheduler_passes_total{outcome="more"} 1',
+      "# HELP werft_scheduler_pass_launches_total Workers the scheduler passes launched.",
+      "# TYPE werft_scheduler_pass_launches_total counter",
+      "werft_scheduler_pass_launches_total 5",
+      "# HELP werft_scheduler_pass_reconciled_total Executions the scheduler passes went through against the provider, summed over the passes.",
+      "# TYPE werft_scheduler_pass_reconciled_total counter",
+      "werft_scheduler_pass_reconciled_total 9",
+      "# HELP werft_scheduler_pass_idle_stops_total Idle workers the scheduler passes asked to stop so a waiting session gets their room.",
+      "# TYPE werft_scheduler_pass_idle_stops_total counter",
+      "werft_scheduler_pass_idle_stops_total 1",
+      "# HELP werft_scheduler_pass_workspaces_scanned_total Workspace volumes the scheduler passes listed for reclaim, every one listed, summed over the passes.",
+      "# TYPE werft_scheduler_pass_workspaces_scanned_total counter",
+      "werft_scheduler_pass_workspaces_scanned_total 16",
+      "# HELP werft_scheduler_pass_phase_seconds_total Time the scheduler passes spent in each phase: reconcile (rows against the provider, orphans, networks), make_room (idle stops, parks, yields), fill (launches), workspaces (volume reclaim).",
+      "# TYPE werft_scheduler_pass_phase_seconds_total counter",
+      'werft_scheduler_pass_phase_seconds_total{phase="reconcile"} 1.5',
+      'werft_scheduler_pass_phase_seconds_total{phase="make_room"} 0.25',
+      'werft_scheduler_pass_phase_seconds_total{phase="fill"} 11.25',
+      'werft_scheduler_pass_phase_seconds_total{phase="workspaces"} 2',
+      "# HELP werft_scheduler_last_pass_end_timestamp_seconds When the last scheduler pass that ran under the pass lock ended, in Unix seconds on the database's clock.",
+      "# TYPE werft_scheduler_last_pass_end_timestamp_seconds gauge",
+      `werft_scheduler_last_pass_end_timestamp_seconds ${at(30).getTime() / 1_000}`,
+    ]);
+  });
+
+  test("count minus the 10 s bucket is the passes past the line", () => {
+    const families = Object.fromEntries(
+      metricFamilies(snapshot({ schedulerPasses: PASSES })).map((family) => [
+        family.name,
+        family,
+      ]),
+    );
+    const samples = families.scheduler_pass_duration_seconds?.samples ?? [];
+    const value = (suffix: string, le?: string) =>
+      Number(
+        samples.find(
+          (s) =>
+            s.suffix === suffix && (le === undefined || s.labels.le === le),
+        )?.value,
+      );
+    expect(value("_count") - value("_bucket", "10")).toBe(1);
+  });
+
+  test("no totals row: every scheduler family is there with no sample, not a zero", () => {
+    const out = lines(null);
+    expect(out).toContain(
+      "# TYPE werft_scheduler_pass_duration_seconds histogram",
+    );
+    expect(out.filter((line) => !line.startsWith("#"))).toEqual([]);
   });
 });

@@ -154,6 +154,24 @@ export type BudgetHeld = { spent: BudgetAmount; reserved: BudgetAmount };
 export const ROOT_NONE_LIMIT_PERCENT = 80;
 
 /**
+ * Whether a team's budget, as read, takes the agent's own work: not without
+ * a limit, and not once a part of it has stopped that work. The judgment is
+ * the one a reserve of nothing gets, read from the same account.
+ */
+export function budgetTakesAgentWork(
+  read: {
+    usage: Record<"costUsd" | "tokens", { agentStopped: boolean | null }>;
+  } | null,
+): boolean {
+  if (read === null) return false;
+  const stopped = [
+    read.usage.costUsd.agentStopped,
+    read.usage.tokens.agentStopped,
+  ];
+  return stopped.some((part) => part !== null) && !stopped.includes(true);
+}
+
+/**
  * Whether one more reserve fits. Without a limit (no account, or one with
  * no limit) only the agent's own work is refused: a person's and a key's
  * calls run and are recorded. With one, spent, held (an unknown end

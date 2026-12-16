@@ -24,7 +24,7 @@ import type { ProxyAuthorization } from "./request.ts";
  * it. The proxy writes what comes back; the judging and its logs are here.
  */
 
-const UNREAD = "allow list could not be read";
+export const UNREAD = "allow list could not be read";
 
 /** The client's answer; logged, and reported where that is due, already. */
 export type UnlistedReply = {
@@ -358,8 +358,9 @@ export function createUnlisted(options: {
   }
 
   return async (request, refused, token, words, client, left) => {
-    // The lists come first: a destination on them is never asked about, so
-    // the worker gateway's calls never wait on the authorizer.
+    // The lists come first: a destination on them is never judged here, only
+    // its turn marked (listed-mark.ts), and the worker gateway's calls are
+    // not even that, so they never wait on the authorizer.
     if (token === undefined || forwardAllow === undefined) {
       return refuse(request, refused, words, "unasked", token);
     }

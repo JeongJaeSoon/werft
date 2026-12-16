@@ -213,3 +213,87 @@ describe("the language of a session thread's lines", () => {
     expect(await localesOf(async () => rows)).toEqual(EXPECTED());
   });
 });
+
+describe("the language of a thread a routine's run opened", () => {
+  // No person asked its first turn and no person's message opened its
+  // thread: the routine's maker is its person, as the run's own line reads.
+  async function routineThread(maker: UserLocale | null) {
+    const releaseId = `rel-${crypto.randomUUID()}`;
+    await seedCardRelease(client, { releaseId, agentId: AGENT, card: null });
+    const makerId = crypto.randomUUID();
+    await seedRequester(client, { userId: makerId, locale: maker });
+    const routineId = crypto.randomUUID();
+    await client.query(
+      `INSERT INTO routines (id, workspace_id, agent_id, created_by_user_id,
+         name, instructions, schedule, time_zone, installation_id,
+         channel_id, state)
+       VALUES ($1, $2, $3, $4, 'daily', 'sum up', '{"kind":"daily","time":"09:00"}',
+         'Asia/Seoul', $5, $6, 'on')`,
+      [routineId, WORKSPACE, AGENT, makerId, INSTALL, CHANNEL],
+    );
+    const sessionId = crypto.randomUUID();
+    await client.query(
+      "INSERT INTO sessions (id, owner_id, repository_mode, agent_release_id) VALUES ($1, 'owner', 'none', $2)",
+      [sessionId, releaseId],
+    );
+    const linkId = crypto.randomUUID();
+    await client.query(
+      "INSERT INTO session_links (id, workspace_id, owner_id, session_id, installation_id, surface_binding_id, surface_ref, channel_id, thread_id, opened_by_ts, agent_id, release_id, created_by, created_at) VALUES ($1, $2, 'owner', $3, $4, $5, $6, $7, $8, $8, $9, $10, NULL, now() - interval '1 hour')",
+      [
+        linkId,
+        WORKSPACE,
+        sessionId,
+        INSTALL,
+        crypto.randomUUID(),
+        `ref-${linkId}`,
+        CHANNEL,
+        `901.${String(Date.now()).slice(-6)}`,
+        AGENT,
+        releaseId,
+      ],
+    );
+    const attempt = `att-${crypto.randomUUID()}`;
+    const turn = await client.query<{ id: number }>(
+      "INSERT INTO turns (session_id, sequence, message, status, attempt_id, requester_kind, requester_id, ended_at) VALUES ($1, 1, 'run it', 'failed', $2, 'routine', $3, now()) RETURNING id",
+      [sessionId, attempt, routineId],
+    );
+    // A budget account's refusal of the turn's model call, as the
+    // authorizer records it.
+    await client.query(
+      "INSERT INTO events (session_id, type, payload, turn_id, attempt_id) VALUES ($1, 'error', $2::jsonb, $3, $4)",
+      [
+        sessionId,
+        JSON.stringify({
+          code: "BUDGET_EXCEEDED",
+          message: "refused",
+          budget_owner: "team",
+          reserve_cost_usd: "2.870000",
+        }),
+        turn.rows[0]?.id,
+        attempt,
+      ],
+    );
+    return sessionId;
+  }
+
+  test("the budget notice and an approval's notice are in the language of the routine's maker, as its run's line is", async () => {
+    const ko = await routineThread("ko");
+    const none = await routineThread(null);
+    const owed = (
+      await createPostgresSlackOutboxStore(db).unansweredTurns(100)
+    ).filter((row) => row.sessionId === ko || row.sessionId === none);
+    expect(
+      [ko, none].map((sessionId) => {
+        const row = owed.find((one) => one.sessionId === sessionId);
+        return [row?.locale, row?.budgetRefusal?.owner];
+      }),
+    ).toEqual([
+      ["ko", "team"],
+      [null, "team"],
+    ]);
+    expect([
+      (await sessionNoticeThread(db, ko))?.locale,
+      (await sessionNoticeThread(db, none))?.locale,
+    ]).toEqual(["ko", null]);
+  });
+});

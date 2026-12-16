@@ -87,31 +87,31 @@ const hostPortSchema = z
 export const INSTALLATION_CONFIG = {
   /** How long a registered permission or question takes answers. */
   pending_request_ttl_sec: {
-    env: "PENDING_REQUEST_TTL_SEC",
+    removedEnv: "PENDING_REQUEST_TTL_SEC",
     schema: z.number().int().min(1).max(PENDING_REQUEST_TTL_SEC_MAX),
     default: 1800,
   },
   /** Retained input bytes across the installation; the next input answers 413. */
   storage_limit_bytes: {
-    env: "STORAGE_LIMIT_BYTES",
+    removedEnv: "STORAGE_LIMIT_BYTES",
     schema: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
     default: 1_073_741_824,
   },
   /** A session that has spent this much is dispatched nothing further. */
   session_cost_limit_usd: {
-    env: "SESSION_COST_LIMIT_USD",
+    removedEnv: "SESSION_COST_LIMIT_USD",
     schema: z.number().positive().max(SESSION_COST_LIMIT_USD_MAX),
     default: 25,
   },
   /** Provider tokens a session may use over its lifetime; 0 sets none. */
   session_token_limit: {
-    env: "SESSION_TOKEN_LIMIT",
+    removedEnv: "SESSION_TOKEN_LIMIT",
     schema: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
     default: 0,
   },
   /** What a worker does when its workspace outgrows its quota. */
   workspace_enforce: {
-    env: "WORKSPACE_ENFORCE",
+    removedEnv: "WORKSPACE_ENFORCE",
     schema: workspaceEnforceSchema,
     default: "warn",
   },
@@ -124,7 +124,7 @@ export const INSTALLATION_CONFIG = {
    * launch.
    */
   max_turn_seconds: {
-    env: "MAX_TURN_SECONDS",
+    removedEnv: "MAX_TURN_SECONDS",
     schema: z.number().int().min(1).max(MAX_TURN_SECONDS_MAX),
     default: 3600,
   },
@@ -133,7 +133,7 @@ export const INSTALLATION_CONFIG = {
    * at the first. Fixed per worker, as the turn time is.
    */
   provider_max_retries: {
-    env: "PROVIDER_MAX_RETRIES",
+    removedEnv: "PROVIDER_MAX_RETRIES",
     schema: z.number().int().min(0).max(PROVIDER_MAX_RETRIES_MAX),
     default: 2,
   },
@@ -145,14 +145,16 @@ export const INSTALLATION_CONFIG = {
   worker_idle_sec: {
     removedEnv: "WORKER_IDLE_TIMEOUT_SEC",
     schema: z.number().int().min(60).max(7200),
-    default: 1800,
+    // A worker started again inside the five-minute prompt cache still reads
+    // nearly all of it, so coming back after two minutes costs about 3 s.
+    default: 120,
   },
   /**
    * Days a session stays idle before its events move into held objects;
    * 0 archives nothing.
    */
   session_archive_after_days: {
-    env: "SESSION_ARCHIVE_AFTER_DAYS",
+    removedEnv: "SESSION_ARCHIVE_AFTER_DAYS",
     schema: z.union([
       z.literal(0),
       z
@@ -165,7 +167,7 @@ export const INSTALLATION_CONFIG = {
   },
   /** True only counts what archiving would move. */
   session_archive_dry_run: {
-    env: "SESSION_ARCHIVE_DRY_RUN",
+    removedEnv: "SESSION_ARCHIVE_DRY_RUN",
     schema: z.boolean(),
     default: true,
   },
@@ -209,7 +211,7 @@ export const INSTALLATION_CONFIG = {
    * restores from the checkpoint.
    */
   workspace_stopped_ttl_sec: {
-    env: "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",
+    removedEnv: "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",
     schema: z.number().int().min(0).max(WORKSPACE_TTL_SEC_MAX),
     default: 86_400,
   },
@@ -218,7 +220,7 @@ export const INSTALLATION_CONFIG = {
    * resume from; a paused session without one keeps its workspace.
    */
   workspace_paused_ttl_sec: {
-    env: "EXECUTION_WORKSPACE_PAUSED_TTL_SEC",
+    removedEnv: "EXECUTION_WORKSPACE_PAUSED_TTL_SEC",
     schema: z.number().int().min(0).max(WORKSPACE_TTL_SEC_MAX),
     default: 86_400,
   },
@@ -621,6 +623,31 @@ export const installationConfigSchema = installationConfigEntriesSchema
     conversation_turns_at_once: z.number().int().min(1).nullable().optional(),
     /** When the runtime last asked; null when none ever did. */
     conversation_turns_reported_at: timestampSchema.nullable().optional(),
+    /**
+     * The package download hosts, as saved, that some workspace also allows
+     * its agents to reach directly; saved before saving refused that.
+     * Absent from an API older than this field.
+     */
+    packages_redirect_overlaps: z.array(z.string()).optional(),
+    /**
+     * Saved allowed addresses of any workspace, public or private, that the
+     * console would refuse there now, each `host:port` once with why; the
+     * rows stay. Absent from an API older than this field.
+     */
+    allowed_address_refusals: z
+      .array(
+        z
+          .object({
+            host: z.string(),
+            reason: z.enum([
+              "credential_route_host",
+              "packages_redirect_host",
+              "resolves_to_private",
+            ]),
+          })
+          .strict(),
+      )
+      .optional(),
   })
   .strict();
 

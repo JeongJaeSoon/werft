@@ -21,6 +21,7 @@ export {
   traceCollectorEndpoint,
 } from "./tracing/config.ts";
 export { isContentAttribute } from "./tracing/content-attributes.ts";
+export { countQueries, traceQueries } from "./tracing/db-query.ts";
 export type {
   IngestAttributes,
   IngestAttributeValue,
@@ -71,6 +72,8 @@ export interface ObservabilityContext {
   readonly turn_id?: string | number;
   readonly attempt_id?: string;
   readonly workspace_id?: string;
+  /** The conversation runtime token a request came with: its id, never the token. */
+  readonly runtime_token_id?: string;
   readonly trace_id?: string;
   readonly span_id?: string;
 }
@@ -82,6 +85,7 @@ const IDENTITY_KEYS = [
   "turn_id",
   "attempt_id",
   "workspace_id",
+  "runtime_token_id",
 ] as const;
 
 export interface LogError {
@@ -138,6 +142,7 @@ export interface LogRecord {
   readonly turn_id?: string;
   readonly attempt_id?: string;
   readonly workspace_id?: string;
+  readonly runtime_token_id?: string;
   readonly trace_id?: string;
   readonly span_id?: string;
   readonly error?: LogError;

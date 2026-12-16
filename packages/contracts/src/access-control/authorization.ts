@@ -353,6 +353,8 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // GitHub, Slack) read without changing them.
   "agent.settings_read",
   "agent.manage",
+  // Stopping all of an agent's work at once, and turning it on again.
+  "agent.emergency_stop",
   "agent.restore",
   "agent.admin.manage",
   // The workspace's agents no one administers, and naming an admin of one:
@@ -387,6 +389,9 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "session.admin_list",
   // Bringing back, as it was, a session the cleanup of unused sessions hid.
   "session.cleanup_restore",
+  // Revoking and restoring any session's execution Grant by its id, share
+  // and private channel aside: it stops the run and opens no content.
+  "session.execution_revoke",
   // A conversation's topics, threads, summary and turns.
   "conversation.view",
   // A new topic or a thread reply from the web, posted under the person.
@@ -457,6 +462,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "agent.read": new Set(["workspace", "agent"]),
   "agent.settings_read": new Set(["agent"]),
   "agent.manage": new Set(["workspace", "agent"]),
+  "agent.emergency_stop": new Set(["agent"]),
   "agent.restore": new Set(["agent"]),
   "agent.admin.manage": new Set(["agent"]),
   "agent.ownerless.manage": new Set(["workspace"]),
@@ -478,6 +484,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "session.audit_read": new Set(["session", "conversation"]),
   "session.admin_list": new Set(["workspace"]),
   "session.cleanup_restore": new Set(["workspace"]),
+  "session.execution_revoke": new Set(["workspace"]),
   "conversation.view": new Set(["conversation"]),
   "conversation.post": new Set(["conversation"]),
   "task.spawn": new Set(["conversation"]),

@@ -372,6 +372,45 @@ describe("an agent's own turn's propose_task decision", () => {
     expect(await proposalsOf(placed)).toEqual([]);
   });
 
+  test("a turn a follow-up woke proposes from the post the follow-up rests on", async () => {
+    const threadTs = oldTs();
+    const sourceTs = oldTs();
+    const topic = await topicOf(threadTs);
+    const turnId = await turnOf({ topic, sourceTs: null });
+    // As the wake leaves it while its turn runs: pending, naming the turn.
+    await client.query(
+      `INSERT INTO conversation_follow_ups (id, workspace_id, agent_id,
+         conversation_id, topic_id, armed_turn_id, asked_by_kind, asked_by_id,
+         source_ts, created_at, due_at, state, note, woken_turn_id)
+       VALUES ($1, $2, $3, $4, $5, $6, 'slack_user', 'U0ASKER', $7,
+         now() - interval '2 hours', now() - interval '1 minute', 'pending',
+         'look at the build', $8)`,
+      [
+        crypto.randomUUID(),
+        WORKSPACE,
+        AGENT,
+        CONVERSATION,
+        topic,
+        crypto.randomUUID(),
+        sourceTs,
+        turnId,
+      ],
+    );
+    expect(await proposals().propose(turnId)).toBe("proposed");
+    expect(await proposalsOf(topic)).toEqual([
+      {
+        id: expect.any(String),
+        turn_id: turnId,
+        state: "open",
+        source_ts: sourceTs,
+        draft: DRAFT,
+      },
+    ]);
+    expect(await rowsOfTurn(turnId)).toMatchObject([
+      { kind: "task_proposal", channel_id: ROOM, thread_ts: threadTs },
+    ]);
+  });
+
   test("any other decision, none, or one a delete voided proposes nothing and writes no effect", async () => {
     const topic = await topicOf(oldTs());
     for (const turn of [

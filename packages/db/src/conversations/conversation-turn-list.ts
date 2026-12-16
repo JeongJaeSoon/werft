@@ -23,6 +23,7 @@ import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { inputTexts, turnAnswerTexts } from "./input-texts.ts";
 import { turnProposal } from "./task-proposals.ts";
+import { turnRepositoryReads } from "./turn-repository-reads.ts";
 
 // A turn's Slack channel: its topic's, or a channel conversation's for a
 // web topic Slack has not placed. Null for a web topic of a DM.
@@ -365,6 +366,10 @@ export function createPostgresConversationTurnListStore(
               }
             : null,
       };
+    },
+
+    repositoryReads(turnId) {
+      return turnRepositoryReads(db, turnId);
     },
 
     async texts(input) {

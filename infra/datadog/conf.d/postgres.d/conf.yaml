@@ -74,3 +74,31 @@ instances:
             type: gauge
           - name: provider.unmetered_tokens_1h
             type: gauge
+      - metric_prefix: werft
+        query: |
+          SELECT
+            COALESCE(SUM(n), 0)::double precision AS denials_10m,
+            COALESCE(MAX(n), 0)::double precision AS denials_top_attempt_10m
+          FROM (
+            SELECT COUNT(*) AS n
+            FROM egress_denials
+            WHERE created_at > clock_timestamp() - interval '10 minutes'
+            GROUP BY attempt_id
+          ) recent
+        columns:
+          - name: egress.denials_10m
+            type: gauge
+          - name: egress.denials_top_attempt_10m
+            type: gauge
+      - metric_prefix: werft
+        query: |
+          SELECT COUNT(*)::double precision AS denials_10m, basis
+          FROM tool_call_audits
+          WHERE decision = 'deny'
+            AND at > clock_timestamp() - interval '10 minutes'
+          GROUP BY basis
+        columns:
+          - name: tool.denials_10m
+            type: gauge
+          - name: basis
+            type: tag

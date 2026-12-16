@@ -45,12 +45,14 @@ import { errorKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
 
 const utf8 = new TextEncoder();
 
-type AgentBlock = "archived" | "paused" | "noRelease";
+type AgentBlock = "archived" | "paused" | "emergencyStopped" | "noRelease";
 type ReleaseBlock = "connection";
 
 function consolePolicyBlock(
-  agent: Pick<Agent, "status" | "active_release_id">,
+  agent: Pick<Agent, "status" | "active_release_id" | "emergency_stop">,
 ): AgentBlock | null {
+  if (agent.status === "paused" && agent.emergency_stop)
+    return "emergencyStopped";
   if (agent.status !== "active") return agent.status;
   return agent.active_release_id === null ? "noRelease" : null;
 }
@@ -147,6 +149,7 @@ export function useNewSessionStart(detail: AgentDetail): NewSessionStart {
 const AGENT_REASONS = {
   archived: "agent.newSession.blocked.archived",
   paused: "agent.newSession.blocked.paused",
+  emergencyStopped: "agent.estop.newSessionBlocked",
   noRelease: "agent.newSession.blocked.noRelease",
 } as const satisfies Record<AgentBlock, Parameters<Translate>[0]>;
 

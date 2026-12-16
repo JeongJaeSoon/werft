@@ -32,6 +32,7 @@ import { fixtureTeam } from "../testing/fixture-team.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
+import { cutTurnTrace } from "./cut-turn-trace.ts";
 import {
   insertEgressBundleEntries,
   placedBundle,
@@ -40,6 +41,7 @@ import {
   createPostgresEgressForwardBinding,
   createPostgresEgressForwardRead,
 } from "./egress-forward.ts";
+import { createPostgresEgressForwardMark } from "./forward-allowed-turn.ts";
 
 const OWNER = testCaller(crypto.randomUUID());
 const CATALOG: SessionCatalog = testSessionCatalog({
@@ -511,6 +513,7 @@ async function forwarding(capabilities?: WorkerCapabilities) {
   const service = createEgressForwardService({
     read: createPostgresEgressForwardRead(db),
     binding: createPostgresEgressForwardBinding(db),
+    mark: createPostgresEgressForwardMark(db),
     revoked: (move) => moves.push(move),
     credentialRoute: async () => false,
     credentialHosts: async () => [],
@@ -533,6 +536,16 @@ async function forwarding(capabilities?: WorkerCapabilities) {
   };
   const start = (client: string) =>
     service.start({ tokenHash, client: peer(client) });
+  // The trace ingest, a destination on the proxy's own lists.
+  const listed = (client: string) =>
+    service.mark({
+      tokenHash,
+      host: "otel-ingest.internal",
+      port: 4318,
+      client: peer(client),
+    });
+  // The same asked by a request without a token, known by its peer alone.
+  const listedAt = (client: string) => service.markAt({ client: peer(client) });
   const credentials = () =>
     db
       .select({
@@ -565,11 +578,87 @@ async function forwarding(capabilities?: WorkerCapabilities) {
     moves,
     answer,
     start,
+    listed,
+    listedAt,
     credentials,
     revocations,
     refusals,
   };
 }
+
+/**
+ * A forwarding attempt running turn 1, the marks it holds, and its trace;
+ * with `bindAt`, its token bound there by its worker before the turn.
+ */
+async function runningTurn(bindAt?: string) {
+  const asked = await forwarding(
+    bindAt === undefined ? undefined : { egress_start_bind: true },
+  );
+  if (bindAt !== undefined) {
+    expect(await asked.start(bindAt)).toEqual({ bound: true });
+  }
+  const next = await gateway.nextInput(
+    asked.worker.principal,
+    asked.worker.scope,
+  );
+  if (!next.input) throw new Error("no input delivered");
+  const sessionId = asked.worker.sessionId;
+  const marks = async () =>
+    (
+      await db
+        .select({
+          attempt: sql<string | null>`${attempts.forwardAllowedAt}::text`,
+          turn: sql<string | null>`${turns.forwardAllowedAt}::text`,
+        })
+        .from(turns)
+        .innerJoin(attempts, eq(attempts.id, turns.attemptId))
+        .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)))
+    )[0];
+  const trace = () =>
+    cutTurnTrace(db, {
+      ownerId: OWNER.ownerId,
+      sessionId,
+      turnSequence: 1,
+    });
+  return { ...asked, marks, trace };
+}
+
+describe("a destination on the proxy's own lists asked about with a token", () => {
+  test("the trace ingest is seen as the token's attempt's and marks neither it nor its turn, which a cut leaves to be run again", async () => {
+    const running = await runningTurn();
+    expect(await running.listed(WORKER)).toBe("token");
+    expect(await running.listed(WORKER)).toBe("token");
+    expect(await running.marks()).toEqual({ attempt: null, turn: null });
+    expect(await running.trace()).toBeNull();
+  });
+
+  test("the same attempt's call to an address its workspace allows marks both", async () => {
+    const running = await runningTurn();
+    expect(await running.listed(WORKER)).toBe("token");
+    expect(await running.answer(WORKER)).toBe("allow");
+    const marks = await running.marks();
+    expect(marks?.attempt).not.toBeNull();
+    expect(marks?.turn).not.toBeNull();
+    expect(await running.trace()).toBe("turn_marked");
+  });
+
+  test("an attempt fenced out of its session, or whose token was revoked, is refused there still", async () => {
+    const fenced = await runningTurn();
+    expect(await fenced.listed(WORKER)).toBe("token");
+    await db
+      .update(attempts)
+      .set({ leaseExpiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(attempts.id, fenced.attemptId));
+    expect(await fenced.listed(WORKER)).toBe("stale");
+    const revoked = await runningTurn();
+    expect(await revoked.listed(WORKER)).toBe("token");
+    await gateway.release(revoked.worker.principal, {
+      ...revoked.worker.scope,
+      reason: "idle_timeout",
+    });
+    expect(await revoked.listed(WORKER)).toBe("stale");
+  });
+});
 
 describe("the forward token held to the address that first asked", () => {
   test("the same address asks again and again and nothing is revoked", async () => {
@@ -795,6 +884,34 @@ describe("the forward token its worker binds at the attempt's start", () => {
     expect(await answer(WORKER)).toBe("allow");
   });
 
+  test("the worker's bind writes when it held the token, once; a question's bind writes none", async () => {
+    const boundAt = async (attemptId: string) => {
+      const [row] = await db
+        .select({
+          at: sql<string | null>`${workerCredentials.startBoundAt}::text`,
+        })
+        .from(workerCredentials)
+        .where(
+          and(
+            eq(workerCredentials.attemptId, attemptId),
+            eq(workerCredentials.purpose, "egress_report"),
+          ),
+        );
+      return row?.at;
+    };
+    const binds = await forwarding(BINDS);
+    expect(await boundAt(binds.attemptId)).toBeNull();
+    expect(await binds.start(WORKER)).toEqual({ bound: true });
+    const at = await boundAt(binds.attemptId);
+    expect(at).not.toBeNull();
+    expect(await binds.start(WORKER)).toEqual({ bound: true });
+    expect(await boundAt(binds.attemptId)).toBe(at);
+
+    const legacy = await forwarding();
+    expect(await legacy.answer(WORKER)).toBe("allow");
+    expect(await boundAt(legacy.attemptId)).toBeNull();
+  });
+
   test("the worker's bind after a thief's revokes the token: one receipt, one audit line, no refused row", async () => {
     const {
       attemptId,
@@ -968,5 +1085,176 @@ describe("the forward token its worker binds at the attempt's start", () => {
       bound: false,
       elsewhere: false,
     });
+  });
+});
+
+describe("the attempts bound to the address a request without a token came from", () => {
+  const BINDS = { egress_start_bind: true } as const;
+  const boundAt = (client: string) =>
+    createPostgresEgressForwardRead(db).boundAt({ client: peer(client) });
+  const bound = async () => {
+    const one = await forwarding(BINDS);
+    expect(await one.start(WORKER)).toEqual({ bound: true });
+    return one;
+  };
+
+  test("an address finds the live attempt whose token is bound to it", async () => {
+    const { worker, attemptId } = await bound();
+    expect(await boundAt(WORKER)).toEqual([
+      { sessionId: worker.sessionId, attemptId, holds: true },
+    ]);
+    expect(await boundAt(THIEF)).toEqual([]);
+  });
+
+  test("two live tokens bound to one address are both found", async () => {
+    const old = await bound();
+    const next = await bound();
+    // The old worker is gone, its token not yet revoked.
+    await db
+      .update(attempts)
+      .set({ leaseExpiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(attempts.id, old.attemptId));
+    const found = await boundAt(WORKER);
+    expect(found).toHaveLength(2);
+    expect(found).toContainEqual({
+      sessionId: old.worker.sessionId,
+      attemptId: old.attemptId,
+      holds: false,
+    });
+    expect(found).toContainEqual({
+      sessionId: next.worker.sessionId,
+      attemptId: next.attemptId,
+      holds: true,
+    });
+  });
+
+  test("three live tokens bound to one address are read as two", async () => {
+    await bound();
+    await bound();
+    await bound();
+    expect(await boundAt(WORKER)).toHaveLength(2);
+  });
+
+  test("a revoked or expired token's address finds no one", async () => {
+    const expired = await bound();
+    await db
+      .update(workerCredentials)
+      .set({ expiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(workerCredentials.attemptId, expired.attemptId));
+    expect(await boundAt(WORKER)).toEqual([]);
+    const released = await bound();
+    expect(await boundAt(WORKER)).toHaveLength(1);
+    await gateway.release(released.worker.principal, {
+      ...released.worker.scope,
+      reason: "idle_timeout",
+    });
+    expect(await boundAt(WORKER)).toEqual([]);
+  });
+
+  test("a token still waiting for its worker's bind is found by no address", async () => {
+    const { credentials } = await forwarding(BINDS);
+    expect(
+      (await credentials()).find((one) => one.purpose === "egress_report")
+        ?.binding,
+    ).toBe("start_bind_pending");
+    expect(await boundAt(WORKER)).toEqual([]);
+  });
+
+  test("the address question can be answered from the address index", async () => {
+    await bound();
+    const sent: Array<{ query: string; params: unknown[] }> = [];
+    const logged = drizzle(client, {
+      schema,
+      logger: { logQuery: (query, params) => sent.push({ query, params }) },
+    });
+    await createPostgresEgressForwardRead(logged).boundAt({
+      client: peer(WORKER),
+    });
+    const [question] = sent;
+    if (question === undefined) throw new Error("nothing was asked");
+    // A table this small is scanned whole unless that is ruled out, and the
+    // live-row indexes would serve it as well as any. Without them, the
+    // address index is taken only when the question's own conditions imply
+    // its predicate. This database is the test's alone.
+    await client.exec(
+      "DROP INDEX worker_credentials_live_idx; DROP INDEX worker_credentials_live_purpose_idx",
+    );
+    await client.exec("SET enable_seqscan = off");
+    const plan = await client.query<{ "QUERY PLAN": string }>(
+      `EXPLAIN ${question.query}`,
+      question.params,
+    );
+    await client.exec("RESET enable_seqscan");
+    expect(plan.rows.map((line) => line["QUERY PLAN"]).join("\n")).toContain(
+      "worker_credentials_egress_address_idx",
+    );
+  });
+
+  test("a request without a token is seen as the one attempt's at its address and marks no one, refused at an address two share", async () => {
+    const old = await bound();
+    const next = await bound();
+    const alone = await forwarding(BINDS);
+    expect(await alone.start("10.0.3.7")).toEqual({ bound: true });
+    const dead = await forwarding(BINDS);
+    expect(await dead.start("10.0.3.8")).toEqual({ bound: true });
+    await db
+      .update(attempts)
+      .set({ leaseExpiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(attempts.id, dead.attemptId));
+    const service = createEgressForwardService({
+      read: createPostgresEgressForwardRead(db),
+      binding: createPostgresEgressForwardBinding(db),
+      mark: createPostgresEgressForwardMark(db),
+      revoked: () => {},
+      credentialRoute: async () => false,
+      credentialHosts: async () => [],
+      installationHosts: async () => [],
+      recordDenial: async () => {},
+      recordFailed: () => {},
+    });
+    const markedOf = async (attemptId: string) =>
+      (
+        await db
+          .select({ at: attempts.forwardAllowedAt })
+          .from(attempts)
+          .where(eq(attempts.id, attemptId))
+      )[0]?.at ?? null;
+    expect([
+      await service.markAt({ client: peer(WORKER) }),
+      await service.markAt({ client: peer("10.0.3.7") }),
+      await service.markAt({ client: peer("10.0.3.8") }),
+      await service.markAt({ client: peer(THIEF) }),
+    ]).toEqual(["shared_address", "address", "stale", "none"]);
+    expect(await markedOf(old.attemptId)).toBeNull();
+    expect(await markedOf(next.attemptId)).toBeNull();
+    expect(await markedOf(alone.attemptId)).toBeNull();
+    expect(await markedOf(dead.attemptId)).toBeNull();
+  });
+
+  test("a request without a token asked about at a running turn's address marks neither the attempt nor its turn, which a cut leaves to be run again", async () => {
+    const running = await runningTurn("10.0.3.6");
+    expect(await running.listedAt("10.0.3.6")).toBe("address");
+    expect(await running.listedAt("10.0.3.6")).toBe("address");
+    expect(await running.marks()).toEqual({ attempt: null, turn: null });
+    expect(await running.trace()).toBeNull();
+    // A call out to an address the workspace allows still marks both.
+    expect(await running.answer("10.0.3.6")).toBe("allow");
+    expect(await running.trace()).toBe("turn_marked");
+  });
+
+  test("a row of another purpose with the same binding text is not found", async () => {
+    const { attemptId, tokenOf } = await forwarding(BINDS);
+    const tokenHash = await tokenOf("provider");
+    await db
+      .update(workerCredentials)
+      .set({ binding: WORKER })
+      .where(eq(workerCredentials.tokenHash, tokenHash));
+    expect(
+      await db
+        .select({ attemptId: workerCredentials.attemptId })
+        .from(workerCredentials)
+        .where(eq(workerCredentials.binding, WORKER)),
+    ).toEqual([{ attemptId }]);
+    expect(await boundAt(WORKER)).toEqual([]);
   });
 });

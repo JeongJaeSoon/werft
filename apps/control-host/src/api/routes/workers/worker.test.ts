@@ -8,6 +8,7 @@ import {
   checkpointRequestResponseSchema,
   finalizeResponseSchema,
   heartbeatResponseSchema,
+  INT4_MAX,
   nextInputResponseSchema,
   REQUEST_BODY_MAX_BYTES,
   releaseResponseSchema,
@@ -30,7 +31,12 @@ import {
   launchSession,
 } from "@werft-ai/db/testing/launches";
 import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
-import { formatTraceparent, turnTraceId } from "@werft-ai/observability";
+import {
+  formatTraceparent,
+  MemoryLogSink,
+  StructuredLogger,
+  turnTraceId,
+} from "@werft-ai/observability";
 import { createOtelTracer } from "@werft-ai/observability/otel";
 import { createWorkerGateway, type WorkerGateway } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
@@ -1388,5 +1394,91 @@ describe("/internal/worker bundles", () => {
       expect({ what, ...heartbeat }).toEqual({ what, ...nextInput });
       expect(heartbeat.status).not.toBe(200);
     }
+  });
+
+  test("a pending-control poll with nothing due is answered empty, and refused byte for byte as any other call for its token or body", async () => {
+    const { nonce, binding } = await claimed((await seedSession()).session_id);
+    const { binding: revoked } = await claimed(
+      (await seedSession()).session_id,
+    );
+    const quiet = await post("pending-control", binding.session_credential, {
+      ...scope(binding),
+      answers_after: 0,
+    });
+    expect(quiet.status).toBe(200);
+    expect(await quiet.json()).toEqual({ control: null, answers: [] });
+    await db
+      .update(schema.workerCredentials)
+      .set({ revokedAt: new Date() })
+      .where(eq(schema.workerCredentials.attemptId, revoked.attempt_id));
+    const said = async (response: Response) => ({
+      status: response.status,
+      type: response.headers.get("content-type"),
+      body: (await response.text()).replace(
+        /"request_id":"[^"]+"/,
+        '"request_id":""',
+      ),
+    });
+    const tokens: [string, string | null, BootstrapClaimResponse][] = [
+      ["no token", null, binding],
+      ["an unknown token", "wsc_nope", binding],
+      ["a revoked token", revoked.session_credential, revoked],
+      ["the bootstrap nonce", nonce, binding],
+      ["a token on another binding", binding.session_credential, revoked],
+    ];
+    for (const [what, token, of] of tokens) {
+      for (const extra of [{}, { unknown_field: true }]) {
+        const polled = await said(
+          await post("pending-control", token, {
+            ...scope(of),
+            answers_after: 0,
+            ...extra,
+          }),
+        );
+        const nextInput = await said(
+          await post("next-input", token, {
+            ...scope(of),
+            wait_ms: 0,
+            ...extra,
+          }),
+        );
+        expect({ what, extra, ...polled }).toEqual({
+          what,
+          extra,
+          ...nextInput,
+        });
+        expect(polled.status).not.toBe(200);
+      }
+    }
+    // A body that will not parse, under a token that holds, is a bad request.
+    expect(
+      await errorOf(
+        await post("pending-control", binding.session_credential, {
+          ...scope(binding),
+          answers_after: 0,
+          unknown_field: true,
+        }),
+      ),
+    ).toEqual({ status: 400, code: "BAD_REQUEST" });
+  });
+
+  test("a pending-control poll whose cursor is past int4 is refused for its token first, and logs no error", async () => {
+    const sink = new MemoryLogSink();
+    app = createApiApp({
+      logger: new StructuredLogger({ sinks: [sink] }),
+      registerInternalRoutes: (router) => registerWorkerRoutes(router, gateway),
+    });
+    const { binding } = await claimed((await seedSession()).session_id);
+    expect(
+      await errorOf(
+        await post("pending-control", "wsc_nope", {
+          ...scope(binding),
+          answers_after: INT4_MAX + 1,
+        }),
+      ),
+    ).toEqual({ status: 401, code: "UNAUTHORIZED" });
+    expect(sink.records.filter((record) => record.level === "error")).toEqual(
+      [],
+    );
   });
 });

@@ -115,7 +115,7 @@ describe(`tool approval on ${engine.runtimeKind}`, () => {
     async () => {
       const { sessionId, requestId, toolUseId } =
         await askForApproval("expire");
-      // 90 seconds: tests/conformance/compose.yml carries it in.
+      // 90 seconds: tests/e2e/run.sh saves it as the owner.
       await poll(`${requestId} to expire`, 240_000, async () =>
         (await api.pending(sessionId)).length === 0 ? true : null,
       );

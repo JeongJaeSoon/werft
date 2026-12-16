@@ -33,7 +33,6 @@ import type {
   ParkDeclinedResponse,
   PendingControlRequest,
   PendingControlResponse,
-  PostSessionAnswerRequest,
   ProtectedCommitsRequest,
   ProtectedCommitsResponse,
   RegisterPendingRequest,
@@ -52,7 +51,6 @@ import type {
   SessionAllowResponse,
   SessionId,
   TraceContentMode,
-  WorkerCapabilities,
   WorkerEvent,
   WorkerReadyRequest,
   WorkerReadyResponse,
@@ -120,7 +118,6 @@ import type {
   CheckpointVerifier,
 } from "../checkpoints/ports/checkpoint-verifier.ts";
 import {
-  type AttachedSkill,
   attachedMcpServers,
   attachedSkills,
   BundleIntegrityError,
@@ -195,7 +192,13 @@ import {
   type ImagePackagesDeps,
   imagePackagesCalls,
 } from "./image-packages-call.ts";
-import { appendNew, servedLegacyConfigs } from "./legacy-runtime-configs.ts";
+import {
+  appendNew,
+  claimedExtensionsOf,
+  servedLegacyConfigs,
+  withExtensions,
+  withRestoreExtensions,
+} from "./legacy-runtime-configs.ts";
 import {
   builtinMcpServers,
   createMcpEgressRoute,
@@ -215,7 +218,11 @@ import {
   type PackageRegistry,
   PUBLIC_PACKAGE_REGISTRIES,
 } from "./package-registries.ts";
-import { controlIntentOf, pollPendingControl } from "./pending-control-wire.ts";
+import {
+  pendingControlResponseOf,
+  pollPendingControl,
+  quietAnswer,
+} from "./pending-control-wire.ts";
 import type { McpEgressStore } from "./ports/mcp-egress.ts";
 import type {
   ClaimInput as ClaimInputOf,
@@ -224,6 +231,7 @@ import type {
   EgressPurpose,
   ProviderUsageInput,
   ResolvedCredential,
+  SkillCallingOf,
   WorkerBinding,
   WorkerFence,
   WorkerTokenHash,
@@ -332,8 +340,8 @@ export type WorkerGatewayOptions = TurnSettingOptions & {
   workspaceEnforce?: Setting<"warn" | "fail" | "off">;
   /** What one checkpoint may pin of the workspace; read as `workspaceEnforce`. */
   checkpointWorkspaceLimitBytes?: Setting<number>;
-  /** How long a heartbeat extends the lease. */
-  leaseTtlMs: number;
+  /** How long a heartbeat extends the lease; DEFAULT_LEASE_TTL_MS if unset. */
+  leaseTtlMs?: number;
   /**
    * Past it a session is dispatched nothing new. Read at each claim,
    * exchange, input and finalize, so a saved change applies to the next
@@ -466,39 +474,6 @@ export type MeteredCallEgressGrant = {
   };
 };
 
-function claimedExtensionsOf(
-  pinned: readonly AttachedSkill[],
-): RuntimeConfig["extensions"] {
-  return pinned.length === 0
-    ? undefined
-    : pinned.map(({ name, digest, scope, pluginName }) => ({
-        name,
-        digest,
-        scope,
-        ...(pluginName === undefined ? {} : { plugin_name: pluginName }),
-      }));
-}
-
-function withExtensions(
-  config: RuntimeConfig,
-  extensions: RuntimeConfig["extensions"],
-): RuntimeConfig {
-  return extensions === undefined ? config : { ...config, extensions };
-}
-
-function withRestoreExtensions(
-  restore: { restore_runtime_configs?: RuntimeConfig[] },
-  extensions: RuntimeConfig["extensions"],
-): { restore_runtime_configs?: RuntimeConfig[] } {
-  return restore.restore_runtime_configs === undefined
-    ? restore
-    : {
-        restore_runtime_configs: restore.restore_runtime_configs.map((config) =>
-          withExtensions(config, extensions),
-        ),
-      };
-}
-
 // A worker that announced `repository_instructions` is handed the project
 // settings switch by that name; any other gets `claude_md`, the only one it
 // parses. The value is the same, so no fingerprint moves with the name.
@@ -527,28 +502,6 @@ function withRestoreSettingsNamedFor(
           withSettingsNamedFor(config, neutral),
         ),
       };
-}
-
-/**
- * The answer as the polling worker can parse it. A permission answer's
- * `remember` goes only to an image that keeps it bound to its giver
- * (`session_allow_check`): any other would hand the rule to its engine,
- * which then allows every call it covers whoever gave it, or refuse the
- * field with the whole response. It gets the plain allow the person also gave.
- */
-function withoutUnparsedRemember(
-  answer: PostSessionAnswerRequest,
-  capabilities: WorkerCapabilities | undefined,
-): PostSessionAnswerRequest {
-  if (
-    answer.kind !== "permission" ||
-    answer.remember === undefined ||
-    capabilities?.session_allow_check === true
-  ) {
-    return answer;
-  }
-  const { remember: _remember, ...plain } = answer;
-  return plain;
 }
 
 /**
@@ -677,6 +630,9 @@ export function createWorkerGateway(deps: {
   // bound to nothing, and so is a session of a runtime none of them runs; a
   // token an older replica gave one is handed no input. Absent, any engine is.
   engines?: readonly InstalledEngine[];
+  // Absent, a turn boundary pins a session to its agent's active release
+  // only, and the session keeps the skills it holds.
+  skillCalling?: SkillCallingOf;
   checkpoints: CheckpointVerifier;
   // Absent when no object store is configured; see CheckpointProtocol.
   checkpointProtocol?: CheckpointProtocol;
@@ -712,8 +668,6 @@ export function createWorkerGateway(deps: {
       workspaceId: string,
       serverId: string,
     ) => Promise<WorkspaceMcpCallCredential | null>;
-    /** Where the operator's credential allowlists put a server's URL. */
-    operatorListed?: (url: string) => "public" | "private" | null;
     /** A server registered as public, judged again on every exchange. */
     publicUpstream?: PublicUpstreamGate;
     /** Asks Slack again about a session's channels told so long ago. */
@@ -1150,7 +1104,7 @@ export function createWorkerGateway(deps: {
         if (signal?.aborted === true) done();
         else signal?.addEventListener("abort", done, { once: true });
       }));
-  const leaseTtlMs = deps.options.leaseTtlMs;
+  const leaseTtlMs = deps.options.leaseTtlMs ?? DEFAULT_LEASE_TTL_MS;
   const sessionTokenTtlMs =
     deps.options.sessionTokenTtlMs ?? DEFAULT_SESSION_TOKEN_TTL_MS;
   const unreadable = (what: string, error: unknown): WorkerGatewayError =>
@@ -1977,6 +1931,9 @@ export function createWorkerGateway(deps: {
               },
             }),
         ...(deps.engines === undefined ? {} : { engines: deps.engines }),
+        ...(deps.skillCalling === undefined
+          ? {}
+          : { skillCalling: deps.skillCalling }),
         attemptId: `att_${randomUUID()}`,
         credentialHash: hashWorkerToken(sessionToken),
         credentialTtlMs: sessionTokenTtlMs,
@@ -2166,6 +2123,7 @@ export function createWorkerGateway(deps: {
                   mcpToken,
                 ),
                 extensions,
+                binding.legacyRuntimeConfigs,
               ),
               neutralSettings,
             ),
@@ -2207,8 +2165,8 @@ export function createWorkerGateway(deps: {
             ...(binding.grants === undefined || binding.grants.length === 0
               ? {}
               : {
-                  // Only an image that keeps the allow bound to its giver
-                  // gets the rules, as withoutUnparsedRemember.
+                  // Only an image that keeps the allow bound gets the
+                  // rules, as pending-control-wire's withoutUnparsedRemember.
                   grants: binding.grants.map(
                     ({
                       remember_offer: offer,
@@ -2907,6 +2865,9 @@ export function createWorkerGateway(deps: {
               ...(seats === undefined ? {} : { seats }),
               ...(deps.engines === undefined ? {} : { engines: deps.engines }),
               runnable: claimCatalog().runnable,
+              ...(deps.skillCalling === undefined
+                ? {}
+                : { skillCalling: deps.skillCalling }),
             });
             if (result.outcome !== "ok") rejected(result);
             // A draining attempt is never handed new input, and neither is a
@@ -3146,9 +3107,16 @@ export function createWorkerGateway(deps: {
     async pendingControl(
       principal: WorkerPrincipal,
       request: PendingControlRequest,
+      // quietPendingControl already asked, and was not answered empty.
+      asked = false,
     ): Promise<PendingControlResponse> {
       const fence = requireScope(principal, request);
-      const result = await pollPendingControl(requirePending(), fence, request);
+      const result = await pollPendingControl(
+        requirePending(),
+        fence,
+        request,
+        asked,
+      );
       if (result.outcome !== "ok") return rejected(result);
       if (request.attached !== undefined && deps.attachments !== undefined) {
         // Not in the poll's transaction: a report that arrives after the
@@ -3161,21 +3129,22 @@ export function createWorkerGateway(deps: {
         fence,
         request.capabilities?.repository_pins === true,
       );
-      return {
-        ...(attachments === undefined ? {} : { attachments }),
-        control: controlIntentOf(result.control),
-        answers: result.answers.map((item) => ({
-          sequence: item.sequence,
-          answer: withoutUnparsedRemember(item.answer, request.capabilities),
-          input_hash: item.inputHash,
-          // An image that did not announce `answer_surface` has a strict
-          // schema that refuses the field along with the whole poll.
-          ...(item.answerSurface == null ||
-          request.capabilities?.answer_surface !== true
-            ? {}
-            : { answer_surface: item.answerSurface }),
-        })),
-      };
+      return pendingControlResponseOf(result, request, attachments);
+    },
+
+    // From one statement that judges the token, before anything else reads
+    // storage. Null leaves the poll to authenticate and pendingControl.
+    async quietPendingControl(
+      token: string | null,
+      request: PendingControlRequest,
+    ): Promise<PendingControlResponse | null> {
+      if (token === null || pending === undefined) return null;
+      return quietAnswer(
+        pending,
+        workerTokenHash(token),
+        request,
+        deps.attachments !== undefined,
+      );
     },
 
     async invalidateApprovalCheckpoint(

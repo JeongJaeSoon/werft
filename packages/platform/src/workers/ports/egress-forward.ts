@@ -60,6 +60,23 @@ export type EgressForwardRead = {
   identity(input: {
     tokenHash: Uint8Array;
   }): Promise<EgressTokenIdentity | null>;
+  /**
+   * The attempts whose live `egress_report` token is bound to `client`, for
+   * a request that carries no token: only as many as it takes to tell one
+   * from several, so at most two. An address handed on to a new worker
+   * before the old one's token is revoked has two; none is chosen. No order
+   * is promised. Reads only.
+   */
+  boundAt(input: {
+    client: EgressClientAddress;
+  }): Promise<EgressBoundAttempt[]>;
+};
+
+export type EgressBoundAttempt = {
+  sessionId: string;
+  attemptId: string;
+  /** The attempt still holds its session, as `find` judges it. */
+  holds: boolean;
 };
 
 export type EgressTokenIdentity = {
@@ -70,6 +87,28 @@ export type EgressTokenIdentity = {
   turnSequence: number | null;
   agentId: string | null;
   binding: string | null;
+};
+
+/**
+ * What marking the attempt's open turn found: `marked`, by this question or
+ * an earlier one of the turn; `no_turn`, the attempt has no turn open (it is
+ * starting, or between turns); `stale`, the attempt no longer holds its
+ * session, and nothing was written.
+ */
+export type EgressForwardMarkOutcome = "marked" | "no_turn" | "stale";
+
+/**
+ * The record a turn keeps once a call was let out to an address its
+ * workspace allows while it was its attempt's open turn: what such a call did
+ * outside is known to no one here, so a turn cut off after one is not a turn
+ * that touched nothing. Written before the allow is answered, once a turn,
+ * under the attempt's fence.
+ */
+export type EgressForwardMark = {
+  mark(input: {
+    sessionId: string;
+    attemptId: string;
+  }): Promise<EgressForwardMarkOutcome>;
 };
 
 /** What the token's source address finds: held to the first one that asked. */

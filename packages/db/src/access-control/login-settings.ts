@@ -346,6 +346,15 @@ export async function enablePasswordLoginAsOperator(
   });
 }
 
+/** The row's lifetime columns under the names the API gives them. */
+const lifetimeColumns = {
+  web_session_max_days: loginSettings.webSessionMaxDays,
+  personal_key_max_days: loginSettings.personalKeyMaxDays,
+  agent_key_max_days: loginSettings.agentKeyMaxDays,
+  operator_key_max_days: loginSettings.operatorKeyMaxDays,
+  org_admin_key_max_days: loginSettings.orgAdminKeyMaxDays,
+};
+
 export function createPostgresLoginSettingsStore(
   db: Database,
 ): LoginSettingsStore {
@@ -494,6 +503,40 @@ export function createPostgresLoginSettingsStore(
           }),
           sessionsRevoked,
         };
+      });
+    },
+
+    async readCredentialLifetimes() {
+      const [row] = await db.select(lifetimeColumns).from(loginSettings);
+      if (!row) throw new Error("login_settings has no row");
+      return row;
+    },
+
+    setCredentialLifetimes({ change, audit }) {
+      return db.transaction(async (tx) => {
+        const [before] = await tx
+          .select(lifetimeColumns)
+          .from(loginSettings)
+          .for("update");
+        // Only this row is written: a key keeps the expiry it was issued
+        // with, and a sign-in is judged against the row when it is used.
+        const [after] = await tx
+          .update(loginSettings)
+          .set({
+            webSessionMaxDays: change.web_session_max_days,
+            personalKeyMaxDays: change.personal_key_max_days,
+            agentKeyMaxDays: change.agent_key_max_days,
+            operatorKeyMaxDays: change.operator_key_max_days,
+            orgAdminKeyMaxDays: change.org_admin_key_max_days,
+            updatedAt: DB_NOW,
+          })
+          .returning(lifetimeColumns);
+        if (!before || !after) throw new Error("login_settings has no row");
+        await writeUserWorkspaceReceipt(tx, audit, "set_credential_lifetimes", {
+          before,
+          after,
+        });
+        return after;
       });
     },
   };

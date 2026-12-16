@@ -3,7 +3,7 @@ import {
   type QueueSourceKey,
   queueKeysOf,
 } from "@werft-ai/contracts/queue-keys";
-import { and, desc, eq, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
 import { agentIdOfRelease } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions, turns } from "../schema.ts";
@@ -91,7 +91,10 @@ export function turnPersonFlags(input: {
   };
 }
 
-/** turnPersonFlags of the turn the attempt runs now; null for none. */
+/**
+ * turnPersonFlags of the turn the attempt runs now, and whose share of the
+ * slots it counts against; null for none.
+ */
 export async function runningTurnPersonFlags(
   db: Database,
   attempt: { sessionId: string; attemptId: string },
@@ -101,6 +104,7 @@ export async function runningTurnPersonFlags(
       id: turns.id,
       sentByPerson: turns.sentByPerson,
       fromPersonMessage: turns.fromPersonMessage,
+      queueOwner: turns.queueOwner,
     })
     .from(turns)
     .where(
@@ -113,6 +117,25 @@ export async function runningTurnPersonFlags(
     .orderBy(desc(turns.sequence))
     .limit(1);
   return turn ?? null;
+}
+
+/** Whether the attempt has ended a turn of its session. */
+export async function attemptEndedTurn(
+  db: Database,
+  attempt: { sessionId: string; attemptId: string },
+) {
+  const [ended] = await db
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, attempt.sessionId),
+        eq(turns.attemptId, attempt.attemptId),
+        isNotNull(turns.endedAt),
+      ),
+    )
+    .limit(1);
+  return ended !== undefined;
 }
 
 /**

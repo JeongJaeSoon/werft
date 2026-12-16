@@ -62,6 +62,7 @@ import {
   secretsOf,
   upstreamRequestHeaders,
 } from "./credential-headers.ts";
+import { builtinRefusal, serverUnauthorized } from "./credential-mcp-401.ts";
 import { createPackageReads } from "./credential-package-reads.ts";
 import { createRedirects } from "./credential-redirects.ts";
 import { createCredentialReplies } from "./credential-replies.ts";
@@ -466,6 +467,7 @@ export function startCredentialProxy(
     retryLater,
     undecidedReply,
     stalledReply,
+    upstreamFailed,
     crowded,
     unread,
     bodyRefused,
@@ -1036,11 +1038,7 @@ export function startCredentialProxy(
       if (signal.reason instanceof BodyStalledError) {
         return stalledReply(route.purpose, fields);
       }
-      logger.warn("Credential route upstream failed", {
-        ...fields,
-        error: messageOf(error),
-      });
-      return reply(502, "upstream connection failed", route.purpose);
+      return upstreamFailed(error, route.purpose, fields);
     }
     const firstHeaderMs = Math.round(performance.now() - sentAt);
     if (grant.providerLine !== undefined) {
@@ -1134,8 +1132,9 @@ export function startCredentialProxy(
       headers.set("content-length", length);
     }
     if (route.purpose === "mcp") {
-      // The service account's credential is the operator's to fix; a 401 and
-      // its challenge would send the worker's client after a login of its own.
+      // No challenge is the worker's to answer.
+      if (response.status === 401 && !grant.builtin)
+        return serverUnauthorized(response, reply);
       headers.delete("www-authenticate");
     }
     if (!response.ok) {
@@ -1147,9 +1146,7 @@ export function startCredentialProxy(
         { ...fields, path: route.path },
         grant.conversationCallId !== null,
       );
-      return route.purpose === "mcp" && relayed.status === 401
-        ? new Response(relayed.body, { status: 403, headers: relayed.headers })
-        : relayed;
+      return route.purpose === "mcp" ? builtinRefusal(relayed) : relayed;
     }
     const encoding = response.headers.get("content-encoding");
     if (encoding !== null && encoding.toLowerCase() !== "identity") {

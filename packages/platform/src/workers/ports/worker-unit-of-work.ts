@@ -11,6 +11,7 @@ import type {
   PauseBlockedReason,
   PermissionGrant,
   PlatformPrompt,
+  RuntimeKind,
   SanitizedToolDecision,
   SessionExtension,
   SpecSource,
@@ -19,7 +20,11 @@ import type {
   WorkspaceRepository,
 } from "@werft-ai/contracts";
 import { TURN_WORKER_OWNERSHIP_LOST_REASON } from "@werft-ai/contracts";
-import type { ImageRuntime, RuntimeFingerprint } from "@werft-ai/runtime-core";
+import type {
+  ImageRuntime,
+  RuntimeFingerprint,
+  SkillCalling,
+} from "@werft-ai/runtime-core";
 import type {
   ClaimCatalog,
   InstalledEngine,
@@ -146,6 +151,7 @@ export type WorkerBinding = {
 
 export type ClaimInput = {
   runnable: ClaimCatalog;
+  skillCalling?: SkillCallingOf;
   // The installation settings generation that catalog was read at; null
   // before its first read. A replica behind the database's gives up on
   // nothing: the row a session needs may be one it has not read.
@@ -417,7 +423,15 @@ export type NextInputInput = {
    * Absent, the list is not read.
    */
   runnable?: ClaimCatalog;
+  skillCalling?: SkillCallingOf;
 };
+
+/**
+ * How each runtime kind this build installs hands a skill to its model. With
+ * it, a turn boundary pins the session to the skills its agent holds now as
+ * well; absent, the session keeps the skills it holds.
+ */
+export type SkillCallingOf = (kind: RuntimeKind) => SkillCalling | null;
 export type DeliveredInput = {
   turnId: string;
   inputId: string;
