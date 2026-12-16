@@ -92,6 +92,52 @@ describe("entry rules", () => {
     expect(judge(rules, "GET", "/v1/items/1")).toEqual(passed);
   });
 
+  test("a block holds a method however its letters are cased", () => {
+    const rules: EntryRule[] = [
+      { kind: "allow", methods: null, pathPatterns: [] },
+      { kind: "block", methods: ["DELETE"], pathPatterns: [] },
+    ];
+    for (const method of ["delete", "Delete", "dElEtE"]) {
+      expect(judge(rules, method)).toEqual(refused("blocked"));
+      expect(judge(rules, ["GET", method])).toEqual(refused("blocked"));
+    }
+    expect(judge(rules, "get")).toEqual(passed);
+    expect(judge(rules, "connect")).toEqual(refused("method"));
+  });
+
+  test("a method that is not a token is refused", () => {
+    const all: EntryRule = { kind: "allow", methods: null, pathPatterns: [] };
+    for (const method of ["", "DELETE, GET", "GET ", "DELETE\t", "ſET"]) {
+      expect(judge([all], ["GET", method])).toEqual(refused("method"));
+    }
+  });
+
+  test("a path is judged by its letters' case", () => {
+    const rules: EntryRule[] = [
+      { kind: "allow", methods: null, pathPatterns: [] },
+      { kind: "block", methods: null, pathPatterns: ["^/admin"] },
+    ];
+    expect(judge(rules, "GET", "/admin/users")).toEqual(refused("blocked"));
+    expect(judge(rules, "GET", "/ADMIN/users")).toEqual(passed);
+    expect(judge(rules, "GET", "/Admin")).toEqual(passed);
+  });
+
+  test("a path is judged with unreserved characters' encoding decoded", () => {
+    const rules: EntryRule[] = [
+      { kind: "allow", methods: null, pathPatterns: ["^/v1/"] },
+      { kind: "block", methods: null, pathPatterns: ["^/v1/admin"] },
+    ];
+    for (const path of ["/v1/%61dmin", "/v1/a%64%6D%69%6e"]) {
+      expect(judge(rules, "GET", path)).toEqual(refused("blocked"));
+    }
+    expect(judge(rules, "GET", "/%76%31/items")).toEqual(passed);
+    expect(judge(rules, "GET", "/v%31/items")).toEqual(passed);
+    // Reserved and other characters stay encoded, once: `%25` is not `%`.
+    expect(judge(rules, "GET", "/v1/%2561dmin")).toEqual(passed);
+    expect(judge(rules, "GET", "/v1/%20admin")).toEqual(passed);
+    expect(judge(rules, "GET", "/v1%3Fadmin")).toEqual(refused("path"));
+  });
+
   test("a path that may be read otherwise is refused where paths are judged", () => {
     const rule: EntryRule = {
       kind: "allow",
