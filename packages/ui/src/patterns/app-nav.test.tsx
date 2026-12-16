@@ -1,0 +1,324 @@
+import { describe, expect, mock, test } from "bun:test";
+import { Briefcase, Home, Inbox, List, Search, Settings } from "lucide-react";
+import { type ComponentProps, type JSX, useState } from "react";
+
+import { setupDom, setupUser } from "../test-support/dom.ts";
+
+const { render } = await setupDom();
+const {
+  AppNav,
+  AppNavFoot,
+  AppNavGroup,
+  AppNavHead,
+  AppNavItem,
+  AppNavKey,
+  AppNavList,
+  AppNavSwitch,
+  AppNavSwitchItem,
+  AppNavTitle,
+} = await import("./app-nav.tsx");
+
+// Stands in for a router link: `to` becomes href.
+function RouterLink({
+  to,
+  ...props
+}: Omit<ComponentProps<"a">, "href"> & { readonly to: string }): JSX.Element {
+  return <a href={to} {...props} />;
+}
+
+function Sidebar({
+  collapsed = false,
+  onCollapsedChange,
+  onSide,
+}: {
+  readonly collapsed?: boolean;
+  readonly onCollapsedChange?: ((collapsed: boolean) => void) | undefined;
+  readonly onSide?: (side: string) => void;
+}): JSX.Element {
+  return (
+    <AppNav collapsed={collapsed} onCollapsedChange={onCollapsedChange}>
+      <AppNavHead
+        mark="한"
+        name="한빛랩"
+        collapseLabel="사이드바 접기"
+        expandLabel="사이드바 펼치기"
+      />
+      <AppNavSwitch
+        aria-label="쪽"
+        value="work"
+        onValueChange={onSide ?? (() => {})}
+      >
+        <AppNavSwitchItem value="work" icon={<Briefcase aria-hidden="true" />}>
+          업무
+        </AppNavSwitchItem>
+        <AppNavSwitchItem value="admin" icon={<Settings aria-hidden="true" />}>
+          관리
+        </AppNavSwitchItem>
+      </AppNavSwitch>
+      <AppNavItem
+        variant="search"
+        icon={<Search aria-hidden="true" />}
+        end={<AppNavKey>⌘K</AppNavKey>}
+      >
+        검색
+      </AppNavItem>
+      <AppNavList aria-label="주 메뉴">
+        <AppNavItem variant="filled">새 대화</AppNavItem>
+        <AppNavItem icon={<Home aria-hidden="true" />} current asChild>
+          <RouterLink to="/">홈</RouterLink>
+        </AppNavItem>
+        <AppNavItem
+          icon={<Inbox aria-hidden="true" />}
+          count="1,000+"
+          countLabel="답변 대기 1,000건 이상"
+          countTone="attention"
+          asChild
+        >
+          <RouterLink to="/inbox">수신함</RouterLink>
+        </AppNavItem>
+        <AppNavGroup label="세션" only="open">
+          <AppNavItem
+            only="collapsed"
+            icon={<List aria-hidden="true" />}
+            count={8}
+            asChild
+          >
+            <RouterLink to="/sessions">세션 모두 보기</RouterLink>
+          </AppNavItem>
+          <AppNavItem only="open" asChild>
+            <RouterLink to="/sessions/1">결제 점검</RouterLink>
+          </AppNavItem>
+        </AppNavGroup>
+      </AppNavList>
+      <AppNavFoot>
+        <AppNavItem variant="back" asChild>
+          <RouterLink to="/">관리로 돌아가기</RouterLink>
+        </AppNavItem>
+      </AppNavFoot>
+    </AppNav>
+  );
+}
+
+function slots(container: HTMLElement, name: string): HTMLElement[] {
+  return Array.from(
+    container.querySelectorAll<HTMLElement>(`[data-slot="${name}"]`),
+  );
+}
+
+describe("AppNav", () => {
+  test("머리, 줄, 묶음 머리말에 대조가 읽는 이름이 달린다", () => {
+    const { container } = render(<Sidebar />);
+    expect(slots(container, "app-sidebar")).toHaveLength(1);
+    expect(slots(container, "app-nav-head")).toHaveLength(1);
+    expect(slots(container, "app-nav-group")).toHaveLength(1);
+    // Search, the filled row, the links and the way back are all rows.
+    expect(slots(container, "app-nav-item").map((row) => row.tagName)).toEqual([
+      "BUTTON",
+      "BUTTON",
+      "A",
+      "A",
+      "A",
+      "A",
+      "A",
+    ]);
+  });
+
+  test("줄 사이는 2이고 줄은 높이 32에 모서리 8이다", () => {
+    const { getByRole } = render(<Sidebar />);
+    const list = getByRole("navigation", { name: "주 메뉴" });
+    expect(list.className.split(" ")).toContain("gap-0.5");
+    const row = getByRole("link", { name: "홈" }).className.split(" ");
+    for (const name of ["h-8", "rounded-control", "px-2", "font-normal"]) {
+      expect(row).toContain(name);
+    }
+  });
+
+  test("지금 쪽 줄만 aria-current가 page이고, 굵기와 바탕은 그 표시를 따른다", () => {
+    const { getAllByRole, getByRole } = render(<Sidebar />);
+    const current = getAllByRole("link").filter(
+      (link) => link.getAttribute("aria-current") !== null,
+    );
+    expect(current.map((link) => link.textContent)).toEqual(["홈"]);
+    expect(current[0]?.getAttribute("aria-current")).toBe("page");
+    const row = getByRole("link", { name: "홈" }).className.split(" ");
+    expect(row).toContain("aria-[current=page]:font-medium");
+    expect(row).toContain("aria-[current=page]:bg-sidebar-selected");
+  });
+
+  test("asChild 줄은 넘겨받은 링크 하나이고, 그 주소와 글자를 그대로 쓴다", () => {
+    const { getByRole } = render(<Sidebar />);
+    const link = getByRole("link", { name: "홈" });
+    expect(link.getAttribute("href")).toBe("/");
+    expect(link.getAttribute("data-slot")).toBe("app-nav-item");
+    expect(link.querySelector("a")).toBeNull();
+    expect(link.querySelector("svg")).not.toBeNull();
+  });
+
+  test("배지의 수는 줄의 이름과 툴팁에 들어간다", () => {
+    const { getByRole } = render(<Sidebar />);
+    const inbox = getByRole("link", { name: "수신함 답변 대기 1,000건 이상" });
+    expect(inbox.getAttribute("title")).toBe("수신함 · 1,000+");
+    const badge = inbox.querySelector("[data-slot=item-count]");
+    expect(badge?.textContent).toBe("1,000+");
+    expect(badge?.getAttribute("data-tone")).toBe("attention");
+  });
+
+  test("접어도 줄의 이름이 읽히고, 배지는 아이콘 귀퉁이의 작은 꼴이 된다", () => {
+    const { getByRole, container } = render(<Sidebar collapsed />);
+    expect(
+      slots(container, "app-sidebar")[0]?.getAttribute("data-collapsed"),
+    ).toBe("true");
+    // The words fade by opacity, so they stay in the link's name.
+    const home = getByRole("link", { name: "홈" });
+    expect(home.getAttribute("title")).toBe("홈");
+    const words = home.querySelector("span");
+    expect(words?.textContent).toBe("홈");
+    expect(words?.className.split(" ")).toContain(
+      "group-data-[collapsed=true]/app-nav:opacity-0",
+    );
+    const inbox = getByRole("link", { name: "수신함 답변 대기 1,000건 이상" });
+    const badge = inbox.querySelector("[data-slot=item-count]");
+    const classes = badge?.className.split(" ") ?? [];
+    expect(classes).toContain("h-3.5");
+    expect(classes).toContain("text-[length:var(--werft-text-3xs)]");
+    expect(badge?.querySelector("svg")).toBeNull();
+    expect(badge?.parentElement?.className.split(" ")).toContain(
+      "group-data-[collapsed=true]/app-nav:absolute",
+    );
+    // A count with no tone is a grey pill on the icon, not bare figures.
+    const all = getByRole("link", { name: "세션 모두 보기 8" });
+    expect(
+      all.querySelector("[data-slot=item-count]")?.className.split(" "),
+    ).toContain("bg-(color:--werft-tone-neutral-bg)");
+    // The switch keeps its words as names with only the icons shown.
+    expect(getByRole("button", { name: "업무" }).getAttribute("title")).toBe(
+      "업무",
+    );
+  });
+
+  test("한 상태에만 있는 줄은 다른 상태에서 닫히고 초점을 받지 않는다", () => {
+    const { getByRole, container } = render(<Sidebar />);
+    const open = getByRole("link", { name: "결제 점검" }).className.split(" ");
+    for (const name of [
+      "group-data-[collapsed=true]/app-nav:invisible",
+      "group-data-[collapsed=true]/app-nav:h-0!",
+      "group-data-[collapsed=true]/app-nav:-mt-0.5",
+    ]) {
+      expect(open).toContain(name);
+    }
+    const folded = getByRole("link", { name: "세션 모두 보기 8" });
+    for (const name of [
+      "group-data-[collapsed=false]/app-nav:invisible",
+      "group-data-[collapsed=false]/app-nav:h-0",
+      "group-data-[collapsed=false]/app-nav:-mt-0.5",
+    ]) {
+      expect(folded.className.split(" ")).toContain(name);
+    }
+    const heading = slots(container, "app-nav-group")[0];
+    expect(heading?.className.split(" ")).toContain(
+      "group-data-[collapsed=true]/app-nav:invisible",
+    );
+    // A row with no `only` never closes.
+    expect(getByRole("link", { name: "홈" }).className).not.toContain(
+      "invisible",
+    );
+  });
+
+  test("묶음은 머리말로 이름 붙고, 머리말은 접는 단추가 아니다", () => {
+    const { getByRole, container } = render(<Sidebar />);
+    const group = getByRole("group", { name: "세션" });
+    expect(group.querySelectorAll("a")).toHaveLength(2);
+    const heading = slots(container, "app-nav-group")[0];
+    expect(heading?.querySelector("button")).toBeNull();
+    const classes = heading?.className.split(" ") ?? [];
+    for (const name of ["h-11", "pt-6", "pb-1", "font-medium"]) {
+      expect(classes).toContain(name);
+    }
+    expect(heading?.className).not.toContain("uppercase");
+    expect(heading?.className).not.toContain("tracking-");
+  });
+
+  test("접기 단추는 이름과 aria-expanded가 바뀌고, 누르면 알림이 한 번 온다", async () => {
+    const changed = mock((_: boolean) => {});
+    function Folding(): JSX.Element {
+      const [collapsed, setCollapsed] = useState(false);
+      return (
+        <Sidebar
+          collapsed={collapsed}
+          onCollapsedChange={(next) => {
+            changed(next);
+            setCollapsed(next);
+          }}
+        />
+      );
+    }
+    const { getByRole } = render(<Folding />);
+    const user = await setupUser();
+    const fold = getByRole("button", { name: "사이드바 접기" });
+    expect(fold.getAttribute("aria-expanded")).toBe("true");
+    await user.click(fold);
+    expect(changed.mock.calls).toEqual([[true]]);
+    const unfold = getByRole("button", { name: "사이드바 펼치기" });
+    expect(unfold.getAttribute("aria-expanded")).toBe("false");
+    await user.click(unfold);
+    expect(changed.mock.calls).toEqual([[true], [false]]);
+  });
+
+  test("알림을 받지 않으면 접기 단추를 그리지 않는다", () => {
+    const { queryByRole } = render(<Sidebar collapsed />);
+    expect(queryByRole("button", { name: "사이드바 펼치기" })).toBeNull();
+    expect(queryByRole("button", { name: "사이드바 접기" })).toBeNull();
+  });
+
+  test("전환은 누른 쪽을 알리고 고른 쪽만 눌린 상태다", async () => {
+    const picked = mock((_: string) => {});
+    const { getByRole } = render(<Sidebar onSide={picked} />);
+    expect(
+      getByRole("button", { name: "업무" }).getAttribute("aria-pressed"),
+    ).toBe("true");
+    await (await setupUser()).click(getByRole("button", { name: "관리" }));
+    expect(picked.mock.calls).toEqual([["admin"]]);
+  });
+
+  test("검색 줄의 키 표시는 이름에 들지 않고, 채운 줄과 돌아가기 줄은 제 꼴이다", () => {
+    const { getByRole } = render(<Sidebar />);
+    const search = getByRole("button", { name: "검색" });
+    const key = search.querySelector("[data-slot=app-nav-key]");
+    expect(key?.textContent).toBe("⌘K");
+    expect(key?.getAttribute("aria-hidden")).toBe("true");
+    expect(search.className.split(" ")).toContain("bg-sidebar-accent");
+    const filled = getByRole("button", { name: "새 대화" }).className.split(
+      " ",
+    );
+    for (const name of ["bg-primary", "font-medium", "mb-1"]) {
+      expect(filled).toContain(name);
+    }
+    expect(
+      getByRole("link", { name: "관리로 돌아가기" }).className.split(" "),
+    ).toContain("text-muted-foreground");
+  });
+
+  test("제목 줄 바로 아래 머리말은 위 간격이 좁다", () => {
+    const { container } = render(
+      <AppNav>
+        <AppNavList aria-label="설정">
+          <AppNavTitle>워크스페이스 설정</AppNavTitle>
+          <AppNavGroup label="워크스페이스">
+            <AppNavItem asChild>
+              <RouterLink to="/settings">일반</RouterLink>
+            </AppNavItem>
+          </AppNavGroup>
+        </AppNavList>
+      </AppNav>,
+    );
+    const title = slots(container, "app-nav-title")[0];
+    // The selector reads the title as the group's previous sibling.
+    expect(title?.nextElementSibling?.getAttribute("role")).toBe("group");
+    expect(
+      title?.nextElementSibling?.firstElementChild?.getAttribute("data-slot"),
+    ).toBe("app-nav-group");
+    expect(
+      slots(container, "app-nav-group")[0]?.className.split(" "),
+    ).toContain("[[data-slot=app-nav-title]+*>&]:pt-4");
+  });
+});
