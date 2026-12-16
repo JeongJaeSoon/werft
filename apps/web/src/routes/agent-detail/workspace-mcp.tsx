@@ -10,7 +10,9 @@ import {
   isApiError,
   unwrap,
 } from "@werft-ai/client";
+import { useLocation, useNavigate } from "@tanstack/react-router";
 import type {
+  AgentMcpConnection,
   AgentWorkspaceMcpServer,
   AgentWorkspaceMcpServerList,
   PutAgentWorkspaceMcpServersResponse,
@@ -20,6 +22,8 @@ import { useWerft } from "@werft-ai/react";
 import {
   Badge,
   Code,
+  ConfirmDialog,
+  RowAction,
   RowLines,
   RowList,
   RowListItem,
@@ -27,7 +31,7 @@ import {
   Switch,
   Text,
 } from "@werft-ai/ui";
-import type { ReactNode } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import { permissionReason, refusalText, useRole } from "../../auth/guard.tsx";
 import { useManagesAgent } from "../../components/agent-access.tsx";
@@ -36,12 +40,36 @@ import type { Outcome } from "../../components/outcome.tsx";
 import { reasonCode } from "../../components/refusal.ts";
 import { SECTION_BODY } from "../../components/section-body.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
-import { isMessageKey, useI18n } from "../../i18n/i18n.tsx";
+import { isMessageKey, type Translate, useI18n } from "../../i18n/i18n.tsx";
+import { useLeave } from "../../services.tsx";
+import { FormDialog } from "../settings-entries.tsx";
 import {
   MCP_LEFT_OUT_MESSAGE,
   MCP_STATE_BADGE,
+  markMcpSignIn,
+  TokenInput,
 } from "../workspace-mcp-servers.tsx";
 import { AgentWorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
+
+declare module "@tanstack/react-router" {
+  interface HistoryState {
+    /** The server the OAuth callback page just connected the agent to. */
+    readonly agentMcpConnected?: string;
+  }
+}
+
+/** The words for a refused write: the agent's reason, the workspace's, then the role. */
+function agentMcpRefusal(
+  t: Translate,
+  error: ApiError,
+  role: string | undefined,
+): string {
+  for (const prefix of ["agentWorkspaceMcp", "workspaceMcp"]) {
+    const key = `${prefix}.error.${String(reasonCode(error))}`;
+    if (isMessageKey(key)) return t(key);
+  }
+  return refusalText(t, error, "agent.manage", role);
+}
 
 export const agentWorkspaceMcpKey = (client: ApiClient, agentId: string) =>
   scopedKey(client, "agent-workspace-mcp", agentId);
@@ -74,14 +102,28 @@ export function AgentWorkspaceMcp({
   const role = useRole();
   const manages = useManagesAgent();
   const servers = useQuery(agentWorkspaceMcpQuery(client, agentId));
-  const refuse = async (error: ApiError) => {
-    const key = `agentWorkspaceMcp.error.${String(reasonCode(error))}`;
+  const navigate = useNavigate();
+  // Read from the history entry, as the workspace's list does: on its way in
+  // from the callback the tab may mount twice.
+  const connected = useLocation({
+    select: (location) => location.state.agentMcpConnected,
+  });
+  const told = useRef<string | null>(null);
+  useEffect(() => {
+    if (connected === undefined || told.current === connected) return;
+    told.current = connected;
     onOutcome({
-      kind: "error",
-      text: isMessageKey(key)
-        ? t(key)
-        : refusalText(t, error, "agent.manage", role),
+      kind: "notice",
+      text: t("agentMcpConnection.connected", { name: connected }),
     });
+    void navigate({
+      to: ".",
+      replace: true,
+      state: ({ agentMcpConnected: _, ...rest }) => rest,
+    });
+  }, [connected, navigate, onOutcome, t]);
+  const refuse = async (error: ApiError) => {
+    onOutcome({ kind: "error", text: agentMcpRefusal(t, error, role) });
     await cache.invalidateQueries({
       queryKey: agentWorkspaceMcpKey(client, agentId),
     });

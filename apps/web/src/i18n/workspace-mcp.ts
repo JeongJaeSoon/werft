@@ -278,6 +278,30 @@ export const workspaceMcpKo = {
     "에이전트에서는 도구를 허용으로 넓힐 수 없습니다. 막기만 더할 수 있습니다.",
   "agentWorkspaceMcp.error.tool_unknown":
     "서버의 도구 목록에 없는 도구입니다. 새로고침하세요.",
+  "agentMcpConnection.title": "에이전트 계정",
+  "agentMcpConnection.unused":
+    "아직 호출에 쓰이지 않습니다. 이 에이전트의 호출은 워크스페이스 연결로 나갑니다.",
+  "agentMcpConnection.connectedBy": "{name}이(가) 연결함",
+  "agentMcpConnection.connect": "에이전트 계정 연결",
+  "agentMcpConnection.reconnect": "에이전트 계정 다시 연결",
+  "agentMcpConnection.connectFor": "{name}에 에이전트 계정 연결",
+  "agentMcpConnection.reconnectFor": "{name}에 에이전트 계정 다시 연결",
+  "agentMcpConnection.token": "에이전트 token 넣기",
+  "agentMcpConnection.tokenFor": "{name}에 에이전트 token 넣기",
+  "agentMcpConnection.tokenTitle": "{name}의 에이전트 token",
+  "agentMcpConnection.tokenBody":
+    "이 에이전트만 쓰는 token입니다. 워크스페이스 연결은 그대로입니다.",
+  "agentMcpConnection.tokenSaved": "{name}에 에이전트 token을 넣었습니다.",
+  "agentMcpConnection.connected": "{name}에 에이전트 계정을 연결했습니다.",
+  "agentMcpConnection.disconnect": "에이전트 계정 끊기",
+  "agentMcpConnection.disconnectFor": "{name}의 에이전트 계정 끊기",
+  "agentMcpConnection.disconnectTitle": "{name}의 에이전트 계정 끊기",
+  "agentMcpConnection.disconnectConsequence":
+    "이 에이전트의 token을 지우고 인가 서버에 철회를 요청합니다. 워크스페이스 연결은 그대로입니다.",
+  "agentMcpConnection.disconnected": "{name}의 에이전트 계정을 끊었습니다.",
+  "agentMcpConnection.disconnectedNotRevoked":
+    "{name}의 에이전트 계정을 끊었습니다. 인가 서버가 token 철회를 받아들이지 않았으니, 그 서비스의 연결된 앱 설정에서 권한을 직접 지우세요.",
+  "agentMcpConnection.callbackBack": "에이전트로 돌아가기",
 } as const;
 
 export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
@@ -561,6 +585,32 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "An agent cannot widen a tool to allowed; it can only add blocks.",
   "agentWorkspaceMcp.error.tool_unknown":
     "That tool is not in the server's tool list. Reload.",
+  "agentMcpConnection.title": "Agent's own account",
+  "agentMcpConnection.unused":
+    "Not used for calls yet. This agent's calls go out with the workspace connection.",
+  "agentMcpConnection.connectedBy": "Connected by {name}",
+  "agentMcpConnection.connect": "Connect agent account",
+  "agentMcpConnection.reconnect": "Reconnect agent account",
+  "agentMcpConnection.connectFor": "Connect an agent account to {name}",
+  "agentMcpConnection.reconnectFor": "Reconnect the agent account of {name}",
+  "agentMcpConnection.token": "Put in agent token",
+  "agentMcpConnection.tokenFor": "Put in an agent token for {name}",
+  "agentMcpConnection.tokenTitle": "Agent token for {name}",
+  "agentMcpConnection.tokenBody":
+    "A token for this agent alone. The workspace connection stays as it is.",
+  "agentMcpConnection.tokenSaved": "Put in the agent token for {name}.",
+  "agentMcpConnection.connected": "Connected an agent account to {name}.",
+  "agentMcpConnection.disconnect": "Disconnect agent account",
+  "agentMcpConnection.disconnectFor": "Disconnect the agent account of {name}",
+  "agentMcpConnection.disconnectTitle":
+    "Disconnect the agent account of {name}",
+  "agentMcpConnection.disconnectConsequence":
+    "Deletes this agent's tokens and asks the authorization server to revoke them. The workspace connection stays as it is.",
+  "agentMcpConnection.disconnected":
+    "Disconnected the agent account of {name}.",
+  "agentMcpConnection.disconnectedNotRevoked":
+    "Disconnected the agent account of {name}. The authorization server did not accept the revocation; remove the access in that service's connected apps.",
+  "agentMcpConnection.callbackBack": "Back to the agent",
 };
 
 export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
@@ -846,4 +896,34 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "エージェントではツールを許可に広げられません。ブロックを足すことだけができます。",
   "agentWorkspaceMcp.error.tool_unknown":
     "サーバーのツール一覧にないツールです。再読み込みしてください。",
+  "agentMcpConnection.title": "エージェントのアカウント",
+  "agentMcpConnection.unused":
+    "まだ呼び出しには使われません。このエージェントの呼び出しはワークスペースの接続で送られます。",
+  "agentMcpConnection.connectedBy": "{name} が接続",
+  "agentMcpConnection.connect": "エージェントのアカウントを接続",
+  "agentMcpConnection.reconnect": "エージェントのアカウントを再接続",
+  "agentMcpConnection.connectFor": "{name} にエージェントのアカウントを接続",
+  "agentMcpConnection.reconnectFor":
+    "{name} のエージェントのアカウントを再接続",
+  "agentMcpConnection.token": "エージェントの token を入れる",
+  "agentMcpConnection.tokenFor": "{name} にエージェントの token を入れる",
+  "agentMcpConnection.tokenTitle": "{name} のエージェントの token",
+  "agentMcpConnection.tokenBody":
+    "このエージェントだけが使う token です。ワークスペースの接続はそのままです。",
+  "agentMcpConnection.tokenSaved":
+    "{name} にエージェントの token を入れました。",
+  "agentMcpConnection.connected":
+    "{name} にエージェントのアカウントを接続しました。",
+  "agentMcpConnection.disconnect": "エージェントのアカウントを切断",
+  "agentMcpConnection.disconnectFor":
+    "{name} のエージェントのアカウントを切断",
+  "agentMcpConnection.disconnectTitle":
+    "{name} のエージェントのアカウントを切断",
+  "agentMcpConnection.disconnectConsequence":
+    "このエージェントの token を削除し、認可サーバーに失効を依頼します。ワークスペースの接続はそのままです。",
+  "agentMcpConnection.disconnected":
+    "{name} のエージェントのアカウントを切断しました。",
+  "agentMcpConnection.disconnectedNotRevoked":
+    "{name} のエージェントのアカウントを切断しました。認可サーバーが token の失効を受け付けなかったため、そのサービスの連携アプリ設定で権限を直接削除してください。",
+  "agentMcpConnection.callbackBack": "エージェントに戻る",
 };

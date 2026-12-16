@@ -67,6 +67,10 @@ export const ROUTE_ERROR_EXCEPTIONS: Record<string, string[]> = {
     "GET /v1/agents/{id}/mcp/workspace-servers",
     "PUT /v1/agents/{id}/mcp/workspace-servers",
     "PUT /v1/agents/{id}/mcp/workspace-servers/{server_id}/tools",
+    "PUT /v1/agents/{id}/mcp/workspace-servers/{server_id}/token",
+    "POST /v1/agents/{id}/mcp/workspace-servers/{server_id}/oauth/start",
+    "POST /v1/agents/{id}/mcp/workspace-servers/{server_id}/oauth/complete",
+    "POST /v1/agents/{id}/mcp/workspace-servers/{server_id}/disconnect",
   ],
   // The handler builds these operationIds from a template.
   "routes/surface/slack-bindings.test.ts": [

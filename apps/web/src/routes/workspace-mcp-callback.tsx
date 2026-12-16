@@ -12,7 +12,11 @@ import { Button } from "@werft-ai/ui";
 import { useEffect, useRef, useState } from "react";
 import { AuthPage } from "../components/auth-page.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { workspaceMcpRefusal } from "./workspace-mcp-servers.tsx";
+import {
+  markMcpSignIn,
+  mcpSignInOf,
+  workspaceMcpRefusal,
+} from "./workspace-mcp-servers.tsx";
 
 const FROM = "/settings/workspace/mcp-servers/$serverId/callback";
 
@@ -30,9 +34,11 @@ export function WorkspaceMcpCallback() {
   const navigate = useNavigate();
   const started = useRef(false);
   const [failure, setFailure] = useState<ApiError | null>(null);
+  // Peeked, not taken: the mark goes once the attempt settles.
+  const [subject] = useState(() => mcpSignInOf(serverId));
   const { code, state, iss, error } = given;
   const complete = useMutation<
-    WorkspaceMcpServer,
+    string,
     ApiError,
     { code: string; state: string; iss?: string }
   >({
@@ -40,22 +46,45 @@ export function WorkspaceMcpCallback() {
     meta: { public: true },
     // The variables hold the code; keep them nowhere once the attempt ends.
     gcTime: 0,
-    mutationFn: (body) =>
-      unwrap(
-        client.POST("/v1/workspace/mcp-servers/{id}/oauth/complete", {
-          params: { path: { id: serverId } },
-          body,
-        }),
-      ),
+    mutationFn: async (body) => {
+      if (subject === null) {
+        const server: WorkspaceMcpServer = await unwrap(
+          client.POST("/v1/workspace/mcp-servers/{id}/oauth/complete", {
+            params: { path: { id: serverId } },
+            body,
+          }),
+        );
+        return server.name;
+      }
+      const answer = await unwrap(
+        client.POST(
+          "/v1/agents/{id}/mcp/workspace-servers/{server_id}/oauth/complete",
+          { params: { path: { id: subject.id, server_id: serverId } }, body },
+        ),
+      );
+      return (
+        answer.servers.items.find(
+          (item) => item.server_id === serverId.toLowerCase(),
+        )?.name ?? ""
+      );
+    },
+    onSettled: () => markMcpSignIn(serverId, null),
     // No invalidation: out here the client has no query scope, and the list
     // keeps no stale time, so it reads the new connection when it mounts.
-    onSuccess: async (server) => {
+    onSuccess: async (name) => {
+      if (subject === null) {
+        await navigate({
+          to: "/settings/workspace/mcp-servers",
+          state: (previous) => ({ ...previous, workspaceMcpConnected: name }),
+          replace: true,
+        });
+        return;
+      }
       await navigate({
-        to: "/settings/workspace/mcp-servers",
-        state: (previous) => ({
-          ...previous,
-          workspaceMcpConnected: server.name,
-        }),
+        to: "/agents/$id",
+        params: { id: subject.id },
+        search: { tab: "access" },
+        state: (previous) => ({ ...previous, agentMcpConnected: name }),
         replace: true,
       });
     },
@@ -92,9 +121,19 @@ export function WorkspaceMcpCallback() {
       <output aria-live="polite">{text}</output>
       {done ? (
         <Button asChild variant="outline">
-          <Link to="/settings/workspace/mcp-servers">
-            {t("workspaceMcp.callback.back")}
-          </Link>
+          {subject === null ? (
+            <Link to="/settings/workspace/mcp-servers">
+              {t("workspaceMcp.callback.back")}
+            </Link>
+          ) : (
+            <Link
+              to="/agents/$id"
+              params={{ id: subject.id }}
+              search={{ tab: "access" }}
+            >
+              {t("agentMcpConnection.callbackBack")}
+            </Link>
+          )}
         </Button>
       ) : null}
     </AuthPage>

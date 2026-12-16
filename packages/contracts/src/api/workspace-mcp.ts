@@ -445,6 +445,22 @@ export type DeleteWorkspaceMcpServerResponse = z.infer<
   typeof deleteWorkspaceMcpServerResponseSchema
 >;
 
+/**
+ * The agent's own connection to a workspace server, apart from the
+ * workspace's: an agent manager puts in a token or signs in for this agent
+ * alone. `auth_kind` is the server's, which says how.
+ */
+export const agentMcpConnectionSchema = z
+  .object({
+    auth_kind: workspaceMcpServerAuthKindSchema,
+    state: workspaceMcpConnectionStateSchema,
+    reauth_reason: workspaceMcpReauthReasonSchema.nullable(),
+    connected_by: personSchema.nullable(),
+    connected_at: timestampSchema.nullable(),
+  })
+  .strict();
+export type AgentMcpConnection = z.infer<typeof agentMcpConnectionSchema>;
+
 /** One workspace server as an agent's MCP tab shows it. */
 export const agentWorkspaceMcpServerSchema = z
   .object({
@@ -478,6 +494,8 @@ export const agentWorkspaceMcpServerSchema = z
      * Absent when it would, and from a release before it.
      */
     session_left_out: workspaceMcpLeftOutReasonSchema.optional(),
+    /** Absent from a release before it. */
+    agent_connection: agentMcpConnectionSchema.optional(),
   })
   .strict();
 export type AgentWorkspaceMcpServer = z.infer<
@@ -545,4 +563,22 @@ export const putAgentWorkspaceMcpToolsResponseSchema = z
   .strict();
 export type PutAgentWorkspaceMcpToolsResponse = z.infer<
   typeof putAgentWorkspaceMcpToolsResponseSchema
+>;
+
+export const agentMcpConnectionResponseSchema = z
+  .object({ servers: agentWorkspaceMcpServerListSchema })
+  .strict();
+export type AgentMcpConnectionResponse = z.infer<
+  typeof agentMcpConnectionResponseSchema
+>;
+
+export const disconnectAgentMcpConnectionResponseSchema = z
+  .object({
+    servers: agentWorkspaceMcpServerListSchema,
+    /** Null when there was nothing to revoke or no revocation endpoint. */
+    revoked: z.boolean().nullable(),
+  })
+  .strict();
+export type DisconnectAgentMcpConnectionResponse = z.infer<
+  typeof disconnectAgentMcpConnectionResponseSchema
 >;
