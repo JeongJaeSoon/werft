@@ -38,6 +38,17 @@ const operations = Object.keys(contractValidators.responses ?? {})
     path: new RegExp(`^${operation.slice(4).replace(/\{[^}]+\}/g, "[^/]+")}$`),
   }));
 
+/** Every recorded path served by the demo fetch, as the harness wants routes. */
+function demoRoutes() {
+  const demoFetch = createDemoFetch(demo);
+  return Object.fromEntries(
+    [...new Set(responses.map(([key]) => key.split("?")[0]))].map((path) => [
+      `GET ${path}`,
+      (request: Request) => demoFetch(request.url, { signal: request.signal }),
+    ]),
+  );
+}
+
 describe("데모 픽스처", () => {
   test("녹화한 JSON 응답은 모두 그 GET의 계약을 지킨다", () => {
     const broken = responses.flatMap(([key, recorded]) => {
@@ -136,15 +147,8 @@ describe("데모 픽스처", () => {
   });
 
   test("범위 안 화면은 녹화한 GET만 부르고, 사용량은 시안의 에이전트 넷을 그린다", async () => {
-    const demoFetch = createDemoFetch(demo);
     const recorded = new Set(responses.map(([key]) => key.split("?")[0]));
-    const routes = Object.fromEntries(
-      [...recorded].map((path) => [
-        `GET ${path}`,
-        (request: Request) =>
-          demoFetch(request.url, { signal: request.signal }),
-      ]),
-    );
+    const routes = demoRoutes();
     const missing: string[] = [];
     for (const path of [
       "/",
@@ -170,6 +174,17 @@ describe("데모 픽스처", () => {
     for (const name of ["문의 분류", "배포 지기", "리뷰 도우미", "문서 지기"])
       expect(within(table).getByText(name)).toBeDefined();
   }, 60_000);
+
+  // The inbox clock starts just before the fetch's, so a request recorded
+  // exactly N minutes old would read N-1: the recording sits 30 s further back.
+  test("홈 요청함의 대기 시간은 시안과 같다: 12분, 34분, 65분, 120분", async () => {
+    renderAt("/", demoRoutes());
+
+    for (const minutes of [12, 34, 65, 120])
+      expect(
+        await screen.findByText(`${minutes}분째 대기`, { exact: false }),
+      ).toBeDefined();
+  });
 
   // The demo signs in as an admin; the sidebar shows 구성원 only for
   // member.manage, and its 팀 tab lists teams only for team.manage.

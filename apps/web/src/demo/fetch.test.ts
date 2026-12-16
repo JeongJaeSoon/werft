@@ -123,6 +123,50 @@ describe("demo fetch", () => {
     });
   });
 
+  test("a stream body moves its dates and times like a JSON answer", async () => {
+    const frame = (day: string, time: string) =>
+      `id: 1\ndata: {"day":"${day}","at":"${time}"}\n\n`;
+    const demoFetch = createDemoFetch(
+      {
+        recorded_at: RECORDED,
+        responses: {
+          "/v1/live": {
+            status: 200,
+            sse: frame("2026-10-27", "2026-10-27T12:00:00.000Z"),
+          },
+        },
+      },
+      { now: at(Date.parse(RECORDED) + 10 * DAY) },
+    );
+    const stop = new AbortController();
+
+    const response = await demoFetch("https://d.test/v1/live", {
+      signal: stop.signal,
+    });
+    const first = await response.body?.getReader().read();
+    stop.abort();
+
+    expect(new TextDecoder().decode(first?.value)).toBe(
+      frame("2026-11-06", "2026-11-06T12:00:00.000Z"),
+    );
+  });
+
+  test("an unreadable recorded_at leaves dates and times where they were", async () => {
+    const answer = { day: "2026-10-27", at: "2026-10-27T12:00:00.000Z" };
+    const demoFetch = createDemoFetch(
+      {
+        recorded_at: "not a date",
+        responses: { "/v1/x": { status: 200, json: answer } },
+      },
+      { now: at(Date.parse(RECORDED) + 10 * DAY) },
+    );
+
+    const response = await demoFetch("https://d.test/v1/x");
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(answer);
+  });
+
   test("a stream replays after Last-Event-ID, stays open, and ends on abort", async () => {
     const demoFetch = createDemoFetch(fixtures);
     const stop = new AbortController();
