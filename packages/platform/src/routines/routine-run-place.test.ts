@@ -1,8 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { DEFAULT_SURFACE_CEILING } from "@werft-ai/contracts";
+import { budgetTakesAgentWork } from "../limits/index.ts";
 import type { SurfaceBindingRecord } from "../surface/ports/surface-binding-store.ts";
 import type { RoutineRecord } from "./ports/routine-store.ts";
-import { budgetTakesAgentWork, routineRunPlaces } from "./routine-run-place.ts";
+import { routineRunPlaces } from "./routine-run-place.ts";
 
 type Deps = Parameters<typeof routineRunPlaces>[0];
 type Budget = Awaited<ReturnType<Deps["budgets"]["getBudgetLimit"]>>;

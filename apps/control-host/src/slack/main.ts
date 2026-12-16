@@ -142,9 +142,11 @@ import {
 } from "../wiring/slack-tracing.ts";
 import {
   type SlackOutbound,
+  type SlackOutboundDeps,
   wireSlackInbound,
   wireSlackOutbound,
 } from "../wiring/slack-worker.ts";
+import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -409,6 +411,7 @@ export function slackSessionHandler(deps: {
       ? {}
       : { audienceCache: deps.audienceCache }),
     apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
+    ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
     secrets,
     consoleOrigin,
     inbox: deps.inbox ?? createPostgresSlackInboundEventStore(db),
@@ -853,6 +856,20 @@ function nextStatusesFirst(): boolean {
 // Built once per pass child; each pass sends what it drew before it ends.
 let tracerOnce: Promise<OtelTracer | undefined> | undefined;
 
+/** What the pass's Slack calls send through: a CLIENT span each while tracing is on. */
+export function slackSend(otel: OtelTracer | undefined): {
+  fetch?: typeof fetch;
+} {
+  return otel === undefined ? {} : { fetch: slackFetch(otel) };
+}
+
+export function slackOutboundDeps(
+  otel: OtelTracer | undefined,
+  deps: Omit<SlackOutboundDeps, "fetch">,
+): SlackOutboundDeps {
+  return { ...deps, ...slackSend(otel) };
+}
+
 export async function main(
   environment: Environment = process.env,
 ): Promise<SlackInboxDrain> {
@@ -861,7 +878,7 @@ export async function main(
   tracerOnce ??= slackTracer(environment);
   const otel = await tracerOnce;
   const tracer = otel ?? noopTracer;
-  const send = otel === undefined ? {} : { fetch: slackFetch(otel) };
+  const send = slackSend(otel);
   const pool = createEnforcedPool(
     queueDatabaseUrl(environment),
     logger,
@@ -923,12 +940,14 @@ export async function main(
       api: slackApi,
       botToken,
       delivery,
-    } = wireSlackOutbound({
-      apiUrl: slackApiUrlFrom(environment),
-      secrets,
-      consoleOrigin,
-      logger,
-    });
+    } = wireSlackOutbound(
+      slackOutboundDeps(otel, {
+        apiUrl: slackApiUrlFrom(environment),
+        secrets,
+        consoleOrigin,
+        logger,
+      }),
+    );
     // Before the outbox: a turn that ended sets its thread back now.
     const mentions = await slackMentionTurnEndings({
       db,
@@ -960,6 +979,30 @@ export async function main(
     ) {
       logger.info("Slack mention turns pass", mentions);
     }
+    // An approval wait's direct message the reconciler could not place in a
+    // private channel, and a follow-up set there, ask Slack here, where Slack
+    // may be asked.
+    const members = wireSlackChannelMembers({
+      apiUrl: slackApiUrlFrom(environment),
+      ...send,
+      appStore: createPostgresSlackAppStore(db, secretKey),
+      secrets: () => createPostgresSecretStore(db, secretKey),
+      store: createPostgresChannelMemberStore(db),
+      logger,
+    });
+    // Before the outbox: a follow-up the server let pass leaves its line now.
+    await slackFollowUpStep(
+      () =>
+        slackFollowUpWakes({
+          db,
+          secretKey,
+          catalog,
+          door: members,
+          logger,
+          claimMs: 2 * settings.passBudgetMs,
+        })({ limit: settings.batchSize, deadline }),
+      logger,
+    );
     // A routines' step that fails is logged and leaves the answers their pass.
     await slackRoutinesThenOutbox(
       config,
@@ -983,16 +1026,7 @@ export async function main(
           botToken,
           delivery: tracedSlackDelivery(tracer, delivery),
           bindings: createPostgresSurfaceBindingStore(db),
-          // An approval wait's direct message the reconciler could not place
-          // in a private channel asks Slack here, where Slack may be asked.
-          members: wireSlackChannelMembers({
-            apiUrl: slackApiUrlFrom(environment),
-            ...send,
-            appStore: createPostgresSlackAppStore(db, secretKey),
-            secrets: () => createPostgresSecretStore(db, secretKey),
-            store: createPostgresChannelMemberStore(db),
-            logger,
-          }),
+          members,
           logger,
           consoleOrigin,
           deadline,

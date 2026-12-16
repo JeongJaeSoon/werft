@@ -7,6 +7,7 @@ import {
   LocalDockerBackend,
   type LocalDockerBackendConfig,
 } from "@werft-ai/execution-local-docker";
+import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type ExecutionBackend,
   messageOf,
@@ -40,9 +41,12 @@ export type SchedulerBackend = {
 export async function schedulerBackendFor(
   execution: SchedulerExecution,
   environment: NodeJS.ProcessEnv,
+  logger?: Pick<StructuredLogger, "debug">,
 ): Promise<SchedulerBackend> {
   if (execution.backend === "local_docker") {
-    const backend = new LocalDockerBackend(execution.docker);
+    const backend = new LocalDockerBackend(execution.docker, undefined, {
+      debug: logger && ((message, fields) => logger.debug(message, fields)),
+    });
     return {
       backend,
       preflight: (context) =>

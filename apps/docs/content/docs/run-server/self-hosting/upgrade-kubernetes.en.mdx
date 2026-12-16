@@ -7,139 +7,33 @@ audience: "Cluster operators"
 outcome: "Replace the chart while preserving support windows and worker pins"
 ---
 
-<a id="무엇을-하게-되나" />
-## What you will do
+## What you will do [#무엇을-하게-되나]
 
-Preserve the previous worker pin and support window, read upgrade-check results, then replace the published chart.
+Preserve the previous worker pin and support window, review pre-upgrade check results, and upgrade a published Helm chart deployment to a new version.
 
-<a id="준비물" />
-## Before you begin
+## Before you begin [#준비물]
 
-Read target-version operator actions in the [changelog](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md).
-
-You need installation values, jq/helm/kubectl, the current deployed revision and worker-previous.json, and database/S3 backups.
-
-Check activation order and rollback floors in the [shared gates](/run-server/self-hosting/upgrade-compose#실행-전-게이트). Use the Helm hooks and direct checks below instead of Compose-only commands.
-
-Confirm [context, namespace, and fullname](/run-server/self-hosting/kubernetes#준비물). Test new control-host with the previous worker: complete turn 1 → remove worker Pod → complete turn 2 from checkpoint, with no API worker-request 400s. Look at turn 1 first: when the previous worker cannot read the new API's response, the API answers no 400, the worker exits right after it starts, and the session stops with `STARTUP_FAILED`. The profile removal release does not support this combination, so when you upgrade to it, check that turn 1 completes with the new control-host and the new worker ([Upgrade order of the profile removal release](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)).
-
-<a id="단계" />
-## Steps
-
-<a id="1-대상-chart로-egress-proxy-제어-영역-순서로-교체" />
-### 1. Target chart: egress proxy, then control plane
-
-Set VERSION to the exact chart version. Pass installation-specific values without `--reuse-values`. Replace images in the order egress proxy, control-host, worker ([the `v0.6.11`-and-earlier order on the Compose page](/run-server/self-hosting/upgrade-compose#2-control-host--egress-proxy--worker-순서)). This step runs `helm upgrade` twice (the egress proxy, then the control plane); step 2 replaces the worker. For `v0.6.12` the Compose page upgrades the control-host first, but this step still upgrades the egress proxy first. Between the two `helm upgrade` runs the new proxy meets the earlier api, so judgment calls are blocked with `503` and resume through the retries at 1, 5 and 30 minute intervals after the control plane is upgraded. Do not leave a long gap between the two `helm upgrade` runs. The chart procedure was not measured in this order on a verification installation. An installation earlier than `v0.5.0` first upgrades to `v0.5.0` as the [`v0.5.0` upgrade page](https://github.com/JeongJaeSoon/werft/tree/v0.5.0) says.
-
-Skip this step when you upgrade to the profile removal release. Old workers cannot read that release's control-host answers, so no new session starts between step 1 and step 2. Replace the control-host and the worker together in one upgrade with step 2 ([Upgrade order of the profile removal release](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)).
-
-When you upgrade to the release that moves credentials named by env into the database (migration `0285_credential_carried_auth`), stop every old api before the `helm upgrade` that replaces the control plane, with `kubectl -n werft scale deploy/werft-api --replicas=0`, and wait for its pods to end with `kubectl -n werft wait --for=delete pod -l app.kubernetes.io/instance=werft,app.kubernetes.io/component=api --timeout=120s`. Once `kubectl -n werft get pods -l app.kubernetes.io/instance=werft,app.kubernetes.io/component=api -o name` prints nothing, run that `helm upgrade` with `--set api.replicas=1` added. Scaling does not wait for the pods to end, and an api that is ending still runs its push executor while it drains requests (up to 35 seconds). The chart runs several api replicas by default, and one that has not read the move yet may fail a moved push request with `catalog_changed` or refuse a token reissue. After the api log shows the move (`… took its credential from …`), step 2 puts the replica count back to your values ([Credentials named by env move into the database once](/run-server/self-hosting/upgrade-compose#env로-가리키던-자격-증명은-db로-한-번-옮긴다)).
-
-Follow every item for a version newer than the deployed one. Each version's changes, and smaller to-dos not listed here, are in that version's section of the [changelog](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md). The migrate Job adds the tables and columns the migrations add. Upgrade when no long-running write transaction is open, and if the migrate Job fails because it could not get a lock, run the Job again. The console is served by the api Pod, so when you replace api Pods one by one, open or refresh the console only after all of them run the new version.
-
-**When you upgrade to `v0.6.13`**
-
-- Read the `v0.6.13` section of the [changelog](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md) from the top for the upgrade order and the operator to-dos. On Helm, look at the lines on names to delete from `extraEnv` and your values, the reconciler's IRSA annotation, and `conversationRuntime.terminationGracePeriodSeconds` (default 165 seconds).
-- The release that carries `EGRESS_ALLOWLIST` into allowed addresses: pass your values as they are, and the migrate Job carries them once into every workspace's allowed addresses. It does not carry trace collector addresses. The egress proxy still reads `config.egress.allowlist` in this release and stops reading it in the next, so delete it from your values before then ([The release that carries `EGRESS_ALLOWLIST` into allowed addresses](/run-server/self-hosting/upgrade-compose#egress_allowlist를-허용-주소로-옮기는-릴리스)).
-
-**When you upgrade to `v0.6.11`**
-
-- Before upgrading, raise Postgres `max_connections` to 120 or more. Each role gains one DB connection, so the connections that can stay open on the Helm defaults rise to 53, and the worst-case total for an installation with everything on is 95. For a managed database, compare against the value for the instance size ([Database](/run-server/self-hosting/reference/database)).
-- Before upgrading, wait for running turns to finish. The way to resume cut turns is the same as for `v0.6.10` below.
-- Follow this page's step 1 (egress proxy, control plane) and step 2 (final worker) in order, but upgrade the api before the web console and the conversation runtime, and upgrade the api and the scheduler together. The egress proxy and the api can go in either order.
-- The api no longer reads `EXECUTION_SLOT_LIMIT`. An installation that set it only in `api.extraEnv` also gives the same value to the scheduler. An installation that runs the egress proxy from its own manifest passes the same `WORKER_GATEWAY_URL` to the proxy as to the scheduler. With the chart there is nothing to do.
-- If you set `egressProxy.resources.limits.memory` in your values, add 2048 MiB. The chart default went from `3072Mi` to `5120Mi`. Left as it is, the proxy Pod can reach its memory limit and restart when request bodies pile up.
-- If an agent had DM off in only one of two installations, check its setting after upgrading, because personal conversations turn off. Don't change DM on or off during the upgrade.
-
-**When you upgrade to `v0.6.10`**
-
-- Before upgrading, wait for running turns to finish. A turn the upgrade cuts becomes `outcome_unknown` and its session becomes `recovery_required`. Resume such a session after `abandon`. A session cut during its first turn has no committed checkpoint, so resume returns 409 `CHECKPOINT_UNAVAILABLE`: continue it with `start_fresh` ([Recover sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구)).
-- If an agent runs on a model you removed from the connection's usable models, turn that model back on, or change the agent's model to one in the list and save it, before upgrading. From this version such a session stops instead of moving to another model.
-- Follow this page's step 1 (egress proxy, control plane) and step 2 (final worker) in order. The egress proxy and the api can go in either order. If only the egress proxy stays on `v0.6.9`, the model provider's 429 passes through to the engine, and a turn fails once the engine has used all its retries.
-- Upgrade when Slack conversations are quiet. While `v0.6.9` slack Pods run mixed with new ones, a person's reply in a thread with an agent can be dropped without a judgment after 2 minutes, and a mention an old slack replica took can end with the failure text that says it tried three times.
-
-**When you upgrade to `v0.6.8` or `v0.6.9`**
-
-- Follow this page's step 1 and step 2 in order, but upgrade the control plane and the worker to the same version together and don't stay long between the two steps. For `v0.6.9`, upgrade the egress proxy to the same version too. While the old egress proxy remains, budget refusals and turn-stop refusals go out as a 403 with no cause code, and unattended sessions can fail at the turn limit.
-- When you upgrade to `v0.6.8`, also do the check in "Release that removes the Codex cleanup" below.
-
-**When you upgrade to `v0.6.7`**
-
-- Follow this page's step 1 (control plane) and step 2 (final worker) in order. While a new worker is attached to the old control-host, a memory file two sessions edited together is overwritten by whichever was sent later.
-- The chart's ingress opens `/v1` and `/docs` together. If a front proxy outside the chart opens only `/docs` and blocks `/v1/openapi.json`, the API reference page shows an empty spec, so open both.
-
-**When you upgrade to `v0.6.6`**
-
-- Follow this page's step 1 (control plane) and step 2 (final worker) in order. Upgrade the control-host before the worker. When a new worker attaches to the old api, the worker's event report is rejected with a 500 on a turn where the model emitted a NUL or an unpaired surrogate, and that session becomes `recovery_required`. Don't pin slack to the old image separately ([The release that asks again for Slack channel sharing every turn](/run-server/self-hosting/upgrade-compose#slack-채널-공유를-turn마다-다시-묻는-릴리스)).
-- Upgrade the chart and the images together, and roll them back together. The shape of `INSTALLATION_REPORTING_HOSTS`, which the chart passes to the API, changed, and the API doesn't start if they are mixed.
-- The `worker-previous.json` (`images.workerPrevious`) that step 2's command passes must keep the `v0.6.5` worker image as the previous image, or paused sessions don't continue. This version's worker (Claude Agent SDK 0.3.334) does not restore checkpoints a `v0.6.5` worker left. If you change the worker digest without that file, the [pre-upgrade check](#3-검사-결과와-예외) stops with `refused`. If you roll back to `v0.6.5`, sessions of a release made on `v0.6.6` can log `Session needs runtime version 0.3.334` and become `recovery_required` ([The release that continues earlier workers' checkpoints only through the previous image](/run-server/self-hosting/upgrade-compose#앞선-worker의-checkpoint를-직전-이미지로만-이어-가는-릴리스)).
-- The limit on untracked files is now 10 GiB per checkpoint. To use 10 GiB, `worker.workspace.quotaMb` (default 4096) must be that large too, or the quota is hit first. Changing the value makes launches of sessions on existing PVCs get refused, so change it when no session is running ([Worker workspace](/run-server/self-hosting/reference/storage)).
-
-**When you upgrade to `v0.6.5`**
-
-- Before upgrading, close the sessions of requests parked on `v0.6.4` with a session end. A continuing turn already made is not judged again, and if an old worker takes it during the upgrade, that worker uses the allow without judging it again. Upgrade the control-host first, or together with the worker, and take the worker all the way in the same upgrade. This page's step 1 and step 2 order does so ([The release that judges allows from parked turns again](/run-server/self-hosting/upgrade-compose#멈춘-턴의-허용을-다시-판정하는-릴리스)).
-- Before `helm upgrade`, delete `codexSandbox` from your installation values entirely, or set `codexSandbox.provider` to `disabled`. With `provider` set to `installer` or `external`, the render stops. If an old key such as `codexSandbox.localhostProfile` or `codexSandbox.installer.enabled` remains, the render stops whatever `provider` is, so delete `codexSandbox` entirely.
-- An installation that had `provider: installer` has its installer DaemonSet, ConfigMap, ServiceAccount, ClusterRole and ClusterRoleBinding, and ValidatingAdmissionPolicy and Binding deleted by this upgrade. The node label `werft.codex-seccomp-profile=installed` and the file `werft/codex-sandbox.json` in the kubelet seccomp directory stay. Delete the label (`kubectl label node <node> werft.codex-seccomp-profile-`) and the file on a node only after every installation that used that profile has moved off it (when no installation's `worker.nodeSelector` names that label).
-- If a worker image in your values has `runtime.engine` set to `codex` (retracted entries included), the render stops. Where to fix it depends on how you upgrade.
-  - **With the commands on this page.** The files passed after the installation values decide the worker images and `next_workers` leaves Codex images out (`v0.6.4` below), so what those files override needs no fix. When step 2's single-image commands pass no previous-image file at all (the worker digest stays and there is no `worker-previous.json`), the installation values' `images.workerPrevious` reaches the render as it is, so fix it as below if it is a Codex image.
-  - **When you render your installation values yourself** (`helm upgrade` or `helm template` without the files above). The render names the setting and its fix: follow it. In `images.workers`, delete every Codex entry, retracted or not, and if no unretracted Claude image is left, add the Claude image from the target release's `files/release-images.json`. A single-image installation does not empty `images.worker`: it sets `repository`, `digest` and `runtime` together to the Claude image from the target release's `files/release-images.json`. Set `images.workerPrevious` to a Claude image, all three values together, or empty it (`digest: ""`, `runtime: null`). Where an earlier values file set that `runtime`, put a file that clears it between that file and the new image, so its old keys do not merge in. The nested JSON files `worker-reset.json` and `worker-previous-reset.json`, made with the functions below, are those files ([step 1](#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)).
-
-**When you upgrade to `v0.6.4`**
-
-- This version removes the Codex engine. Back up the database first and give agents whose active release is a Codex release a release on another connection. When the new API starts, and every 10 minutes after, it deletes the stored Codex records (the `openai_responses` connection and its key, releases of the `codex_app_server` runtime, sessions pointing at those releases and their records, and activation records). This cannot be undone, and the approvals of the [pre-upgrade check](#3-검사-결과와-예외) don't affect it. The deleted counts are in the api log's `Stored Codex rows deleted` line. Look at the effect on every session `upgrade-check` raises as `affected`, and if you can accept it, approve all of those `sessionId`s.
-- With the commands on this page, `next_workers` leaves Codex images out of the deployed list in both the control and final phases and writes each one to stderr as `next-workers: left out …`. If the only deployed worker image is Codex, the control phase stops before `helm upgrade` (`next-workers: every deployed image runs the codex engine, which no control host installs any more: skip the control phase and upgrade with the final phase, which lists the target release's images`; for a single-image installation, `next-workers: images.worker … runs the codex engine, which no control host installs any more: …`). Then run the earlier commands that pull the target chart and make the functions and reset files, skip this step's two upgrade command blocks that use `next_workers control` entirely, and go to [2. Final worker replacement](#2-최종-worker-교체). For a list installation, step 2's `next_workers final` puts the target release's Claude image in the list ([Upgrading an image-list installation](#이미지-목록-설치의-upgrade)). A single-image installation changes to the Claude image with step 2's single-image command (the `ENGINE` paragraph of step 2). This stop happens only when the Codex image's runtime (`engine: codex`) is written in the deployed values or in `KNOWN` ([The release that removes the Codex engine](/run-server/self-hosting/upgrade-compose#codex-엔진을-지운-릴리스)).
-- The release that lets the conversation switch go to `on`: replace the slack role before the api, or in the same upgrade. The control plane's `helm upgrade` changes the api and slack together, so just don't pin slack to the old image separately. Don't lower the switch from `on` until every slack Pod is ready on the new image ([The release that lets the conversation switch go to `on`](/run-server/self-hosting/upgrade-compose#대화-스위치를-on으로-올리는-릴리스)).
-
-**When you upgrade to `v0.4.0`**
-
-- The release that removes external credential sources (migration `0288_remove_external_credentials`): delete `secrets.catalogEnv` and `config.aws.secretsManagerEndpointUrl` from your values. While either is set the render stops. Model keys in the Secret no longer reach the api, so enter them in the console before upgrading. For disabled rows and `needs_value`, follow [The release that removes external credential sources](/run-server/self-hosting/upgrade-compose#외부-자격-증명-출처를-없앤-릴리스).
-- The release that makes the first admin from a one-time setup link: delete `secrets.bootstrapToken` from your values and `BOOTSTRAP_TOKEN` from the Secret. While either is set the render stops. Recovery when you have lost every live admin uses the same setup link (`admin bootstrap-owner` in [Create the first admin](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기)).
-- The release that moves twelve settings (execution limits, session event archive, and workspace retention) to the web: pass your values as they are. Check the migrate Job log for the `note: … was carried into Settings > Workspace > Execution limits` lines, then delete those keys from your values. A value out of range is not carried (`note: … was not carried in`) and its key is blocked, so save it in the console ([Execution limits moved to the web](/run-server/self-hosting/upgrade-compose#웹으로-옮긴-실행-한도)).
-
-**Release that removes the Codex cleanup.** From `v0.6.4` through `v0.6.7`, the api deleted the stored Codex records (connections and their keys, releases, sessions with their records, activation records) when it started and every 10 minutes after. The api of this release has no such pass, so check that it is done before upgrading.
-
-1. From a release before `v0.6.4`, first upgrade to a release from `v0.6.4` through `v0.6.7`.
-2. Check that every control-host role (api, scheduler, slack and the rest) runs that release. An earlier image running beside it can write Codex records after the pass is done.
-3. With the operator's database client, check that the three counts below are all 0. This is the test. If one is not, restart the api once (`kubectl -n werft rollout restart deploy/werft-api`) or wait 10 minutes, then check again. When the `failed` of the last `Stored Codex rows deleted` line in the api log is not 0, something is left; read that line's `failures`.
-4. When all three are 0, upgrade to this release. If you upgrade with any of them above 0, the Codex records left are never deleted. Nothing runs from them, but the connections' keys and the session records stay in the database.
-
-```sql
-SELECT
-  (SELECT count(*) FROM provider_connections
-    WHERE definition->>'kind' = 'openai_responses') AS codex_connections,
-  (SELECT count(*) FROM agent_releases
-    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server') AS codex_releases,
-  (SELECT count(*) FROM sessions
-    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server'
-      OR runtime_engine = 'codex') AS codex_sessions;
-```
-
-When you upgrade to the release that takes the object store settings from one place, the render stops if any role's `extraEnv`, `config.limits` or `secrets.catalogEnv` holds a name starting with `AWS_` or `CHECKPOINT_OBJECT_` (`… must not be set through extraEnv, config.limits or secrets.catalogEnv`). No hook runs and no Deployment changes. The earlier chart put an `extraEnv` into that role alone, so a value in `api.extraEnv` won on the api only, while the checkpoint GC and session archive CronJobs and the scheduler ran on the chart's values. Move the values as follows: `S3_BUCKET` → `config.checkpoints.bucket`, `CHECKPOINT_OBJECT_STORE` → `config.checkpoints.objectStore` (`s3` or `disabled`), `CHECKPOINT_OBJECT_PROTECTION` → `config.checkpoints.protection`, `CHECKPOINT_OBJECT_ENCRYPTION_CHECK` → `config.checkpoints.encryptionCheck` (`enforce` or `warn`), `AWS_REGION` → `config.aws.region`, `AWS_ENDPOINT_URL` → `config.aws.endpointUrl`, `AWS_ENDPOINT_URL_SECRETS_MANAGER` → `config.aws.secretsManagerEndpointUrl` (delete it from the release that removes external credential sources on), and the two static keys → `secrets.objectStoreKeys` and the same names in the Secret. Other `AWS_` names (`AWS_ENDPOINT_URL_S3`, `AWS_ROLE_ARN`, `AWS_PROFILE` and so on) have no chart route; delete them. Give an IRSA role as an annotation on the api ServiceAccount, which both CronJobs use too. If moving the names leaves the values the pods get unchanged, that is all there is to do.
-
-Before moving them, check whether the earlier chart ran split. If `api.extraEnv` holds one of these names with a value other than the chart's (`config.*`, defaults included), the session archive job may have moved events into a store the api does not read and deleted their database rows. An archive record holds the object key and version, not the bucket, so once the settings agree those events can no longer be read. Copying the bucket does not stand in for this, because version IDs change. Keep the api's value: the api wrote the checkpoints into its store. If `S3_BUCKET` or `AWS_REGION` in `scheduler.extraEnv` differed from the api's, aligning them changes the isolation stamp that carries them, and each worker is replaced once ([Upgrade compatibility](/run-server/self-hosting/explanation/compatibility)). Before upgrading:
-
-1. Suspend the archive CronJob: `kubectl -n werft patch cronjob werft-session-archive -p '{"spec":{"suspend":true}}'`. `suspend` does not stop a Job already created. After suspending, wait until the command below prints nothing. It prints each Job this CronJob created that is neither `Complete` nor `Failed`, including one whose pod is still `Pending`. The CronJob's `status.active` is not used: it misses a Job when the controller fails to record it right after creating it. A list taken earlier misses the sessions an unfinished Job archives after it.
+- Read every operator action between the deployed version and the target version in the [changelog](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md) and [Single-server per-release tasks](/run-server/self-hosting/upgrade-compose#릴리스별-작업).
+- Prepare installation values files, `jq`, `helm`, `kubectl`, the current deployed revision, `worker-previous.json` (single-image installs), and database/S3 backups.
+- Check [Shared pre-upgrade gates](/run-server/self-hosting/upgrade-compose#실행-전-게이트) and [Kubernetes prerequisites](/run-server/self-hosting/kubernetes#준비물) (context, namespace, fullname).
+- If the Secret has no `APP_DATABASE_URL`, do these two first. With this value the apps connect as `werft_app`, a role that handles only table rows. Without it, the migrate Job stops the upgrade with `APP_DATABASE_URL is required` and the previous release keeps running.
+  1. The DBA creates the role `werft_app`. The SQL and what to keep off the role are in the [Database reference](/run-server/self-hosting/reference/database#앱이-db에-붙는-role).
+  2. Add an `APP_DATABASE_URL` file (`postgresql://werft_app:<app-password>@<host>:5432/<db>`) to the `0700` directory the Secret was made from, and apply the Secret again. With External Secrets, add a property of the same name to the store entry.
 
 ```bash
-UID_=$(kubectl -n werft get cronjob werft-session-archive -o jsonpath='{.metadata.uid}')
-kubectl -n werft get jobs -o json | jq -r --arg uid "$UID_" '.items[]
-  | select(any(.metadata.ownerReferences[]?; .uid == $uid))
-  | select(any(.status.conditions[]?; (.type == "Complete" or .type == "Failed") and .status == "True") | not)
-  | .metadata.name'
+kubectl -n werft create secret generic werft --from-file=<secret-dir> --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-2. Run `SELECT DISTINCT session_id FROM session_event_archives;` from your database client to list the archived sessions. With no rows, go to 4.
-3. For each session, create a restore Job from the earlier chart's CronJob. It runs on the same store settings as the CronJob. Every Job must succeed, with `Session archive restored` in its log. Then `SELECT count(*) FROM session_event_archives;` must return `0` (a restore deletes those rows). Do not go on to 4 until it does.
+On a staging installation with new control-host + previous worker, confirm turn `1` completes → remove worker Pod → turn `2` completes from checkpoint with no `400` errors on worker API requests.
 
-```bash
-kubectl -n werft create job "werft-archive-restore-$N" --from=cronjob/werft-session-archive --dry-run=client -o json \
-  | jq --arg id "$SESSION_ID" '.spec.template.spec.containers[0].args += ["restore", $id]' \
-  | kubectl -n werft apply -f -
-```
+## Steps [#단계]
 
-4. Move the names in your values as above and run this step's `helm upgrade`. Then resume the CronJob with `kubectl -n werft patch cronjob werft-session-archive -p '{"spec":{"suspend":false}}'`. Helm does not manage `suspend`, so the CronJob stays suspended after the upgrade. The next archive run moves the restored events into the api's store again.
+<a id="1-대상-chart와-제어-영역-우선-교체" />
+### 1. Target chart: egress proxy, then control plane [#1-대상-chart로-egress-proxy-제어-영역-순서로-교체]
 
-Pull the target chart and define the two functions used through step 2. The target release's worker image entry (the Claude image alone) is in the chart's `files/release-images.json`, and the program that builds the next values file is `files/next-workers.jq`.
+Set `VERSION` to the exact target chart version and pass installation values without `--reuse-values`. This step runs `helm upgrade` twice (egress proxy, then control plane); step `2` replaces the worker image. Avoid leaving a long gap between the two upgrades. Run when no long-running write transaction is open, and refresh open console tabs after all `api` Pods run the new version.
+
+1. Pull the target chart and define the `deployed_values` and `next_workers` helpers plus runtime reset files used through step `2`.
 
 ```bash
 VERSION=<new-version>
@@ -162,7 +56,7 @@ echo '{"images": {"worker": {"runtime": null}}}' > worker-reset.json
 echo '{"images": {"workerPrevious": {"runtime": null}}}' > worker-previous-reset.json
 ```
 
-First replace the egress proxy alone: keep the deployed control-host and worker images, and let the target chart's image apply to the egress proxy. An installation that runs its own images and sets `images.controlHost` and `images.egressProxy` in its values changes both to the target images before this command. In this first upgrade `proxy-phase.json` overrides the control-host with the deployed value.
+2. Replace only the egress proxy image first (if your values set custom `images.controlHost` and `images.egressProxy`, update them to the target digests first). The egress proxy does not start without `WORKER_GATEWAY_URL`. The chart passes it the scheduler's value, so do not leave it empty through `scheduler.extraEnv` or `config.limits`. The private addresses of the old `config.egress.privateAllowlist` are carried into the allowed addresses when the api starts in step `4`, and are refused until then ([Release where the egress proxy drops both forward lists](/run-server/self-hosting/upgrade-compose#egress-proxy가-forward-목록-둘을-버리는-릴리스)). This proxy reads no credential list either, so a credential grant the old api gives with no mark is refused until step `4` as well ([Release where the egress proxy drops both credential lists](/run-server/self-hosting/upgrade-compose#egress-proxy가-credential-목록-둘을-버리는-릴리스)). The chart does not pass `credentialAllowlist` to the api, so a host that was on both lists is also carried as private in step `4`. Only a row that resolves to private addresses is carried, and it is held to the private address rules, so nothing more is opened.
 
 ```bash
 KNOWN='{}'
@@ -177,14 +71,14 @@ deployed_values && next_workers control > control-phase.json \
   && kubectl -n werft rollout status deploy/werft-egress-proxy --timeout=600s
 ```
 
-Then replace the control plane. An installation that runs the conversation runtime (`conversationRuntime.enabled`, off by default) first takes the runtime down with the command below and waits for its Pod to end. The runtime lets its running turns finish before it ends, so this takes up to 165 seconds.
+3. If conversation runtime (`conversationRuntime.enabled`) is on, scale it down and wait for pods to exit (up to `165` seconds) before upgrading the control plane.
 
 ```bash
 kubectl -n werft scale deploy/werft-conversation-runtime --replicas=0 \
   && kubectl -n werft wait --for=delete pod -l app.kubernetes.io/instance=werft,app.kubernetes.io/component=conversation-runtime --timeout=180s
 ```
 
-Then add `--set conversationRuntime.enabled=false` to the control plane command, so this upgrade does not start the runtime again. The step 2 command brings it back on the new worker image, as your values say.
+4. Upgrade the control plane (if conversation runtime is enabled, append `--set conversationRuntime.enabled=false` so step `2` restarts it on the new worker image).
 
 ```bash
 KNOWN='{}'
@@ -196,16 +90,11 @@ deployed_values && next_workers control > control-phase.json \
   && kubectl -n werft rollout status deploy/werft-api --timeout=600s
 ```
 
-Both upgrades apply the chart as a whole; only the images are not all changed yet. In the first upgrade the current control-host runs under the new chart's settings, and the `upgrade-check` and migrate hooks also run on the current control-host image. The egress proxy's settings (the allowlist is an env value of its Deployment) and its NetworkPolicy take the new chart's values from the first upgrade on. An installation that sets `config.egress.privateAllowlist` itself reads [The release that moves the worker gateway to port 3200](/run-server/self-hosting/upgrade-compose#worker-gateway를-3200-포트로-옮긴-릴리스) first. After the second upgrade, verify migration, replacement of **all** APIs, and readiness before proceeding. Image changes do not replace already-running workers; new images apply at the next launch.
+`next_workers control` preserves the deployed worker image (and sets `images.workers: []` on single-image installs so the chart default list does not override it). Proceed to step `2` after migrations and all `api` Pods are ready.
 
-`next_workers control` writes the deployed worker images and egress proxy as they are, except that it leaves out or empties Codex images (the v0.6.3 paragraph under [Upgrading an image-list installation](#이미지-목록-설치의-upgrade)). For a single-image installation it writes the deployed `images.worker` and `images.workerPrevious` with `images.workers: []`. The published chart defaults to a list of the target release's images, so without `images.workers: []` this upgrade would replace the worker images too. The target chart's `images.worker.runtime` is empty, so the deployed runtime stays as it is, and an installation deployed without a runtime stays without one. For a list installation it writes the deployed list ([Upgrading an image-list installation](#이미지-목록-설치의-upgrade)). The commands are joined with `&&`: when the chart cannot be pulled or the deployed values cannot be read, `helm upgrade` does not run.
+### 2. Final worker replacement [#2-최종-worker-교체]
 
-This order changes the egress proxy first, so the `egress_proxy_outdated` 403 window of the release that checks workspace MCP servers by address does not occur ([the same section in the Compose page](/run-server/self-hosting/upgrade-compose#워크스페이스-mcp-서버를-주소로-검사하는-릴리스)).
-
-<a id="2-최종-worker-교체" />
-### 2. Final worker replacement
-
-Published charts default to the target release's Claude image in `images.workers` and leave `images.worker` and `images.workerPrevious` empty. A single-image installation takes that entry from the target release's `files/release-images.json` into `images.worker` and passes it with `images.workers: []` (`worker.json`). The chart cannot know the previous image, which varies per installation. A worker-digest change is `refused` unless target images.workerPrevious equals the currently deployed worker; approval cannot bypass this ([checks](/run-server/self-hosting/upgrade-kubernetes#3-검사-결과와-예외)). Save the current image in a file and pass it too. A current Codex image is the exception: the target lists no Codex image, so the check judges that engine as dropped, and you pass an emptied previous image (the `ENGINE` paragraph below). Pass this file unchanged also when you upgrade to the profile removal release. The image in it (a worker built before the profile removal) is outside the support window, but no session launches on it ([Upgrade order of the profile removal release](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)).
+For single-image installs (`images.worker`), extract the target Claude image from `files/release-images.json` into `worker.json` and save the current image into a candidate `worker-previous.json` when the digest changes.
 
 ```bash
 ENGINE=claude
@@ -237,26 +126,14 @@ if deployed_values \
 fi
 ```
 
-Leave `ENGINE` at `claude`: the target chart's `files/release-images.json` holds the Claude image alone. An installation that deployed the Codex image as `images.worker` skips both upgrades of step 1 (`next_workers control` stops) and moves its worker to the Claude image with these commands. It still runs the commands before them that pull the target chart and define the functions and reset files. Its previous-image file then holds an emptied `images.workerPrevious` instead of the Codex image, because api and scheduler do not start beside a Codex image. This path holds when the deployed values declare that Codex image's runtime (`engine: codex`). `next_workers` recognizes a Codex image by the runtime in the values and in `KNOWN`, and these commands by the runtime in the deployed values. Earlier charts render with `images.worker.runtime` empty, so an installation may have deployed a Codex image without a runtime. There, `next_workers control` passes the image through without a runtime and does not stop; with no engine declared, api and scheduler start after that upgrade too. These commands write the current image as a previous image without a runtime, so the render stops with `images.workerPrevious.runtime is required with images.workerPrevious.digest: set the runtime images.yml recorded for it`, and declaring that runtime stops it, from the release whose chart refuses Codex values (`v0.6.5`) on, with `images.workerPrevious.runtime.engine is codex, which no control host installs any more: … or empty it (digest: "", runtime: null); …`; an earlier chart renders it, but then the api and scheduler do not start. Even with the previous image emptied, the [pre-upgrade check](#3-검사-결과와-예외) takes a deployed image without a runtime to be restored only by its own digest, so it stops as `refused`, which no approval passes, even with no session. Such an installation therefore first upgrades once on the chart version deployed now, keeping the worker digest and setting `images.worker.runtime` to that image's Codex runtime (the value images.yml recorded; for a release image, `workerCodexRuntime` in that release's manifest). An installation with the conversation runtime on (`conversationRuntime.enabled`) adds `--set conversationRuntime.enabled=false` to that upgrade; otherwise the render stops with `conversationRuntime.enabled needs a Claude worker image: images.worker.runtime.engine is not claude`. The step-2 commands start the runtime again on the Claude image, as the installation values say. The image stays, so that check passes with the approval list emptied. After it the scheduler and the deployed values declare the runtime: skip step 1 as above and upgrade with these commands. The check judges Codex as a dropped engine. For the same reason, when the installation values' `images.workerPrevious` is a Codex image, set it to a Claude image, all three values together, or empty it (`digest: ""`, `runtime: null`) before the upgrade, even when the current image is Claude. An upgrade that passes no previous-image file takes that value to the render as it is. `worker.json` overrides the installation values' `images.worker`. The [pre-upgrade check](#3-검사-결과와-예외) judges the Codex sessions. `deployed_values` reads the values of the deployed revision. Without the revision, a failed upgrade makes get values return that attempted revision's candidate image. When digests differ, save current into a candidate file, replacing worker-previous.json only after successful upgrade. Failed upgrades leave the preserved file untouched. With identical digests, pass the existing file unchanged, unless it names a Codex image: then an emptied `images.workerPrevious` goes to the candidate file. An upgrade retaining the first installation's worker may have no file yet; that is valid. When any command before it fails, `helm upgrade` does not run. Helm merges a values file's runtime key by key into the runtime of the files before it, so a file that clears that runtime (`worker-reset.json`, `worker-previous-reset.json`) goes before each image file. Without it, a key of the last image that your installation values still hold, such as `restorableSchemes`, sticks to the new image, which then claims to restore checkpoints it cannot.
+- Do not pass `proxy-phase.json` or `control-phase.json` to the final upgrade.
+- Place `worker-reset.json` and `worker-previous-reset.json` before image files so old runtime keys do not merge via Helm.
+- Replace `worker-previous.json` only after a successful upgrade and keep it alongside the installation for future upgrades.
+- Never use `--reuse-values` or pass raw `helm get values --all` output as a values file.
 
-- An upgrade without `worker.json` applies the published chart's image list. An installation whose values set `images.worker` fails at render (`set images.workers: [] to deploy images.worker alone`). One whose values do not becomes a list installation and does not keep the current image as the previous one. When no image of the target list restores the current image's checkpoints (another engine, SDK or CLI, or an image deployed without a runtime), the pre-upgrade check stops with a `refused` that no approval covers.
-- Keep `worker-previous.json` beside installation files and pass it on subsequent upgrades. Omitting it when the worker digest is unchanged drops the deployed previous image. Checks then compare sessions and refuse if any match neither target current/previous combination or lack recorded combinations (approval can bypass this). If omitted accidentally, restore the file rather than approving. With no affected sessions and empty upgrade.approvedSessions, checks pass; stale approvals cause refused. See “What checks do not cover” below. Main charts merged the same day can share worker digests.
-- Do not use `--reuse-values`: old chart defaults can leave old images under a new chart version.
-- Do not pass all of `helm get values --all` as values; old digests override the new chart. Extract only .images.worker.
-- Charts published from `v*` tags follow the same procedure.
+#### Upgrading an image-list installation [#이미지-목록-설치의-upgrade]
 
-Do not pass proxy-phase.json or control-phase.json to the final upgrade. Replace worker-previous.json only on success and retain it for future upgrades. Clear approvals each upgrade and inspect the new affected list.
-
-<a id="이미지-목록-설치의-upgrade" />
-#### Upgrading an image-list installation
-
-An installation that sets its worker images with `images.workers` (including one installed with the published chart's defaults) builds its values file with `next_workers final` instead of the `worker.json` above. Converting a single-image installation to a list for the first time uses the same procedure. Helm replaces a list as a whole instead of merging it, so the list in your values or from the last upgrade never gets a new release's images by itself: build the list with this procedure for every release. Do not upgrade a list installation with a chart that lacks `files/next-workers.jq` and `files/release-images.json` (a release from before this procedure).
-
-If you installed with the v0.6.3 chart's defaults, the upgrade drops the Codex worker image from the list. This chart's control host does not install the Codex engine, and api and scheduler do not start beside a Codex image. So `next_workers` leaves every deployed Codex image out, retracted ones too, in both the control and the final phase, and writes one `next-workers: left out …` line to stderr for each. When the deployed list holds Codex images only, the control phase stops: skip both upgrades of step 1 and go to step 2, which changes the egress proxy and the control plane together with the workers. The [pre-upgrade check](#3-검사-결과와-예외) judges the sessions of the Codex images. A Codex worker that still holds a slot is `refused`, which no approval passes: run the upgrade again once that worker has ended. Open Codex sessions are listed as affected and pass only when approved. Approved sessions are deleted too once the new API starts (the Codex records paragraph of step 1). In the step-1 commands too, approve by replacing that command's `--set-json 'upgrade.approvedSessions=[]'` with the list you checked. The files of these commands override Codex images your installation values name (`images.worker`, `images.workerPrevious`, `images.workers`). How to fix them when you render your installation values yourself is in [step 1](#1-대상-chart로-egress-proxy-제어-영역-순서로-교체).
-
-**Step 1 (egress proxy and control plane).** Do step 1 above unchanged. For a list installation, `next_workers control` passes the deployed list and clears the digest and runtime of `images.worker` and `images.workerPrevious`, since the chart refuses single values beside a list even when the installation's values still set them. When converting a single-image installation for the first time, this step keeps the single image.
-
-**Step 2 (final list).** The target release's images are added to the deployed images: the deployed list for a list installation, or the deployed `images.worker` and (if set) `images.workerPrevious` for a single-image installation. Do not pass `worker-previous.json`; the previous image is read from the deployed values.
+For `images.workers` list installs (the published chart default, or when first switching from a single image), generate `workers.json` with `next_workers final` instead of `worker.json`.
 
 ```bash
 deployed_values && next_workers final > workers.json \
@@ -265,7 +142,7 @@ deployed_values && next_workers final > workers.json \
     --set-json 'upgrade.approvedSessions=[]' --timeout 10m
 ```
 
-When converting a single-image installation for the first time, put each deployed image's `releasedAt` in `KNOWN` by digest, and its runtime too if it was deployed without one. The program does not read `images.worker.releasedAt` from the deployed single values: that key is an old chart's default and may not match the digest the installation set, and this chart's `images.worker` has no such key. Take the values from the deployed release's manifest; `releasedAt` is the committer time of that release's commit. An installation that deployed the Codex image as `images.worker` does not use this procedure: the program stops. Move it to the Claude image with the single-image procedure above. If `images.workerPrevious` is set, build one more entry from its release's manifest and merge the two.
+When switching from a single-image install for the first time, populate `KNOWN` with `releasedAt` (release commit timestamp) and `runtime` from the deployed release manifest.
 
 ```bash
 TAG=<the deployed release, e.g. v0.2.0>
@@ -276,75 +153,37 @@ mkdir -p "$TAG" && curl -fsSL -o "$TAG/release-manifest.json" \
   && KNOWN="$(jq -c --arg at "$AT" --arg i "$IMAGE" --arg r "$RUNTIME" --arg t "$RELEASED" '{(.images[$i].digest): {runtime: .[$r], releasedAt: (.[$t] // $at)}}' "$TAG/release-manifest.json")"
 ```
 
-The program builds the list like this:
+`next_workers final` keeps up to two non-retracted images per engine and keeps retracted images only when newer than the oldest retained image. It exits without writing a file if a deployed image lacks `runtime`/`releasedAt` or has duplicate or out-of-order timestamps.
 
-- Each engine's images go newest `releasedAt` first, and up to two unretracted images are kept; a third is dropped. The [pre-upgrade check](#3-검사-결과와-예외) judges the sessions that need a dropped image: if the images left cannot restore the checkpoint of a launch holding a slot on it, the result is `refused` with no approval possible, and a session with only a checkpoint is listed as affected. A launch started on a single image deployed without a runtime has no runtime on record. The check judges such a launch by the runtime the deployed list declares for the same digest, the value set in `KNOWN` when switching to a list. So an upgrade that drops that image (usually the one after the switch to a list) passes while the launch holds its slot, as long as a rebuild of the same runtime is in the target. When the deployed list has no runtime for that digest, or declares it under two runtimes, only that image itself is taken to restore what it seals, and the upgrade is `refused` until the launch lets go of its slot. Whether the declared runtime is what that image really carries is beyond what the check can tell.
-- A digest is listed once. A deployed retracted image stays retracted even when the target release names the same digest. A retracted image is kept only when it is newer than the oldest image kept; an engine with no unretracted image keeps all its retracted images (which is not the same as the engine leaving the list). Once an old retracted image is dropped, checkpoints of its combination stop as `incompatible_checkpoint` instead of `runtime_retired`.
-- It fails without writing a values file when a deployed image has no runtime or `releasedAt` (Codex images are left out before this check), when a target image is not newer than every deployed image of its engine, when one digest is given with another runtime, time or repository, and when two images of one engine have the same time. `releasedAt` is a commit time and can differ from the publishing order: a chart of a tag on a commit older than the deployed image, and a chart that rebuilt by tag push a commit main had already published (another digest, the same time), stop here. Upgrade with a newer release's chart instead.
+### 3. Check results and exceptions [#3-검사-결과와-예외]
 
-The commands are joined by `&&`, so `helm upgrade` does not run when the program fails. A failed upgrade, run again, gives the same file from the same deployed revision, so there is no file to keep. Clear the approval list every time as above. An engine you do not use may be deleted from `workers.json` before passing it; deleting an engine the deployed images had makes the upgrade one that drops an engine (see "An upgrade that drops an engine" below).
+#### Pre-upgrade check [#업그레이드-전-검사]
 
-<a id="3-검사-결과와-예외" />
-### 3. Check results and exceptions
-
-<a id="업그레이드-전-검사" />
-#### Pre-upgrade check
-
-Before migrate (hook weight -5), helm upgrade runs upgrade-check using the target release's api image. It reads combinations from every session's uncollected checkpoint pointer and selects sessions resumable on neither target images.worker nor images.workerPrevious. Pointers committed before combination recording are also selected. It also reads the images of launches still holding a slot (unclaimed ones included). It reads the session of every launch a worker claimed that still holds its slot too, and selects the workers this upgrade ends (see "Workers this upgrade ends" below). Job logs contain one JSON result line. When user variables are registered, or sessions not closed hold a copied value of one, the same line carries their counts in `userVariables` (`registered`, `openSessionsWithValues`). User variables are retired: every session starts without them. A session not closed that copied a value starts without it too, and the copy is cleared when the session closes. The counts only inform and do not change the verdict, and no name or value is printed.
+Before migrations (hook weight `-5`), `helm upgrade` runs the `upgrade-check` Job to inspect uncollected checkpoint pointers and slot-holding launches, logging one JSON line.
 
 ```bash
 kubectl -n werft logs job/werft-upgrade-check
 ```
 
-| `verdict` | Exit | Upgrade | Meaning |
-|---|---|---|---|
-| `proceed` | 0 | Continues | upgrade.approvedSessions exactly matches affected sessionId values. Approvals must be empty if none are selected, if worker is unchanged and every deployed image stays under the same runtime, or if never deployed. Sessions selected as `worker_ends` are in the list even when the worker image is unchanged |
-| `refused` | 2 | Stops | Any approval mismatch, including stale values. With unchanged worker but removed/changed previous, sessions matching neither target combination or lacking recorded combinations are selected. Also returned when no target image restores the checkpoints sealed by the deployed worker or by a launch holding a slot (a rebuild with the same combination restores them; an image deployed without a runtime needs the same digest in the target; a launch reserved without a runtime is taken to run what the deployed list declares for its digest, and needs the same digest in the target when nothing is declared or the declarations disagree); that case cannot be approved. A retracted target image does not count as one that restores them. When a launch on the image being retracted holds a slot, list a fixed image of the same combination beside it, or upgrade once that slot is free |
-| `check_failed` | 1 | Stops | Database unreadable, runtime combinations unreadable/missing when required below, or deployed worker unknown. Also if a deployed worker exists without UPGRADE_DEPLOYED_WORKER_IMAGE_PREVIOUS (pass empty if none), or scheduler Deployment is absent but database has sessions/partial schema. Also if a deployed worker exists and either gateway address, `WORKER_GATEWAY_URL` or `UPGRADE_DEPLOYED_WORKER_GATEWAY_URL`, is missing or not a URL. No bypass exists |
+| `verdict` | exit | Outcome | Condition summary |
+| --- | --- | --- | --- |
+| `proceed` | `0` | Proceed | `upgrade.approvedSessions` matches `affected` exactly (empty array if none) |
+| `refused` | `2` | Stop | Approval list mismatch, or target images cannot restore checkpoints sealed by the deployed image or slot-holding launches |
+| `check_failed` | `1` | Stop | DB read failure, missing required runtime or gateway URL, or unknown deployed worker image |
 
-images.worker.runtime is optional for first installation; upgrade requirements depend on deployed/target state.
-
-| Deployed state | Target | Without runtime |
-|---|---|---|
-| No scheduler Deployment; database empty or without sessions (first-install retry) | Any worker, no images.workerPrevious | `proceed` |
-| One worker image without runtime/previous | Same worker, no images.workerPrevious | `proceed` |
-| One worker image without runtime/previous | Different worker | `check_failed`; supply images.worker.runtime and images.workerPrevious containing current image |
-| Runtime or previous exists | images.worker.runtime omitted | `check_failed`; combinations are needed to compare sessions |
-
-See [API configuration](/run-server/self-hosting/reference/configuration) for extracting runtime. Minimal values can start without it; the first worker-changing upgrade adds runtime for both images.
-
-An unchanged images.worker with removed/changed images.workerPrevious compares sessions. Unmatched or unrecorded combinations cause refused; exact approval passes. Unrecorded sessions are always selected as on image-changing upgrades. With absent deployed previous, or one unchanged under the same runtime, no session comparison occurs: empty approvals proceed, stale approvals refuse. The same digest declared under another runtime is compared like a removed image. Rebuilds with different image references but identical combinations can drop previous without affecting sessions, since current still resumes them.
-
-If selected sessions may fail to resume, put exactly that list in values and rerun. Approval does not change session state. `no_image` sessions stop as recovery_required on resume, with no worker launched. The session's `attention` says `RESTORE_FAILED`, `incompatible_checkpoint`, so after resuming an approved session look at its `admission_state` and `attention`. `unrecorded` sessions launch current, then restoration either succeeds or stops as recovery_required.
+- **Approvable vs. non-approvable `refused`**: sessions listed as `no_image`, `unrecorded`, `worker_ends`, or `no_engine_image` can be approved by passing the exact `affected` `sessionId` array. If no non-retracted target image can restore checkpoints from the currently deployed worker image or a slot-holding launch, approval cannot bypass `refused`.
+- **Re-running with approval**: if affected sessions may drop context, pass the list below and reset it to `[]` on the next upgrade.
 
 ```bash
 helm upgrade --install ... --set-json 'upgrade.approvedSessions=["<sessionId>", ...]'
 ```
 
-Approvals remain in release values. Clear them every upgrade with `--set-json 'upgrade.approvedSessions=[]'`, then reread and approve that upgrade's list. Leftover approvals refuse if different from affected, but still pass if identical and support-window requirements hold.
+- **When `images.worker.runtime` is required**: it may be omitted on first install or when keeping the same digest without a previous image/runtime; it is required on the first worker digest change and once runtime or `workerPrevious` is set ([Configuration reference](/run-server/self-hosting/reference/configuration)).
+- **Gateway URL change (`worker_ends`)**: changing `WORKER_GATEWAY_URL` ends claimed workers on heartbeat rejection, so those sessions appear as `worker_ends` even when the worker image is unchanged ([Recover sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구)).
+- **Removing an engine (`no_engine_image`)**: omitting all images for an engine marks open sessions of that engine `no_engine_image`; active slot-holding launches cause a non-approvable `refused`.
+- **What the check does not inspect**: the `upgrade-check` Job receives `UPGRADE_APPROVED_SESSIONS` and `UPGRADE_DEPLOYED_STATE` (`absent`/`unpinned`) from chart `lookup` and trusts pointer runtime combinations and `restorableRuntimes` declarations without executing images. `helm template` and `--dry-run` skip cluster `lookup` and hooks, so they do not substitute for the real check.
 
-**Workers this upgrade ends.** A worker only knows the gateway address it was created with (`WORKER_GATEWAY_URL`). When the target release's scheduler gives workers another address than the running scheduler does, a worker that is running has its heartbeat refused at the old address after the upgrade, gives its lease up and exits. The check then selects the session of every launch a worker claimed that still holds its slot as `worker_ends`. It selects idle workers and workers running a turn alike, and it does so on an upgrade that keeps the worker image too. With the same address it selects none. It does not select an unclaimed launch: the new scheduler builds that launch again with the new address. A session already selected for its checkpoint is listed under that reason only. These sessions belong to the same approval list. Run the upgrade again once the slots are released (the session closed, or the idle worker stopped) and they leave the list. If the workers may end, approve the list as it is. The workers of approved sessions exit after the upgrade. The session of an idle worker launches on a new worker at its next input, and a turn that was running is cut off ([Recover sessions](/run-server/self-hosting/recover#1-멈춘-세션-복구)).
-
-**Each engine is judged on its own.** When the deployed and target images span more than one engine, as in an installation that runs Claude and Codex from one image list, the check above runs per engine. An engine stays when the target lists any image of it, even only retracted ones. If no target image restores what that engine's deployed newest image seals, the verdict is `refused`, which no approval passes. A deployment of one engine, or one with an image deployed without a runtime, is judged as one group, as before.
-
-**An upgrade that drops an engine.** When the target lists no image of an engine, the upgrade drops that engine. The check then stops protecting that engine's newest image. Instead it lists every session of that engine that is not closed as `no_engine_image`, checkpoint or not. An open session whose runtime kind this host does not know, or that has none, is `no_engine_image` too. A session with a checkpoint is judged by its checkpoint first, so it is listed as `no_image` or `unrecorded`. Each session is listed once, with one reason. A launch of that engine still holding a slot, claimed or not, is `refused`, which no approval passes. Run the upgrade again once its slot is released. Approved sessions end up like this:
-
-- A session without a checkpoint waits without taking a slot. The API shows it with attention `CATALOG_MISMATCH`.
-- A session with a recorded checkpoint stops before launch as `recovery_required` (attention `RESTORE_FAILED`, reason `incompatible_checkpoint`).
-- A session whose checkpoint has no recorded runtime waits.
-- New sessions of that engine cannot be created, from the API or from Slack (`UNSUPPORTED_CAPABILITY`). An engine left with only retracted images is not dropped, so that refusal does not apply to it.
-
-Dropping an engine does not itself delete a session or retire its restore point. Ordinary retention still applies, such as checkpoint GC and the workspace TTL of stopped sessions. The release that removes the Codex engine is different: its API deletes Codex sessions and their records whether or not they were approved (the Codex records paragraph of step 1).
-
-**A race between the check and the rollout.** The check sees only the launches holding a slot when it runs. After the check and before the rollout, the old scheduler may still reserve a launch of the dropped engine. Its worker finds no session to claim from the new control-host and exits. The scheduler does not count that exit as a failed launch, and gives the launch back instead of building it again (as it does for a launch on a retracted image). The session then waits or stops as above. A worker that claimed after the check and is already running is not stopped by this setting alone.
-
-**Bringing an engine back.** To run the dropped engine's sessions again, upgrade with an unretracted image of that engine back in the list. The image must ship the session's runtime version. Clear the approval list. Waiting sessions then launch on that image on the next pass. Sessions stopped with `incompatible_checkpoint` are retried with `retry_restore`.
-
-The Job receives JSON `UPGRADE_APPROVED_SESSIONS`, deployed `UPGRADE_DEPLOYED_WORKER_IMAGE`, `UPGRADE_DEPLOYED_WORKER_IMAGE_PREVIOUS` (empty if absent), and their runtimes as `UPGRADE_DEPLOYED_WORKER_IMAGE_RUNTIME` and `UPGRADE_DEPLOYED_WORKER_IMAGE_PREVIOUS_RUNTIME`. A deployed scheduler running an image list (`WORKER_IMAGES`) passes it as `UPGRADE_DEPLOYED_WORKER_IMAGES`. Chart lookup reads these from the scheduler Deployment and prefixes each name with `UPGRADE_DEPLOYED_`. It passes the gateway address the running scheduler gives workers the same way, as `UPGRADE_DEPLOYED_WORKER_GATEWAY_URL`, and the address the target scheduler will give as `WORKER_GATEWAY_URL`. A deployed image without a runtime is compared by digest alone. Chart-provided `UPGRADE_DEPLOYED_STATE` alone permits runtime-table exceptions. `absent` means scheduler Deployment missing but namespace default ServiceAccount readable, requiring get permission on it. `unpinned` means Deployment without runtime/previous. `helm template`/client dry-run lookup reads nothing, leaving every deployed value empty and making such Jobs check_failed. Server dry-run reads the cluster but executes no hooks, so cannot establish a verdict.
-
-Checks trust DATABASE_URL to point to this installation; another empty database can pass absent. No Job is created for first installation (pre-install) or scheduler.enabled: false. To keep Job/scheduler image inputs aligned, WORKER_IMAGE, WORKER_IMAGE_PREVIOUS, WORKER_IMAGE_RUNTIME, and WORKER_IMAGE_PREVIOUS_RUNTIME cannot be supplied through *.extraEnv or config.limits; rendering rejects them. Use images.worker/images.workerPrevious.
-
-**Before `helm rollback`**, run the check directly in the api Pod because rollback does not run the hook. Supply target revision values from `helm get values --revision <revision>`.
+Because `helm rollback` runs no hooks, run `upgrade-check.ts` manually in the `api` Pod with the target revision's values (`helm get manifest --revision <revision>`) before rolling back.
 
 ```bash
 kubectl -n werft exec deploy/werft-api -- env \
@@ -359,21 +198,70 @@ kubectl -n werft exec deploy/werft-api -- env \
   bun run apps/control-host/src/cli/upgrade-check.ts
 ```
 
-Both gateway addresses are the `WORKER_GATEWAY_URL` of a scheduler Deployment. The target revision's is in `helm get manifest --revision <revision>`. When the two differ, the sessions of workers holding a slot are listed as `worker_ends`. When the deployed scheduler runs an image list, pass that scheduler's `WORKER_IMAGES` as `UPGRADE_DEPLOYED_WORKER_IMAGES` instead of the four values starting with `UPGRADE_DEPLOYED_WORKER_IMAGE`. The api Pod of that installation carries `WORKER_IMAGES` too, so a check for a rollback to a single-image revision drops it with `env -u WORKER_IMAGES`. Left in, the command returns `check_failed` with `WORKER_IMAGES replaces WORKER_IMAGE`. When the target revision was deployed without a runtime, take `WORKER_IMAGE_RUNTIME` from the `workerRuntime` of that release's manifest (as `KNOWN` does in [Upgrading an image-list installation](#이미지-목록-설치의-upgrade)). Left empty, it returns `check_failed`. When the target revision is a list as well, pass the `WORKER_IMAGES` its scheduler received instead of the four values starting with `WORKER_IMAGE` (it is in `helm get manifest --revision <revision>`).
+On image-list installs use `UPGRADE_DEPLOYED_WORKER_IMAGES` and `WORKER_IMAGES`; when checking a rollback from a list install to a single-image revision, unset `WORKER_IMAGES` with `env -u WORKER_IMAGES`.
 
-A typical worker-image rollback returns refused: when the current image carries a newer SDK/CLI, no image of the target revision restores the checkpoints it seals. A rollback to a rebuild with the same combination compares sessions. Unreadable settings/database return check_failed. Current-image workers keep producing that combination's checkpoints after rollback until they exit, beyond the check's view. affected lists only sessions selected at check time. Prefer roll-forward. If rolling back anyway, scheduler matches runtime combinations on resume; sessions matching neither target current nor previous stop as recovery_required, including newer SDK/CLI checkpoints made by surviving current workers during rollback.
+### 4. Upgrading from a file-catalog installation [#4-파일-카탈로그-설치에서-오는-경우]
 
-With unchanged worker, rollback proceeds with empty approvals only if deployed previous remains identical in the target revision; stale approvals refuse. Removed/changed previous triggers session comparison as above. This direct command does not block rollback automatically. On refused, read affected and decide. Omitting deployed-previous env when deployed worker exists yields check_failed.
+The current chart no longer imports legacy `catalog` ConfigMaps or runs migration seeding. Upgrade a file-catalog installation through an earlier release to migrate settings into PostgreSQL first ([Settings import and export](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)). Leftover `PLATFORM_CONFIG_DIR` in `api.extraEnv` is ignored and can be removed.
 
-**What checks do not cover.** Unlike [Compose checks](/run-server/self-hosting/upgrade-compose), target images are not executed. Only pointer engine/SDK/CLI/profile digest scheme combinations are compared; actual profile digests are judged at restore. Writers are not stopped and rechecked afterward. Instead, the check passes only when a target image restores the checkpoints sealed by the deployed worker image and by the images of launches holding a slot at check time, so what those workers write afterward stays inside the target window. Sessions before their first checkpoint count when their launch holds a slot. Launches the deployed scheduler starts on the previous image after the check are not seen, so run an upgrade that drops or changes previous when no launch runs on it. Workers of older images that no deployed image restores either are not stranded by this upgrade and do not block it; their sessions are selected if existing pointers already record that combination, and are absent before their first checkpoint. Registry pullability is not tested; failures surface as launch failures. Whether `images.worker.runtime` is the value that image itself prints is not tested either: the upgrade passes when it is wrong. When the engine, SDK, CLI or profile digest scheme differs from what the worker writes in its claim, the scheduler refuses the image the first time a worker on it starts ([Troubleshooting](/run-server/self-hosting/upgrade-kubernetes#자주-막히는-곳)). Whether `restorableSchemes` matches what the image can really restore is not compared then either. The same holds for `restorableRuntimes`, the earlier SDK/CLI builds the image resumes. Release CI lists only builds whose checkpoints, sealed by the previous release's image, passed a resume test on the new image, and the check and the scheduler trust the list: the image is taken to restore checkpoints of those builds. A resumed conversation runs on the new engine, but the model still sees the system prompt and tool definitions of the release the conversation started on (only `cc_version` in the billing header changes); the new release's instructions and tool descriptions apply to conversations started after it. Of the ways an upgrade ends a worker, the check reads only a changed gateway address. A worker the new scheduler stops after its turn and builds again because its isolation contract (the `werft.isolation` label) changed, and a worker on an image the target retracts, stopped after its turn, are not listed as `worker_ends`.
+## Upgrade compatibility [#업그레이드-호환성]
 
-<a id="4-파일-카탈로그-설치에서-오는-경우" />
-### 4. Migrate file-catalog installations
+Helm migrations run before rollouts, and changing the worker image does not immediately terminate running Pods. Behavior per change type:
 
-The current chart does not import the old `catalog` ConfigMap, and the migrate Job runs no seed. An installation still on the file catalog first upgrades to a release before this one, which moves its settings into the database, and then upgrades ([Settings document import and export](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)). A `PLATFORM_CONFIG_DIR` left in `api.extraEnv` is not read and no longer stops startup; remove it to tidy up.
+| Change | Running worker Pods | Session continuity |
+| --- | --- | --- |
+| Worker image (`images.worker` / `images.workers`) | Finish on the old image | Next launch picks matching image in current → previous order (`recovery_required` if neither matches) |
+| Egress proxy address or credential port | Marked stale; drain until turn end (turn time + `5`m deadline) | New Pod resumes from latest checkpoint (overdue turns end as `worker_gone`) |
+| Other isolation stamp fields (region, workspace size, ServiceAccount) | Marked stale; drain until turn end without deadline | Resumes from latest checkpoint (isolation contract bump adds `5`m deadline) |
+| Turn time or provider retries (execution settings) | Finish current turn with launch-pinned values | Next launch receives updated values |
+| Cluster Autoscaler or Karpenter scale-down | A node with a worker Pod is left out of scale-down (the Pod's `cluster-autoscaler.kubernetes.io/safe-to-evict: "false"` and `karpenter.sh/do-not-disrupt: "true"`). Once its workers are gone the node can be removed | Uninterrupted |
+| Node drain (`kubectl drain`) for node replacement or Kubernetes upgrade (default) | Pod disappears (SIGTERM drain or lease-expiry reclaim). Worker Pods have no controller, so the drain needs `--force` | Resumes from latest checkpoint (in-flight turn becomes `worker_gone`; gap triggers `CONTEXT_GAP`) |
+| The same node drain with `scheduler.workerDisruptionBudget.enabled=true` | Not evicted. Even with `--force` the eviction count is 0, so the PDB blocks it and the drain waits until the node's workers stop on their own | Uninterrupted. For the manual sequence see the section "Keep running turns through a node drain" below the table |
+| Forced stop: node failure, spot reclaim, deleted Pod | Pod disappears (SIGTERM drain or lease-expiry reclaim) | Resumes from latest checkpoint (in-flight turn becomes `worker_gone`; gap triggers `CONTEXT_GAP`) |
+| Checkpoint bucket (`config.checkpoints.bucket`) | Replaced as stale | Not automatic (never change bucket while uncollected checkpoints exist) |
 
-<a id="확인" />
-## Verify
+For shared support-window and restore principles see [Upgrade compatibility in Single-server upgrade](/run-server/self-hosting/upgrade-compose#업그레이드-호환성); for drain rules see [Execution isolation](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain); for empty-bucket startup checks see [Prepare checkpoint bucket](/run-server/self-hosting/prepare-storage#비워진-bucket) and [Backup and restore](/run-server/self-hosting/backup-and-restore#kubernetes-설치).
+
+### Keep running turns through a node drain [#노드를-비울-때-도는-turn-지키기]
+
+With the default (`scheduler.workerDisruptionBudget.enabled: false`) the chart creates no worker PodDisruptionBudget, so `kubectl drain` evicts worker Pods (they have no controller, so `--force` is needed whatever the value) and a running turn resumes from its latest checkpoint, as in the table above. To keep running turns uninterrupted, set the value to `true`. The chart then adds one PodDisruptionBudget that allows no worker Pod to be evicted.
+
+Worker Pods have no controller such as a Deployment. A PodDisruptionBudget for such Pods takes only a whole-number `minAvailable`, so turning it on blocks every eviction (you cannot allow "up to N at a time"). Once it is on:
+
+- `kubectl drain` without `--force` refuses to evict anything in front of a Pod that has no controller. That is the same when the value is off. What the value adds is that, even with `--force`, the PDB blocks the eviction and worker Pods stay until the node's workers stop on their own.
+- The PDB's `disruptionsAllowed` is always 0, so while it is on, some cluster alerts (a PDB is blocking eviction) can keep firing.
+- `kubectl drain --disable-eviction` and `kubectl delete pod` skip this protection and cut the running turn.
+- A managed node upgrade that bounds this wait evicts by force afterwards. A running turn is then cut, as when the value is off.
+
+Manual sequence before you empty a node:
+
+1. Block the node with `kubectl cordon <node>`. New worker Pods land on other nodes.
+2. Wait for the node's workers to stop. Watch with `kubectl get pods -l app.kubernetes.io/component=worker --field-selector spec.nodeName=<node>`. An idle worker stops once its idle time passes; a running turn finishes, the worker becomes idle, and it stops after the idle time. A worker waiting on a background command stays for up to about 32 minutes.
+3. Delete the remaining worker Pods with `kubectl delete pod <Pod>`. Each deleted Pod's session resumes on a new Pod from its latest checkpoint.
+4. Empty the rest with `kubectl drain <node> --force --ignore-daemonsets`.
+
+Cluster Autoscaler and Karpenter scale-down leave a node with workers alone whatever this value is. A node failure or spot reclaim is not an eviction, so workers end even when the value is `true`.
+
+## Move the worker namespace [#worker-namespace-옮기기]
+
+A release installed before the worker namespace keeps its workers in the release namespace when upgraded. That upgrade still adds the worker namespace value (`EXECUTION_K8S_NAMESPACE`) to the scheduler Deployment, so the scheduler Pod restarts once. To move them to a namespace of their own, set one value and upgrade ([Worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)).
+
+```yaml
+worker:
+  namespace:
+    name: werft-workers
+```
+
+1. If you use `imagePullSecrets`, create each Secret under the same name in the new namespace first. To use a namespace you created yourself, also set `worker.namespace.create: false`, and put the release namespace's Pod Security Admission labels (`pod-security.kubernetes.io/*`) on it yourself. On a namespace the chart creates, the chart copies them.
+2. Run `helm upgrade` as in the steps above. Running sessions continue in the old namespace, where their workspaces are, and workers of new sessions start in the new namespace. While workers move, the chart keeps the Role, ServiceAccount and NetworkPolicy in the old namespace.
+3. Once the old namespace holds no worker Pod or workspace PVC of this installation, the scheduler stops reading it. When `kubectl -n <old-namespace> get pods,pvc -l app.kubernetes.io/part-of=werft,werft.installation=<installationId>` is empty, upgrade once more to remove the permissions in the old namespace.
+   - The isolation-check Pod (`<fullname>-isolation-check-…`) does not count. If it is the only Pod listed, the namespace is empty.
+
+If you change the name again before the old namespace is empty, the upgrade stops with the reason. Move to one place at a time. A GitOps installation rendered with `helm template` cannot read the deployed values and so cannot keep the old namespace: end every running session before you move, then delete the worker Pods and workspace PVCs left there.
+
+## Verify [#확인]
+
+1. Confirm the migrate Job and control-plane Deployment rollouts complete:
 
 ```bash
 kubectl -n werft get job werft-migrate
@@ -381,6 +269,8 @@ for d in api egress-proxy reconciler scheduler; do
   kubectl -n werft rollout status deploy/werft-$d --timeout=600s
 done
 ```
+
+2. Verify `/readyz` and `/docs`:
 
 ```bash
 kubectl -n werft port-forward svc/werft-api 13000:3000 &
@@ -403,39 +293,37 @@ else
 fi
 ```
 
-Record actual Job verdicts, rollout, and ready responses. Verify existing-session resumption and checkpoint context separately. Update [collectors and rules](/run-server/self-hosting/collect-metrics#4-기존-규칙-갱신) for metric renames.
+3. Record the Job `verdict`, confirm an existing session resumes with checkpoint context, update metric rules if renamed ([Collect metrics](/run-server/self-hosting/collect-metrics#4-기존-규칙-갱신)), and refresh open console tabs.
 
-After the upgrade, reload console tabs that were left open. Until reloaded, a tab keeps running the previous version of the console.
+The platform runs a turn cut off by a lost worker again by itself, when it left no trace of reaching outside ([session lifecycle](/sessions/lifecycle)), only for turns begun after the `cut_turn_retry_since` time. With no value, no turn is run again. Each `helm upgrade` writes this time through the hook Job `werft-cut-turn-retry-since`, once the api, reconciler and egress-proxy Deployments, and the scheduler, slack and metrics Deployments that are on, have all rolled out and the old Pods' `terminationGracePeriodSeconds` has passed. If the rollout is not over within `cutTurnRetrySince.waitSeconds` (180 seconds by default), the Job writes nothing, logs one `Cut-off turns are not run again by themselves yet` line, and the upgrade still succeeds. The line's `pending` names the Deployments not rolled out. In that case, run the command by hand once the rollout is over. Before running it, check that the egress-proxy Deployment has rolled out too, not only the control-host ones.
 
-<a id="자주-막히는-곳" />
-## Troubleshooting
+```bash
+kubectl -n werft logs job/werft-cut-turn-retry-since
+kubectl -n werft exec deploy/werft-api -- bun run apps/control-host/src/cli/cut-turn-retry-since.ts
+```
 
-workerPrevious differing from the deployed image is an unapprovable refused. Omitting get values revision can read failed-upgrade candidates. helm template/client dry-run without lookup cannot substitute for actual upgrade checks.
+## Troubleshooting [#자주-막히는-곳]
 
-When new sessions stay `queued` after an upgrade and the scheduler logs `Worker image refused: a worker on it claimed under another runtime than configured`, `images.worker.runtime` is not that worker image's value. An upgrade that removes the runtime again is stopped as `check_failed` (`WORKER_IMAGE_RUNTIME is not set`). Put the runtime the image prints ([API settings in the configuration reference](/run-server/self-hosting/reference/configuration)) in `images.worker.runtime` as it is, and upgrade again. The single-image procedure's `worker.json` takes this value from the target release's `files/release-images.json`. The sessions that waited launch after that.
+- **Non-approvable `refused`**: `images.workerPrevious` does not match the currently deployed image. Omitting `--revision` from `helm get values` can read a failed revision's candidate values.
+- **New sessions stay `queued` with `Worker image refused`**: `images.worker.runtime` does not match what the image reports. Re-upgrade with the exact runtime from `files/release-images.json` ([Configuration reference](/run-server/self-hosting/reference/configuration)).
+- **Rollback revision disappears after repeated failures**: failed `refused`/`check_failed` upgrades consume Helm history (`10` revisions by default). Pass a larger `--history-max` (`0` keeps all).
 
-An upgrade stopped as `refused` or `check_failed` still uses one Helm revision. Helm keeps 10 revisions by default, so after several stopped attempts the revision to roll back to is gone from the history. `helm rollback` cannot go to a revision that left the history, and saving its values does not change that. When you expect several attempts, give `helm upgrade` a larger `--history-max` (`0` is no limit).
-
-<a id="되돌리기" />
-## Roll back
+## Roll back [#되돌리기]
 
 ```bash
 helm -n werft history werft
 helm -n werft rollback werft <revision> --wait --timeout 10m
 ```
 
-Rollback does not run migrate hooks (they are not pre-rollback). Database schema stays new; old builds can still report ready on later schemas because readyz checks only that their migration list is a prefix of applied migrations. Do not roll back below a release the [changelog](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md) marks as irreversible ([Pre-upgrade gates](/run-server/self-hosting/upgrade-compose#실행-전-게이트)).
+Rollback does not run migrate hooks and leaves the database on the newer schema. Roll back only after verifying the rollback floor in [Pre-upgrade gates](/run-server/self-hosting/upgrade-compose#실행-전-게이트) and running manual `upgrade-check.ts` from step `3`. Prefer rolling forward.
 
-Roll back only after shared gates and the direct check establish viability. Without hooks, rollback does not automatically enforce checks. Prefer roll-forward.
+## Delete old worker images [#옛-worker-이미지-지우기]
 
-<a id="옛-worker-이미지-지우기" />
-## Delete old worker images
+To stop using a vulnerable image immediately, [retract](/run-server/self-hosting/reference/configuration) it in the image list before deleting it from the registry. Confirm all three checks before deleting an image from the registry:
 
-Sessions resume on a runtime combination, not on an image. An old worker image may therefore be deleted from the registry once the checks below pass, in order. The deletion happens in the registry; werft does not delete images. When the image must not run again, such as for a vulnerability that cannot be rebuilt away, [retract](/run-server/self-hosting/reference/configuration) it in the list before deleting it.
-
-1. Remove it from the list. On a list install (`images.workers`, `WORKER_IMAGES`), the program in [Upgrading an image-list installation](#이미지-목록-설치의-upgrade) keeps at most two unretracted images per engine, so the image drops out by itself once you upgrade to two newer releases of that engine. A retracted image drops out once it is older than the oldest kept unretracted image, and never on an engine with no unretracted image. To remove it sooner, delete its entry from the generated `workers.json` before passing the file. The program adds the target chart's `release-images.json` to the deployed list, so a removed image does not come back at the next upgrade unless the target chart lists its digest. If it does, delete the entry from that upgrade's `workers.json` too. On an install with single values, keep it out of both `images.worker` and `images.workerPrevious` and upgrade as in the steps above. When a session still needs the removed image, the [pre-upgrade check](#3-검사-결과와-예외) judges that upgrade. From then on no new launch chooses that image. What happens to a session whose combination has no image left in the list is described under the image list in the [configuration reference](/run-server/self-hosting/reference/configuration).
-2. Wait until the series `werft_sessions_by_worker_image{image="<repository>@sha256:<digest>"}` is gone. The gauge counts sessions that have not ended, by the image of their newest launch ([metrics reference](/run-server/self-hosting/reference/metrics), [collect metrics](/run-server/self-hosting/collect-metrics)). While the series exists, a session whose newest launch is on that image is still open. An open session at rest stays in the series too, so wait until such sessions end or launch again on another image. The gauge does not count `stopped` sessions, so do not skip step 3 when the series is gone.
-3. Check in the database that no launch on that image holds a slot. Run the query below with your own database client; it must return no rows. Those rows cover a worker the scheduler manages on that image and a launch that, rebuilt before a worker binds it, is rebuilt on its stored image, the one you are about to delete. A slot is released only after the scheduler confirms the resource is gone. An orphan Pod, which has left the records and which the scheduler cleans up on its own, does not appear here. An orphan is never rebuilt and runs on the image its node already pulled, so deleting the image from the registry does not affect that Pod.
+1. **Remove from list**: remove the image from `images.workers` (or `images.worker`/`images.workerPrevious`) and upgrade.
+2. **Check metric**: wait until the `werft_sessions_by_worker_image{image="<repository>@sha256:<digest>"}` series disappears ([Metrics reference](/run-server/self-hosting/reference/metrics), [Collect metrics](/run-server/self-hosting/collect-metrics)).
+3. **Check DB slots**: confirm the query below returns `0` rows.
 
 ```sql
 SELECT session_id, generation, claimed_attempt_id IS NOT NULL AS claimed
@@ -444,9 +332,10 @@ WHERE image = '<repository>@sha256:<digest>'
   AND slot_released_at IS NULL;
 ```
 
-When all three hold, delete it from the registry. Rolling back afterwards to a Helm revision whose list holds that image makes that revision's scheduler fail to pull it on any node without a cached copy when it launches on it (worker Pods pull with `IfNotPresent`). Keep the images held by any revision you want to be able to roll back to.
+Do not delete images referenced by Helm revisions you plan to keep for rollback (worker Pods use `IfNotPresent`, so pulls fail on uncached nodes).
 
-<a id="다음에-읽을-곳" />
-## Next steps
+## Next steps [#다음에-읽을-곳]
 
-[Compatibility](/run-server/self-hosting/explanation/compatibility), [Kubernetes lifecycle](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거), [Session recovery](/run-server/self-hosting/recover#1-멈춘-세션-복구).
+- [Single-server upgrade](/run-server/self-hosting/upgrade-compose#업그레이드-호환성): shared compatibility rules, pre-upgrade gates, and per-release tasks
+- [Stop and remove Kubernetes](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거): chart removal and resource cleanup
+- [Session recovery](/run-server/self-hosting/recover#1-멈춘-세션-복구): recovery decisions for stalled sessions

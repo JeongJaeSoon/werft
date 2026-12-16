@@ -1,4 +1,8 @@
-import type { CountSessionsResponse, SessionStatus } from "@werft-ai/contracts";
+import {
+  type CountSessionsResponse,
+  SESSION_COUNT_EXACT_UP_TO,
+  type SessionStatus,
+} from "@werft-ai/contracts";
 import { Card, Section, Skeleton, StatusDot } from "@werft-ai/ui";
 import type { JSX, ReactNode } from "react";
 
@@ -21,9 +25,41 @@ const STATUSES: readonly SessionStatus[] = [
 const CELL =
   "flex flex-col gap-1 border-b border-r px-4 py-3 text-inherit no-underline hover:bg-hover [&:nth-child(3n)]:border-r-0 [&:nth-last-child(-n+3)]:border-b-0 sm:border-b-0 sm:[&:nth-child(3n)]:border-r sm:last:border-r-0";
 
+/** A count past SESSION_COUNT_EXACT_UP_TO, written the same in every language. */
+export const SESSION_COUNT_MORE = `${SESSION_COUNT_EXACT_UP_TO.toLocaleString("en-US")}+`;
+
+/**
+ * A viewer's count of a status that piles up (GET /v1/sessions/counts stops
+ * those one past SESSION_COUNT_EXACT_UP_TO) as it is shown.
+ */
+export function piledCountText(count: number): number | string {
+  return count > SESSION_COUNT_EXACT_UP_TO ? SESSION_COUNT_MORE : count;
+}
+
+/** GET /v1/sessions/counts `counts` for SessionCounts: null past what it counts. */
+export function viewerSessionCounts(
+  counts: CountSessionsResponse["counts"],
+): Record<SessionStatus, number | null> {
+  const piled = (count: number) =>
+    count > SESSION_COUNT_EXACT_UP_TO ? null : count;
+  return {
+    queued: counts.queued,
+    running: counts.running,
+    needs_input: counts.needs_input,
+    idle: piled(counts.idle),
+    failed: piled(counts.failed),
+    stopped: piled(counts.stopped),
+  };
+}
+
 export interface SessionCountsProps {
-  /** GET /v1/sessions/counts `counts`; undefined while it is first read. */
-  readonly counts: CountSessionsResponse["counts"] | undefined;
+  /**
+   * Each status's count, null for more than SESSION_COUNT_EXACT_UP_TO
+   * (shown "1,000+"): GET /v1/limits `usage.sessions`, or
+   * viewerSessionCounts of GET /v1/sessions/counts. Undefined while it is
+   * first read.
+   */
+  readonly counts: Readonly<Record<SessionStatus, number | null>> | undefined;
   /**
    * GET /v1/limits `usage.execution_slots_used` and
    * `limits.execution_slot_limit`, for the installation operator only.
@@ -39,27 +75,33 @@ export interface SessionCountsProps {
   ) => ReactNode;
   /** An ApiErrorState in place of the counts when they cannot be read. */
   readonly error?: ReactNode;
+  /** The counts are every owner's (GET /v1/limits), not the viewer's. */
+  readonly installation?: boolean | undefined;
   readonly messages?: Partial<SessionCountsMessages> | undefined;
 }
 
 /**
- * "Now": how many sessions the viewer can read are in each status, each a
- * link to that slice of the session list, and the installation's slot use.
- * The counts follow the viewer, not the page's scope choice.
+ * "Now": how many sessions are in each status, each a link to that slice of
+ * the session list, and the installation's slot use. The counts are the
+ * viewer's or, with `installation`, everyone's, whatever the page's scope
+ * choice.
  */
 export function SessionCounts({
   counts,
   slots,
   statusLink,
   error,
+  installation = false,
   messages: override,
 }: SessionCountsProps): JSX.Element {
   const { messages, format } = useOperationsMessages("sessionCounts", override);
   return (
     <Section
       data-slot="session-counts"
-      title={messages.title}
-      description={messages.description}
+      title={installation ? messages.installationTitle : messages.title}
+      description={
+        installation ? messages.installationDescription : messages.description
+      }
     >
       {error ?? (
         <Card flush>
@@ -102,7 +144,7 @@ function SessionCount({
   link,
   children,
 }: {
-  readonly count: number | undefined;
+  readonly count: number | null | undefined;
   readonly format: (n: number) => string;
   readonly link: (children: ReactNode) => ReactNode;
   readonly children: ReactNode;
@@ -118,7 +160,7 @@ function SessionCount({
         </span>
       ) : (
         <span className="font-semibold text-number tabular-nums">
-          {format(count)}
+          {count === null ? SESSION_COUNT_MORE : format(count)}
         </span>
       )}
     </>,

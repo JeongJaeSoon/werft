@@ -13,6 +13,7 @@ export * from "./egress-destinations.ts";
 export * from "./event.ts";
 export * from "./github-work.ts";
 export * from "./health.ts";
+export * from "./image-packages.ts";
 export * from "./installation-config.ts";
 export * from "./installation-settings.ts";
 export * from "./installation-status.ts";

@@ -418,6 +418,25 @@ describe("judging an allowed address", () => {
     );
   });
 
+  test("a credential host answering in NAT64 form holds off the IPv4 address it carries", async () => {
+    const { judge } = await judged(
+      { host: "alias.corp", port: 8443 },
+      { network: "private", credentialHosts: ["llm.corp"] },
+      { "llm.corp": ["64:ff9b::a00:514"] },
+    );
+    expect(judge("10.0.5.20")).toBe(
+      "10.0.5.20 is a credential route's address",
+    );
+    expect(judge("10.0.5.21")).toBeNull();
+    const literal = await judged(
+      { host: "10.0.5.20", port: 8443 },
+      { network: "private", credentialHosts: ["64:ff9b::a00:514"] },
+    );
+    expect(literal.judge("10.0.5.20")).toBe(
+      "10.0.5.20 is a credential route's address",
+    );
+  });
+
   test("one credential address among several answers is refused", async () => {
     const { judge } = await judged(
       { host: "alias.corp", port: 8443 },

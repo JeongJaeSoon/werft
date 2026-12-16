@@ -45,6 +45,7 @@ export function turnEndedOf(
   accounting: TurnAccounting,
   latestInput: string | undefined,
   context?: TurnContextReport,
+  unprompted = false,
 ): TurnEnded {
   const inputs = consumedInputs(result);
   const settlesTurn =
@@ -88,6 +89,7 @@ export function turnEndedOf(
       ? { engineSessionId: result.session_id }
       : {}),
     inputs,
+    ...(unprompted ? { unprompted: true as const } : {}),
   };
 }
 

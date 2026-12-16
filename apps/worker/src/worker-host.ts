@@ -18,6 +18,7 @@ import {
   TURN_INPUT_WAIT_PARKED_REASON,
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   TURN_STALLED_REASON,
+  TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_TIMEOUT_BEFORE_INPUT_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
 } from "@werft-ai/contracts";
@@ -70,18 +71,21 @@ import { TurnPhases } from "./turn-phases.ts";
 import { isActivity, watchStall } from "./turn-stall.ts";
 import { settledWithin, until } from "./waits.ts";
 import { TurnApprovals } from "./worker-host-approvals.ts";
-import { OwedCapture } from "./worker-host-capture.ts";
+import { idleStopReason, OwedCapture } from "./worker-host-capture.ts";
 import { WorkerStartup } from "./worker-host-startup.ts";
 import {
   type Captured,
   CLAIM_RETRY_MS,
   type ClaimedLease,
   clearTurnTimers,
+  concernsTurn,
+  cuttable,
   ENGINE_EXIT_GRACE_MS,
   frameTurn,
   GATEWAY_RETRY_MS,
   INTERRUPT_GRACE_MS,
   inputUuid,
+  limitTerminal,
   MEMORY_HARVEST_BUDGET_MS,
   PARK_NOT_NOW_MAX,
   RELEASE_RESERVE_MS,
@@ -95,6 +99,7 @@ import {
   type TurnOutcome,
   terminalOf,
   unknownOutcome,
+  unsavedTerminal,
   type WorkerHostOptions,
   type WorkerRunSummary,
 } from "./worker-host-types.ts";
@@ -1072,8 +1077,7 @@ export class WorkerHost {
       // before the pause is committed or refused.
       if (next.input === null && this.pauseControl !== undefined) continue;
       if (next.input === null) {
-        // Nothing will come however long this waits: give the slot back now
-        // rather than at the idle timeout.
+        // Nothing will come: give the slot back now, not at the idle timeout.
         if (next.reason === "BUDGET_EXCEEDED" || next.draining === true) {
           // A drain asked for the slot captures as a signalled one does.
           await (next.reason === "BUDGET_EXCEEDED"
@@ -1097,10 +1101,11 @@ export class WorkerHost {
           return;
         }
         const idleFor = performance.now() - lastInputAt;
-        if (idleFor >= this.options.timeouts.idleTimeoutMs) {
+        const handover = next.stop_background === true;
+        if (handover || idleFor >= this.options.timeouts.idleTimeoutMs) {
           const ready = await this.owedCapture.readyToIdleOut(
             run,
-            idleFor - this.options.timeouts.idleTimeoutMs,
+            handover ? null : idleFor - this.options.timeouts.idleTimeoutMs,
           );
           if (this.stopping !== undefined) return;
           if (ready === "uncovered") {
@@ -1112,7 +1117,7 @@ export class WorkerHost {
           if (ready === "wait") continue;
           this.stop({
             kind: "idle",
-            reason: `No input for ${Math.round((performance.now() - lastInputAt) / 1000)}s`,
+            reason: idleStopReason(handover, performance.now() - lastInputAt),
           });
           return;
         }
@@ -1319,7 +1324,8 @@ export class WorkerHost {
     if (
       this.stopKind === "failed" ||
       this.stopKind === "lost" ||
-      this.mirrorError !== undefined
+      this.mirrorError !== undefined ||
+      this.owedCapture.storageLost !== undefined
     ) {
       return;
     }
@@ -1720,16 +1726,7 @@ export class WorkerHost {
     if (turn.closed || this.ownerLost) return;
     const quota = new WorkspaceQuota(monitoring.limits, baseline);
     return monitoring.observer.watch((usage, mode) => {
-      if (
-        this.turn !== turn ||
-        turn.closed ||
-        turn.interrupting ||
-        turn.askingForStop === true ||
-        turn.timedOut ||
-        turn.limit !== undefined ||
-        this.ownerLost
-      )
-        return;
+      if (this.turn !== turn || !cuttable(turn) || this.ownerLost) return;
       const exceeded =
         this.workspaceEnforce === "fail"
           ? quota.exceeded(usage, mode)
@@ -1763,16 +1760,7 @@ export class WorkerHost {
       afterMs: afterSec * 1000,
       waiting: () => (this.pending?.outstanding ?? 0) > 0,
       onStall: () => {
-        if (
-          this.turn !== turn ||
-          turn.closed ||
-          turn.interrupting ||
-          turn.askingForStop === true ||
-          turn.timedOut ||
-          turn.limit !== undefined ||
-          this.ownerLost
-        )
-          return;
+        if (this.turn !== turn || !cuttable(turn) || this.ownerLost) return;
         this.logger.warn("worker.turn.stalled", {
           turn_id: turn.turnId,
           stall_after_sec: afterSec,
@@ -1980,10 +1968,15 @@ export class WorkerHost {
         settlement.reason === TURN_INTERRUPTED_BEFORE_INPUT_REASON;
       // Nor does a turn stopped at a boundary whose capture failed: this
       // worker keeps the engine, and carries the turn on in the next one.
+      const unsaved =
+        this.owedCapture.storageLost === undefined
+          ? undefined
+          : unsavedTerminal(settlement);
       let terminal: Settlement =
-        interrupted && checkpoint === null && !beforeInput && !stopped
+        unsaved ??
+        (interrupted && checkpoint === null && !beforeInput && !stopped
           ? unconfirm()
-          : settlement;
+          : settlement);
       // Taken once: a retry has to send the very body the first try did.
       const phasesMs = phases?.report();
       const finalize = (outcome: Settlement, ref: CheckpointRef | null) => {
@@ -2698,8 +2691,7 @@ export class WorkerHost {
               : event.type === "tool.called"
                 ? publicIsOurs
                 : event.type === "turn.ended" && turn !== undefined
-                  ? event.turn.inputs.length === 0 ||
-                    event.turn.inputs.includes(turn.uuid)
+                  ? concernsTurn(event.turn, turn)
                   : true;
           if (turn?.closed === false && ours) {
             turn.spans.onEvent(event);
@@ -2807,6 +2799,29 @@ export class WorkerHost {
   }
 
   /**
+   * A batch the mirror had answered the engine for was lost: a mirror error
+   * like the engine's own, unless the store gave no answer at all
+   * (`isObjectStoreUnanswered`). Then the turn in flight ends
+   * `storage_unavailable` and the attempt drains, with nothing recorded
+   * against the session (`OwedCapture.storageLost`).
+   */
+  transcriptLost(error: string, unanswered: boolean): void {
+    if (!unanswered) {
+      const kind = "transcript_mirror_failed";
+      this.onWarning({ type: "runtime.warning", kind, detail: { error } });
+      return;
+    }
+    const reason = `Transcript mirror lost a batch to a storage outage: ${error}`;
+    if (this.mirrorError !== undefined) return;
+    this.owedCapture.loseStorage(reason);
+    const { engine, turn } = this;
+    if (engine && turn && cuttable(turn) && !this.ownerLost) {
+      this.cutAtLimit(engine, turn, TURN_STORAGE_UNAVAILABLE_REASON);
+    }
+    this.stop({ kind: "drain", reason });
+  }
+
+  /**
    * A promise only while an aborted terminal waits for its interrupt's
    * receipt: the pump awaits it before taking the next frame.
    */
@@ -2826,9 +2841,8 @@ export class WorkerHost {
     const turn = this.turn;
     if (turn === undefined) return;
     const attributed = ended.inputs;
-    // A result that names other inputs belongs to a batch this turn is not
-    // part of; one that names nothing settles nothing on its own.
-    if (attributed.length > 0 && !attributed.includes(turn.uuid)) return;
+    // Its cost, if any, rides on this turn's own result.
+    if (!concernsTurn(ended, turn)) return;
     if (turn.timedOut && attributed.length === 0) {
       // As unproven as no answer at all, and the engine as untrusted.
       this.fail(
@@ -2850,7 +2864,7 @@ export class WorkerHost {
       // after the terminal, with engine_stopped ahead of it if it applies.
       this.closeTurn(turn);
       return this.onceAnswered(turn, (acknowledged) => ({
-        ...this.limitTerminal(turn, terminalOf(ended, acknowledged)),
+        ...limitTerminal(turn, terminalOf(ended, acknowledged), this.ownerLost),
         ...cost,
       })).then((settlement) => this.cutTurn(turn, settlement));
     }
@@ -2874,9 +2888,10 @@ export class WorkerHost {
               status: "failed",
               reason: "turn_timeout",
             }
-          : this.limitTerminal(
+          : limitTerminal(
               turn,
               terminalOf(ended, turn.interruptReceipt === "acknowledged"),
+              this.ownerLost,
             )
         : {
             status: "outcome_unknown",
@@ -2912,7 +2927,7 @@ export class WorkerHost {
       }
     }
     if (this.turn !== turn || turn.closed) return;
-    const own = this.limitTerminal(turn, terminalOf(ended, false));
+    const own = limitTerminal(turn, terminalOf(ended, false), this.ownerLost);
     // Only a person's interrupt of this turn: a park or a limit taken while
     // the ask was out keeps the terminal the engine gave.
     const stopped =
@@ -2926,22 +2941,6 @@ export class WorkerHost {
         : own),
       ...cost,
     });
-  }
-
-  private limitTerminal(turn: Turn, terminal: Settlement): Settlement {
-    if (
-      turn.limit === undefined ||
-      turn.interrupting ||
-      turn.timedOut ||
-      this.ownerLost ||
-      terminal.status === "outcome_unknown"
-    )
-      return terminal;
-    return {
-      ...terminal,
-      status: "failed",
-      reason: turn.limit,
-    };
   }
 
   /**

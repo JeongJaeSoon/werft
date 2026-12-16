@@ -32,7 +32,7 @@ scripts/test-ops.sh start
 
 호스트를 재부팅할 때는 `restart: unless-stopped` 컨테이너가 Docker와 함께 자동 시작하며, 미리 내렸다면 `start`로 올린다. 단, LocalStack 시험 설치는 메모리에 저장해 재시작 시 object를 잃으므로 맥락을 지키려면 [계획 재시작 절차](/run-server/self-hosting/try-locally#자주-막히는-곳)를 따른다.
 
-설치 직후·1시간 뒤·업무 종료 전에는 `status`와 로그, 디스크·inode 여유(20% 미만 전 대응), 자동 백업과 [GC dry-run](/run-server/self-hosting/backup-and-restore), [key 폐기 연락](/run-server/self-hosting/users-and-keys), [실행 한도](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)(세션 비용 기본값 25 USD), [Datadog 감시](/run-server/self-hosting/operate/monitoring-datadog)를 점검한다.
+설치 직후·1시간 뒤·업무 종료 전에는 `status`와 로그, 디스크·inode 여유(20% 미만 전 대응), 자동 백업과 [GC dry-run](/run-server/self-hosting/backup-and-restore), [key 폐기 연락](/run-server/self-hosting/users-and-keys), [실행 설정](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)(세션 비용 기본값 25 USD), [Datadog 감시](/run-server/self-hosting/observability#3-datadog-agent-감시-구성)를 점검한다.
 
 3. **설치 전체 삭제(`reset`)**: `reset`은 중지 명령이 아니라 이 project의 컨테이너·DB·LocalStack·worker·workspace volume·세션·checkpoint·API key를 모두 지운다. [백업](/run-server/self-hosting/backup-and-restore)과 별도 대상 복원을 확인한 뒤에만 실행한다.
 

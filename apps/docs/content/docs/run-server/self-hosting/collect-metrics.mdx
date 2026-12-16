@@ -42,7 +42,7 @@ chart 리소스는 `<fullname>-metrics`다. release 이름에 werft가 있으면
 | Datadog Agent(Helm) | Autodiscovery `openmetrics` 체크. `metrics.podAnnotations`에 `ad.datadoghq.com/metrics.checks`를 넣는다. Datadog에 어떤 이름(점 표기 등)으로 저장할지는 수집기 쪽 설정이다 |
 | OpenTelemetry Collector | `prometheus` receiver로 같은 엔드포인트를 scrape해 OTLP로 보낸다 |
 
-플랫폼이 OTLP로 지표를 밀어내지는 않는다. pull 엔드포인트 하나를 두면 수집기 종류와 상관없이 같은 정의를 읽고, 앱에 수집기 주소나 SDK 설정이 필요 없다. 세션 트레이스는 설정하면 OTLP로 내보낸다(기본은 꺼짐). [관측 (OTel)](/observability)을 본다.
+플랫폼이 OTLP로 지표를 밀어내지는 않는다. pull 엔드포인트 하나를 두면 수집기 종류와 상관없이 같은 정의를 읽고, 앱에 수집기 주소나 SDK 설정이 필요 없다. 세션 트레이스는 설정하면 OTLP로 내보낸다(기본은 꺼짐). [관측 (OTel)](/run-server/self-hosting/observability)을 본다.
 
 ### 3. endpoint 확인
 
@@ -97,6 +97,22 @@ groups:
             / sum(rate(werft_slack_event_responses_total[10m])) > 0.05
         for: 10m
 ```
+
+보안 이상은 아래 세 규칙으로 알린다. 한 세션의 막힌 주소가 10분에 20개를 넘을 때, 도구 거절이 10분에 20번을 넘을 때, egress 판정기의 401과 409가 각각 10분에 5번을 넘을 때다. 문턱은 시작값이니 첫 주의 값을 보고 설치에 맞춘다. 판정기 지표는 api Pod가 내므로 위 Slack 지표처럼 `api.metrics.enabled`를 켠다.
+
+```yaml
+groups:
+  - name: werft-security
+    rules:
+      - alert: WerftSessionBlockedDestinations
+        expr: werft_egress_denials_top_session_last_10m > 20
+      - alert: WerftToolRefusals
+        expr: sum(werft_tool_denials_last_10m) > 20
+      - alert: WerftEgressAuthorizerRefusals
+        expr: sum by (code) (increase(werft_egress_authorizer_refusals_total[10m])) > 5
+```
+
+경보가 떠도 플랫폼은 세션을 끊거나 격리하지 않는다. 경보가 뜨면 막힌 주소 기록과 도구 감사 기록에서 세션을 찾는다. 어디서 찾는지는 [지표 계약](/run-server/self-hosting/reference/metrics)의 "막힌 연결과 거절"에 있다. 그 세션을 끊을지는 사람이 정한다. Compose의 Datadog overlay에는 같은 뜻의 monitor 셋이 `infra/datadog/definitions/monitors.json`에 있다. 그쪽의 막힌 주소 monitor는 세션이 아니라 실행 시도 하나의 최댓값을 본다.
 
 ## 확인
 

@@ -19,6 +19,7 @@ import {
   MANAGEMENT_ROLES,
   type ModelBilling,
   modelBillingOf,
+  PRICE_VERSION,
   paidModelsZeroed,
   planSettingsImport,
   receiptActorOf,
@@ -34,7 +35,9 @@ import {
   type SettingsKind,
   type SettingsSeedDecision,
   type SettingsSeedResult,
+  type SnapshotLookup,
   type StoredModelBilling,
+  snapshotCarryFor,
   storedModelRates,
   type TeamActor,
   zeroedModelsOfAdd,
@@ -44,8 +47,13 @@ import { lockPeople } from "../access-control/index.ts";
 import { lockCatalogWrites } from "../github/catalog-repositories.ts";
 import type { Database } from "../queries.ts";
 import {
+  agentReleases,
+  attempts,
   catalogRepositories,
+  conversationCalls,
+  installationConfig,
   providerConnections,
+  providerUsage,
   secretValues,
   settingsGeneration,
 } from "../schema.ts";
@@ -183,6 +191,7 @@ async function insertRow(
         source: authKind === "github_app" ? "seed" : origin,
         createdBy,
         updatedBy: createdBy,
+        network,
       });
       return;
     }
@@ -504,6 +513,7 @@ async function importIn(
   options: {
     dryRun: boolean;
     actor: TeamActor | null;
+    repositoryNetworks?: ReadonlyMap<string, "public" | "private">;
   },
 ): Promise<SettingsImportResult> {
   const { actor } = options;
@@ -522,7 +532,11 @@ async function importIn(
     actor === null ? null : receiptActorOf(actor.principal);
   const receipt_ids: string[] = [];
   for (const add of plan.add) {
-    await insertRow(tx, add, actor?.userId ?? null);
+    const network =
+      add.kind === "repository"
+        ? (options.repositoryNetworks?.get(add.id) ?? null)
+        : null;
+    await insertRow(tx, add, actor?.userId ?? null, "import", network);
     const target = actor?.workspaceId ?? workspaceId;
     // Before bootstrap there is no workspace to keep a receipt for.
     if (target === null) continue;
@@ -538,7 +552,7 @@ async function importIn(
           resource: { kind: "workspace", id: target },
           workspace_id: target,
         },
-        result: auditOf(add),
+        result: { ...auditOf(add), ...(network === null ? {} : { network }) },
         status: "succeeded",
       }),
     );
@@ -1243,4 +1257,164 @@ export function createRepositoryNetworkCarry(db: Database): {
       });
     },
   };
+}
+
+/**
+ * The installation setting that says migrate carried the LiteLLM
+ * snapshot's rates into the operator's own. No installation setting reads
+ * it: an unknown key is passed over.
+ */
+export const MODEL_RATES_CARRIED_KEY = "model_rates_carried";
+
+/** What migrate's carry of the snapshot's rates did. */
+export type ModelRatesCarry =
+  | {
+      outcome: "carried";
+      connections: number;
+      models: number;
+      /** Listed models left out for their prompt-length tiers. */
+      notCarried: number;
+      /** Calls the snapshot priced whose connection or asked-for name is unknown. */
+      unlinked: number;
+    }
+  | { outcome: "already_carried" };
+
+async function modelRatesCarried(tx: Database): Promise<boolean> {
+  const [carried] = await tx
+    .select({ key: installationConfig.key })
+    .from(installationConfig)
+    .where(eq(installationConfig.key, MODEL_RATES_CARRIED_KEY));
+  return carried !== undefined;
+}
+
+/**
+ * The names calls asked for by connection, each with the names the answers
+ * gave, from every call the snapshot priced. A session's call reaches its
+ * connection through its attempt's release.
+ */
+async function snapshotAnswers(db: Database) {
+  const rows = rowsOf<{
+    connection_id: string | null;
+    asked: string | null;
+    answered: string | null;
+    calls: number | string;
+  }>(
+    await db.execute(sql`
+      SELECT r.connection_id, u.request_model AS asked, u.model AS answered, count(*) AS calls
+        FROM ${providerUsage} u
+        JOIN ${attempts} a ON a.id = u.attempt_id
+        LEFT JOIN ${agentReleases} r ON r.id = a.agent_release_id
+       WHERE u.priced_by = 'litellm'
+       GROUP BY 1, 2, 3
+      UNION ALL
+      SELECT c.connection_id, c.model, c.usage ->> 'model', count(*)
+        FROM ${conversationCalls} c
+       WHERE c.priced_by = 'litellm'
+       GROUP BY 1, 2, 3`),
+  );
+  const answered = new Map<string, Map<string, string[]>>();
+  let unlinked = 0;
+  for (const row of rows) {
+    if (row.connection_id === null || row.asked === null) {
+      unlinked += Number(row.calls);
+      continue;
+    }
+    if (row.answered === null || row.answered === row.asked) continue;
+    const byAsked = answered.get(row.connection_id) ?? new Map();
+    answered.set(row.connection_id, byAsked);
+    byAsked.set(row.asked, [...(byAsked.get(row.asked) ?? []), row.answered]);
+  }
+  return { answered, unlinked };
+}
+
+/**
+ * Migrate's one carry of the snapshot's rates into the operator's own, on
+ * every connection of a kind this release runs, disabled ones too, as
+ * snapshotCarryFor plans it. Each carried model is `per_token` with the
+ * rates, no person, and the snapshot's PRICE_VERSION in `carried_from`. A
+ * model the operator set keeps its entry: the entries are read under the
+ * lock every settings write takes, older images' included. Each connection
+ * written gets a receipt by `price_snapshot_carry`, and the setting it
+ * leaves stops a second carry, so rates an admin takes away stay away.
+ */
+export async function carrySnapshotModelRates(
+  db: Database,
+  lookup?: SnapshotLookup,
+): Promise<ModelRatesCarry> {
+  if (await modelRatesCarried(db)) return { outcome: "already_carried" };
+  // Before the lock: no index narrows the call ledgers to the snapshot's
+  // calls, and the pass over them holds no settings write back.
+  const { answered, unlinked } = await snapshotAnswers(db);
+  return db.transaction(async (tx): Promise<ModelRatesCarry> => {
+    await lockCatalogWrites(tx);
+    if (await modelRatesCarried(tx)) return { outcome: "already_carried" };
+    const rows = await tx
+      .select({
+        id: providerConnections.id,
+        definition: providerConnections.definition,
+        models: providerConnections.models,
+        overrides: providerConnections.billingOverrides,
+      })
+      .from(providerConnections)
+      .orderBy(asc(providerConnections.id));
+    const workspaceId = await secretOwnerWorkspace(tx);
+    let connections = 0;
+    let models = 0;
+    let notCarried = 0;
+    for (const row of rows) {
+      const entry = row.definition as { kind?: unknown; billing?: unknown };
+      const kind = connectionKindSchema.safeParse(entry.kind);
+      // The judge's models are always priced from the tables.
+      if (!kind.success || kind.data === "openai_decisions") continue;
+      const plan = snapshotCarryFor(
+        {
+          billing: entry.billing === "none" ? "none" : undefined,
+          models: row.models ?? [],
+          set: new Set(Object.keys(row.overrides ?? {})),
+        },
+        answered.get(row.id) ?? new Map(),
+        lookup,
+      );
+      notCarried += plan.notCarried.length;
+      const carried = Object.keys(plan.rates).length;
+      if (carried === 0) continue;
+      const entries = sql`(SELECT jsonb_object_agg(e.key, ${overrideOf(sql`'per_token'::text`, null, sql`e.value`)} || jsonb_build_object('carried_from', ${PRICE_VERSION}::text)) FROM jsonb_each(${JSON.stringify(plan.rates)}::jsonb) AS e)`;
+      await tx
+        .update(providerConnections)
+        .set({
+          billingOverrides: sql`${providerConnections.billingOverrides} || ${entries}`,
+        })
+        .where(eq(providerConnections.id, row.id));
+      connections += 1;
+      models += carried;
+      if (workspaceId === null) continue;
+      await insertReceipt(
+        tx,
+        systemReceipt({
+          id: randomUUID(),
+          ownerId: workspaceId,
+          actor: null,
+          operation: "set_connection_model_billing",
+          targetRef: {
+            resource: { kind: "workspace", id: workspaceId },
+            workspace_id: workspaceId,
+          },
+          result: {
+            connection_id: row.id,
+            billing: "per_token",
+            rates: plan.rates,
+            carried_from: PRICE_VERSION,
+            by: "price_snapshot_carry",
+          },
+          status: "succeeded",
+          requestId: null,
+        }),
+      );
+    }
+    await tx.insert(installationConfig).values({
+      key: MODEL_RATES_CARRIED_KEY,
+      value: { connections, models, not_carried: notCarried },
+    });
+    return { outcome: "carried", connections, models, notCarried, unlinked };
+  });
 }

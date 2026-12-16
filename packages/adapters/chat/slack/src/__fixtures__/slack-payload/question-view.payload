@@ -269,6 +269,29 @@
             "type": "plain_text"
           },
           "type": "modal"
+        },
+        "stopped": {
+          "blocks": [
+            {
+              "text": {
+                "emoji": false,
+                "text": "This request was cancelled by the agent's emergency stop",
+                "type": "plain_text"
+              },
+              "type": "section"
+            }
+          ],
+          "close": {
+            "emoji": false,
+            "text": "Cancel",
+            "type": "plain_text"
+          },
+          "title": {
+            "emoji": false,
+            "text": "Answer the question",
+            "type": "plain_text"
+          },
+          "type": "modal"
         }
       },
       "loading": {
@@ -503,6 +526,29 @@
             "type": "plain_text"
           },
           "type": "modal"
+        },
+        "stopped": {
+          "blocks": [
+            {
+              "text": {
+                "emoji": false,
+                "text": "エージェントが緊急停止されたため取り消されたリクエストです",
+                "type": "plain_text"
+              },
+              "type": "section"
+            }
+          ],
+          "close": {
+            "emoji": false,
+            "text": "キャンセル",
+            "type": "plain_text"
+          },
+          "title": {
+            "emoji": false,
+            "text": "質問に回答",
+            "type": "plain_text"
+          },
+          "type": "modal"
         }
       },
       "loading": {
@@ -721,6 +767,29 @@
               "text": {
                 "emoji": false,
                 "text": "이미 거절된 push 요청이에요",
+                "type": "plain_text"
+              },
+              "type": "section"
+            }
+          ],
+          "close": {
+            "emoji": false,
+            "text": "취소",
+            "type": "plain_text"
+          },
+          "title": {
+            "emoji": false,
+            "text": "질문에 답하기",
+            "type": "plain_text"
+          },
+          "type": "modal"
+        },
+        "stopped": {
+          "blocks": [
+            {
+              "text": {
+                "emoji": false,
+                "text": "에이전트가 긴급 정지되어 취소된 요청이에요",
                 "type": "plain_text"
               },
               "type": "section"

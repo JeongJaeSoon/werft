@@ -10,6 +10,7 @@ import {
   followUpDueAt,
 } from "@werft-ai/contracts/follow-ups";
 import type {
+  FollowUpCancel,
   FollowUpCancelInput,
   FollowUpListed,
   FollowUpRecord,
@@ -17,6 +18,7 @@ import type {
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
 import { channelKindOf } from "../access-control/index.ts";
+import { notifyAfterCommit } from "../commit-notices.ts";
 import {
   decodeCreatedAtCursor,
   encodeCreatedAtCursor,
@@ -25,6 +27,11 @@ import {
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import {
+  CONVERSATION_TURN_QUEUE_CHANNEL,
+  lockTurnTopic,
+} from "./conversation-turn-queue.ts";
+import { followUpWakes } from "./follow-up-wake.ts";
 
 type FollowUpRow = {
   id: string;
@@ -80,26 +87,114 @@ function cancelTarget(target: FollowUpCancelInput["target"]) {
     : sql`agent_id = ${target.agentId}::uuid AND topic_id = ${target.topicId}::uuid`;
 }
 
-/** Ends the pending one the target names, once; null when none is pending. */
+// What a cancel ends a try with: the turn's reason and its queue row's.
+const CANCELLED_TRY = "interrupted";
+
+/**
+ * Ends the try of a follow-up that has not started: one waiting in its
+ * thread's line, or written and not queued yet, which the queue then finds
+ * ended. One a runtime holds is left to run. Under the queue's shared lock
+ * and the topic's, as a lease takes a turn, so a turn is ended here or
+ * handed out, never both; its permit before the turn, as a turn's end takes
+ * them.
+ */
+async function stopUnstartedTry(
+  tx: Database,
+  followUp: { id: string; topic_id: string; woken_turn_id: string | null },
+): Promise<FollowUpCancel["turn"]> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock_shared(hashtext('conversation_turn_queue'))`,
+  );
+  await lockTurnTopic(tx, followUp.topic_id);
+  const [open] = rowsOf<{ turn_id: string; state: string }>(
+    await tx.execute(sql`
+      SELECT turn_id::text AS turn_id, state FROM conversation_turn_queue
+      WHERE input_id = ${followUp.id}::uuid AND state IN ('queued', 'leased')
+      ORDER BY attempt DESC
+      LIMIT 1`),
+  );
+  if (open?.state === "leased") return "already_started";
+  const [unqueued] =
+    open !== undefined || followUp.woken_turn_id === null
+      ? []
+      : rowsOf<{ id: string }>(
+          await tx.execute(sql`
+            SELECT t.id::text AS id FROM conversation_turns t
+            WHERE t.id = ${followUp.woken_turn_id}::uuid
+              AND t.state = 'running'
+              AND NOT EXISTS (SELECT 1 FROM conversation_turn_queue q
+                WHERE q.turn_id = t.id)`),
+        );
+  const turnId = open?.turn_id ?? unqueued?.id;
+  if (turnId === undefined) return "none";
+  await tx.execute(sql`
+    SELECT 1 FROM conversation_turn_permits
+    WHERE turn_id = ${turnId}::uuid FOR UPDATE`);
+  await tx.execute(sql`
+    UPDATE conversation_turns SET state = 'no_decision',
+      ended_at = clock_timestamp(), end_reason = ${CANCELLED_TRY}
+    WHERE id = ${turnId}::uuid AND state = 'running'`);
+  await tx.execute(sql`
+    UPDATE conversation_turn_permits
+    SET expires_at = LEAST(expires_at, clock_timestamp())
+    WHERE turn_id = ${turnId}::uuid`);
+  const left = rowsOf(
+    await tx.execute(sql`
+      UPDATE conversation_turn_queue SET state = 'ended',
+        outcome = ${JSON.stringify({ outcome: "failed", reason: CANCELLED_TRY })}::jsonb,
+        ended_at = clock_timestamp(), turn_nonce = NULL,
+        turn_ciphertext = NULL
+      WHERE turn_id = ${turnId}::uuid AND state = 'queued'
+      RETURNING turn_id`),
+  );
+  if (left.length > 0) {
+    await notifyAfterCommit(tx, CONVERSATION_TURN_QUEUE_CHANNEL, turnId);
+  }
+  return "stopped";
+}
+
+/**
+ * Ends the pending one the target names, once, and with it its try that has
+ * not started; null when none is pending.
+ */
 async function cancelPending(
   tx: Database,
   input: FollowUpCancelInput,
-): Promise<FollowUpRecord | null> {
+): Promise<FollowUpCancel | null> {
   const by =
     input.by.kind === "person"
       ? { reason: "cancelled_by_person", userId: input.by.userId }
       : { reason: "cancelled_by_agent", userId: null };
+  const [pending] = rowsOf<{
+    id: string;
+    topic_id: string;
+    woken_turn_id: string | null;
+  }>(
+    await tx.execute(sql`
+      SELECT id::text AS id, topic_id::text AS topic_id,
+        woken_turn_id::text AS woken_turn_id
+      FROM conversation_follow_ups
+      WHERE workspace_id = ${input.workspaceId}::uuid
+        AND state = 'pending' AND ${cancelTarget(input.target)}
+      FOR UPDATE`),
+  );
+  if (pending === undefined) return null;
+  // With the cancel or not at all: a try ended and a follow-up left pending
+  // would be queued again.
+  const turn = await stopUnstartedTry(tx, pending);
+  // Cancelled at once even when its turn already runs: that turn runs to its
+  // end, and stays named here, which shuts it out of setting the next one.
   const [cancelled] = rowsOf<FollowUpRow>(
     await tx.execute(sql`
       UPDATE conversation_follow_ups
       SET state = 'cancelled', note = NULL, ended_at = now(),
         end_reason = ${by.reason},
         ended_by_user_id = ${by.userId}::uuid
-      WHERE workspace_id = ${input.workspaceId}::uuid
-        AND state = 'pending' AND ${cancelTarget(input.target)}
+      WHERE id = ${pending.id}::uuid AND state = 'pending'
       RETURNING *`),
   );
-  return cancelled === undefined ? null : recordOf(cancelled);
+  if (cancelled === undefined) throw new Error("follow-up not cancelled");
+  return { followUp: recordOf(cancelled), turn };
 }
 
 type ListedRow = FollowUpRow & {
@@ -148,6 +243,7 @@ async function findListed(tx: Database, workspaceId: string, id: string) {
 
 export function createPostgresFollowUpStore(db: Database): FollowUpStore {
   return {
+    ...followUpWakes(db, recordOf),
     armAtomic: (input) =>
       db.transaction(async (tx) => {
         const [turn] = rowsOf<{
@@ -165,7 +261,22 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
         const dueAt = followUpDueAt(now, input.afterMinutes);
         if (dueAt === null) return { outcome: "bad_time" };
         await tx.execute(lockThread(turn.topic_id));
-        const [replaced] = rowsOf<{ note: string }>(
+        // A person cancelled the follow-up that woke this turn while it
+        // ran: their cancel ends the chain, so the turn sets no next one.
+        const [shut] = rowsOf(
+          await tx.execute(sql`
+            SELECT 1 FROM conversation_follow_ups
+            WHERE woken_turn_id = ${input.armedTurnId}::uuid
+              AND state = 'cancelled'
+              AND end_reason = 'cancelled_by_person'
+            LIMIT 1`),
+        );
+        if (shut !== undefined) return { outcome: "cancelled_by_person" };
+        const [replaced] = rowsOf<{
+          id: string;
+          note: string;
+          woken_turn_id: string | null;
+        }>(
           await tx.execute(sql`
             UPDATE conversation_follow_ups f
             SET state = 'replaced', note = NULL, ended_at = now()
@@ -173,8 +284,15 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
             WHERE f.id = prev.id AND f.state = 'pending'
               AND f.agent_id = ${turn.agent_id}::uuid
               AND f.topic_id = ${turn.topic_id}::uuid
-            RETURNING prev.note`),
+            RETURNING f.id::text AS id, prev.note,
+              f.woken_turn_id::text AS woken_turn_id`),
         );
+        // As a cancel: a try of the one replaced that has not started ends
+        // with it, so it does not run on the note handed back. The turn
+        // setting this, when it is that try, is out to its runtime and left.
+        if (replaced !== undefined) {
+          await stopUnstartedTry(tx, { ...replaced, topic_id: turn.topic_id });
+        }
         const [armed] = rowsOf<FollowUpRow>(
           await tx.execute(sql`
             INSERT INTO conversation_follow_ups (

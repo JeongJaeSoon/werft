@@ -9,6 +9,7 @@ import {
   type Database,
 } from "@werft-ai/db";
 import { createLogger } from "@werft-ai/observability";
+import { createOtelTracer } from "@werft-ai/observability/otel";
 import {
   InstallationConfigUnavailableError,
   SecretKey,
@@ -18,10 +19,12 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { installationConfigOf } from "../wiring/installation-config.ts";
+import type { SlackOutboundDeps } from "../wiring/slack-worker.ts";
 import {
   main,
   slackCloseLinks,
   slackInboxPassSettings,
+  slackOutboundDeps,
   slackOutboxPass,
   slackOutboxPassSettings,
   slackRepositoryViews,
@@ -29,6 +32,7 @@ import {
   slackRoleStartup,
   slackRoutineStep,
   slackRoutinesThenOutbox,
+  slackSend,
   slackSessionHandler,
   slackWaitMs,
   tellSlackRequester,
@@ -132,6 +136,65 @@ describe("slack role startup", () => {
         SecretKey,
       );
     }
+  });
+});
+
+describe("the pass's Slack send", () => {
+  // SpanKind in @opentelemetry/api, which this package does not depend on.
+  const CLIENT = 2;
+
+  const rest = {
+    secrets: { get: async () => null },
+    consoleOrigin: null,
+    logger: createLogger({ level: "error", sinks: [] }),
+  } as unknown as Omit<SlackOutboundDeps, "fetch" | "apiUrl">;
+
+  test("the outbound wiring's deps carry a fetch that draws a CLIENT span per Slack call", async () => {
+    const names: string[] = [];
+    const tracer = createOtelTracer({
+      serviceName: "werft-slack",
+      sampler: { kind: "always_on", ratio: 1 },
+      headers: {},
+      tenantHeaders: () => ({}),
+      exporter: {
+        export(batch, done) {
+          for (const span of batch) {
+            if (span.kind === CLIENT) names.push(span.name);
+          }
+          done({ code: 0 });
+        },
+        shutdown: async () => {},
+      },
+    });
+    const slack = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => Response.json({ ok: true }),
+    });
+    try {
+      const apiUrl = `http://127.0.0.1:${slack.port}/api`;
+      const { fetch: carried } = slackOutboundDeps(tracer, { ...rest, apiUrl });
+      expect(carried).toBeDefined();
+      // A Slack call draws its span under the span of the event or row it serves.
+      await tracer.withSpan(
+        "werft.slack_event",
+        { kind: "consumer", parent: "root" },
+        async () => {
+          await carried?.(`${apiUrl}/chat.postMessage`, { method: "POST" });
+        },
+      );
+      await tracer.shutdown();
+    } finally {
+      slack.stop(true);
+    }
+    expect(names).toEqual(["POST"]);
+  });
+
+  test("with tracing off, nothing is carried and the global fetch sends", () => {
+    expect(slackSend(undefined)).toEqual({});
+    expect(
+      slackOutboundDeps(undefined, { ...rest, apiUrl: "http://slack.invalid" }),
+    ).not.toHaveProperty("fetch");
   });
 });
 

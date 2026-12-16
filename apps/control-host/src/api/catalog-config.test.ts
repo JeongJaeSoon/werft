@@ -6,6 +6,9 @@ import {
 } from "@werft-ai/contracts";
 import { parseSettingsDocument } from "@werft-ai/platform";
 import {
+  installedEngines,
+  installedGatewayRuntimes,
+  installedRuntimeKinds,
   installedRuntimes,
   installedRuntimeVersions,
   launchableKindsFromEnv,
@@ -41,6 +44,22 @@ test("RUNTIME_KINDS_WITH_SKILLS names exactly the installed runtimes that offer 
       (kind) => installedRuntimes.skillCalling(kind) !== null,
     ),
   ).toEqual([...RUNTIME_KINDS_WITH_SKILLS]);
+});
+
+// server.ts spreads this into the worker gateway: without skillCalling the
+// gateway would hand every session an empty skill list.
+test("the worker gateway reads each installed runtime's skill calling and engines", () => {
+  const installed = RUNTIME_KIND_VALUES.filter((kind) =>
+    installedRuntimeKinds.includes(kind),
+  );
+  expect(installed).toHaveLength(installedRuntimeKinds.length);
+  expect(installed.length).toBeGreaterThan(0);
+  for (const kind of installed) {
+    const calling = installedGatewayRuntimes.skillCalling(kind);
+    expect(calling).not.toBeNull();
+    expect(calling).toEqual(installedRuntimes.skillCalling(kind));
+  }
+  expect(installedGatewayRuntimes.engines).toBe(installedEngines);
 });
 
 describe("what no longer starts", () => {

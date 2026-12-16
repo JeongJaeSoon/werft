@@ -45,6 +45,8 @@ import { FormDialog } from "./settings-entries.tsx";
 const REFUSALS = {
   host_invalid: "networkAccess.error.host_invalid",
   credential_route_host: "networkAccess.error.credential_route_host",
+  packages_redirect_host: "networkAccess.error.packages_redirect_host",
+  resolves_to_private: "networkAccess.error.resolves_to_private",
   address_not_allowed: "networkAccess.error.address_not_allowed",
   unreachable: "networkAccess.error.unreachable",
   installation_hosts_pending: "networkAccess.error.installation_hosts_pending",

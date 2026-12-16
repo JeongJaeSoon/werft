@@ -11,7 +11,7 @@ outcome: "運用環境に合った設置経路を選ぶ"
 
 ## 設置方法を選ぶ [#설치-방식-고르기]
 
-Werft サーバーは API（Web コンソール含む）、scheduler、reconciler、egress proxy、PostgreSQL、S3 互換 object store で構成されます。Git サーバーは含まれないため、セッションが使う GitHub リポジトリはコンソールまたは設定ドキュメントで接続します。どちらの方式でも `ghcr.io` からサインインなしで公開パッケージを取得できる必要があります。
+Werft サーバーは API（Webコンソール含む）、scheduler、reconciler、egress proxy、PostgreSQL、S3 互換 object store で構成されます。Git サーバーは含まれないため、セッションが使う GitHub リポジトリはコンソールまたは設定ドキュメントで接続します。どちらの方式でも `ghcr.io` からサインインなしで公開パッケージを取得できる必要があります。
 
 | 方式 | 実行基盤 | 主な前提 | ガイド |
 | --- | --- | --- | --- |
@@ -57,9 +57,9 @@ Werft サーバーは API（Web コンソール含む）、scheduler、reconcile
 ## 運用とリファレンス [#운영과-레퍼런스]
 
 - [バックアップと復元](/run-server/self-hosting/backup-and-restore) · [停止と削除](/run-server/self-hosting/stop-and-remove)
-- [容量計画・変更](/run-server/self-hosting/capacity) · [障害復旧](/run-server/self-hosting/recover) · [Docker ホスト保守](/run-server/self-hosting/docker-host-maintenance)
+- [容量計画・変更](/run-server/self-hosting/capacity) · [障害復旧](/run-server/self-hosting/recover) · [セキュリティ事故への対応](/run-server/self-hosting/incident-response) · [Docker ホスト保守](/run-server/self-hosting/docker-host-maintenance)
 - [設定・キー・ポート](/run-server/self-hosting/reference/configuration) · [ストレージと上限](/run-server/self-hosting/reference/storage) · [配布パッケージ契約](/run-server/self-hosting/reference/packages)
-- [セッションデータフロー](/run-server/self-hosting/operate/session-data-flow) · [Datadog 監視](/run-server/self-hosting/operate/monitoring-datadog) · [SDK サンプル](/reference/examples)
+- [観測・ログ・トレース・Datadog](/run-server/self-hosting/observability) · [SDK サンプル](/reference/examples)
 
 ## 旧 URL 案内 [#이전-주소-안내]
 
