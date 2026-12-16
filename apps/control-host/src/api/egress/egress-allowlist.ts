@@ -2,13 +2,22 @@ import {
   createPostgresEgressDestinationStore,
   type Database,
   type EgressAllowlistCarry,
+  type EgressCarryJudge,
+  savedRedirectHosts,
 } from "@werft-ai/db";
-import type {
-  StructuredLogger,
-  TracingSettings,
+import {
+  parseTracingSettings,
+  type StructuredLogger,
 } from "@werft-ai/observability";
-import { type EndpointNetwork, egressHostOf } from "@werft-ai/platform";
+import {
+  type EndpointNetwork,
+  egressAddressRefusal,
+  egressHostOf,
+} from "@werft-ai/platform";
 import { carryListed } from "../installation/connection-network.ts";
+import { freshLookup } from "../installation/installation-hosts.ts";
+import type { WorkspaceMcpHosts } from "../routes/extensions/mcp/workspace-mcp.ts";
+import { egressCredentialRoutesOf } from "./egress-credential-route.ts";
 
 /**
  * One entry of an egress allowlist value (`host:port,[v6]:port`), read the
@@ -77,14 +86,45 @@ export const entryHostPort = (entry: EgressAllowlistEntry): string =>
 const OLD_GATEWAY_DEFAULTS = ["api:3200", "host.docker.internal:3200"];
 
 /**
+ * The console's judgment of an address before what it resolves to, as a
+ * carry's judge: each workspace's credential routes, and the package
+ * download hosts as saved under the carry's lock.
+ */
+export function consoleCarryJudge(rules: {
+  listed: WorkspaceMcpHosts | null;
+  resolve: (host: string) => Promise<string[]>;
+  collectorHost: string | null;
+}): EgressCarryJudge {
+  return (tx) => {
+    const credential = egressCredentialRoutesOf(tx, rules.listed);
+    let redirect: Promise<string[]> | undefined;
+    const judged = {
+      credentialRoute: credential.route,
+      credentialHosts: credential.hosts,
+      redirectHosts: () => {
+        redirect ??= savedRedirectHosts(tx);
+        return redirect;
+      },
+      resolve: rules.resolve,
+      collectorHost: rules.collectorHost,
+    };
+    return async (workspaceId, { host, port }) => {
+      const rule = await egressAddressRefusal(judged, workspaceId, host, port);
+      return "refused" in rule ? rule.refused : null;
+    };
+  };
+}
+
+/**
  * Once at the API's start, as the egress proxy reads it no more:
  * EGRESS_PRIVATE_ALLOWLIST into every workspace's allowed addresses as
  * private ones, the same reach the list gave every workspace before. Left
  * out quietly: the worker gateway and the trace ingest, which the proxy
- * opens by its own WORKER_GATEWAY_URL and TRACE_INGEST_URL. Left out and named by its place in the list, never
- * by host: an entry that is no exact host:port, the trace collector's
- * host, and one that does not resolve to private addresses none of them
- * the installation's own, as the console would refuse it. Until the
+ * opens by its own WORKER_GATEWAY_URL and TRACE_INGEST_URL. Left out and
+ * named by its place in the list, never by host: an entry that is no exact
+ * host:port, the trace collector's host, one that does not resolve to
+ * private addresses none of them the installation's own, and, in each
+ * workspace, one the judge refuses there, as the console would. Until the
  * installation's hosts are known it asks again, and on `stop` it carries
  * nothing, so the next start asks again. Returns the operator's notes.
  */
@@ -92,10 +132,12 @@ export async function carryPrivateAllowlist(deps: {
   env: Readonly<Record<string, string | undefined>>;
   collectorHost: string | null;
   network: (endpoint: string) => Promise<EndpointNetwork>;
+  judge: EgressCarryJudge;
   store: {
     carryEnvAllowlist(
       entries: readonly { host: string; port: number }[],
       network: "private",
+      judge: EgressCarryJudge,
     ): Promise<EgressAllowlistCarry>;
   };
   wait?: (ms: number) => Promise<void>;
@@ -141,14 +183,14 @@ export async function carryPrivateAllowlist(deps: {
       `EGRESS_PRIVATE_ALLOWLIST entries ${collectors.join(", ")} name the trace collector's host and were not carried: agents send spans through the installation, never to the collector directly`,
     );
   }
-  const picked: { host: string; port: number }[] = [];
+  const picked: { at: number; host: string; port: number }[] = [];
   const { left } = await carryListed(
     named,
     ({ host, port }) =>
       `https://${host.includes(":") ? `[${host}]` : host}:${port}/`,
     ({ at }) => String(at),
-    async ({ host, port }) => {
-      picked.push({ host, port });
+    async (entry) => {
+      picked.push(entry);
       return { outcome: "carried" };
     },
     {
@@ -168,7 +210,24 @@ export async function carryPrivateAllowlist(deps: {
     notes.push("EGRESS_PRIVATE_ALLOWLIST is no longer read; remove it");
     return notes;
   }
-  const carry = await deps.store.carryEnvAllowlist(picked, "private");
+  const carry = await deps.store.carryEnvAllowlist(
+    picked.map(({ host, port }) => ({ host, port })),
+    "private",
+    deps.judge,
+  );
+  const refused = new Map<string, number[]>();
+  for (const { entry, reason } of carry.outcome === "carried"
+    ? (carry.refused ?? [])
+    : []) {
+    const at = picked[entry]?.at;
+    if (at !== undefined)
+      refused.set(reason, [...(refused.get(reason) ?? []), at]);
+  }
+  for (const [reason, ats] of refused) {
+    notes.push(
+      `EGRESS_PRIVATE_ALLOWLIST entries ${ats.sort((x, y) => x - y).join(", ")} were not carried into the allowed addresses of the workspaces whose console refuses them (${reason})`,
+    );
+  }
   notes.push(
     carry.outcome === "carried"
       ? `EGRESS_PRIVATE_ALLOWLIST was carried into the allowed addresses of ${carry.workspaces} workspaces (${carry.added} added) as private ones and is no longer read; remove it`
@@ -179,20 +238,32 @@ export async function carryPrivateAllowlist(deps: {
   return notes;
 }
 
-/** Starts the carry above, not awaited, its notes logged as warnings. */
+/**
+ * Starts the carry above, not awaited, its notes logged as warnings. The
+ * trace collector is read from this process's own settings, which server
+ * startup has already parsed.
+ */
 export function carryAllowlist(
   db: Database,
-  tracing: TracingSettings | undefined,
+  listed: WorkspaceMcpHosts | null,
   network: (endpoint: string) => Promise<EndpointNetwork>,
   deps: { logger: Pick<StructuredLogger, "warn">; stop: AbortSignal },
 ): void {
+  const tracing = parseTracingSettings(process.env);
+  const collectorHost =
+    tracing === undefined
+      ? null
+      : egressHostOf(new URL(tracing.endpoint).hostname);
   void carryPrivateAllowlist({
     env: process.env,
-    collectorHost:
-      tracing === undefined
-        ? null
-        : egressHostOf(new URL(tracing.endpoint).hostname),
+    collectorHost,
     network,
+    judge: consoleCarryJudge({
+      listed,
+      resolve: async (host) =>
+        (await freshLookup(host)).map((answer) => answer.address),
+      collectorHost,
+    }),
     store: createPostgresEgressDestinationStore(db),
     stop: deps.stop,
   })
