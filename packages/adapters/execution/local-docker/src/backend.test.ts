@@ -3367,6 +3367,62 @@ describe("LocalDockerBackend shared test network", () => {
     ]);
   });
 
+  test("a member keyed by an endpoint is taken for the container whose listing shows that endpoint, not for the endpointless one under its name", async () => {
+    const waiting = await keyedByEndpoint(
+      ourWorker("exec-waiting"),
+      "created",
+      "none",
+    );
+    const holder = docker.add(
+      containerNameFor({ executionId: "exec-holder", generation: 1 }, "test-a"),
+      { ...waiting.container.body, Labels: ourWorker("exec-holder") },
+      "running",
+    );
+    docker.listedEndpoints.set(holder.id, waiting.endpoint);
+    const logged: Array<[string, Record<string, unknown>]> = [];
+
+    await shared((message, fields) =>
+      logged.push([message, fields]),
+    ).ensureExecution(second());
+
+    expect(logged).toEqual([
+      [
+        "Network member keyed by its endpoint taken for its container",
+        {
+          by: "endpoint_id",
+          container: holder.id,
+          key: `ep-${waiting.endpoint}`,
+          network: SHARED,
+          reading: 1,
+        },
+      ],
+    ]);
+  });
+
+  test("a member keyed by an endpoint a foreign container holds is a stranger, though a worker of this installation sits under its name without one", async () => {
+    const waiting = await keyedByEndpoint(
+      ourWorker("exec-waiting"),
+      "created",
+      "none",
+    );
+    const holder = docker.add(
+      "intruder",
+      {
+        ...waiting.container.body,
+        Labels: {
+          [LABELS.executionId]: "exec-other",
+          [LABELS.installation]: "test-b",
+        },
+      },
+      "running",
+    );
+    docker.listedEndpoints.set(holder.id, waiting.endpoint);
+
+    await expect(shared().ensureExecution(second())).rejects.toThrow(
+      refusal(waiting.name, "intruder"),
+    );
+  });
+
   test("a backend given no debug function judges the same members the same way", async () => {
     const { container, name } = await keyedByEndpoint(
       ourWorker("exec-joining"),
