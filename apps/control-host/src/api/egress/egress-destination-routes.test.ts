@@ -35,6 +35,7 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import { errorOf } from "../../testing/api-error.ts";
 import { fakeWebSessions } from "../../testing/web-session.ts";
+import { carryEgressAllowlist } from "../../wiring/installation-config-carry.ts";
 import { createApiApp } from "../app.ts";
 import { connectionNetworkCheck } from "../installation/connection-network.ts";
 import {
@@ -947,6 +948,49 @@ describe("carrying the installation's EGRESS_ALLOWLIST", () => {
     } finally {
       await empty.close();
     }
+  });
+
+  /** Migrate's carry over the real store and the console's judgment. */
+  const carried = (value: string) =>
+    carryEgressAllowlist({ EGRESS_ALLOWLIST: value }, store, {
+      listed: { credential: ["github.com:443"], private: [] },
+      resolve: deps.resolve,
+    });
+
+  test("[보안] a package download host, as saved when the carry holds its lock, is carried into no workspace, as the console refuses it (packages_redirect_host)", async () => {
+    await pool.query(
+      "INSERT INTO installation_config (key, value) VALUES ('packages_redirect_hosts', $1)",
+      [JSON.stringify(["API.Example.com:443"])],
+    );
+    expect(
+      await refusal(service.add(admin(), { host: "api.example.com" })),
+    ).toEqual({ code: "BAD_REQUEST", reason: "packages_redirect_host" });
+    const notes = await carried("api.example.com:443");
+    expect(await rowCount()).toBe(0);
+    expect(notes).toEqual([
+      "EGRESS_ALLOWLIST entries 1 were not carried into the allowed addresses of the workspaces whose console refuses them (packages_redirect_host)",
+      "EGRESS_ALLOWLIST was carried into the allowed addresses of 2 workspaces (0 added) and is no longer read; remove it",
+    ]);
+  });
+
+  test("[보안] a model connection's endpoint, by name or by the address its name answers, and a host on the operator's credential list are carried into no workspace, as the console refuses them (credential_route_host)", async () => {
+    for (const host of ["llm.example.com", "93.184.216.40", "github.com"]) {
+      expect(await refusal(service.add(admin(), { host }))).toEqual({
+        code: "BAD_REQUEST",
+        reason: "credential_route_host",
+      });
+    }
+    const notes = await carried(
+      "llm.example.com:443,93.184.216.40:443,docs.example.com:443,github.com:443",
+    );
+    expect(await rows()).toMatchObject([
+      { workspace_id: [ws.a, ws.b].sort()[0], host: "docs.example.com" },
+      { workspace_id: [ws.a, ws.b].sort()[1], host: "docs.example.com" },
+    ]);
+    expect(notes).toEqual([
+      "EGRESS_ALLOWLIST entries 1, 2, 4 were not carried into the allowed addresses of the workspaces whose console refuses them (credential_route_host)",
+      "EGRESS_ALLOWLIST was carried into the allowed addresses of 2 workspaces (2 added) and is no longer read; remove it",
+    ]);
   });
 });
 
