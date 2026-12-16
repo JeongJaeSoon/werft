@@ -211,7 +211,10 @@ import {
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import { isObjectStoreUnreachable } from "@werft-ai/storage";
 import { requiredDatabaseUrl } from "../database-url.ts";
-import { installationProfileFromEnv } from "../installation-profile.ts";
+import {
+  installationProfileFromEnv,
+  refuseComposeDefaultSecrets,
+} from "../installation-profile.ts";
 import { onStopSignals } from "../role-start.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import {
@@ -534,6 +537,7 @@ const checkpointStorage = checkpointStorageConfigFromEnv(process.env);
 const checkpointGitMemoryBytes = checkpointGitMemoryBytesFromEnv(process.env);
 const internalRouteOrigin = internalRouteOriginFromEnv(process.env);
 const installationProfile = installationProfileFromEnv(process.env);
+refuseComposeDefaultSecrets(process.env);
 const noDiskQuota = noDiskQuotaFromEnv(process.env);
 for (const warning of slackEnvWarnings(process.env)) logger.warn(warning, {});
 for (const warning of githubApiEnvWarnings(process.env)) {
