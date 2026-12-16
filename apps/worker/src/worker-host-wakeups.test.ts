@@ -472,6 +472,66 @@ describe("WorkerHost wakeups a stop or the budget ends", () => {
   });
 });
 
+describe("WorkerHost idle with a wakeup pending", () => {
+  test("a wakeup not due yet keeps the worker past its idle time until it fires, and the worker goes after its answer", async () => {
+    const started = performance.now();
+    const at = Date.now() + 400;
+    const { gateway, host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "delay", delayMs: 450 },
+        ...wokenAnswer("checked again"),
+        { type: "await-input" },
+      ],
+      {
+        // The engine begins its answer within the poll past the wakeup's time.
+        timeouts: { idleTimeoutMs: 60, nextInputWaitMs: 150 },
+        wrapRun: settingOnSend(at),
+      },
+    );
+    gateway.enqueue("check back in a bit");
+
+    const summary = await host.runLoop();
+
+    expect(summary.outcome).toBe("idle");
+    expect(performance.now() - started).toBeGreaterThanOrEqual(400);
+    expect(noticesOf(gateway)).toEqual([
+      { type: "system", subtype: "wakeup_set", at: iso(at) },
+      { type: "system", subtype: "wakeup_fired", at: iso(at) },
+    ]);
+  });
+
+  test("a person waiting for the slot does not wait for the wakeup: it is told dropped for the idle exit", async () => {
+    const at = Date.now() + 60_000;
+    const { gateway, host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "await-input" },
+      ],
+      { timeouts: { idleTimeoutMs: 60 }, wrapRun: settingOnSend(at) },
+    );
+    gateway.enqueue("check back in a minute");
+    const loop = host.runLoop();
+    await waitFor(() => gateway.finalized.length === 1, "turn 1 finalized");
+
+    gateway.askBackgroundStop();
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("idle");
+    expect(noticesOf(gateway)).toEqual([
+      { type: "system", subtype: "wakeup_set", at: iso(at) },
+      {
+        type: "system",
+        subtype: "wakeup_dropped",
+        reason: "idle_exit",
+        at: iso(at),
+      },
+    ]);
+  });
+});
+
 /** A run whose pending wakeups the test sets. */
 function fakeRun(times: number[]): AgentRun {
   return { pendingWakeups: () => times } as unknown as AgentRun;
@@ -497,6 +557,14 @@ const ANY_EVENT = { type: "model.activity" } as never;
 const NOW = Date.parse("2027-01-15T08:00:00.000Z");
 
 describe("WakeupNotices", () => {
+  test("an idle worker stays for a wakeup until one poll past its time", () => {
+    const { notices } = noticesAt(NOW);
+    expect(notices.holdsIdle(fakeRun([]), 10)).toBe(false);
+    expect(notices.holdsIdle(fakeRun([NOW - 10]), 10)).toBe(false);
+    expect(notices.holdsIdle(fakeRun([NOW - 9]), 10)).toBe(true);
+    expect(notices.holdsIdle(fakeRun([NOW + 60_000]), 10)).toBe(true);
+  });
+
   test("a wakeup gone at its time is fired, the boundary included; one gone before it, or during a turn, is told nothing", () => {
     const due = noticesAt(NOW);
     const times = [NOW];

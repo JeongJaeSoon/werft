@@ -54,6 +54,17 @@ export class WakeupNotices {
     this.seen = [...times];
   }
 
+  /**
+   * Whether an idle worker past its idle time stays on for a pending wakeup,
+   * which would otherwise go with the engine: until its time, and one poll
+   * past it for the engine to begin the answer. A person waiting for the
+   * slot does not wait for it (`stop_background`).
+   */
+  holdsIdle(run: AgentRun, pollMs: number): boolean {
+    const now = this.clock().getTime();
+    return pendingWakeupsOf(run).some((at) => at + pollMs > now);
+  }
+
   /** Tells each wakeup still pending, once, that it will not fire. */
   drop(run: AgentRun, reason: WakeupDropReason): void {
     for (const at of pendingWakeupsOf(run)) {
