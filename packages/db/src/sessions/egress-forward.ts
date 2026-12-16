@@ -234,7 +234,8 @@ export function createPostgresEgressForwardRead(
             gt(workerCredentials.expiresAt, DB_NOW),
           ),
         )
-        .orderBy(attempts.id);
+        .orderBy(attempts.id)
+        .limit(2);
     },
   };
 }

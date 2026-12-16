@@ -47,10 +47,11 @@ export type EgressForwardRead = {
     tokenHash: Uint8Array;
   }): Promise<EgressTokenIdentity | null>;
   /**
-   * Every attempt whose live `egress_report` token is bound to `client`, for
-   * a request that carries no token. An address handed on to a new worker
-   * before the old one's token is revoked has two; both are listed, none
-   * chosen. Reads only.
+   * The attempts whose live `egress_report` token is bound to `client`, for
+   * a request that carries no token: only as many as it takes to tell one
+   * from several, so at most two. An address handed on to a new worker
+   * before the old one's token is revoked has two; none is chosen. No order
+   * is promised. Reads only.
    */
   boundAt(input: {
     client: EgressClientAddress;

@@ -963,6 +963,13 @@ describe("the attempts bound to the address a request without a token came from"
     });
   });
 
+  test("three live tokens bound to one address are read as two", async () => {
+    await bound();
+    await bound();
+    await bound();
+    expect(await boundAt(WORKER)).toHaveLength(2);
+  });
+
   test("a revoked or expired token's address finds no one", async () => {
     const expired = await bound();
     await db
