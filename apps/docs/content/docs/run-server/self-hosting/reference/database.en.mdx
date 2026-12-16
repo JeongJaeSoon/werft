@@ -58,6 +58,8 @@ When the role in `DATABASE_URL` is not a superuser, migrate neither creates nor 
 
 When the role in `DATABASE_URL` is a superuser (a local test cluster), migrate creates or adjusts `werft_app` as on Compose, with the password from `APP_DATABASE_URL`.
 
+After granting, migrate asks the server what `werft_app` actually holds. If anything is outside the table above, it stops, naming the object, the privilege and the `REVOKE` statement for the DBA to run (no privilege is changed). Outside the table: `TRUNCATE`, `TRIGGER` and `REFERENCES` on any table, `DELETE` on an audit table, writes to a `drizzle` table, `CREATE` on the `public` or `drizzle` schema or on the database, and any object `werft_app` owns. What migrate takes back is what it gave itself on the tables and sequences of `public` and on the `public` schema, so of a hand-given privilege, one given by another role and one on `drizzle` or the database are the DBA's to revoke. A privilege another role gave is revoked only by running `REVOKE` after `SET ROLE` to that role, and the message gives that order. Hand an owned object back with `REASSIGN OWNED BY werft_app TO <table-owner role>`.
+
 <a id="역할별-연결-수" />
 ## Connections by role
 
