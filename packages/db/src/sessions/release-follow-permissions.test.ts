@@ -453,6 +453,28 @@ describe("the caller limit a session started under", () => {
     expect(await serversHeld(scene.sessionId)).toEqual(["wiki"]);
   });
 
+  test("naming the servers its starter may reach, keeps a server registered since out of the next turn, and nothing moves", async () => {
+    const scene = await sessionOfWorkspace({
+      before: async (agent) => {
+        await register(agent);
+        await limit(agent, { mcpServers: ["wiki"] });
+      },
+    });
+    const { worker } = await claim(scene.sessionId);
+    const turn = await poll(worker);
+    await register(scene, "tracker");
+    await finish(worker, turn.input?.turn_id ?? "");
+    await scene.send("second input");
+
+    expect((await poll(worker)).input?.message).toBe("second input");
+    expect(await serversHeld(scene.sessionId)).toEqual(["wiki"]);
+    expect(await held(scene.sessionId)).toMatchObject({
+      unapplied: null,
+      reason: null,
+    });
+    expect(await moves(scene.sessionId)).toEqual([]);
+  });
+
   test("of the person who started it, which would refuse what the session would take now, keeps what it holds and tells why", async () => {
     // A limit on the channel the session was started from: its later turns,
     // sent from elsewhere, meet no limit.
