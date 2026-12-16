@@ -21,6 +21,9 @@ export const SPAN_ATTRIBUTES = {
   errorCode: "werft.error.code",
   errorCategory: "werft.error.category",
   errorRetryable: "werft.error.retryable",
+  // On a request span whose statements are summed rather than drawn.
+  dbQueryCount: "werft.db.query_count",
+  dbDurationMs: "werft.db.duration_ms",
 } as const;
 
 // A database span is named by the database convention: the statement's

@@ -320,6 +320,7 @@ EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 
 - **네트워크 경로**: worker는 수집기로 직접 나가지 않고 API ingest(`TRACE_INGEST_PORT`)를 거친다(수집기 host를 허용 주소에 넣으면 `400 trace_collector_host`). slack 컨테이너는 수집기로 직접 나가므로 NetworkPolicy가 `443` 외 포트를 막으면 별도 허용한다.
 - **span 구조와 크기**: `/v1/**` 요청마다 `{METHOD} {route_template}` root span이, 세션 turn마다 `werft.turn`(`werft.turn.queue_wait_ms` 포함)이, Slack 처리마다 `werft.slack_event`·`werft.slack_delivery`가 생성된다. 수집기의 trace 최대 크기는 실행 설정의 `TRACE_MAX_BYTES_PER_TRACE`보다 크게 둔다.
+- **DB 쿼리 span**: API 요청 안의 쿼리마다 `SELECT`·`INSERT` 같은 CLIENT span이 생긴다(`BEGIN`·`COMMIT`은 실패할 때만). `db.query.text`는 `$1` 자리표 꼴 SQL만 싣고 값은 싣지 않으며, 256자에서 자른다. 쿼리가 많은 route(`GET /v1/sessions/{id}`, `GET /v1/sessions/{id}/pending-requests`, `POST /v1/sessions`, worker `append-events`·`finalize`)는 쿼리 span 대신 요청 span에 `werft.db.query_count`·`werft.db.duration_ms`(쿼리 수·합계 ms)를 싣고, 실패한 쿼리만 `error.type`이 든 제 span을 낸다.
 
 ## 세션 제목 생성
 

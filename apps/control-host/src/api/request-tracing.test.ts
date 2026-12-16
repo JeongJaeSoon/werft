@@ -1,13 +1,19 @@
 import { describe, expect, test } from "bun:test";
+import { EventEmitter } from "node:events";
+import { mkdtemp, rm, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import {
   formatTraceparent,
   MemoryLogSink,
   noopTracer,
   StructuredLogger,
+  type Tracer,
+  traceQueries,
   turnTraceId,
 } from "@werft-ai/observability";
 import { createOtelTracer } from "@werft-ai/observability/otel";
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
 import { ApiHttpError, createApiApp } from "./app.ts";
 import { RequestTracing } from "./request-tracing.ts";
 import { bearerFor, testKeyStore } from "./test-support/bearer.ts";
@@ -241,6 +247,123 @@ describe("API request span", () => {
   });
 });
 
+function isRequestSpan(span: Exported): boolean {
+  return "http.request.method" in span.attributes;
+}
+
+// A pg-shaped client on a traced pool; `fail` makes every statement fail.
+function tracedClient(tracer: Tracer, fail?: Error) {
+  const pool = traceQueries(new EventEmitter(), tracer);
+  const client = {
+    query: async (_sql: unknown): Promise<{ rows: [] }> => {
+      if (fail !== undefined) throw fail;
+      return { rows: [] };
+    },
+  };
+  pool.emit("connect", client);
+  return client;
+}
+
+describe("statements under a request span", () => {
+  async function withConsole(run: (dist: string) => Promise<void>) {
+    const dist = await mkdtemp(join(tmpdir(), "web-dist-"));
+    try {
+      await writeFile(join(dist, "index.html"), "<!doctype html>");
+      await run(dist);
+    } finally {
+      await rm(dist, { recursive: true, force: true });
+    }
+  }
+
+  function sessionsApi(
+    tracer: Tracer,
+    client: ReturnType<typeof tracedClient>,
+    webDistDir?: string,
+  ) {
+    const statements = async (context: Context) => {
+      for (const sql of ["BEGIN", "SELECT 1", "COMMIT"]) {
+        await client.query(sql).catch(() => undefined);
+      }
+      return context.json({ ok: true });
+    };
+    return createApiApp({
+      keyStore: testKeyStore,
+      tracer,
+      ...(webDistDir === undefined ? {} : { webDistDir }),
+      registerRoutes: (router) => {
+        router.get("/sessions/:id", statements);
+        router.get("/sessions/:id/ping", statements);
+      },
+    });
+  }
+
+  test.each([
+    ["without", false],
+    ["with", true],
+  ])(
+    "a listed route %s the console served sums its statements onto its span; another draws them",
+    async (_, served) => {
+      const run = async (dist?: string) => {
+        const { tracer, spans } = recordingTracer();
+        const app = sessionsApi(tracer, tracedClient(tracer), dist);
+        const id = crypto.randomUUID();
+        expect((await app.request(`/v1/sessions/${id}`, OWNER)).status).toBe(
+          200,
+        );
+        expect(
+          (await app.request(`/v1/sessions/${id}/ping`, OWNER)).status,
+        ).toBe(200);
+        await tracer.shutdown();
+
+        const servers = spans.filter(isRequestSpan);
+        const [listed, other] = servers;
+        expect(listed?.attributes["werft.db.query_count"]).toBe(3);
+        expect(listed?.attributes["werft.db.duration_ms"]).toBeNumber();
+        expect(other?.attributes["werft.db.query_count"]).toBeUndefined();
+        // BEGIN and COMMIT never draw one; the other route's SELECT does.
+        const statements = spans.filter((span) => !isRequestSpan(span));
+        expect(statements.map((span) => span.name)).toEqual(["SELECT"]);
+        expect(statements[0]?.parentSpanContext?.spanId).toBe(
+          other?.spanContext().spanId,
+        );
+        // The console's `GET *` comes last: such a span is named `GET`.
+        expect(servers.map((span) => span.name)).toEqual(
+          served
+            ? ["GET", "GET"]
+            : ["GET /v1/sessions/:id", "GET /v1/sessions/:id/ping"],
+        );
+      };
+      if (served) await withConsole(run);
+      else await run();
+    },
+  );
+
+  test("a failed statement on a listed route draws its own span with the error status and error.type", async () => {
+    const { tracer, spans } = recordingTracer();
+    const failure = Object.assign(new Error("canceling statement"), {
+      code: "57014",
+    });
+    const app = sessionsApi(tracer, tracedClient(tracer, failure));
+    const id = crypto.randomUUID();
+    await app.request(`/v1/sessions/${id}`, OWNER);
+    await tracer.shutdown();
+
+    const server = spans.find(isRequestSpan);
+    expect(server?.attributes["werft.db.query_count"]).toBe(3);
+    const failed = spans.filter((span) => !isRequestSpan(span));
+    expect(failed.map((span) => span.name)).toEqual([
+      "BEGIN",
+      "SELECT",
+      "COMMIT",
+    ]);
+    for (const span of failed) {
+      expect(span.status.code).toBe(2);
+      expect(span.attributes["error.type"]).toBe("57014");
+      expect(span.parentSpanContext?.spanId).toBe(server?.spanContext().spanId);
+    }
+  });
+});
+
 describe("worker gateway call span", () => {
   function gatewayApp(tracing: RequestTracing) {
     const app = new Hono();
@@ -379,6 +502,50 @@ describe("worker gateway call span", () => {
     await tracer.shutdown();
 
     expect(spans).toHaveLength(0);
+  });
+
+  test("a listed worker route sums its statements onto its span; another draws them", async () => {
+    const { tracer, spans } = recordingTracer();
+    const tracing = new RequestTracing(tracer);
+    const client = tracedClient(tracer);
+    const app = new Hono();
+    for (const path of ["finalize", "next-input"]) {
+      app.post(`/internal/worker/${path}`, (context) =>
+        tracing.traceGatewayCall(
+          context,
+          { session_id: SESSION, turn_id: "1" },
+          async () => {
+            await client.query("SELECT 1");
+            await client.query("SELECT 2");
+            return context.json({ ok: true });
+          },
+        ),
+      );
+    }
+    for (const path of ["finalize", "next-input"]) {
+      const response = await app.request(`/internal/worker/${path}`, {
+        method: "POST",
+        headers: { traceparent: formatTraceparent(turnContext) },
+      });
+      expect(response.status).toBe(200);
+    }
+    await tracer.shutdown();
+
+    const finalize = spans.find(
+      (span) => span.name === "POST /internal/worker/finalize",
+    );
+    const nextInput = spans.find(
+      (span) => span.name === "POST /internal/worker/next-input",
+    );
+    expect(finalize?.attributes["werft.db.query_count"]).toBe(2);
+    expect(nextInput?.attributes["werft.db.query_count"]).toBeUndefined();
+    const statements = spans.filter((span) => !isRequestSpan(span));
+    expect(statements.map((span) => span.name)).toEqual(["SELECT", "SELECT"]);
+    for (const span of statements) {
+      expect(span.parentSpanContext?.spanId).toBe(
+        nextInput?.spanContext().spanId,
+      );
+    }
   });
 
   test("the default tracing creates nothing", async () => {

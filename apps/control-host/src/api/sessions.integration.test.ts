@@ -514,7 +514,7 @@ integration("sessions API on PostgreSQL", () => {
     }
   }, 60_000);
 
-  test("a traced api pool draws one span per statement under the request and never a parameter value", async () => {
+  test("a traced api pool draws one span per statement under the request, none for BEGIN or COMMIT, and never a parameter value", async () => {
     const spans: Parameters<
       NonNullable<Parameters<typeof createOtelTracer>[0]["exporter"]>["export"]
     >[0][number][] = [];
@@ -555,12 +555,10 @@ integration("sessions API on PostgreSQL", () => {
           span.parentSpanContext?.spanId === request?.spanContext().spanId,
         ]),
       ).toEqual([
-        ["BEGIN", true],
         ["SELECT", true],
-        ["COMMIT", true],
         ["SELECT", true],
       ]);
-      expect(statements[3]?.attributes).toEqual({
+      expect(statements[1]?.attributes).toEqual({
         "db.system.name": "postgresql",
         "db.query.text": "SELECT $1::text AS v",
         "db.operation.name": "SELECT",

@@ -320,6 +320,7 @@ EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 
 - **Network path**: workers send spans to API ingest (`TRACE_INGEST_PORT`), never straight to the collector (adding the collector host to allowed addresses fails with `400 trace_collector_host`). The slack container connects directly to the collector; open its port if NetworkPolicy restricts egress to `443`.
 - **Spans and sizing**: `/v1/**` requests emit `{METHOD} {route_template}` root spans, turns emit `werft.turn` (with `werft.turn.queue_wait_ms`), and slack emits `werft.slack_event` and `werft.slack_delivery`. Configure the collector's max trace size above `TRACE_MAX_BYTES_PER_TRACE`.
+- **Database query spans**: each query inside an API request emits a CLIENT span such as `SELECT` or `INSERT` (`BEGIN` and `COMMIT` only when they fail). `db.query.text` carries the SQL with `$1` placeholders, never values, cut at 256 characters. Query-heavy routes (`GET /v1/sessions/{id}`, `GET /v1/sessions/{id}/pending-requests`, `POST /v1/sessions`, worker `append-events` and `finalize`) put `werft.db.query_count` and `werft.db.duration_ms` (query count and total ms) on the request span instead, and only a failed query emits its own span with `error.type`.
 
 ## Session title generation [#세션-제목-생성]
 
