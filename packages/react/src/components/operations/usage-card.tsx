@@ -49,7 +49,8 @@ export function UsageCard({
   const titleId = useId();
   return (
     <section
-      data-slot="usage-card"
+      // The mockup's card name; layout checks find cards by it.
+      data-slot="card"
       data-card={card}
       aria-labelledby={titleId}
       className={cn(
@@ -57,7 +58,13 @@ export function UsageCard({
         className,
       )}
     >
-      <div className="flex min-h-8 items-start justify-between gap-3 px-4">
+      <div
+        className={cn(
+          "flex items-start justify-between gap-3 px-4",
+          // The views' control is 32px; a title alone keeps its own height.
+          views && "min-h-8",
+        )}
+      >
         <div className="flex min-w-0 flex-col gap-1">
           <h2 id={titleId} className="m-0 font-medium text-body leading-5">
             {title}
@@ -69,7 +76,7 @@ export function UsageCard({
           ) : null}
         </div>
         {views ? (
-          <div data-slot="usage-card-views" className="flex flex-none">
+          <div data-views="" className="flex flex-none">
             {views}
           </div>
         ) : null}

@@ -1313,7 +1313,11 @@ describe("사용량·한도", () => {
       ...usageRoutes,
     });
     await screen.findByRole("table", { name: "일자별 세션 수, 30일" });
-    const cards = [...document.querySelectorAll('[data-slot="usage-card"]')];
+    // Each card bears the mockup's slot name, which the layout checks measure.
+    const cards = [...document.querySelectorAll("[data-card]")];
+    expect(cards.map((card) => card.getAttribute("data-slot"))).toEqual(
+      cards.map(() => "card"),
+    );
     expect(cards.map((card) => card.getAttribute("data-card"))).toEqual([
       "cost",
       "totals",
@@ -1330,9 +1334,7 @@ describe("사용량·한도", () => {
       const heading = card.querySelector("h2");
       expect(heading?.id).toBe(card.getAttribute("aria-labelledby") ?? "");
     }
-    expect(
-      document.querySelectorAll('[data-slot="usage-card-views"]').length,
-    ).toBe(0);
+    expect(document.querySelectorAll("[data-views]").length).toBe(0);
     for (const name of ["일자별 실행 시간, 30일", "일자별 토큰, 30일"])
       expect(screen.getByRole("table", { name }).classList).toContain(
         "sr-only",
@@ -1513,7 +1515,11 @@ describe("사용량·한도", () => {
     expect(await within(agents).findByText("slack-helper")).toBeTruthy();
     expect(within(agents).getByText("대화 턴 $0.05")).toBeTruthy();
     expect(screen.queryByText("이 기간에 시작한 세션이 없습니다.")).toBeNull();
-    expect(screen.getByText("추정 · 세션 $0.00 · 대화 $0.06")).toBeTruthy();
+    expect(
+      within(screen.getByRole("region", { name: "기간 합계" }))
+        .getByText("비용")
+        .closest('[data-slot="stat-card"]')?.textContent,
+    ).toBe("비용$0.06추정");
   });
 
   const splitTalk = {

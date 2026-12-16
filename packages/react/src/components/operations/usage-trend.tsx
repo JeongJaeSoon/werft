@@ -84,7 +84,7 @@ function TrendLine({
   // Hidden whole: the card's table carries the same days for screen readers.
   return (
     <div
-      data-slot="trend-line"
+      data-trend="line"
       aria-hidden="true"
       className="grid grid-cols-[48px_1fr] gap-x-2"
     >

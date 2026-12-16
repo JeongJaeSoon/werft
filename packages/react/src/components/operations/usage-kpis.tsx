@@ -52,51 +52,53 @@ interface Notes {
   readonly unknownPrice: UsageSeriesResponse["unknown_price"] | undefined;
 }
 
-/**
- * The cost's two parts, its calls of unknown price, and whether it is whole.
- * `lead` opens the first line, so a tile without a badge keeps its height.
- */
+/** The calls the cost leaves out for want of a price, or null when none. */
+export function unknownPriceNote({
+  messages,
+  format,
+  unknownPrice,
+}: Notes): ReactNode {
+  if (unknownPrice === undefined || unknownPrice.call_count === 0) return null;
+  return (
+    <span className="block">
+      {messages.costUnknown(
+        format.count(unknownPrice.call_count),
+        format.tokens(unknownPrice.token_count),
+      )}
+    </span>
+  );
+}
+
+/** The cost's two parts, its calls of unknown price, and whether it is whole. */
 export function costNote(
   totals: UsageTotals | undefined,
-  { messages, format, unpriced, unknownPrice }: Notes,
-  lead?: string,
+  notes: Notes,
 ): ReactNode {
+  const { messages, format, unpriced, unknownPrice } = notes;
   const unknownCalls = unknownPrice?.call_count ?? 0;
-  const unknown =
-    unknownPrice === undefined || unknownCalls === 0 ? null : (
-      <span className="block">
-        {messages.costUnknown(
-          format.count(unknownCalls),
-          format.tokens(unknownPrice.token_count),
-        )}
-      </span>
-    );
+  const unknown = unknownPriceNote(notes);
   if (totals === undefined)
     // Most periods hold a running turn; keeping its room stops the card
     // growing when the figures come.
     return (
-      <>
-        {lead === undefined ? null : <span className="block">{lead}</span>}
-        <span aria-hidden="true" className="invisible">
-          {messages.costIncomplete}
-        </span>
-      </>
+      <span aria-hidden="true" className="invisible">
+        {messages.costIncomplete}
+      </span>
     );
-  const split =
-    totals.conversation_cost_usd === 0
-      ? null
-      : messages.costSplit(
-          totals.session_cost_usd === 0 && unknownCalls > 0
-            ? unpriced.noAmount
-            : format.usd(totals.session_cost_usd),
-          format.usd(totals.conversation_cost_usd),
-        );
-  if (lead === undefined && split === null && unknown === null)
+  if (totals.conversation_cost_usd === 0 && unknown === null)
     return totals.cost_complete ? undefined : messages.costIncomplete;
-  const first = [lead, split].filter((part) => part != null).join(" · ");
   return (
     <>
-      {first === "" ? null : <span className="block">{first}</span>}
+      {totals.conversation_cost_usd === 0 ? null : (
+        <span className="block">
+          {messages.costSplit(
+            totals.session_cost_usd === 0 && unknownCalls > 0
+              ? unpriced.noAmount
+              : format.usd(totals.session_cost_usd),
+            format.usd(totals.conversation_cost_usd),
+          )}
+        </span>
+      )}
       {unknown}
       {totals.cost_complete ? null : (
         <span className="block">{messages.costIncomplete}</span>

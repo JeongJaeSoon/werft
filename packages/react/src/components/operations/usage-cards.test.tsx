@@ -100,11 +100,34 @@ describe("기간 합계 카드", () => {
     expect(
       within(card).getByText("세션당 비용").parentElement?.textContent,
     ).toBe("세션당 비용$2.00세션 비용 ÷ 세션 수");
-    // "추정" opens the split's line instead of taking one of its own.
-    expect(
-      within(card).getByText("추정 · 세션 $16.00 · 대화 $2.00"),
-    ).toBeTruthy();
-    expect(card.querySelector('[data-slot="usage-card-views"]')).toBeNull();
+    expect(card.querySelectorAll('[data-slot="stat-card"]').length).toBe(6);
+    expect(card.querySelector("[data-views]")).toBeNull();
+  });
+
+  test("비용 칸은 숫자와 '추정'뿐이고, 단가를 몰라 빠진 호출이 있을 때만 그 한 줄을 더한다", () => {
+    const cost = (unknownPrice?: {
+      call_count: number;
+      token_count: number;
+    }) => {
+      const { getByRole, unmount } = withPlatform(
+        <UsageTotalsCard
+          buckets={BUCKETS}
+          mix={MIX}
+          unknownPrice={unknownPrice}
+        />,
+      );
+      const text = within(getByRole("region", { name: "기간 합계" }))
+        .getByText("비용")
+        .closest('[data-slot="stat-card"]')?.textContent;
+      unmount();
+      return text;
+    };
+    // The split is card 8's, the unreported days card 1's hatching.
+    expect(cost()).toBe("비용$18.00추정");
+    expect(cost({ call_count: 0, token_count: 0 })).toBe("비용$18.00추정");
+    expect(cost({ call_count: 2, token_count: 3000 })).toContain(
+      "추정+ 단가 미상 2건",
+    );
   });
 
   test("breakdown을 못 읽으면 캐시 적중률만 —이고, 읽는 동안은 자리표시다", () => {
@@ -138,9 +161,7 @@ describe("세션 수·실행 시간·토큰 카드", () => {
       const { getByRole, container, unmount } = withPlatform(
         <UsageTrendCard kind={kind} buckets={BUCKETS} />,
       );
-      expect(
-        container.querySelector('[data-slot="usage-card-views"]'),
-      ).toBeNull();
+      expect(container.querySelector("[data-views]")).toBeNull();
       const table = getByRole("table", { name });
       expect(table.classList.contains("sr-only")).toBe(true);
       expect(
@@ -160,7 +181,7 @@ describe("세션 수·실행 시간·토큰 카드", () => {
     const { getByRole, container } = withPlatform(
       <UsageTrendCard kind="runTime" buckets={BUCKETS} />,
     );
-    const line = container.querySelector('[data-slot="trend-line"]');
+    const line = container.querySelector('[data-trend="line"]');
     expect(line?.getAttribute("aria-hidden")).toBe("true");
     // The name is read once, from the table, not again from the picture.
     expect(container.querySelectorAll("[aria-label]").length).toBe(0);
@@ -197,7 +218,7 @@ describe("세션 수·실행 시간·토큰 카드", () => {
     const none = withPlatform(<UsageTrendCard kind="sessions" buckets={[]} />);
     expect(none.getByText("이 기간의 기록이 없습니다.")).toBeTruthy();
     expect(none.queryByRole("table")).toBeNull();
-    expect(none.container.querySelector('[data-slot="trend-line"]')).toBeNull();
+    expect(none.container.querySelector('[data-trend="line"]')).toBeNull();
     none.unmount();
   });
 
@@ -241,14 +262,13 @@ describe("카드 틀", () => {
       </>,
     );
     expect(
-      [...container.querySelectorAll('[data-slot="usage-card"]')].map((card) =>
+      // The mockup's name for a card, which the layout checks look for.
+      [...container.querySelectorAll('[data-slot="card"]')].map((card) =>
         card.getAttribute("data-card"),
       ),
     ).toEqual(["cost", "tokens"]);
     expect(
-      container.querySelectorAll(
-        '[data-card="cost"] [data-slot="usage-card-views"]',
-      ).length,
+      container.querySelectorAll('[data-card="cost"] [data-views]').length,
     ).toBe(1);
   });
 });

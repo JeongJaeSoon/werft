@@ -9,10 +9,10 @@ import type { UsageTotalsMessages } from "./messages.ts";
 import { Value } from "./placeholders.tsx";
 import { UsageCard } from "./usage-card.tsx";
 import {
-  costNote,
   tokensNote,
   totalsOf,
   type UsageTotals,
+  unknownPriceNote,
 } from "./usage-kpis.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
@@ -56,7 +56,11 @@ function Tile({
   readonly note: ReactNode;
 }) {
   return (
-    <Card variant="inset" className="min-w-0 gap-1 border-0">
+    <Card
+      data-slot="stat-card"
+      variant="inset"
+      className="min-w-0 gap-1 border-0"
+    >
       <span className="text-caption text-muted-foreground leading-4">
         {label}
       </span>
@@ -104,7 +108,14 @@ export function UsageTotalsCard({
           <Tile
             label={kpis.messages.cost}
             value={value("5rem", (t) => usd(t.cost_usd))}
-            note={costNote(totals, notes, kpis.messages.estimated)}
+            // The split is card 8's and the unreported days are card 1's
+            // hatching; what stays is what the figure leaves out.
+            note={
+              <>
+                <span className="block">{kpis.messages.estimated}</span>
+                {unknownPriceNote(notes)}
+              </>
+            }
           />
           <Tile
             label={kpis.messages.sessions}
@@ -114,7 +125,7 @@ export function UsageTotalsCard({
           <Tile
             label={kpis.messages.runTime}
             value={value("6rem", (t) => format.duration(t.run_seconds))}
-            note={kpis.messages.runTimeNote}
+            note={messages.runTimeNote}
           />
           <Tile
             label={kpis.messages.tokens}

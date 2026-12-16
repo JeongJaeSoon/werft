@@ -236,6 +236,8 @@ export interface UsageTotalsMessages {
   readonly perSessionNote: string;
   readonly cacheHit: string;
   readonly cacheHitNote: string;
+  /** Shorter than the overview's: the tile is half a narrow card wide. */
+  readonly runTimeNote: string;
 }
 
 /** The session, run time and token cards: a total over a daily chart. */
@@ -757,6 +759,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         perSessionNote: "세션 비용 ÷ 세션 수",
         cacheHit: "캐시 적중률",
         cacheHitNote: "캐시에서 읽은 입력",
+        runTimeNote: "답을 기다린 시간 포함",
       },
       usageTrend: {
         sessions: "세션 수",
@@ -1042,10 +1045,11 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       usageTotals: {
         title: "期間の合計",
-        perSession: "セッションあたりのコスト",
+        perSession: "セッション単価",
         perSessionNote: "セッションのコスト ÷ セッション数",
         cacheHit: "キャッシュヒット率",
         cacheHitNote: "キャッシュから読んだ入力",
+        runTimeNote: "回答待ちの時間を含む",
       },
       usageTrend: {
         sessions: "セッション数",
@@ -1335,6 +1339,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         perSessionNote: "Session cost ÷ sessions",
         cacheHit: "Cache hit rate",
         cacheHitNote: "Input read from cache",
+        runTimeNote: "Includes waiting time",
       },
       usageTrend: {
         sessions: "Sessions",
