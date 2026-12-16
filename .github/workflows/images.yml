@@ -421,6 +421,8 @@ jobs:
     environment: release
     # id-token and attestations sign and store the attestations
     # (see `Attest the SBOM`); no job a pull request runs holds them.
+    # id-token covers the whole job, not one step: every step here runs pinned
+    # code (actions at a commit, scripts of the commit this run was started on).
     permissions:
       contents: read
       packages: write
@@ -601,8 +603,12 @@ jobs:
       # token, no key kept anywhere. They live in GitHub's attestation store
       # only; a copy in the registry would add a tag next to the image.
       # `gh attestation verify` finds them by digest, in any registry the image
-      # is copied to. A release promotes main's digests without building, so
-      # the main run that built them is the one that attests.
+      # is copied to. A release release-detect finds promotes main's digests
+      # without building, so the main run that built them is the one that
+      # attests; a pushed v* tag builds again, and this job attests that build.
+      # A Syft, Sigstore or attestations API outage fails this job and with it
+      # publish-main, on purpose: a digest without its attestations is never
+      # promoted, so no tag can name one.
       - name: SBOM of the pushed digest
         env:
           APP: ${{ matrix.app }}
