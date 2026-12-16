@@ -275,6 +275,8 @@ Workspace MCP servers run with the **shared connection's credentials**, not the 
 | Slack channel shared with another organization, or turn requested by a Slack guest | `mcp_place_external` |
 | Place where Slack has not yet confirmed external sharing or the requester | `mcp_place_unconfirmed` |
 
+When the server itself rejects the connected credential with a 401 (expired, revoked, and so on), the tool list shows an error rather than an empty list, unlike the refusals above, and tool results show `mcp_server_unauthorized`. The body and headers the server sent with its 401 are not passed to the session. A workspace admin reconnecting the server clears it.
+
 ### Built-in `werft` MCP server
 
 Every task session also carries the built-in `werft` server (`werft://docs/…`). Outside `plan` mode, Claude sessions read these docs with `ListMcpResourcesTool` and `ReadMcpResourceTool` without asking. Resources from other MCP servers are not passed to sessions.
