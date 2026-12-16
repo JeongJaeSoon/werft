@@ -210,6 +210,7 @@ beforeEach(async () => {
     network: unused,
     credentialRoute: unused,
     credentialHosts: unused,
+    redirectHosts: unused,
     resolve: unused,
   });
 });

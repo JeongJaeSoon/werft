@@ -308,7 +308,7 @@ export function createPostgresEgressForwardBinding(
       );
       const bound = await db
         .update(workerCredentials)
-        .set({ binding: client })
+        .set({ binding: client, startBoundAt: DB_NOW })
         .where(
           and(
             token,

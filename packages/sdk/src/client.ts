@@ -2,6 +2,7 @@ import { createApiClient } from "@werft-ai/client";
 import {
   call,
   checkHeaders,
+  DEFAULT_MAX_RETRIES,
   type RequestOptions,
   type RetryPolicy,
 } from "./core/request.ts";
@@ -21,7 +22,7 @@ export interface ClientOptions {
   baseUrl?: string;
   /** Sent as `Authorization: Bearer <key>`. Default env WERFT_API_KEY. Never echoed. */
   apiKey?: string;
-  /** Retries after the first attempt. Default 2. */
+  /** Retries after the first attempt; 0 turns retrying off. Default 3. */
   maxRetries?: number;
   /** Longest single wait, Retry-After included; a longer Retry-After fails at once. Default 60_000. */
   maxRetryDelayMs?: number;
@@ -112,7 +113,7 @@ export class Werft {
       );
 
     const policy: RetryPolicy = {
-      maxRetries: count("maxRetries", options.maxRetries, 2),
+      maxRetries: count("maxRetries", options.maxRetries, DEFAULT_MAX_RETRIES),
       maxRetryDelayMs: count(
         "maxRetryDelayMs",
         options.maxRetryDelayMs,

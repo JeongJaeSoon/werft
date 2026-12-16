@@ -16,6 +16,11 @@ export const PROVIDER_LINE_ASKING_MS = 15_000;
 /** How long a row nobody asks about keeps its place. */
 export const PROVIDER_LINE_PLACE_KEPT_MS = 10 * 60_000;
 /**
+ * How far back the line's second-grade sends are counted by owner: a
+ * provider gives a connection and model its tokens by the minute.
+ */
+export const PROVIDER_LINE_OUTS_KEPT_MS = 60_000;
+/**
  * How long after the head was let out with no 429 from the provider it is
  * taken to be through: a provider refuses a call it has no room for as soon
  * as it gets it.

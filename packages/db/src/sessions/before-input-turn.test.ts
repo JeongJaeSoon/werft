@@ -7,18 +7,19 @@ import {
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { fromDbNow } from "../db-clock.ts";
 import { createPostgresWorkerUnitOfWork } from "../index.ts";
 import * as schema from "../schema.ts";
-import { attempts, sessions, turns } from "../schema.ts";
+import { attempts, installationConfig, sessions, turns } from "../schema.ts";
 import { testWorkerGateway, workerOf } from "../testing/gateway.ts";
 import { launchSession } from "../testing/launches.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { ranAfter } from "./context-gap.ts";
 import { CUT_OFF_INPUT_LINE } from "./cut-off-input.ts";
+import { CUT_TURN_RETRY_SINCE_KEY } from "./cut-turn-retry-since.ts";
 import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 
 /**
@@ -327,9 +328,30 @@ describe("an interrupt the worker took before its input went out", () => {
   });
 });
 
+/**
+ * The first turn began after the time the cut-turn-retry-since command
+ * writes, and was asked for by a key since deleted: cut off, it is not run
+ * again by itself (cut-turn-retry.ts), and a turn after it goes on from it.
+ */
+async function notRunAgainByItself(sessionId: string) {
+  await db.insert(installationConfig).values({
+    key: CUT_TURN_RETRY_SINCE_KEY,
+    value: sql`to_jsonb(clock_timestamp() - interval '1 minute')`,
+  });
+  await db
+    .update(turns)
+    .set({
+      actorId: null,
+      requesterKind: "api_key",
+      requesterId: crypto.randomUUID(),
+    })
+    .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
+}
+
 describe("a cut-off input handed to a turn that never reached the engine", () => {
   test("goes to the turn after it instead", async () => {
     const worker = await firstTurnDelivered();
+    await notRunAgainByItself(worker.sessionId);
     await gone(worker);
     await send(worker.sessionId, "second input");
     const next = await nextWorker(worker.sessionId);

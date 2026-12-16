@@ -1156,19 +1156,29 @@ describe.skipIf(env === null)("D2 gate", () => {
       (entry) =>
         entry.upstream === "s3" && entry.path.includes("/checkpoints/"),
     );
+    // The lost turn left no trace of reaching outside, so the platform queued
+    // its input again as turn 2, to launch after the first 30 s backoff.
+    const [requeued] = await rows<{
+      status: string;
+      prepend_skip_reason: string | null;
+    }>(
+      "SELECT status, prepend_skip_reason FROM turns WHERE session_id = $1 AND sequence = 2",
+      [sessionId],
+    );
     report.check({
       id: "D-02",
       criterion: "fault: lease 상실",
       title: "neither the open turn's work nor the old attempt is promoted",
       input: "DB and bucket after the lost worker exited",
       expected:
-        "turn failed(worker_ownership_lost), outcome known; session active; no checkpoints row; no pointer",
+        "turn failed(worker_ownership_lost), outcome known; turn 2 queued by the platform as its run again (retry); session active; no checkpoints row; no pointer",
       actual: {
         turn: turns.map((t) => ({
           status: t.status,
           reason: t.terminal_reason,
           unknown: t.outcome_unknown,
         })),
+        requeued,
         admission: session.admission_state,
         pointer: session.checkpoint_revision,
         checkpoints: checkpoints.length,
@@ -1177,10 +1187,12 @@ describe.skipIf(env === null)("D2 gate", () => {
         ),
       },
       pass:
-        turns.length === 1 &&
+        turns.length === 2 &&
         turns[0]?.status === "failed" &&
         turns[0]?.terminal_reason === "worker_ownership_lost" &&
         turns[0]?.outcome_unknown === false &&
+        requeued?.status === "queued" &&
+        requeued.prepend_skip_reason === "retry" &&
         session.admission_state === "active" &&
         session.checkpoint_revision === null &&
         checkpoints.length === 0,
@@ -1225,8 +1237,17 @@ describe.skipIf(env === null)("D2 gate", () => {
       "SELECT state, end_reason FROM attempts WHERE session_id = $1",
       [killedId],
     );
-    // A person goes on from the gone turn: one new turn with its input. The
-    // scripted model plays D3 again, so its second call is that turn running.
+    // The gone turn left no trace of reaching outside, so the platform queued
+    // one new turn with its input by itself, to launch after a 30 s backoff;
+    // a person's continue answers with that turn. The scripted model plays D3
+    // again, so its second call is that turn running.
+    const [retried] = await rows<{
+      status: string;
+      prepend_skip_reason: string | null;
+    }>(
+      "SELECT status, prepend_skip_reason FROM turns WHERE session_id = $1 AND sequence = 2",
+      [killedId],
+    );
     const callsBefore = (await messages.requests("D3")).length;
     const continued = await api.call(
       "POST",
@@ -1249,13 +1270,14 @@ describe.skipIf(env === null)("D2 gate", () => {
       id: "D-05",
       criterion: "fault: worker 사라짐",
       title:
-        "a worker killed with no stop asked of it fails its turn as gone, and a person continues it on a new worker",
+        "a worker killed with no stop asked of it fails its turn as gone, and the turn, with no trace of reaching outside, runs again by itself on a new worker",
       input:
         "docker kill a second session's worker mid-turn, then POST /v1/sessions/{id}/turns/1/continue",
       expected:
-        "turn running at the kill; attempt lost with no word of a given-up lease; turn failed(worker_gone), outcome known; session active; continue 202 with turn 2; turn 2 running on another worker",
+        "turn running at the kill; attempt lost with no word of a given-up lease; turn failed(worker_gone), outcome known; session active; turn 2 queued by the platform as its run again (retry); continue 202 answering turn 2; turn 2 running on another worker after the backoff",
       actual: {
         before_kill: open?.status,
+        retried,
         attempts: wordless,
         gone: {
           status: gone?.status,
@@ -1283,6 +1305,8 @@ describe.skipIf(env === null)("D2 gate", () => {
         gone.terminal_reason === "worker_gone" &&
         gone.outcome_unknown === false &&
         kept.admission_state === "active" &&
+        retried?.status === "queued" &&
+        retried.prepend_skip_reason === "retry" &&
         continued.status === 202 &&
         (continued.body as { turn_id?: string }).turn_id === "2" &&
         second?.status === "running" &&
@@ -1380,17 +1404,32 @@ describe.skipIf(env === null)("D2 gate", () => {
         cleanedSession.admission_state === "stopped",
     });
 
-    // The lost turn's session goes on: its next message runs on a new worker,
-    // handed the lost turn's input ahead of its own. The scripted model plays
-    // the first spec a prompt carries, so D1 answers here again, and a D1
-    // call that holds both inputs in that order is the hand-over seen from
-    // outside.
+    // The lost turn's session goes on on a new worker. Its input runs again
+    // there by itself as turn 2, once the first 30 s backoff is out, and a
+    // person's next message is turn 3, after it. Turn 3 is handed only its
+    // own input: the turn right before it is turn 2, which did not fail, so
+    // the cut-off line is put in front of nothing. The scripted model plays
+    // the first spec the conversation carries, so D1 answers both.
     const nextTurnId = await api.message(sessionId, "Turn two.");
     const successor = await workers.running(sessionId);
     const next = await api.settle(sessionId, nextTurnId, TURN_MS);
-    const [, nextRow] = await turnRows(sessionId);
+    const [, rerun, nextRow] = await turnRows(sessionId);
+    const [rerunInput] = await rows<{
+      prepend_skip_reason: string | null;
+      waited_s: number | null;
+    }>(
+      `SELECT prepend_skip_reason,
+              extract(epoch FROM delivery_started_at - created_at)::float8 AS waited_s
+         FROM turns WHERE session_id = $1 AND sequence = 2`,
+      [sessionId],
+    );
+    const [nextInput] = await rows<{ prepended_turn: number | null }>(
+      "SELECT prepended_turn FROM turns WHERE session_id = $1 AND sequence = 3",
+      [sessionId],
+    );
     const after = await sessionRow(sessionId);
-    const pointed = (await checkpointRows(sessionId)).find(
+    const checkpointed = await checkpointRows(sessionId);
+    const pointed = checkpointed.find(
       (row) => row.revision === after.checkpoint_revision,
     );
     const executions = new Map(
@@ -1402,41 +1441,52 @@ describe.skipIf(env === null)("D2 gate", () => {
       ).map((attempt) => [attempt.id, attempt.execution_id]),
     );
     const lostExecution = executions.get(turns[0]?.attempt_id ?? "");
+    const rerunExecution = executions.get(rerun?.attempt_id ?? "");
     const nextExecution = executions.get(nextRow?.attempt_id ?? "");
     // As JSON writes it, since the request is searched as JSON.
-    const handed = JSON.stringify(
-      `${CUT_OFF_INPUT_LINE}\n\n${lostPrompt}\n\nTurn two.`,
-    ).slice(1, -1);
+    const cutOffLine = JSON.stringify(CUT_OFF_INPUT_LINE).slice(1, -1);
     const handedOver = (await messages.requests("D1")).filter((request) =>
-      JSON.stringify(request.messages).includes(handed),
+      JSON.stringify(request.messages).includes(cutOffLine),
     );
     report.check({
       id: "D-04",
       criterion: "fault: lease 상실",
       title:
-        "the session of the lost turn takes its next message on a new worker",
+        "the session of the lost turn runs its input again and then its next message on a new worker",
       input: "POST a message to the session whose turn failed as lost",
       expected:
-        "turn 2 completed on another execution, given the cut-off line, the lost turn's input and its own in that order; session active; the pointer's checkpoint is turn 2's",
+        "turn 2 (retry) completed on another execution after the 30 s backoff; the message is turn 3, completed after it, nothing put in front of its input, no model call given the cut-off line; session active; no checkpoint of the lost turn; the pointer's checkpoint is turn 3's",
       actual: {
+        turn_id: nextTurnId,
         status: next.status,
         reason: next.terminal_reason,
+        rerun: { status: rerun?.status, ...rerunInput },
+        next_prepended_turn: nextInput?.prepended_turn,
         lost_worker: worker.name,
         worker: successor.name,
-        executions: [lostExecution, nextExecution],
-        model_calls_with_handed_input: handedOver.length,
+        executions: [lostExecution, rerunExecution, nextExecution],
+        model_calls_with_cut_off_line: handedOver.length,
         admission: after.admission_state,
         pointer: after.checkpoint_revision,
+        checkpoint_turns: checkpointed.map((row) => row.turn_id),
         pointed_turn: pointed?.turn_id,
         turn: nextRow?.id,
       },
       pass:
+        nextTurnId === "3" &&
         next.status === "completed" &&
-        handedOver.length > 0 &&
+        rerun?.status === "completed" &&
+        rerunInput?.prepend_skip_reason === "retry" &&
+        (rerunInput.waited_s ?? 0) >= 29 &&
+        nextInput?.prepended_turn === null &&
+        handedOver.length === 0 &&
         lostExecution !== undefined &&
+        rerunExecution !== undefined &&
         nextExecution !== undefined &&
+        rerunExecution !== lostExecution &&
         nextExecution !== lostExecution &&
         after.admission_state === "active" &&
+        checkpointed.every((row) => row.turn_id !== turns[0]?.id) &&
         pointed !== undefined &&
         pointed.turn_id === nextRow?.id,
     });

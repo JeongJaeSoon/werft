@@ -436,9 +436,6 @@ services:
       # them, as an image from before does not, the API registers and
       # grants nothing private. Not a value to set.
       INSTALLATION_INSPECTED_SERVICES: *inspected-services
-      # Read by the API alone: every lease it grants carries its deadline
-      # into the database, and the reconciler refuses to start with its own.
-      HEARTBEAT_TTL_SEC: ${HEARTBEAT_TTL_SEC:-30}
       # The judgment buffer's disk, as the reconciler below reads it too.
       JUDGMENT_BUFFER_DISK_MB: ${JUDGMENT_BUFFER_DISK_MB:-1024}
       LOG_LEVEL: ${LOG_LEVEL:-info}
@@ -450,9 +447,6 @@ services:
       # redirect, the Slack events address and the session URL in commits and
       # PRs. Unset keeps Slack linking off.
       CONSOLE_ORIGIN: ${CONSOLE_ORIGIN:-}
-      # The https address GitHub reaches this API at, for the push webhook
-      # Git skills sync from. Unset, they sync by the daily check only.
-      GITHUB_WEBHOOK_BASE_URL: ${GITHUB_WEBHOOK_BASE_URL:-}
       # The egress proxy's authorizer. Not published and not on
       # any worker allowlist: only the proxy, on this compose network, calls
       # it. Without both the API starts, and every worker's provider and
@@ -718,8 +712,8 @@ services:
   #
   # No Docker socket: the reconciler only records intent in the database
   # (a fenced epoch, `desired_state = terminated`); the scheduler does the
-  # removal and confirms it. No env_file either: HEARTBEAT_TTL_SEC belongs to
-  # the API, and the reconciler refuses to start if it is set.
+  # removal and confirms it. No env_file either: that file holds the API's
+  # settings.
   #
   # The checkpoint object store, as the api reads it: a pass copies the
   # checkpoint of a session being forked to the new session's place and holds

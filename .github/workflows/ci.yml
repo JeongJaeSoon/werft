@@ -926,6 +926,9 @@ jobs:
       - name: Files the tarball would carry
         run: npm pack --dry-run ./packages/ui/dist
       - name: Install, type-check, build and render in an empty app
+        env:
+          # The runner image's Chrome, handed over as the browser path.
+          CHROME_BIN: /usr/bin/google-chrome
         run: bun scripts/ui-pack-smoke.ts --screenshot "$RUNNER_TEMP/ui-pack-button.png"
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
         with:
