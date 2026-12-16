@@ -10,6 +10,7 @@ import {
   eventToolResult,
   eventTurnEnd,
   stoppedBackgroundCommands,
+  stoppedForSeatHandover,
   unrestoredPathsOf,
 } from "../api/neutral-event.ts";
 import type { SessionStatus } from "../api/session.ts";
@@ -66,6 +67,7 @@ export type TurnEventMessageKey =
   | `session.event.approvalCheckpointFailed.${ApprovalCheckpointFailure}`
   | "session.event.repositoryRestoreFailed"
   | "session.event.backgroundTasksStopped"
+  | "session.event.backgroundTasksStopped.seatHandover"
   | "session.event.catalogMcpSkipped"
   | "session.event.noApprover"
   | "session.event.noApproverChannel"
@@ -166,6 +168,17 @@ function message(
   params?: Record<string, string | number>,
 ): TurnEventMessage {
   return params ? { key, params } : { key };
+}
+
+/** The words for a `background_tasks_stopped` event, by why the work stopped. */
+export function backgroundTasksStoppedKey(
+  data: unknown,
+):
+  | "session.event.backgroundTasksStopped"
+  | "session.event.backgroundTasksStopped.seatHandover" {
+  return stoppedForSeatHandover(data)
+    ? "session.event.backgroundTasksStopped.seatHandover"
+    : "session.event.backgroundTasksStopped";
 }
 
 function clip(text: string, max = SUMMARY_MAX) {
@@ -438,7 +451,7 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
       return {
         label,
         summary: [
-          message("session.event.backgroundTasksStopped", {
+          message(backgroundTasksStoppedKey(data), {
             commands: clip(stopped.join(", ")),
           }),
         ],

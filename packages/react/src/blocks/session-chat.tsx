@@ -1,4 +1,5 @@
 import {
+  backgroundTasksStoppedKey,
   eventToolCall,
   eventToolResult,
   inputWaitNoticeStage,
@@ -211,7 +212,7 @@ export function chatItems(
           ? turnSummaryText(
               [
                 {
-                  key: "session.event.backgroundTasksStopped",
+                  key: backgroundTasksStoppedKey(payload.data),
                   params: { commands: stopped.join(", ") },
                 },
               ],

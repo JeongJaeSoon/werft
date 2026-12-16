@@ -487,6 +487,24 @@ describe("chatItems for background work stopped while idle", () => {
     expect(items[2]?.at).toBe("2026-11-23T01:01:30.000Z");
   });
 
+  test("says the work was stopped for a waiting person when the event says so", () => {
+    const items = chatItems(
+      [
+        stopped("5", "1", {
+          commands: ["npm", "tsc"],
+          reason: "seat_handover",
+        }),
+        stopped("6", "2", { commands: ["sleep"] }),
+      ],
+      [],
+      format,
+    );
+    expect(shape(items)).toEqual([
+      ["notice", "session.event.backgroundTasksStopped.seatHandover(npm, tsc)"],
+      ["notice", "session.event.backgroundTasksStopped(sleep)"],
+    ]);
+  });
+
   test("names only the checked commands, whatever else the event carries", () => {
     const items = chatItems(
       [

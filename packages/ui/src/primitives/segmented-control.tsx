@@ -126,7 +126,7 @@ export type SegmentedControlItemProps = Omit<
 > & {
   readonly value: string;
   /** Drawn after the label, 0 included; omit for no count. */
-  readonly count?: number | undefined;
+  readonly count?: number | string | undefined;
   /**
    * Screen-reader text for the count, e.g. "3개 실행 중". Without it the
    * number itself is read after the label.

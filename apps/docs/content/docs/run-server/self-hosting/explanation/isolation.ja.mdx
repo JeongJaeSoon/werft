@@ -27,7 +27,7 @@ control host は `reconciler` と `scheduler` の二つのバックグラウン�
 <a id="reconciler와-도구-호출-투영" />
 ### reconciler とツール呼び出しの投影
 
-reconciler は一度に 1 batch だけを処理します。lease 期限は独自に計算せず、API が heartbeat 受信時に記録した `workers.lease_expires_at` と DB 時計を比較します。`HEARTBEAT_TTL_SEC`（既定 `30`、`12` 以下または `86400` 超で起動拒否、[API 設定](/run-server/self-hosting/reference/configuration)）は API だけが読み、reconciler はこの変数が設定されていると起動を拒否します。
+reconciler は一度に 1 batch だけを処理します。lease 期限は独自に計算せず、API が heartbeat 受信時に記録した `workers.lease_expires_at` と DB 時計を比較します。lease の長さはコードに固定された `30` 秒です（[設定リファレンス](/run-server/self-hosting/reference/configuration)）。
 
 変更前に対象だけを確認するには dry-run を明示します。reconciler は未処理行と `queued` turn のみを自動再配送し、実行中または状態を証明できない行はセッションを `failed` に遷移させて明示的な復旧対象とします。SIGTERM を受けると監督ループは新規 pass を止め、進行中 pass に SIGTERM を送って `10` 秒後に SIGKILL します。書き込みごとにトランザクションを使うため中断してもデータ損失はありません。
 
@@ -99,7 +99,7 @@ forward proxy（ポート `3128`）の遮断ポリシーは二つのリストで
 
 provider・リポジトリ・object store は forward リストに置かず、credential route 専用リスト（`EGRESS_CREDENTIAL_ALLOWLIST`・`EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`）にのみ置きます。credential リストの `host:port` が forward リストにも含まれると proxy は起動を拒否します。両リストとも link-local（`169.254.0.0/16`・`fe80::/10`）、multicast、reserved、不許可な IPv4-mapped/NAT64 IPv6（`::ffff:a.b.c.d`・`64:ff9b::/96`）、`2000::/3` 外の IPv6（`2002::/16`・`2001::/23`・`fec0::/10`）、先頭 `0` の IPv4（`010.0.0.1`）を拒否し、API が IdP やモデルプロバイダーへ直接送る要求でも同じ判定を使います。リスト外は `403`、`/healthz` 以外の非 absolute-form 要求は `400`、DNS 失敗は `502`、DNS タイムアウトは `504` です。
 
-両リストにない宛先は `EGRESS_AUTHORIZER_URL` が設定されている場合、authorizer（`POST /forward`）へワークスペースの[許可アドレス](/agents/network-access)表を問い合わせます（エージェント行優先）。`public` 行は public unicast のみ、`private` 行はプライベートアドレスのみ許可しつつ、metadata アドレス・設置自身のアドレス（`EGRESS_PRIVATE_DENY_HOSTS` を含む）・credential route ホストが解決するアドレスは常に遮断します（`private` 行は upstream 接続後の書き込み前に設置アドレスを再照合し、無応答時は `503`）。authorizer 障害時は `503 allow list could not be read`（`Retry-After: 1`）で fail-closed します。拒否は `5` 秒キャッシュし許可はキャッシュしません。確立済み CONNECT トンネルは `30` 秒ごとに再確認し、最後の許可から `90` 秒超無応答なら切断します。既定 compose では gateway（`api:3200`）も `api` 内にあるため、`api` 停止が `20` 秒を超えると lease（`HEARTBEAT_TTL_SEC` 既定 `30` 秒 − `10` 秒余裕）によりターン所有権を手放します。平文ポート（`80` 等）行は平文で開きます。
+両リストにない宛先は `EGRESS_AUTHORIZER_URL` が設定されている場合、authorizer（`POST /forward`）へワークスペースの[許可アドレス](/agents/network-access)表を問い合わせます（エージェント行優先）。`public` 行は public unicast のみ、`private` 行はプライベートアドレスのみ許可しつつ、metadata アドレス・設置自身のアドレス（`EGRESS_PRIVATE_DENY_HOSTS` を含む）・credential route ホストが解決するアドレスは常に遮断します（`private` 行は upstream 接続後の書き込み前に設置アドレスを再照合し、無応答時は `503`）。authorizer 障害時は `503 allow list could not be read`（`Retry-After: 1`）で fail-closed します。拒否は `5` 秒キャッシュし許可はキャッシュしません。確立済み CONNECT トンネルは `30` 秒ごとに再確認し、最後の許可から `90` 秒超無応答なら切断します。既定 compose では gateway（`api:3200`）も `api` 内にあるため、`api` 停止が `20` 秒を超えると lease（`30` 秒 − `10` 秒余裕）によりターン所有権を手放します。平文ポート（`80` 等）行は平文で開きます。
 
 proxy ログに `Egress allowed` 行が `20` 秒間隔で繰り返し出て、フィールドが `method: forward`、`host`(Compose では `api`、Helm では `<api 名>-internal`)、`port: 3200`、`scope: private`、`identity_missing: no_token`、`source: unknown` なら、conversation-runtime が次のターンを待つリクエストです。runtime はターンがない間、api に `20` 秒の待機リクエストを続けて開き、このリクエストには proxy の身元 token を載せないため身元が空になります。正常な動作なので対応は不要です。ターンがない間の間隔は `20` 秒です。ターンを処理している間は同じ形の行がより頻繁に出て、runtime か api が再起動すると間隔が途切れます。worker 自身の gateway 呼び出し(claim、heartbeat)も `api:3200` の `no_token` 行を残すため、`source: unknown` の `api:3200` 行がすべて runtime のものとは限りません。`20` 秒ごとに繰り返される行が runtime の待機リクエストです。
 

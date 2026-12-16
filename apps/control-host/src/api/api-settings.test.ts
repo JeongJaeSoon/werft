@@ -7,14 +7,12 @@ import {
   ApiSettingsError,
   apiSettingsFromEnv,
   apiSettingsProblems,
-  heartbeatTtlMsFromEnv,
 } from "./api-settings.ts";
 
 // The settings the old example tables named, with their ranges written out
 // rather than imported from the product: a changed bound turns these red.
 type ListedSetting =
   | { name: string; kind: "integer"; min: number; max?: number }
-  | { name: string; kind: "seconds"; above: number; max: number }
   | { name: string; kind: "level"; levels: readonly string[] }
   | { name: string; kind: "header" };
 
@@ -34,8 +32,6 @@ const LISTED: readonly ListedSetting[] = [
     max: 86_400,
   },
   { name: "AUTH_IP_REQUEST_WINDOW_SEC", kind: "integer", min: 1, max: 86_400 },
-  // Seconds, fractions allowed, above the worker's margin plus its interval.
-  { name: "HEARTBEAT_TTL_SEC", kind: "seconds", above: 12, max: 86_400 },
   {
     name: "LOG_LEVEL",
     kind: "level",
@@ -114,29 +110,6 @@ function outOfRange(setting: ListedSetting): fc.Arbitrary<SettingValue> {
             ),
       );
     }
-    case "seconds":
-      return fc.oneof(
-        as("blank", blank),
-        as("the floor", fc.constant(String(setting.above))),
-        as(
-          "at or under the floor",
-          fc.integer({ min: 0, max: setting.above }).map(String),
-        ),
-        as("negative", negative),
-        as(
-          "decimal under the floor",
-          fc.integer({ min: 0, max: setting.above - 1 }).map((n) => `${n}.5`),
-        ),
-        as("letter in digits", letterIn(setting.above + 1, setting.max)),
-        as("not a number", notANumber),
-        as("maximum + 1", fc.constant(String(setting.max + 1))),
-        as(
-          "over the maximum",
-          fc
-            .integer({ min: setting.max + 2, max: setting.max * 10 })
-            .map(String),
-        ),
-      );
     case "level":
       return fc.oneof(
         as(
@@ -198,24 +171,6 @@ function inRange(setting: ListedSetting): fc.Arbitrary<SettingValue> {
           fc
             .integer({ min: setting.min, max: setting.max ?? 1_000_000_000 })
             .map(String),
-        ),
-      );
-    case "seconds":
-      return fc.oneof(
-        as("maximum", fc.constant(String(setting.max))),
-        as(
-          "just over the floor",
-          fc.constantFrom(`${setting.above}.5`, String(setting.above + 1)),
-        ),
-        as(
-          "over the floor",
-          fc.integer({ min: setting.above + 1, max: setting.max }).map(String),
-        ),
-        as(
-          "decimal over the floor",
-          fc
-            .integer({ min: setting.above, max: setting.max - 1 })
-            .map((n) => `${n}.5`),
         ),
       );
     case "level":
@@ -317,16 +272,6 @@ const OLD_REPRODUCTIONS: [SettingValue[]][] = [
   [
     [
       {
-        name: "HEARTBEAT_TTL_SEC",
-        value: "10",
-        form: "at or under the floor",
-        refused: true,
-      },
-    ],
-  ],
-  [
-    [
-      {
         name: "LOGIN_ACCOUNT_FAILURE_LIMIT",
         value: "0",
         form: "under the minimum",
@@ -395,7 +340,6 @@ describe("apiSettingsFromEnv", () => {
   });
   test("unset keeps every default", () => {
     expect(apiSettingsFromEnv({})).toEqual({
-      leaseTtlMs: 30_000,
       logLevel: "info",
       sse: {},
       signIn: {
@@ -498,14 +442,20 @@ describe("apiSettingsFromEnv", () => {
     }
   });
 
+  test("the lease length is read here no more, whatever it holds: it is a code value", () => {
+    for (const value of ["45", "10", "25O", "0", ""]) {
+      const environment = { HEARTBEAT_TTL_SEC: value };
+      expect(apiSettingsProblems(environment)).toEqual([]);
+      expect(apiSettingsFromEnv(environment)).toEqual(apiSettingsFromEnv({}));
+    }
+  });
+
   test("reads what is set", () => {
     expect(
       apiSettingsFromEnv({
-        HEARTBEAT_TTL_SEC: "45",
         LOG_LEVEL: "debug",
       }),
     ).toEqual({
-      leaseTtlMs: 45_000,
       logLevel: "debug",
       sse: {},
       signIn: {
@@ -551,7 +501,7 @@ describe("apiSettingsFromEnv", () => {
 
   test("names every problem at once", () => {
     const environment = {
-      HEARTBEAT_TTL_SEC: "25O",
+      CLIENT_IP_HEADER: "X-Forwarded-For, CF-Connecting-IP",
       LOG_LEVEL: "loud",
     };
     let thrown: unknown;
@@ -562,47 +512,10 @@ describe("apiSettingsFromEnv", () => {
     }
     expect(thrown).toBeInstanceOf(ApiSettingsError);
     expect(apiSettingsProblems(environment)).toEqual([
-      `HEARTBEAT_TTL_SEC must be a number of seconds above 12 (the worker's lease safety margin plus its heartbeat interval) and up to 86400, got "25O"`,
       'LOG_LEVEL must be one of debug|info|warn|error, got "loud"',
+      "CLIENT_IP_HEADER must be one header name (letters, digits and hyphens), such as CF-Connecting-IP",
     ]);
     expect(apiSettingsProblems({})).toEqual([]);
-  });
-});
-
-describe("heartbeatTtlMsFromEnv", () => {
-  test("unset is the platform default; a positive number is seconds", () => {
-    expect(heartbeatTtlMsFromEnv(undefined)).toBe(30_000);
-    expect(heartbeatTtlMsFromEnv("45")).toBe(45_000);
-    expect(heartbeatTtlMsFromEnv("20.5")).toBe(20_500);
-    // 12 s (margin + interval) is the floor; 15 s, the floor while workers
-    // beat every 5 s, is now accepted.
-    expect(heartbeatTtlMsFromEnv("12.5")).toBe(12_500);
-    expect(heartbeatTtlMsFromEnv("15")).toBe(15_000);
-    expect(heartbeatTtlMsFromEnv("20")).toBe(20_000);
-  });
-
-  test("anything else stops the API instead of becoming the default", () => {
-    expect(heartbeatTtlMsFromEnv("86400")).toBe(86_400_000);
-    for (const value of [
-      "",
-      " ",
-      "0",
-      "-5",
-      // At or under the worker's margin + interval (10 s + 2 s): every
-      // attempt would give its lease up at or near its first beat.
-      "0.5",
-      "10",
-      "12",
-      "abc",
-      "Infinity",
-      "NaN",
-      "86401",
-      "1e308",
-    ]) {
-      expect(() => heartbeatTtlMsFromEnv(value)).toThrow(
-        /^HEARTBEAT_TTL_SEC must be a number of seconds above 12 /,
-      );
-    }
   });
 });
 
