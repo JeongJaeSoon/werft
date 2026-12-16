@@ -542,6 +542,36 @@ describe("the api on compose.core.yml's public defaults", () => {
   });
 
   test(
+    "a .env variable reference that expands to empty leaves compose on the default app password, and the api refuses to start on that DATABASE_URL",
+    async () => {
+      const core = await Bun.file(
+        join(import.meta.dir, "../../../infra/compose.core.yml"),
+      ).text();
+      const template = core.match(
+        /^x-app-database-url: &app-database-url (\S+)$/m,
+      )?.[1];
+      expect(template).toBeDefined();
+      // Compose's `${NAME:-fallback}` takes the fallback for an empty value
+      // too, which is what `POSTGRES_APP_PASSWORD=${UNSET_NAME}` in .env gives.
+      const expanded = (template ?? "")
+        .replace(/\$\{POSTGRES_APP_PASSWORD:-([^}]*)\}/, "$1")
+        .replace(/\$\{POSTGRES_DB:-([^}]*)\}/, "$1")
+        .replace("@postgres:5432", "@127.0.0.1:1");
+      expect(expanded).toContain(`:${appDatabasePassword}@`);
+      const result = await run(["api"], {
+        ...api(ownToken, ownPassword),
+        DATABASE_URL: expanded,
+      });
+      expect(result.exitCode).not.toBe(0);
+      expect(result.stderr).toContain(passwordProblem);
+      expect(`${result.stdout}${result.stderr}`).not.toContain(
+        "Waiting for the database",
+      );
+    },
+    TIMEOUT_MS,
+  );
+
+  test(
     "a production api refuses to start on either, before it waits for the database, saying what to change and never the value",
     async () => {
       const cases = [
