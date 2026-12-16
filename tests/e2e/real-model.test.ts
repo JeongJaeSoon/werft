@@ -111,10 +111,11 @@ describe("real-model compose layers", () => {
       expect(env.MAX_TURN_SECONDS).toBeUndefined();
       expect(env.SESSION_COST_LIMIT_USD).toBeUndefined();
     }
-    // Both limits are the console's: migrate carries them in once.
-    const migrate = defaults(base.migrate, overlay.migrate);
-    expect(migrate.SESSION_COST_LIMIT_USD).toBe("3");
-    expect(migrate.MAX_TURN_SECONDS).toBe("600");
+    // Both are the console's: run.sh and local.sh save them as the owner,
+    // and the overlay hands migrate neither.
+    expect(Object.keys(overlay.migrate?.environment ?? {})).toEqual([
+      "SETTINGS_DOCUMENT",
+    ]);
   });
 });
 
@@ -256,17 +257,29 @@ echo " 0 fail"
     expect(result.stderr).not.toContain(PROBE);
   });
 
-  test("saves the worker idle time as the owner, without the key, then waits for a scheduler pass begun after it, before any suite", async () => {
-    for (const [name, env, idle] of [
-      ["settings", {}, 120],
-      ["settings-shell", { WORKER_IDLE_TIMEOUT_SEC: "300" }, 300],
+  test("saves the worker idle time, the session cost and the turn time as the owner, without the key, then waits for a scheduler pass begun after it, before any suite", async () => {
+    for (const [name, env, settings] of [
+      [
+        "settings",
+        {},
+        '{"worker_idle_sec":120,"session_cost_limit_usd":3,"max_turn_seconds":600}',
+      ],
+      [
+        "settings-shell",
+        {
+          WORKER_IDLE_TIMEOUT_SEC: "300",
+          SESSION_COST_LIMIT_USD: "4",
+          MAX_TURN_SECONDS: "900",
+        },
+        '{"worker_idle_sec":300,"session_cost_limit_usd":4,"max_turn_seconds":900}',
+      ],
     ] as const) {
       const result = run(name, { [KEY_VARIABLE]: PROBE, ...env });
       expect(result.status).toBe(0);
       const lines = (await result.argv).split("\n");
       const saved = lines.findIndex((line) =>
         line.startsWith(
-          `bun run scripts/lib/execution-settings.ts http://127.0.0.1:40000 {"worker_idle_sec":${idle}} `,
+          `bun run scripts/lib/execution-settings.ts http://127.0.0.1:40000 ${settings} `,
         ),
       );
       expect(saved).toBeGreaterThan(-1);
@@ -283,6 +296,32 @@ echo " 0 fail"
       expect(await Bun.file(join(dir, `${name}.argv.cookie`)).text()).toBe(
         " 1 pass\n 0 fail\n",
       );
+    }
+  });
+
+  test("the conformance stack saves its cost and approval wait, and a shard only the worker idle time", async () => {
+    for (const [name, args, settings] of [
+      [
+        "conformance",
+        ["--conformance", "claude_agent_sdk"],
+        '{"worker_idle_sec":120,"session_cost_limit_usd":8,"pending_request_ttl_sec":90}',
+      ],
+      ["shard", ["--shard", "1"], '{"worker_idle_sec":120}'],
+    ] as const) {
+      // The stubs write no junit file, so only the steps up to the suite
+      // are read here.
+      const lines = (await run(name, {}, [...args]).argv).split("\n");
+      const saved = lines.findIndex((line) =>
+        line.startsWith(
+          `bun run scripts/lib/execution-settings.ts http://127.0.0.1:40000 ${settings} `,
+        ),
+      );
+      const suite = lines.findIndex((line) => line.startsWith("bun test "));
+      expect({ name, saved: saved > -1, first: saved < suite }).toEqual({
+        name,
+        saved: true,
+        first: true,
+      });
     }
   });
 

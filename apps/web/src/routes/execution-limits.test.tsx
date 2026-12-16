@@ -2078,9 +2078,11 @@ describe("limitValueOf", () => {
       );
     }
     const archive = INSTALLATION_CONFIG.session_archive_after_days;
-    expect(ARCHIVE_DAYS.env).toBe(archive.env);
-    expect(ARCHIVE_DRY_RUN_ENV).toBe(
-      INSTALLATION_CONFIG.session_archive_dry_run.env,
+    expect<string | undefined>(ARCHIVE_DAYS.env).toBe(
+      nameOf("session_archive_after_days"),
+    );
+    expect<string | undefined>(ARCHIVE_DRY_RUN_ENV).toBe(
+      nameOf("session_archive_dry_run"),
     );
     for (const probe of [
       0,
@@ -2162,7 +2164,7 @@ describe("limitValueOf", () => {
       ]);
     }
     const enforce = INSTALLATION_CONFIG.workspace_enforce;
-    expect(ENFORCE_ENV).toBe(enforce.env);
+    expect<string | undefined>(ENFORCE_ENV).toBe(nameOf("workspace_enforce"));
     for (const value of ENFORCE_VALUES) {
       expect(enforce.schema.safeParse(value).success).toBe(true);
     }

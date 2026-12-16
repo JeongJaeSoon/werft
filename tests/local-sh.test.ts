@@ -72,6 +72,9 @@ printf '%s\\n' "$*" | head -n 1 >> "${dir}/docker-calls"
 echo "\${PLATFORM_SECRET_KEY-unset}" | awk '{ print ($0 == "unset" ? $0 : length($0)) }' >> "${dir}/key-env"
 case "$*" in
   *" exec -T fake-git bun -e "*) echo "__Host-werft_session=stub-cookie" ;;
+  *" exec -T -e LOCAL_EXECUTION_SETTINGS="*" fake-git bun -e "*)
+    { echo "cookie=$(cat)"; for a; do case "$a" in LOCAL_EXECUTION_SETTINGS=*) echo "$a" ;; esac; done; } > "${dir}/settings"
+    exit "\${STUB_SETTINGS_EXIT:-0}" ;;
   *" logs -f --no-log-prefix"*) printf '%s\\n' "$STUB_LOGS" ;;
   *" ps -aq migrate") echo "$STUB_MIGRATE_ID" ;;
   "inspect --format {{json .}} migrate-id") cat "${dir}/migrate.json" ;;
@@ -557,6 +560,81 @@ echo '{"status":"ready"}'
     expect((await calls("docker-calls")).join("\n")).not.toContain(
       "probe-key-value",
     );
+  });
+
+  test("a real-model stack saves the session cost and turn time as the demo owner after the keys, the cookie on stdin alone", async () => {
+    await writeFile(config, rendered("local"));
+    await imported("real-model");
+    for (const [env, settings] of [
+      [{}, '{"session_cost_limit_usd":3,"max_turn_seconds":600}'],
+      [
+        { SESSION_COST_LIMIT_USD: "5", MAX_TURN_SECONDS: "900" },
+        '{"session_cost_limit_usd":5,"max_turn_seconds":900}',
+      ],
+    ] as const) {
+      await rm(join(dir, "docker-calls"), { force: true });
+      const result = await run(["up"], {
+        ...key,
+        ...env,
+        STUB_API: "127.0.0.1:43123",
+      });
+      expect(result.exitCode).toBe(0);
+      expect(await readFile(join(dir, "settings"), "utf8")).toBe(
+        `cookie=__Host-werft_session=stub-cookie\nLOCAL_EXECUTION_SETTINGS=${settings}\n`,
+      );
+      const docker = await calls("docker-calls");
+      const saved = docker.findIndex((call) =>
+        call.includes(" exec -T -e LOCAL_EXECUTION_SETTINGS="),
+      );
+      expect(saved).toBeGreaterThan(
+        docker.indexOf(storeKeys(realUp.replace(" up -d --build", ""))),
+      );
+      expect(docker.join("\n")).not.toContain("stub-cookie");
+      expect(result.stderr).not.toContain("stub-cookie");
+    }
+  });
+
+  test("a failed save stops the real-model stack and fails up, so it never runs on the defaults", async () => {
+    await writeFile(config, rendered("local"));
+    await imported("real-model");
+    const result = await run(["up"], {
+      ...key,
+      STUB_API: "127.0.0.1:43123",
+      STUB_SETTINGS_EXIT: "1",
+    });
+    expect(result.exitCode).toBe(1);
+    expect(result.stdout).toBe("");
+    expect(result.stderr).toContain(
+      "saving the real model's session cost and turn time failed, so the stack was stopped rather than run on the defaults",
+    );
+    const docker = await calls("docker-calls");
+    expect(docker.at(-1)).toBe(
+      "compose --profile apps -f compose.yaml -f infra/compose.real-model.yml stop",
+    );
+  });
+
+  test("a fake-model stack saves no execution settings, and a real-model one without a demo owner says to save them on the console", async () => {
+    await writeFile(config, rendered("local"));
+    const fake = await run(["up", "--fake-model"], {
+      STUB_API: "127.0.0.1:43123",
+    });
+    expect(fake.exitCode).toBe(0);
+    expect(fake.stderr).not.toContain("turn time");
+    await imported("real-model");
+    const bare = await run(["up"], {
+      ...key,
+      STUB_API: "127.0.0.1:43123",
+      LOCAL_DEMO_ACCOUNTS: "0",
+    });
+    expect(bare.exitCode).toBe(0);
+    expect(bare.stderr).toContain(
+      "save the session cost (3 USD) and the turn time (600 s) on the console",
+    );
+    expect(
+      (await calls("docker-calls")).some((call) =>
+        call.includes("LOCAL_EXECUTION_SETTINGS"),
+      ),
+    ).toBe(false);
   });
 
   test("without a key the anthropic connection is left to the console, the repository's key still stored", async () => {

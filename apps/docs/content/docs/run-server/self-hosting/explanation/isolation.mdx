@@ -207,7 +207,7 @@ claim된 컨테이너가 stale이면 scheduler는 바로 부수지 않고 아래
 
 ### turn 시간과 재시도를 바꿀 때
 
-turn 시간과 모델 요청 재시도는 웹 콘솔의 **설정 > 워크스페이스 > 실행 설정**에서 관리한다(레거시 env `MAX_TURN_SECONDS`·`PROVIDER_MAX_RETRIES`는 migrate 시 옮겨짐). 두 값은 격리 stamp에 포함되지 않고, scheduler가 pass마다 콘솔 값을 읽어 새로 예약하는 launch의 `worker_launches.resources`에 고정한다.
+turn 시간과 모델 요청 재시도는 웹 콘솔의 **설정 > 워크스페이스 > 실행 설정**에서 관리한다(레거시 env `MAX_TURN_SECONDS`·`PROVIDER_MAX_RETRIES`는 migrate도 더 읽지 않음). 두 값은 격리 stamp에 포함되지 않고, scheduler가 pass마다 콘솔 값을 읽어 새로 예약하는 launch의 `worker_launches.resources`에 고정한다.
 
 콘솔 값을 바꾸면 다른 값으로 예약된 launch를 아래와 같이 처리한다(로그 `Execution resource runs other worker limits`).
 

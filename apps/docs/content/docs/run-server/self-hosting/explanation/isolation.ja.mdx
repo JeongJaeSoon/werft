@@ -223,7 +223,7 @@ claim 済みコンテナが stale の場合、scheduler は直ちに破棄せず
 <a id="turn-시간과-재시도를-바꿀-때" />
 ### turn 時間と再試行を変更するとき
 
-turn 時間とモデル要求再試行は Webコンソールの**設定 > ワークスペース > 実行設定**で管理します（レガシー env `MAX_TURN_SECONDS`・`PROVIDER_MAX_RETRIES` は migrate 時に移行）。どちらも隔離 stamp には含まれず、scheduler が pass ごとにコンソール値を読み新規予約 launch の `worker_launches.resources` へ固定します。
+turn 時間とモデル要求再試行は Webコンソールの**設定 > ワークスペース > 実行設定**で管理します（レガシー env `MAX_TURN_SECONDS`・`PROVIDER_MAX_RETRIES` は migrate も読みません）。どちらも隔離 stamp には含まれず、scheduler が pass ごとにコンソール値を読み新規予約 launch の `worker_launches.resources` へ固定します。
 
 コンソール値を変えると別値で予約済みの launch は次のように扱われます（ログ `Execution resource runs other worker limits`）。
 

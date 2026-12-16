@@ -78,7 +78,7 @@ case "$COMPAT_ENGINE" in
   *) echo "COMPAT_ENGINE is claude_agent_sdk" >&2; exit 2 ;;
 esac
 files=(-f infra/compose.yml -f tests/e2e/compose.yml
-  ${engine_files[@]+"${engine_files[@]}"} -f tests/conformance/compose.yml -f "$model_overlay")
+  ${engine_files[@]+"${engine_files[@]}"} -f "$model_overlay")
 old_mirror=""
 if [ "${COMPAT_MIRROR:-0}" = 1 ]; then
   old_mirror="$old/tests/e2e/compose.ci-mirror.yml"

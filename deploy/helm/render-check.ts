@@ -2407,8 +2407,9 @@ for (const declaration of [undefined, false, true]) {
     );
   }
 }
-// Settings left in values go to the migrate Job alone, the source the api's
-// env let win first: a 0 in api.extraEnv is a value, not unset.
+// Settings left in values go to the migrate Job alone, to be named as
+// ignored, the source the api's env let win first: a 0 in api.extraEnv is a
+// value, not unset.
 {
   const manifests = render([
     "-f",
@@ -2556,9 +2557,9 @@ for (const declaration of [undefined, false, true]) {
     errors.push("slack traces: slack gets an OTEL_ key the api was not given");
   }
 }
-// The worker limits are carried as the scheduler read them, which started
-// the workers: its extraEnv over config.limits; the api's extraEnv never
-// reached a worker.
+// The worker limits reach migrate, to be named as ignored, as the scheduler
+// read them, which started the workers: its extraEnv over config.limits; the
+// api's extraEnv never reached a worker.
 {
   const manifests = render([
     "-f",
@@ -2587,10 +2588,10 @@ for (const declaration of [undefined, false, true]) {
     }
   }
 }
-// The archive settings are carried from sessionArchive alone, which was all
-// its CronJob read: an explicit 0 and false are values, the api's extraEnv
-// never reached it, and an unset key carries nothing. The CronJob reads them
-// from the console, so it gets neither.
+// The archive settings reach migrate, to be named as ignored, from
+// sessionArchive alone, which was all its CronJob read: an explicit 0 and
+// false are values, the api's extraEnv never reached it, and an unset key
+// sends nothing. The CronJob reads them from the console, so it gets neither.
 for (const [label, args, want] of [
   ["unset", [], {}],
   [
@@ -2642,11 +2643,11 @@ for (const [label, args, want] of [
     errors.push(`carried archive settings (${label}): no CronJob rendered`);
   }
 }
-// The workspace TTLs are carried as the scheduler read them: its extraEnv
-// over config.limits, never the api's. An explicit "" was a value the
-// scheduler refused, so migrate gets one it refuses too, not an unset one.
-// scheduler.extraEnv still reaches the scheduler verbatim, where nothing
-// reads it; config.limits no longer does.
+// The workspace TTLs reach migrate, to be named as ignored, as the scheduler
+// read them: its extraEnv over config.limits, never the api's. An explicit ""
+// goes as a blank migrate names nothing for. scheduler.extraEnv still reaches
+// the scheduler verbatim, where nothing reads it; config.limits no longer
+// does.
 for (const [label, args, want, passedThrough] of [
   ["unset", [], {}, []],
   [

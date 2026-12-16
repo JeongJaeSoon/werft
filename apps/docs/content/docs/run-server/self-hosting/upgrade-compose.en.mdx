@@ -192,6 +192,15 @@ This release's migrate no longer carries `WORKER_IDLE_TIMEOUT_SEC`, `CHECKPOINT_
 - If a value is left, the migrate log shows `Ignored removed settings: <name>`. Remove it from the Compose env, from Helm `worker.idleTimeoutSeconds`, `worker.workspace.gcMinAgeSec` and `checkpointGc.dryRun`, and from the same names in `extraEnv` or `config.limits`. The release's compose file and chart pass the names to migrate alone, one release more, for this warning. As before, compose does not pass `RECONCILER_DRY_RUN`.
 - An installation that starts the roles from its own Compose file removes those lines from the scheduler, maintenance and slack. Left in place, nothing reads them.
 
+<a id="처음-실행-설정으로-옮긴-열한-env를-버리는-릴리스" />
+#### Release that drops the eleven env variables first moved into Execution settings
+
+From this release migrate no longer carries `PENDING_REQUEST_TTL_SEC`, `STORAGE_LIMIT_BYTES`, `SESSION_COST_LIMIT_USD`, `SESSION_TOKEN_LIMIT`, `WORKSPACE_ENFORCE`, `MAX_TURN_SECONDS`, `PROVIDER_MAX_RETRIES`, `SESSION_ARCHIVE_AFTER_DAYS`, `SESSION_ARCHIVE_DRY_RUN`, `EXECUTION_WORKSPACE_STOPPED_TTL_SEC` or `EXECUTION_WORKSPACE_PAUSED_TTL_SEC`. Since `v0.4.0` the eleven are set by the console's Execution settings ("Human answers", "Kept input", "Session cost", "Session tokens", "Workspace size", "Turn time", "Model request retries", the two session event archive settings, "Stopped sessions' workspaces", "Paused sessions' workspaces"), and no role has read the env since. There is no migration.
+
+- **An old value is carried only if the installation was upgraded once, before this release, to `v0.4.0` or later.** That release's migrate carried it in once into each key with nothing saved. Upgrading straight from a release before `v0.4.0` carries no old value: the defaults run instead (1800 s, 1073741824 bytes, 25 USD, tokens not checked, `warn`, 3600 s, 2 retries, 180 days, count only, 86400 s, 86400 s). Save the values in the console after upgrading. `saved` on each key in `GET /v1/installation-config` shows whether a value is saved.
+- A key an earlier migrate blocked, because its value was out of range and could not be carried, stays blocked in this release. Saving a value in the console unblocks it.
+- If a value is left, the migrate log shows `Ignored removed settings: <name>`. Remove it from the Compose env and from Helm `config.limits`, `api.extraEnv`, `scheduler.extraEnv`, `api.workspaceEnforce`, `sessionArchive.afterDays` and `sessionArchive.dryRun`. The release's compose file and chart pass the names to migrate alone, one release more, for this warning.
+
 <a id="쉬는-작업자-대기-시간-기본값을-120초로-내리는-릴리스" />
 #### Release that lowers the idle worker default to 120 seconds
 

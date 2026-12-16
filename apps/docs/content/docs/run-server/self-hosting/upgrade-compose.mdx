@@ -184,6 +184,14 @@ SDK가 올라가면 이미지의 런타임 버전이 바뀐다. 새 세션은 re
 - 값이 남아 있으면 migrate 로그에 `Ignored removed settings: <이름>`이 남는다. Compose env와 Helm `worker.idleTimeoutSeconds`·`worker.workspace.gcMinAgeSec`·`checkpointGc.dryRun`, 그리고 `extraEnv`·`config.limits`에 적은 같은 이름에서 지운다. release의 compose 파일과 chart는 이 경고를 위해 migrate에만 그 이름을 한 판 더 넘긴다. compose는 전처럼 `RECONCILER_DRY_RUN`을 넘기지 않는다.
 - 자기 Compose 파일로 role을 띄우는 설치는 scheduler·maintenance·slack의 그 줄을 지운다. 남겨도 읽는 곳은 없다.
 
+#### 처음 실행 설정으로 옮긴 열한 env를 버리는 릴리스
+
+이 릴리스부터 migrate는 `PENDING_REQUEST_TTL_SEC`·`STORAGE_LIMIT_BYTES`·`SESSION_COST_LIMIT_USD`·`SESSION_TOKEN_LIMIT`·`WORKSPACE_ENFORCE`·`MAX_TURN_SECONDS`·`PROVIDER_MAX_RETRIES`·`SESSION_ARCHIVE_AFTER_DAYS`·`SESSION_ARCHIVE_DRY_RUN`·`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`·`EXECUTION_WORKSPACE_PAUSED_TTL_SEC`를 옮기지 않는다. 열한 값은 `v0.4.0`부터 콘솔의 실행 설정("사람 응답", "입력 보관", "세션 비용", "세션 토큰", "작업 공간 용량", "턴 시간", "모델 요청 재시도", 세션 기록 보관 둘, "멈춘 세션의 작업 공간", "일시 정지한 세션의 작업 공간")이 정하고, role은 그때부터 이 env를 읽지 않았다. migration은 없다.
+
+- **이 릴리스 전에 `v0.4.0` 이후의 판으로 한 번 올렸어야 옛 값이 옮겨져 있다.** 그 판의 migrate가 저장한 값이 없는 키에 한 번 옮겨 담았다. `v0.4.0`보다 앞선 판에서 바로 올리면 옛 값은 옮겨지지 않고 기본값(1800초, 1073741824 bytes, 25 USD, 토큰은 보지 않음, `warn`, 3600초, 2회, 180일, 세기만 함, 86400초, 86400초)으로 돈다. 올린 뒤 콘솔에서 저장한다. 저장했는지는 `GET /v1/installation-config`의 각 키 `saved`로 본다.
+- 앞선 migrate가 범위 밖 값이라 옮기지 못해 막아 둔 키는 이 릴리스에서도 막혀 있다. 콘솔에서 값을 저장하면 풀린다.
+- 값이 남아 있으면 migrate 로그에 `Ignored removed settings: <이름>`이 남는다. Compose env와 Helm `config.limits`·`api.extraEnv`·`scheduler.extraEnv`·`api.workspaceEnforce`·`sessionArchive.afterDays`·`sessionArchive.dryRun`에서 지운다. release의 compose 파일과 chart는 이 경고를 위해 migrate에만 그 이름을 한 판 더 넘긴다.
+
 #### 쉬는 작업자 대기 시간 기본값을 120초로 내리는 릴리스
 
 이 릴리스부터 실행 설정 "쉬는 작업자"(`worker_idle_sec`)의 기본값은 1800초가 아니라 120초다. 값을 저장한 설치는 그대로다. 저장한 적 없는 설치는 올린 뒤 새로 뜨는 worker부터, 답이 끝나고 2분 동안 입력이 없으면 내려간다. 떠 있는 worker는 뜰 때 받은 값으로 끝까지 돈다. migration은 없다.

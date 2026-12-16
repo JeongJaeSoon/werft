@@ -958,8 +958,8 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     // A restart keeps the weekly slot instead of starting a fresh week.
     expect(script).toContain("$$(( 604800 - $$(date +%s) % 604800 ))");
     expect(maintenance?.environment?.MAINTENANCE_INTERVAL_SEC).toBeUndefined();
-    // The archive's days and dry run are the console's; migrate carries a
-    // value set the old way in, and a blank one is unset.
+    // The archive's days and dry run are the console's; migrate only names
+    // a value set the old way as ignored.
     for (const key of [
       "SESSION_ARCHIVE_AFTER_DAYS",
       "SESSION_ARCHIVE_DRY_RUN",
@@ -983,7 +983,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(testOps.maintenance?.image).toBe(testOps.api?.image);
   });
 
-  test("the workspace TTLs are the console's: migrate carries them, the scheduler no longer reads them", () => {
+  test("the workspace TTLs are the console's: they reach migrate alone, to be named as ignored", () => {
     const { migrate, scheduler } =
       layeredServices<ComposeService>(LOCAL_LAYERS);
     for (const key of [
@@ -3851,11 +3851,7 @@ describe("compose layers", () => {
         ),
       ],
     ],
-    [
-      REAL_MODEL,
-      ["environment"],
-      ["SESSION_COST_LIMIT_USD", "MAX_TURN_SECONDS", "SETTINGS_DOCUMENT"],
-    ],
+    [REAL_MODEL, ["environment"], ["SETTINGS_DOCUMENT"]],
     [FAKE_MODEL, ["environment", "depends_on"], ["SETTINGS_DOCUMENT"]],
     [TEST_OPS_STORE_LAYERS.s3, ["environment"], S3_ONLY],
     [
@@ -4342,7 +4338,7 @@ describe("compose layers", () => {
     [["compose.yaml", REAL_MODEL]],
     [[...LOCAL_LAYERS, "tests/e2e/compose.yml", REAL_MODEL]],
   ])(
-    "%p hands the key to no service, with the real-model settings and the e2e limits",
+    "%p hands the key to no service, with the real-model settings and no session cost or turn time",
     (files) => {
       const probe = `key-probe-${crypto.randomUUID()}`;
       const { exitCode, stderr, model } = render(files, {
@@ -4364,10 +4360,10 @@ describe("compose layers", () => {
           name,
           key: false,
         });
-      // Both limits are the console's: migrate carries them in, no role
-      // reads them.
+      // Both are the console's, saved as the owner by the script that
+      // started the stack: no service is handed them.
       for (const [name, cost, turn] of [
-        ["migrate", "3", "600"],
+        ["migrate", "", ""],
         ["api", undefined, undefined],
         ["scheduler", undefined, undefined],
       ] as const)
