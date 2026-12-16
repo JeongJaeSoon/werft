@@ -154,6 +154,32 @@ export const adminTerminateSessionRequestSchema = z
   })
   .strict();
 
+/** The reason is kept on the session and its audit event. */
+export const adminSessionExecutionRequestSchema = z
+  .object({ reason: justificationSchema })
+  .strict();
+
+// Ids, a state and times only: a session behind a private channel is
+// revoked by an admin outside it, so nothing of its content comes back.
+export const adminRevokeSessionExecutionResponseSchema = z
+  .object({
+    session_id: sessionIdSchema,
+    state: z.literal("revoked"),
+    revoked_at: timestampSchema,
+    receipt_id: receiptIdSchema.nullable().meta({
+      description: "Null when the session was already revoked.",
+    }),
+    receipt_status: z.enum(["accepted", "succeeded"]).nullable(),
+  })
+  .strict();
+
+export const adminRestoreSessionExecutionResponseSchema = z
+  .object({
+    session_id: sessionIdSchema,
+    state: z.enum(["restored", "not_revoked"]),
+  })
+  .strict();
+
 export type SessionShareScope = z.infer<typeof sessionShareScopeSchema>;
 export type SessionShareView = z.infer<typeof sessionShareSchema>;
 export type SetSessionShareRequest = z.infer<
@@ -166,4 +192,10 @@ export type AuditReadResponse = z.infer<typeof auditReadResponseSchema>;
 export type AdminSession = z.infer<typeof adminSessionSchema>;
 export type ListAdminSessionsResponse = z.infer<
   typeof listAdminSessionsResponseSchema
+>;
+export type AdminRevokeSessionExecutionResponse = z.infer<
+  typeof adminRevokeSessionExecutionResponseSchema
+>;
+export type AdminRestoreSessionExecutionResponse = z.infer<
+  typeof adminRestoreSessionExecutionResponseSchema
 >;

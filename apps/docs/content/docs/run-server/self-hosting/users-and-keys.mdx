@@ -166,6 +166,8 @@ API_CONTAINER는 이 설치의 status와 Docker project label로 확인한 API �
 | grants revoke | 지정한 세션의 실행 권한과 자격 증명을 회수하고 실행 종료를 요청한다 |
 | grants restore | execution 부재가 확인된 뒤 실행 권한을 복원한다. 폐기한 API key를 되살리지 않는다 |
 
+workspace admin은 컨테이너에 들어가지 않고 웹 로그인 세션으로 같은 회수와 복원을 한다: `POST /v1/admin/sessions/{id}/execution-revocation`과 `POST /v1/admin/sessions/{id}/execution-restore`에 `{"reason": "<text>"}`를 보낸다. 그 workspace의 세션만, 세션 id를 알 때만 된다. 공유 범위와 비공개 채널에 상관없이 되며, 응답과 기록에는 세션 내용이 담기지 않는다. API key로는 부를 수 없다.
+
 ### 4. 개인 key
 
 `keys create <owner_id>`로 만든 key는 운영자 key다. 웹 콘솔의 workspace 밖에서 그 owner를 묶음으로 쓴다. 멤버가 웹에서 만든 세션을 API에서도 같은 목록으로 보려면 그 멤버의 개인 key를 만든다.

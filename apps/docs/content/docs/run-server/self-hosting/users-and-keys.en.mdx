@@ -173,6 +173,8 @@ Replace API_CONTAINER with the API container id identified from this installatio
 | grants revoke | Revokes the specified session's execution grant and credentials and requests execution termination |
 | grants restore | Restores the execution grant after execution is confirmed absent. It does not revive a revoked API key |
 
+A workspace admin does the same revoke and restore from a signed-in web session, without entering a container: send `{"reason": "<text>"}` to `POST /v1/admin/sessions/{id}/execution-revocation` and `POST /v1/admin/sessions/{id}/execution-restore`. It reaches only that workspace's sessions, and only by a session id already known. It works whatever the session's share scope or private channel, and neither the answer nor the records carry the session's content. An API key cannot call it.
+
 <a id="4-개인-key" />
 ### 4. Personal keys
 

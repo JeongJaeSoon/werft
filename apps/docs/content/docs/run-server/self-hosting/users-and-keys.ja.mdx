@@ -173,6 +173,8 @@ API_CONTAINER は、この環境の status と Docker project label で確認し
 | grants revoke | 指定セッションの実行権限と資格情報を取り消し、実行の終了を要求します |
 | grants restore | execution が存在しないことの確認後に実行権限を戻します。廃止した API key は復活させません |
 
+workspace admin はコンテナに入らず、Web のログインセッションで同じ取り消しと復元ができます。`POST /v1/admin/sessions/{id}/execution-revocation` と `POST /v1/admin/sessions/{id}/execution-restore` に `{"reason": "<text>"}` を送ります。その workspace のセッションだけが対象で、セッション id を知っている場合にだけ使えます。共有範囲や非公開チャンネルに関係なく使え、応答と記録にはセッションの内容が入りません。API key からは呼べません。
+
 <a id="4-개인-key" />
 ### 4. 個人 key
 
