@@ -21,13 +21,13 @@ export type EgressProxyEnvironment = {
   EGRESS_CREDENTIAL_ALLOWLIST?: string | undefined;
   EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST?: string | undefined;
   /**
-   * Read no more: the packages redirect hosts are the console's now, sent on
-   * each packages and repository grant. Only named, when set, as removed.
+   * Read no more, each only named, when set, as removed: the packages
+   * redirect hosts are the console's now, sent on each packages and
+   * repository grant, and the two forward lists were carried into the
+   * workspaces' allowed addresses, which the forward proxy asks the API for.
    */
   EGRESS_PACKAGES_REDIRECT_ALLOWLIST?: string | undefined;
-  /** Public destinations, `host:port`, comma separated. */
   EGRESS_ALLOWLIST?: string | undefined;
-  /** Destinations deliberately inside the private plane. */
   EGRESS_PRIVATE_ALLOWLIST?: string | undefined;
   EGRESS_PROXY_HOST?: string | undefined;
   EGRESS_PROXY_PORT?: string | undefined;
@@ -36,16 +36,26 @@ export type EgressProxyEnvironment = {
   EGRESS_BODY_ROOM_MODEL_MIB?: string | undefined;
   EGRESS_BODY_ROOM_OTHER_MIB?: string | undefined;
   /**
-   * The worker gateway, the same value the scheduler hands workers: what
-   * the forward proxy sends there stands in the control line.
+   * The worker gateway, the same value the scheduler hands workers: the one
+   * destination a worker reaches without asking the API, and what the
+   * forward proxy sends there over plain http stands in the control line.
    */
   WORKER_GATEWAY_URL?: string | undefined;
+  /**
+   * The API's trace ingest, the same value the API hands workers. A worker
+   * reaches it without asking: as the installation's own address no
+   * workspace row can open it.
+   */
+  TRACE_INGEST_URL?: string | undefined;
   LOG_LEVEL?: string | undefined;
   [key: string]: string | undefined;
 };
 
 export type EgressProxyConfig = {
-  allow: EgressDestination[];
+  /**
+   * The worker gateway's host and port, whatever its scheme, then the trace
+   * ingest's when one is set.
+   */
   allowPrivate: EgressDestination[];
   /** The rooms the env sets, in MiB; the others are solved from memory. */
   bodyRoomMib: Partial<Record<BodyRoom, number>>;
@@ -72,46 +82,48 @@ type EgressCredentialConfig = {
 export function egressProxyConfigFromEnv(
   environment: EgressProxyEnvironment,
 ): EgressProxyConfig {
-  const allow = parseDestinations(
-    environment.EGRESS_ALLOWLIST ?? "",
-    "EGRESS_ALLOWLIST",
+  const gatewayAt = httpUrl(
+    "WORKER_GATEWAY_URL",
+    environment.WORKER_GATEWAY_URL,
   );
-  const allowPrivate = parseDestinations(
-    environment.EGRESS_PRIVATE_ALLOWLIST ?? "",
-    "EGRESS_PRIVATE_ALLOWLIST",
-  );
-  // A proxy that allows nothing is almost always a missing variable rather
-  // than a deliberate lockdown, and it would fail every worker silently.
-  if (allow.length === 0 && allowPrivate.length === 0) {
+  // Without the gateway every worker would fail silently: it reaches the
+  // control API through this proxy and nothing else.
+  if (gatewayAt === null) {
     throw new Error(
-      "EGRESS_ALLOWLIST or EGRESS_PRIVATE_ALLOWLIST must name at least one destination",
+      "WORKER_GATEWAY_URL must name the worker gateway, the one destination workers reach without asking the API",
     );
   }
+  const ingestAt = httpUrl("TRACE_INGEST_URL", environment.TRACE_INGEST_URL);
+  const floor = [
+    { name: "WORKER_GATEWAY_URL", url: gatewayAt },
+    ...(ingestAt === null ? [] : [{ name: "TRACE_INGEST_URL", url: ingestAt }]),
+  ].map(({ name, url }) => ({
+    name,
+    destination: { host: normalizeHost(url.hostname), port: urlPort(url) },
+  }));
   const credential = credentialConfig(environment);
-  // A credential route's upstream on a forward list is a way round the
-  // route: an installation still carrying the legacy allowlists must
-  // stop here rather than keep that bypass open after an upgrade. Compared
-  // by name as written; one upstream under two names is not caught.
-  const forward = new Set(
-    [...allow, ...allowPrivate].map(({ host, port }) => `${host}:${port}`),
+  // A credential route's upstream reached by the forward proxy too is a way
+  // round the route. Compared by name as written; one upstream under two
+  // names is not caught.
+  const credentialUpstreams = new Set(
+    [...(credential?.allow ?? []), ...(credential?.allowPrivate ?? [])].map(
+      ({ host, port }) => `${host}:${port}`,
+    ),
   );
-  const overlap = [
-    ...(credential?.allow ?? []),
-    ...(credential?.allowPrivate ?? []),
-  ]
-    .map(({ host, port }) => `${host}:${port}`)
-    .filter((destination) => forward.has(destination));
-  if (overlap.length > 0) {
-    throw new Error(
-      `${overlap.join(", ")} must be on EGRESS_CREDENTIAL_(PRIVATE_)ALLOWLIST alone: on EGRESS_ALLOWLIST or EGRESS_PRIVATE_ALLOWLIST a worker reaches it without its credential route`,
-    );
+  for (const { name, destination } of floor) {
+    const at = `${destination.host}:${destination.port}`;
+    if (credentialUpstreams.has(at)) {
+      throw new Error(
+        `${at} must not be a credential route's upstream: it is ${name}, which a worker reaches without its credential route`,
+      );
+    }
   }
+  const allowPrivate = floor.map(({ destination }) => destination);
   return {
-    allow,
     allowPrivate,
     bodyRoomMib: bodyRoomMib(environment),
     credential,
-    gateway: gateway(environment.WORKER_GATEWAY_URL),
+    gateway: gatewayAt.protocol === "https:" ? null : (allowPrivate[0] ?? null),
     hostname: environment.EGRESS_PROXY_HOST ?? "0.0.0.0",
     logLevel: resolveProxyLogLevel(environment.LOG_LEVEL),
     port: port(
@@ -119,34 +131,42 @@ export function egressProxyConfigFromEnv(
       DEFAULT_PROXY_PORT,
       "EGRESS_PROXY_PORT",
     ),
-    removed:
-      (environment.EGRESS_PACKAGES_REDIRECT_ALLOWLIST ?? "").trim() === ""
-        ? []
-        : ["EGRESS_PACKAGES_REDIRECT_ALLOWLIST"],
+    removed: (
+      [
+        ["EGRESS_ALLOWLIST", environment.EGRESS_ALLOWLIST],
+        ["EGRESS_PRIVATE_ALLOWLIST", environment.EGRESS_PRIVATE_ALLOWLIST],
+        [
+          "EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
+          environment.EGRESS_PACKAGES_REDIRECT_ALLOWLIST,
+        ],
+      ] as const
+    )
+      .filter(([, value]) => (value ?? "").trim() !== "")
+      .map(([name]) => name),
   };
 }
 
 /**
- * The gateway's host and port as a worker's request names them. Null when
- * unset, and for an https gateway: a worker reaches that through a CONNECT
- * tunnel, which is never the control line's.
+ * An http or https URL, null when unset. Only an http gateway stands in the
+ * control line: an https one a worker reaches through a CONNECT tunnel.
  */
-function gateway(value: string | undefined): EgressDestination | null {
-  if (value === undefined || value === "") return null;
+function httpUrl(name: string, value: string | undefined): URL | null {
+  if (value === undefined || value.trim() === "") return null;
   let url: URL;
   try {
     url = new URL(value);
   } catch {
-    throw new Error("WORKER_GATEWAY_URL is not a URL");
+    throw new Error(`${name} is not a URL`);
   }
-  if (url.protocol === "https:") return null;
-  if (url.protocol !== "http:") {
-    throw new Error("WORKER_GATEWAY_URL must be http or https");
+  if (url.protocol !== "http:" && url.protocol !== "https:") {
+    throw new Error(`${name} must be http or https`);
   }
-  return {
-    host: normalizeHost(url.hostname),
-    port: url.port === "" ? 80 : Number(url.port),
-  };
+  return url;
+}
+
+function urlPort(url: URL): number {
+  if (url.port !== "") return Number(url.port);
+  return url.protocol === "https:" ? 443 : 80;
 }
 
 const CREDENTIAL_VARIABLES = [

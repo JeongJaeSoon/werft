@@ -1,11 +1,12 @@
-import { AsyncResource } from "node:async_hooks";
 import { Socket } from "node:net";
 import type { StructuredLogger } from "@werft-ai/observability";
+import { AppError } from "@werft-ai/runtime-core";
 import { lookupEveryTime } from "@werft-ai/system";
 import { Client, Pool, type PoolClient, type PoolConfig } from "pg";
 import { parse, parseIntoClientConfig } from "pg-connection-string";
 import {
   currentDeadline,
+  currentRequestSignal,
   type RequestDeadline,
   RequestDeadlineExceededError,
 } from "./request-deadline.ts";
@@ -15,10 +16,12 @@ export {
   RequestDeadline,
   RequestDeadlineExceededError,
   runWithDeadline,
+  runWithRequestSignal,
 } from "./request-deadline.ts";
 
 export interface PoolTimeouts {
-  // Waiting for a connection or a free pooled client.
+  // Opening a new connection. A wait for a busy pool's client is bounded by
+  // LINE_STALL_MS and the request deadline instead.
   readonly connectMs: number;
   // Server-side statement_timeout: Postgres cancels the statement itself.
   readonly statementMs: number;
@@ -219,30 +222,198 @@ type ConnectCallback = (
   release?: (error?: Error) => void,
 ) => void;
 
+// How long a line of waiters may go without one of them getting a
+// connection before the pool gives up on all of them. A line that moves is
+// a busy database and every waiter gets its turn, however long the line;
+// one that does not is a database that stopped answering, or holders that
+// each wait on a second connection the pool will never free.
+export const LINE_STALL_MS = 5_000;
+
+export class ConnectionLineStalledError extends AppError {
+  constructor() {
+    super("unavailable", "No pooled connection came free for the waiting line");
+  }
+}
+
+interface Waiter {
+  readonly admit: () => void;
+  readonly refuse: (error: Error) => void;
+}
+
+// Lets in at most `max` checkouts and lines the rest up in front of
+// pg-pool, so pg-pool never queues and its connectionTimeoutMillis bounds
+// only the opening of a new connection.
 class DeadlinePool extends Pool {
+  private admitted = 0;
+  private readonly line: Waiter[] = [];
+  private stall: ReturnType<typeof setTimeout> | undefined;
+
+  constructor(config?: PoolConfig) {
+    super(config);
+    // pg's typings declare waitingCount a field, so the class body cannot
+    // override pg-pool's getter; the line is part of what is waiting.
+    const queued = () =>
+      Reflect.get(Pool.prototype, "waitingCount", this) as number;
+    Object.defineProperty(this, "waitingCount", {
+      get: () => this.line.length + queued(),
+    });
+    // pg-pool emits one "release" per client it handed out, however the
+    // client came back: its holder, an eviction, a connection that ended.
+    this.on("release", () => this.handBack());
+  }
+
   override connect(...args: unknown[]): never {
     const callback =
       typeof args[0] === "function" ? (args[0] as ConnectCallback) : undefined;
     const deadline = currentDeadline();
-    if (!deadline) {
-      // pg-pool hands a queued callback its client from inside whichever
-      // caller released one; bound, it keeps running in its own caller's
-      // context (pool.query issues its statement from this callback) rather
-      // than under the releaser's deadline.
-      return (super.connect as (...a: unknown[]) => never)(
-        ...(callback ? [AsyncResource.bind(callback)] : args),
-      );
-    }
-    const checkout = this.connectWithin(deadline);
+    // A continuation runs in the caller's context, so a waiter let in from
+    // inside whichever caller released a client keeps its own deadline (or
+    // none) rather than the releaser's.
+    const checkout = this.turn(deadline).then(() =>
+      deadline ? this.connectWithin(deadline) : this.connectAdmitted(),
+    );
     if (!callback) {
       return checkout as never;
     }
-    // A continuation runs in the caller's context, so no binding is needed.
     checkout.then(
       (client) => callback(undefined, client, client.release),
       (error: Error) => callback(error),
     );
     return undefined as never;
+  }
+
+  // Once ending, pg-pool refuses every checkout with a plain error (a 500
+  // in the API), so a line it can no longer let in is turned away now, as
+  // the stall clock would, and the end waits only on the clients out.
+  override end(...args: unknown[]): never {
+    clearTimeout(this.stall);
+    this.stall = undefined;
+    for (const waiter of this.line.splice(0)) {
+      waiter.refuse(new ConnectionLineStalledError());
+    }
+    return (super.end as (...a: unknown[]) => never)(...args);
+  }
+
+  private turn(deadline: RequestDeadline | undefined): Promise<void> {
+    const signal = currentRequestSignal();
+    if (deadline && deadline.remainingMs() <= 0) {
+      return Promise.reject(new RequestDeadlineExceededError());
+    }
+    if (this.ending) {
+      return Promise.reject(new ConnectionLineStalledError());
+    }
+    if (this.line.length === 0 && this.admitted < this.options.max) {
+      this.admitted += 1;
+      return Promise.resolve();
+    }
+    // A client that already hung up is refused only a place in line; a free
+    // connection is still handed out.
+    if (signal?.aborted) {
+      return Promise.reject(new RequestDeadlineExceededError());
+    }
+    return new Promise((resolve, reject) => {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      let unhold: (() => void) | undefined;
+      const done = () => {
+        clearTimeout(timer);
+        unhold?.();
+        signal?.removeEventListener("abort", out);
+      };
+      const waiter: Waiter = {
+        admit: () => {
+          done();
+          resolve();
+        },
+        refuse: (error) => {
+          done();
+          reject(error);
+        },
+      };
+      // Out at the deadline, at once when the request answers without its
+      // handler, and at once when its client hangs up: a connection handed
+      // to a request nobody waits on is one the line behind it waited for.
+      const out = () => {
+        if (this.leave(waiter)) {
+          waiter.refuse(new RequestDeadlineExceededError());
+        }
+      };
+      this.line.push(waiter);
+      if (this.line.length === 1) {
+        this.restartStallClock();
+      }
+      signal?.addEventListener("abort", out);
+      if (deadline) {
+        timer = setTimeout(out, deadline.remainingMs());
+        unhold = deadline.hold(out);
+      }
+    });
+  }
+
+  private leave(waiter: Waiter): boolean {
+    const at = this.line.indexOf(waiter);
+    if (at < 0) {
+      return false;
+    }
+    this.line.splice(at, 1);
+    if (this.line.length === 0) {
+      this.restartStallClock();
+    }
+    return true;
+  }
+
+  private handBack(): void {
+    this.admitted -= 1;
+    let moved = false;
+    while (this.line.length > 0 && this.admitted < this.options.max) {
+      const next = this.line.shift() as Waiter;
+      this.admitted += 1;
+      moved = true;
+      next.admit();
+    }
+    if (moved) {
+      this.restartStallClock();
+    }
+  }
+
+  // Runs while the line has waiters, from when it formed or last moved.
+  private restartStallClock(): void {
+    clearTimeout(this.stall);
+    this.stall = undefined;
+    if (this.line.length === 0) {
+      return;
+    }
+    this.stall = setTimeout(() => {
+      this.stall = undefined;
+      for (const waiter of this.line.splice(0)) {
+        waiter.refuse(new ConnectionLineStalledError());
+      }
+    }, LINE_STALL_MS);
+    this.stall.unref?.();
+  }
+
+  // pg-pool's checkout for a caller already let in. A client it hands out
+  // gives the place back through "release"; a failure hands none out.
+  private pgConnect(done: ConnectCallback): void {
+    (super.connect as (callback: ConnectCallback) => void)(
+      (error, client, release) => {
+        if (error || !client) {
+          this.handBack();
+        }
+        done(error, client, release);
+      },
+    );
+  }
+
+  private connectAdmitted(): Promise<PoolClient> {
+    return new Promise((resolve, reject) => {
+      this.pgConnect((error, client) => {
+        if (error || !client) {
+          reject(error ?? new Error("pg-pool returned no client"));
+          return;
+        }
+        resolve(client);
+      });
+    });
   }
 
   // The wait for a client ends at the deadline too. A client that turns up
@@ -252,6 +423,7 @@ class DeadlinePool extends Pool {
   private connectWithin(deadline: RequestDeadline): Promise<PoolClient> {
     const remaining = deadline.remainingMs();
     if (remaining <= 0) {
+      this.handBack();
       return Promise.reject(new RequestDeadlineExceededError());
     }
     return new Promise((resolve, reject) => {
@@ -260,23 +432,21 @@ class DeadlinePool extends Pool {
         late = true;
         reject(new RequestDeadlineExceededError());
       }, remaining);
-      (super.connect as (callback: ConnectCallback) => void)(
-        (error, client, release) => {
-          clearTimeout(timer);
-          if (late) {
-            release?.();
-            return;
-          }
-          if (error || !client) {
-            reject(error ?? new Error("pg-pool returned no client"));
-            return;
-          }
-          if (client instanceof EvictOnReadTimeoutClient) {
-            client.holdFor(deadline);
-          }
-          resolve(client);
-        },
-      );
+      this.pgConnect((error, client, release) => {
+        clearTimeout(timer);
+        if (late) {
+          release?.();
+          return;
+        }
+        if (error || !client) {
+          reject(error ?? new Error("pg-pool returned no client"));
+          return;
+        }
+        if (client instanceof EvictOnReadTimeoutClient) {
+          client.holdFor(deadline);
+        }
+        resolve(client);
+      });
     });
   }
 }
@@ -474,8 +644,8 @@ const SOCKET_ERROR_CODES = new Set([
 
 // What pg raises without a code when the socket drops, a timeout fires, or a
 // saturated pool cannot hand out a client (pg/lib/client.js, pg-pool/index.js).
-// No connection within connectMs: every pooled client busy past the wait, or
-// a new one not open in time; the pool's counts beside it tell the two apart.
+// No connection within connectMs: a new one not open in time, or, in a pool
+// that is no DeadlinePool, every pooled client busy past the wait.
 const PG_POOL_WAIT_MESSAGES =
   /^(timeout exceeded when trying to connect|timeout expired|Connection terminated due to connection timeout)/;
 const PG_READ_TIMEOUT_MESSAGE = /^Query read timeout/;
@@ -484,6 +654,7 @@ const PG_CONNECTION_LOST_MESSAGES =
 
 export type ConnectionFailureKind =
   | "pool_wait"
+  | "line_stalled"
   | "connection_lost"
   | "read_timeout";
 
@@ -520,6 +691,7 @@ export function connectionFailureKind(
   ) {
     return "connection_lost";
   }
+  if (error instanceof ConnectionLineStalledError) return "line_stalled";
   if (!(error instanceof Error)) return null;
   for (const [pattern, kind] of PG_MESSAGE_KINDS) {
     if (pattern.test(error.message)) return kind;

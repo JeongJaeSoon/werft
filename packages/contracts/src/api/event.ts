@@ -93,7 +93,8 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "catalog_mcp_skipped",
   "no_approver",
   // Written by a worker, not the control plane: background work it stopped
-  // before an idle exit, by command name (stoppedBackgroundCommands).
+  // before an idle exit, by command name (stoppedBackgroundCommands), with
+  // `reason: "seat_handover"` when it was stopped early for a waiting person.
   "background_tasks_stopped",
   // Paths a restored checkpoint left out (unrestoredPathsOf).
   "workspace_paths_not_restored",
