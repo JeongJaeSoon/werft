@@ -5,6 +5,7 @@ import { agentAccessEn } from "./agent-access.ts";
 import { agentAdminsEn } from "./agent-admins.ts";
 import { agentConversationsEn } from "./agent-conversations.ts";
 import { agentCredentialsEn } from "./agent-credentials.ts";
+import { agentEmergencyStopEn } from "./agent-emergency-stop.ts";
 import { agentFollowUpsEn } from "./agent-follow-ups.ts";
 import { agentGitHubEn } from "./agent-github.ts";
 import { agentListEn } from "./agent-list.ts";
@@ -170,6 +171,8 @@ export const slackEn = {
   "slack.deleted": "Slack app deleted.",
   "slack.deletedCleanupFailed":
     "Slack app deleted in Werft, but Slack's side could not be cleaned up. Delete the app in Slack's app management page (api.slack.com/apps).",
+  "slack.deletedTokenUnreadable":
+    "Slack app deleted in Werft, but its bot token could not be opened on this server (the key differs, or the stored value is damaged), so it was not revoked in Slack. Revoke it yourself in the app's settings (api.slack.com/apps, OAuth & Permissions), and delete the app there if it is still listed.",
   "slack.revoke": "Disconnect",
   "slack.revokeTitle": "Disconnect Slack",
   "slack.revokeWarning":
@@ -486,6 +489,7 @@ export const en: Record<MessageKey, string> = {
   ...auditLogEn,
   ...outputsEn,
   ...sessionTaskEn,
+  ...agentEmergencyStopEn,
   ...sessionCleanupsEn,
   ...runtimePackagesEn,
   ...apiKeysEn,

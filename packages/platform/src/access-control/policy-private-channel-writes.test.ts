@@ -563,6 +563,9 @@ describe("approving after the requester left the private channel", () => {
           async listOpen() {
             return [open(PENDING), open("toolu_other")];
           },
+          async listStopCancelled() {
+            return [];
+          },
           async listOpenAcross() {
             return [];
           },

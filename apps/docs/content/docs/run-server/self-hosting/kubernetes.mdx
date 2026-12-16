@@ -47,7 +47,8 @@ helm show values oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" | sed -n 
 
 | 키 | 값 |
 | --- | --- |
-| `DATABASE_URL` | 전용 non-superuser role의 PostgreSQL URL([권장 구성](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)) |
+| `DATABASE_URL` | 표의 주인이 될 전용 non-superuser role의 PostgreSQL URL. migrate와 업그레이드 전 검사만 쓴다([권장 구성](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)) |
+| `APP_DATABASE_URL` | 앱이 붙는 role `werft_app`의 PostgreSQL URL. 설치 전에 DBA가 이 role을 만든다([만드는 SQL](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). 없으면 migrate가 설치를 멈춘다 |
 | `EGRESS_AUTHORIZER_TOKEN` | api와 egress proxy가 공유하는 무작위 값 |
 | `PLATFORM_SECRET_KEY` | `openssl rand -hex 32`로 만든 64자 hex |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | object store 접근 키(IRSA 사용 시 생략) |

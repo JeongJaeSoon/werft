@@ -47,7 +47,8 @@ Create the Secret from a `0700` directory with one file per key (named after the
 
 | Key | Value |
 | --- | --- |
-| `DATABASE_URL` | PostgreSQL URL for a dedicated non-superuser role ([recommended setup](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)) |
+| `DATABASE_URL` | PostgreSQL URL for a dedicated non-superuser role that owns the tables; only migrate and the pre-upgrade check use it ([recommended setup](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)) |
+| `APP_DATABASE_URL` | PostgreSQL URL for `werft_app`, the role the apps connect as. The DBA creates this role before the install ([the SQL](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). Without it, migrate stops the install |
 | `EGRESS_AUTHORIZER_TOKEN` | Random value shared between api and egress proxy |
 | `PLATFORM_SECRET_KEY` | 64-char hex from `openssl rand -hex 32` |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Object store access keys (omit when using IRSA) |

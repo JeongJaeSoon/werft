@@ -72,8 +72,14 @@ images:
 
 # The chart never holds a secret value. Each workload reads only the keys it
 # needs from this one Secret:
-#   DATABASE_URL            api, scheduler, reconciler, slack, migrate,
-#                           checkpoint GC, metrics (read only)
+#   DATABASE_URL            migrate and the upgrade check: the role that owns
+#                           the tables
+#   APP_DATABASE_URL        api, scheduler, reconciler, slack, metrics, the
+#                           CronJobs and the cut-turn hook (as their
+#                           DATABASE_URL), and migrate (its password), required:
+#                           the URL of role werft_app, which may read and write
+#                           rows and nothing more. Migrate fails the upgrade
+#                           without it (the Kubernetes page of the docs site)
 #   EGRESS_AUTHORIZER_TOKEN api, egress-proxy (the same value on both sides)
 #   AWS_ACCESS_KEY_ID,
 #   AWS_SECRET_ACCESS_KEY   api, checkpoint GC, reconciler (the checkpoint

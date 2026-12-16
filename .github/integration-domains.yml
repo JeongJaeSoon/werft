@@ -40,6 +40,7 @@ domains:
     localstack: false
     docker: false
     inputs:
+      - deploy/helm/werft/templates/migrate-job.yaml
       - infra/compose.core.yml
       - infra/datadog/conf.d/postgres.d/conf.yaml
       - tests/fixtures/golden/db/

@@ -281,6 +281,15 @@ imagePullSecrets:
       key: {{ .key | quote }}
 {{- end -}}
 
+{{/* The apps' connection: role werft_app, which may read and write rows and nothing more. The Secret's DATABASE_URL, the tables' owner, is for migrate and the upgrade check alone. */}}
+{{- define "ap.appDatabaseEnv" -}}
+- name: DATABASE_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.secrets.name }}
+      key: APP_DATABASE_URL
+{{- end -}}
+
 {{/* The checkpoint object store settings the api and its object store jobs share. */}}
 {{- define "ap.checkpointEnv" -}}
 - name: AWS_REGION

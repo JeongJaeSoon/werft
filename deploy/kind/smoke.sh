@@ -169,6 +169,19 @@ fi
 isolation_verdict_installed "$proxy_before"
 pass
 
+# The apps hold APP_DATABASE_URL: every connection a Werft role keeps open is
+# werft_app's, not the table owner's, and werft_app may not delete an audit row.
+step app-role
+app_users="$(k exec deploy/postgres -- psql -U postgres -d sessions -Atc \
+  "SELECT string_agg(DISTINCT usename::text, ',') FROM pg_stat_activity WHERE application_name LIKE 'werft:%'")"
+[ "$app_users" = werft_app ] || fail "the apps connect as '${app_users}', not werft_app alone"
+if denied="$(k exec deploy/postgres -- psql -U postgres -d sessions -v ON_ERROR_STOP=1 -Atc \
+  "SET ROLE werft_app; DELETE FROM authz_decisions" 2>&1)"; then
+  fail "werft_app deleted audit rows"
+fi
+grep -q "permission denied" <<<"$denied" || fail "the audit delete failed otherwise: ${denied}"
+pass
+
 # One session reaches turn 1 completed in a worker Pod the scheduler launched,
 # with sample-app cloned from the git host and its usage recorded.
 step session

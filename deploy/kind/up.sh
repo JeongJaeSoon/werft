@@ -330,6 +330,14 @@ if [ "$(kubectl -n "$NAMESPACE" get secret werft -o 'go-template={{if .data.CONV
   kubectl -n "$NAMESPACE" patch secret werft --patch-file "$bearer_patch" >/dev/null
   rm -f "${bearer_patch:?}"
 fi
+# The apps' URL, as role werft_app; migrate, as the superuser above, makes
+# the role with this password. A Secret from before it gets one.
+if [ "$(kubectl -n "$NAMESPACE" get secret werft -o 'go-template={{if .data.APP_DATABASE_URL}}set{{end}}')" != set ]; then
+  app_patch="$(mktemp)"
+  printf '{"data":{"APP_DATABASE_URL":"%s"}}' "$(printf 'postgresql://werft_app:%s@postgres:5432/sessions' "$(openssl rand -hex 16)" | base64 | tr -d '\n')" >"$app_patch"
+  kubectl -n "$NAMESPACE" patch secret werft --patch-file "$app_patch" >/dev/null
+  rm -f "${app_patch:?}"
+fi
 # Kept unexported for the seed below, so no command before it inherits it.
 kind_model_key="${ANTHROPIC_API_KEY:-}"
 unset ANTHROPIC_API_KEY

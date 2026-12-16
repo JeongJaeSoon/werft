@@ -5,6 +5,7 @@ import { agentAccessJa } from "./agent-access.ts";
 import { agentAdminsJa } from "./agent-admins.ts";
 import { agentConversationsJa } from "./agent-conversations.ts";
 import { agentCredentialsJa } from "./agent-credentials.ts";
+import { agentEmergencyStopJa } from "./agent-emergency-stop.ts";
 import { agentFollowUpsJa } from "./agent-follow-ups.ts";
 import { agentGitHubJa } from "./agent-github.ts";
 import { agentListJa } from "./agent-list.ts";
@@ -169,6 +170,8 @@ export const slackJa = {
   "slack.deleted": "Slack アプリを削除しました。",
   "slack.deletedCleanupFailed":
     "Werft では Slack アプリを削除しましたが、Slack 側の後片付けに失敗しました。Slack のアプリ管理画面（api.slack.com/apps）でアプリを削除してください。",
+  "slack.deletedTokenUnreadable":
+    "Werft では Slack アプリを削除しましたが、ボットトークンをこのサーバーで開けなかった（キーが異なるか、保存された値が壊れている）ため、Slack で失効させていません。アプリの設定画面（api.slack.com/apps の OAuth & Permissions）でご自身で失効させ、アプリがまだ残っていれば削除してください。",
   "slack.revoke": "接続を解除",
   "slack.revokeTitle": "Slack の接続を解除",
   "slack.revokeWarning":
@@ -488,6 +491,7 @@ export const ja: Record<MessageKey, string> = {
   ...auditLogJa,
   ...outputsJa,
   ...sessionTaskJa,
+  ...agentEmergencyStopJa,
   ...sessionCleanupsJa,
   ...runtimePackagesJa,
   ...apiKeysJa,
