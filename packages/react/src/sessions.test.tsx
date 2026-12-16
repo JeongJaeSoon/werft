@@ -982,6 +982,26 @@ describe("useAnswer", () => {
     ).toEqual([2, 3, 4, 5].map((n) => `session-${n}`));
   });
 
+  test("(b) 프레임이 그 요청을 닫았어도 세션이 다른 요청에 머물면, 거절 뒤 배지의 세션만 돌아온다", async () => {
+    const s = seeded(["req_1"]);
+    act(() => s.result.current.mutate(allow));
+    await waitFor(() => expect(s.waiting()?.items).toHaveLength(4));
+    act(() =>
+      applyConsoleChanges(s.h.queryClient, s.h.client, [
+        {
+          session_id: SESSION_ID,
+          status: "needs_input",
+          open_request_ids: ["req_2"],
+        },
+      ]),
+    );
+    s.release(serverError());
+    await waitFor(() => expect(s.result.current.isError).toBe(true));
+    expect(s.waiting()).toEqual(s.before.waiting);
+    expect(s.pending()?.items).toEqual([]);
+    expect(s.answerable()?.items).toEqual([]);
+  });
+
   test("(b) 답 전에 온 프레임은 거절 뒤 되돌리기를 막지 않는다", async () => {
     const s = seeded(["req_1"]);
     // A frame said the session ran on; a read since brought req_1.
