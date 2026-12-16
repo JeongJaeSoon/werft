@@ -1,6 +1,7 @@
 import {
   FLEET_COST_DAYS,
   type SessionUsageResponse,
+  USAGE_PERIOD_MAX_DAYS,
   USAGE_RECENT_ACHIEVEMENTS_LIMIT,
   USAGE_SERIES_TOP_DEFAULT,
   USAGE_TOOLS_LIMIT,
@@ -800,9 +801,16 @@ export function createUsageService(deps: {
         },
         ...(query.agent_id === undefined ? {} : { agentId: query.agent_id }),
       };
-      const [rows, findings] = await Promise.all([
+      // Every date of a longer period would be thousands of rows; such a
+      // period answers as before, without them.
+      const until = query.until ?? new Date();
+      const days =
+        until.getTime() - query.since.getTime() <=
+        USAGE_PERIOD_MAX_DAYS * 86_400_000;
+      const [rows, findings, perDay] = await Promise.all([
         reader.usageTools(filter, tools, USAGE_TOOLS_LIMIT),
         reader.usageToolFindings(filter, tools),
+        days ? reader.usageToolDays(filter, tools) : undefined,
       ]);
       return {
         tools: rows.map((row) => ({
@@ -815,6 +823,7 @@ export function createUsageService(deps: {
           name: finding.name,
           figures: toolFigures(finding),
         })),
+        ...(perDay === undefined ? {} : { per_day: perDay }),
       };
     },
 
@@ -851,7 +860,9 @@ export function createUsageService(deps: {
           outcome: call.outcome,
         })),
         next_cursor: page.nextCursor,
-        per_day: await reader.usageToolDays(filter, { ...tools, name }),
+        per_day: (await reader.usageToolDays(filter, { ...tools, name })).map(
+          ({ date, calls }) => ({ date, calls }),
+        ),
         ...pendingField(seen.pending),
       };
     },
