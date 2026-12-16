@@ -919,8 +919,12 @@ echo "$VITE_API_TARGET $*" >> "${dir}/bun-calls"
 
     // Empty is unset to compose, so it gets a value made like any other.
     expect(
-      (await run(["up", "--fake-model"], { ...env, EGRESS_AUTHORIZER_TOKEN: "" }))
-        .exitCode,
+      (
+        await run(["up", "--fake-model"], {
+          ...env,
+          EGRESS_AUTHORIZER_TOKEN: "",
+        })
+      ).exitCode,
     ).toBe(0);
     expect(await upSecrets()).toBe("48 32");
   });
