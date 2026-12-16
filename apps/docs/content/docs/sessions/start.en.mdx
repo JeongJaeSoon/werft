@@ -14,7 +14,7 @@ The `GATE-SPEC {…}` strings in the examples are scripts for the fake model on 
 ## Start in the web console
 
 1. Open **Agents** in the left sidebar and open the agent you want to use.
-2. Click **New session with this agent** and send the first message.
+2. Click **New session with this agent**, write the first message, choose **Only me** (the creator alone) or **Team** (`workspace`) under **Who can see it**, and send. The choice is remembered per person and workspace as the next dialog's default; it starts as **Team**.
 3. Conditions known upfront (no active release, paused agent, missing permission) disable the button and display the reason; runtime refusals such as a missing credential binding appear in the dialog.
 
 ## Create via API or SDK
@@ -272,6 +272,8 @@ Reference: [`GET /v1/sessions/{id}/share`](/reference/http-api/sessions/getSessi
 | `people` | Creator and users listed in `user_ids` |
 | `team` | Creator and current members of teams in `team_ids` |
 | `private_channel` | Current private Slack channel members who can use the agent |
+
+Send `share_scope` (`private` or `workspace`) when creating a session to open it with that scope; omitted, it is `workspace`. Only a value sent from a web sign-in is remembered as that person's next default (`session_defaults.share_scope` in `GET /v1/auth/me`). A value sent with an API key and a later scope change leave it as it was, and the server never fills a remembered value into a request that omits it.
 
 Sessions started in a private Slack channel use `private_channel` (even if narrowed to `private`, channel membership is checked first). Leaving the channel removes access for both the creator and workspace admins (admins can still use reason-logged [audit read](/reference/http-api/admin/auditReadSession)). Personal and agent API keys receive `404` on the list and all routes under `/v1/sessions/{id}`, and calling `POST /v1/sessions/{id}/share` fails with `409 REVISION_CONFLICT` (`reason_code: private_channel_session`).
 

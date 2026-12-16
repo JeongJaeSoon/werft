@@ -14,7 +14,7 @@ SDK·HTTP API 개발자와 웹 콘솔 사용자가 저장소 유무, 모델, 미
 ## 웹 콘솔에서 시작하기
 
 1. 왼쪽 사이드바에서 **에이전트**를 열고 사용할 에이전트 상세 화면으로 이동한다.
-2. **이 에이전트로 새 세션**을 누르고 첫 메시지를 보낸다.
+2. **이 에이전트로 새 세션**을 누르고 첫 메시지를 쓴 뒤, **누가 보나**에서 **나만 보기**(만든 사람만)나 **팀이 보기**(`workspace`)를 골라 보낸다. 고른 것은 사람마다 워크스페이스별로 기억되어 다음 대화상자의 기본값이 된다. 처음에는 **팀이 보기**다.
 3. 활성 release 없음·일시 정지·권한 없음처럼 미리 알 수 있는 상태에서는 버튼이 비활성화되고 사유가 표시되며, 자격 연결 누락 같은 실행 거절은 대화상자에 사유가 뜬다.
 
 ## API·SDK로 세션 만들기
@@ -272,6 +272,8 @@ curl -sS "$API/v1/sessions/$SID/share" -H "Authorization: Bearer $KEY" | jq -c '
 | `people` | 만든 사람과 `user_ids`에 지정된 사람 |
 | `team` | 만든 사람과 `team_ids` 팀의 현재 구성원 |
 | `private_channel` | 현재 비공개 Slack 채널 멤버 중 에이전트 사용 가능자 |
+
+세션을 만들 때 `share_scope`(`private`·`workspace`)를 보내면 그 범위로 열리고, 생략하면 `workspace`다. 웹 로그인으로 보낸 값만 그 사람의 다음 기본값(`GET /v1/auth/me`의 `session_defaults.share_scope`)으로 기억된다. API 키로 보낸 값과 나중의 범위 변경은 기억을 바꾸지 않고, 서버가 기억한 값을 생략한 요청에 채우지도 않는다.
 
 비공개 Slack 채널에서 생긴 세션은 `private_channel`로 묶이며(만든 사람이 `private`로 좁힌 경우에도 채널 멤버 검사가 먼저 적용됨), 채널을 나가면 만든 사람과 워크스페이스 admin도 볼 수 없다(admin은 사유를 적은 [감사 읽기](/reference/http-api/admin/auditReadSession)만 가능). 개인·에이전트 API 키로는 목록과 `/v1/sessions/{id}` 아래 모든 경로가 `404`이며, 공유 범위 변경은 `409 REVISION_CONFLICT`(`reason_code: private_channel_session`)로 거절된다.
 
