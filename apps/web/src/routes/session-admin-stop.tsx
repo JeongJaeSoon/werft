@@ -55,7 +55,8 @@ export function AdminStopButton({
 }
 
 function AdminStopDialog({ session }: { readonly session: SessionSummary }) {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
+  const max = REASON_MAX.toLocaleString(locale);
   const fieldId = useId();
   const hintId = useId();
   const stop = useAdminTerminateSession(session.id);
@@ -132,13 +133,13 @@ function AdminStopDialog({ session }: { readonly session: SessionSummary }) {
             }}
           />
           <FieldDescription id={hintId}>
-            {t("session.adminStop.reasonHint", { max: REASON_MAX })}
+            {t("session.adminStop.reasonHint", { max })}
           </FieldDescription>
           <FieldError>
             {blank
               ? t("session.adminStop.reasonRequired")
               : tooLong
-                ? t("session.adminStop.reasonTooLong", { max: REASON_MAX })
+                ? t("session.adminStop.reasonTooLong", { max })
                 : null}
           </FieldError>
         </Field>

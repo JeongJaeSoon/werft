@@ -119,6 +119,7 @@ describe("세션 목록: 관리자 종료 단추", () => {
       name: "관리자 종료: 배포 점검",
     });
     expect(dialog.textContent).toContain("요청자는 멈춘 세션을 재개할 수 없고");
+    expect(dialog.textContent).toContain("1,000자까지");
     const confirm = within(dialog).getByRole("button", { name: "관리자 종료" });
     await user.click(confirm);
     expect(await within(dialog).findByText("이유를 입력하세요.")).toBeDefined();
