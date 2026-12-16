@@ -141,9 +141,28 @@ export type PlatformMetricsSnapshot = {
   inputStorage: { usedBytes: number; limitBytes: number | null };
   /** Each connection and model a provider answered 429 with a retry-after. */
   providerThrottles: ProviderThrottleRow[];
+  /**
+   * Launches a poll told to stop their background work for a waiting
+   * person, each once. `handed` of them gave their slot back while the ask
+   * stood, in `seconds` from the ask in all, `le[i]` of them within
+   * `SEAT_HANDOVER_BUCKETS[i]`. The rest stayed, or are still at it.
+   */
+  seatHandovers: {
+    told: number;
+    handed: number;
+    seconds: number;
+    le: number[];
+  };
   /** Null before any scheduler pass added itself, as under an older scheduler. */
   schedulerPasses: SchedulerPassTotals | null;
 };
+
+/**
+ * Upper bounds of the seat-handover histogram, in seconds: a worker stops
+ * its background work, waits its engine out, captures and goes within about
+ * two minutes at the longest.
+ */
+export const SEAT_HANDOVER_BUCKETS = [5, 15, 30, 60, 120, 300] as const;
 
 export type PlatformMetricsOptions = {
   /**
@@ -181,6 +200,7 @@ export async function readPlatformMetrics(
     sessionWorkerImages,
     storageUsedBytes,
     providerThrottles,
+    seatHandovers,
     schedulerPasses,
   ] = await Promise.all([
     readSessions(db),
@@ -197,6 +217,7 @@ export async function readPlatformMetrics(
     readSessionWorkerImages(db),
     readStorageUsed(db),
     readProviderThrottles(db),
+    readSeatHandovers(db),
     readSchedulerPassTotals(db),
   ]);
   return {
@@ -217,7 +238,42 @@ export async function readPlatformMetrics(
       limitBytes: options.storageLimitBytes,
     },
     providerThrottles,
+    seatHandovers,
     schedulerPasses,
+  };
+}
+
+// Only the launches a handover was told to, which their own index holds. A
+// launch's row goes when its session is purged, as its turns do.
+async function readSeatHandovers(db: Database) {
+  const handed = sql`${workerLaunches.slotReleasedAt} IS NOT NULL
+    AND ${workerLaunches.handoverRequestedAt} IS NOT NULL
+    AND ${workerLaunches.handoverToldAt} >= ${workerLaunches.handoverRequestedAt}`;
+  const seconds = sql`greatest(extract(epoch FROM ${workerLaunches.slotReleasedAt} - ${workerLaunches.handoverRequestedAt}), 0)`;
+  const le = SEAT_HANDOVER_BUCKETS.map(
+    (bound) =>
+      sql`count(*) FILTER (WHERE ${handed} AND ${seconds} <= ${bound})::int`,
+  );
+  const [row] = rowsOf<{
+    told: number;
+    handed: number;
+    seconds: number;
+    le: (number | null)[];
+  }>(
+    await db.execute(sql`
+    SELECT count(*)::int AS told,
+      count(*) FILTER (WHERE ${handed})::int AS handed,
+      coalesce(sum(${seconds}) FILTER (WHERE ${handed}), 0)::float8 AS seconds,
+      ARRAY[${sql.join(le, sql`, `)}] AS le
+    FROM ${workerLaunches}
+    WHERE ${workerLaunches.handoverToldAt} IS NOT NULL
+  `),
+  );
+  return {
+    told: Number(row?.told ?? 0),
+    handed: Number(row?.handed ?? 0),
+    seconds: Number(row?.seconds ?? 0),
+    le: SEAT_HANDOVER_BUCKETS.map((_, i) => Number(row?.le[i] ?? 0)),
   };
 }
 

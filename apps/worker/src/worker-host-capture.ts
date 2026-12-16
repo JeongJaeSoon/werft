@@ -1,5 +1,8 @@
 import type { CheckpointRef, WorkerScope } from "@werft-ai/contracts";
-import { BACKGROUND_TASKS_STOPPED_SUBTYPE } from "@werft-ai/contracts";
+import {
+  BACKGROUND_TASKS_STOPPED_SUBTYPE,
+  SEAT_HANDOVER_REASON,
+} from "@werft-ai/contracts";
 import {
   type AgentRun,
   type CheckpointCaptureKind,
@@ -57,6 +60,13 @@ export type OwedCaptureDeps = {
   ): Promise<T | undefined>;
   withRetry<T>(call: () => Promise<T>, giveUp?: () => boolean): Promise<T>;
 };
+
+/** Why an idle worker goes: handed over to a waiting person, or idleness. */
+export function idleStopReason(handover: boolean, idleMs: number): string {
+  return handover
+    ? "Background work stopped to give the slot to a waiting person"
+    : `No input for ${Math.round(idleMs / 1000)}s`;
+}
 
 /**
  * The checkpoint the last finalized turn is owed, taken outside a turn: once
@@ -436,6 +446,7 @@ export class OwedCapture {
       return;
     }
     owed.failures += 1;
+    owed.refused = refusal.reason;
     if (mode !== "hold") {
       owed.mode = mode;
       return;
@@ -546,10 +557,13 @@ export class OwedCapture {
    * decision, so the worker stays on (`uncovered`) and the session's next
    * input carries on here; the debt is tried again at the next idle
    * timeout, and once a capture lands, or a turn's own does, it may go.
+   * `overMs` is how far past the idle timeout this is, or null when a person
+   * waits for the slot: the grace is over at once and the stopped commands
+   * say so. That is no drain: a capture that fails keeps the worker on too.
    */
   async readyToIdleOut(
     run: AgentRun,
-    overMs: number,
+    overMs: number | null,
   ): Promise<"exit" | "uncovered" | "wait"> {
     // The last turn is covered: nothing to capture, so nothing to wait for.
     this.oweForOutput();
@@ -564,9 +578,10 @@ export class OwedCapture {
       (verdict.status === "rejected" && verdict.reason === "background_writer");
     if (background) {
       if (
-        overMs < config.idleBackgroundGraceMs ||
+        (overMs !== null && overMs < config.idleBackgroundGraceMs) ||
         config.afterIdleGrace === "wait"
       ) {
+        if (overMs === null) this.handoverKept("not_stopped");
         if (!this.idleGraceLogged) {
           this.idleGraceLogged = true;
           this.deps.logger.info("worker.idle.background_grace", {
@@ -577,7 +592,11 @@ export class OwedCapture {
         }
         return "wait";
       }
-      await this.stopBackground(run, below);
+      await this.stopBackground(
+        run,
+        below,
+        overMs === null ? SEAT_HANDOVER_REASON : undefined,
+      );
       if (this.deps.stopping !== undefined) return "exit";
     }
     this.captureCutInto = false;
@@ -599,7 +618,27 @@ export class OwedCapture {
       metric: "idle_stop_blocked_total",
       value: 1,
     });
+    if (overMs === null) this.handoverKept("capture_failed", owed);
     return "uncovered";
+  }
+
+  /**
+   * Counts a seat handover this worker kept its slot through: it is set to
+   * stop its background work for no one, or the capture after the stop
+   * failed, for the reason the last capture gave when it gave one.
+   */
+  private handoverKept(
+    reason: "capture_failed" | "not_stopped",
+    owed?: OwedCheckpoint,
+  ): void {
+    this.deps.logger.info("worker.handover.kept", {
+      reason,
+      ...(owed === undefined
+        ? {}
+        : { turn_id: owed.turnId, capture_refused: owed.refused ?? null }),
+      metric: "seat_handover_kept_total",
+      value: 1,
+    });
   }
 
   /**
@@ -616,7 +655,11 @@ export class OwedCapture {
    * by command name only. What they wrote since the last commit is owed a
    * capture, taken once the run has gone quiet.
    */
-  private async stopBackground(run: AgentRun, below: number[]): Promise<void> {
+  private async stopBackground(
+    run: AgentRun,
+    below: number[],
+    reason?: typeof SEAT_HANDOVER_REASON,
+  ): Promise<void> {
     const engines = this.deps.options.engines;
     const config = this.outsideTurn;
     const naming = engines?.commands?.(below);
@@ -663,6 +706,7 @@ export class OwedCapture {
       commands,
       processes: below.length,
       left: left?.length ?? null,
+      ...(reason === undefined ? {} : { reason }),
     });
     // A stop that cut this short leaves the work to the drain's own pass,
     // which announces it; an attempt announces it once.
@@ -678,6 +722,7 @@ export class OwedCapture {
               type: "system",
               subtype: BACKGROUND_TASKS_STOPPED_SUBTYPE,
               commands,
+              ...(reason === undefined ? {} : { reason }),
             },
           },
         ],

@@ -337,6 +337,15 @@ export type SchedulerRunSummary = {
    */
   parksHastened: ExecutionRef[];
   /**
+   * Idle workers asked this pass to stop the background work their session
+   * left running, so a session a person waits on gets their slot. Each
+   * stops it at its next poll and goes once it has captured; one whose
+   * capture fails stays, and its session goes on there.
+   */
+  seatHandoversAsked: ExecutionRef[];
+  /** Workers asked on an earlier pass, not told yet, and let off on this one. */
+  seatHandoversWithdrawn: ExecutionRef[];
+  /**
    * Running turns asked this pass to stop before their next tool, so a
    * session of another owner gets their slot. Each goes on by itself in a
    * turn of its own.

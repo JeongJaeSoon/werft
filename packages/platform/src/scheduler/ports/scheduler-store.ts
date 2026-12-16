@@ -5,6 +5,7 @@ import type {
 } from "@werft-ai/contracts/queue-keys";
 import type { ImageRuntime } from "@werft-ai/runtime-core";
 import type { ExecutionIncarnation } from "../../workers/ports/worker-unit-of-work.ts";
+import type { AskedHandover, BackgroundWorker } from "../handover.ts";
 import type { OwnerFacts, WaitingSession } from "../launch-order.ts";
 import type { PointerRuntime } from "../worker-images.ts";
 import type { RunningTurn } from "../yield.ts";
@@ -71,6 +72,11 @@ export type SchedulerDemand = {
   owners: OwnerFacts[];
   /** Some owner's source had more sessions waiting than were read. */
   truncated: boolean;
+  /**
+   * Slots a seat handover gave back within `SEAT_RULES.yieldEntrustMs`:
+   * `planLaunches`' `personFirst` seats. Left out, none.
+   */
+  handedOver?: number;
 };
 
 /** What makes work long: a last turn that ran `turnSec`. */
@@ -296,8 +302,10 @@ export type IdleWorkers = {
    */
   idle: Array<ClaimedWorker & { idleSince: Date }>;
   /**
-   * Asked to drain, still holding their slot, and with no turn open: room
-   * on its way. One a replacement drains while its turn runs is in neither.
+   * Asked to drain, or asked to hand their seat over (told, or asked within
+   * `SEAT_RULES.handoverUntoldMs`), still holding their slot, and with no
+   * turn open: room on its way. One a replacement drains while its turn
+   * runs is in neither.
    */
   stopping: ClaimedWorker[];
 };
@@ -314,6 +322,36 @@ export type IdleStopOutcome =
   | "not_idle"
   | "uncovered"
   | "moved_on";
+
+/** Claimed workers of one backend that bear on a seat handover. */
+export type BackgroundWaits = {
+  /**
+   * Workers nothing asked to go or to hand over, whose active session, past
+   * its startup, owes a checkpoint only for the background work their own
+   * attempt left running. Whether each may be asked is `seatHandoversWanted`'s
+   * to say, from the facts read here.
+   */
+  workers: Array<ExecutionRef & BackgroundWorker>;
+  /**
+   * Handovers asked and not taken back: of workers not on their way out,
+   * and of those told that are, whose slot comes back a waiting person's.
+   */
+  asked: Array<ExecutionRef & AskedHandover>;
+  /**
+   * Slots on their way back as `IdleWorkers.stopping` counts them, less the
+   * handovers in `asked`: the ones the line shares out in its own order.
+   */
+  stopping: number;
+};
+
+/**
+ * What `requestSeatHandover` found. `requested`: the ask is written.
+ * `not_waiting`: a turn open or queued since, its background work done and
+ * captured, idle for less than the idle time, or told before in this idle
+ * stretch. `moved_on`: asked already, asked to drain, its slot given back,
+ * no longer meant to run, or bound to no session.
+ */
+export type SeatHandoverOutcome = "requested" | "not_waiting" | "moved_on";
 
 /**
  * A turn that runs in a held slot of a worker nothing asked to go, with
@@ -419,6 +457,11 @@ export interface SchedulerStore {
     excluding?: readonly string[];
     /** Left out, `SEAT_RULES`'s. */
     longWork?: LongWorkTimes;
+    /**
+     * As many of each owner's source that a person waits on are read past
+     * `limit`, and never fewer than `SchedulerDemand.handedOver`.
+     */
+    personFirst?: number;
   }): Promise<SchedulerDemand>;
   /**
    * This minute's queue sample on the store's clock: the sessions in line,
@@ -622,6 +665,25 @@ export interface SchedulerStore {
    * tells it to stop, the way an idle timeout ends it.
    */
   requestIdleStop(ref: ExecutionRef): Promise<IdleStopOutcome>;
+  /** See `BackgroundWaits`; claimed launches that hold a slot on `backend`. */
+  backgroundWaits(backend: ExecutionBackendKind): Promise<BackgroundWaits>;
+  /**
+   * Asks an idle worker to stop the background work its session left
+   * running, capture, and go: its slot is a waiting person's. Not a drain:
+   * a worker whose capture fails stays, and its session goes on there.
+   * Written only while the worker still waits as `seatHandoversWanted` asks
+   * of it, idle for `idleSec`, judged under the lock a worker's next-input
+   * takes. Its next poll tells it, unless a turn came first.
+   */
+  requestSeatHandover(
+    ref: ExecutionRef,
+    idleSec: number,
+  ): Promise<SeatHandoverOutcome>;
+  /**
+   * Takes back an ask no poll has told its worker of. False when it was
+   * told meanwhile, or there was none left to take back.
+   */
+  withdrawSeatHandover(ref: ExecutionRef): Promise<boolean>;
   /**
    * The running turns of `backend` a yield bears on: those that ran
    * `afterSec` by the database's clock, and those asked already whatever

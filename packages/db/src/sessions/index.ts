@@ -174,6 +174,8 @@ export {
 export {
   idleSince,
   idleWorkerCondition,
+  seatHandoverStore,
+  seatsHandedOver,
   turnYieldStore,
 } from "./slot-room.ts";
 export { stopSessionsOnDeletedSource } from "./source-deletion.ts";

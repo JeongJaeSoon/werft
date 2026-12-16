@@ -49,9 +49,11 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | `werft_scheduler_pass_reconciled_total` | counter | なし | pass が provider と突き合わせた実行の数の合計 |
 | `werft_scheduler_pass_idle_stops_total` | counter | なし | 待つセッションに場所を渡すため、pass が停止を求めた空き worker の数 |
 | `werft_scheduler_pass_workspaces_scanned_total` | counter | なし | pass が回収のために一覧した作業領域 volume の数の合計。古さに関係なく一覧に入ったものをすべて数えます |
-| `werft_scheduler_pass_phase_seconds_total` | counter | `phase` | pass が段階ごとに使った秒数。`reconcile`（実行の突き合わせ、持ち主のない資源、ネットワーク）、`make_room`（空き worker の停止、park の前倒し、譲り依頼）、`fill`（起動）、`workspaces`（volume の回収） |
+| `werft_scheduler_pass_phase_seconds_total` | counter | `phase` | pass が段階ごとに使った秒数。`reconcile`（実行の突き合わせ、持ち主のない資源、ネットワーク）、`make_room`（空き worker の停止、park の前倒し、席の引き渡し依頼、譲り依頼）、`fill`（起動）、`workspaces`（volume の回収） |
 | `werft_scheduler_last_pass_end_timestamp_seconds` | gauge | なし | 最後の pass が終わった時刻。DB の時計の Unix 秒 |
 | `werft_sessions_waiting_for_capacity` | gauge | なし | worker Pod は起動したが入れる node がなく、開始を待っているセッション数。Kubernetes が Pod を `Unschedulable` とした場合です。Docker では、daemon が `EXECUTION_NETWORK_LIMIT` 個の worker ネットワークを抱えていて worker を作れないセッションも含みます |
+| `werft_seat_handover_requested_total` | counter | なし | スロットがすべて埋まっているとき、待っている人にスロットを渡すためにバックグラウンド作業を止めるよう伝えた idle worker の数。launch ごとに 1 回数えます。この値から `werft_seat_handover_duration_seconds_count` を引くと、伝えられてもスロットを保持した worker（checkpoint の保存失敗、または止めない設定で起動した worker）と、まだ停止中の worker の数になります。スロットを保持した worker は、それぞれログに `worker.handover.kept` を 1 行残します（`metric: seat_handover_kept_total`、`reason` は `capture_failed` か `not_stopped`、保存が拒否された理由は `capture_refused`） |
+| `werft_seat_handover_duration_seconds` | histogram | `le` | 上記 worker のうちスロットを手放したものについて、scheduler の要求からスロットが戻るまでの時間。bucket は 5、15、30、60、120、300 秒 |
 | `werft_held_replies_unanswered` | gauge | なし | 作業の判断を待っていた Slack の返信のうち、M1 が割り込むと判断したのに、10 分たっても依頼されていないターンもセッションのターンも答えていない投稿の数。0 でなければ slack ロールのログの `Slack reply M1 spoke to is left unanswered` を見ます。リンクが先に閉じて閉じたスレッドの道に進んだ投稿はログになく、この値にだけあります |
 | `werft_input_queue_oldest_age_seconds` | gauge | なし | worker が未取得の入力のうち最も古いものの経過時間。空なら 0 |
 | `werft_conversation_turns_waiting` | gauge | `class` | 会話 runtime がまだ受け取っていない会話ターンの数を優先順位の等級別に。`called`（人がエージェントを呼んだ投稿: メンション、DM、Web の入力）、`engaged`（エージェントが加わったスレッドへの返信）、`overheard`（誰も呼んでいないチャンネルの投稿）、`scheduled`（routine の回。サーバーが自ら実行し、待つ人はいない）。四つの等級が常に出ます |

@@ -12,6 +12,7 @@ import {
   checkpointReasonHoldsWork,
   holdSecondsFor,
   returnsSlotAtTurnEnd,
+  SEAT_RULES,
   type SeatSettings,
   type SessionBudget,
   slotMayGoBack,
@@ -76,19 +77,42 @@ export function newTurnHeld(
   );
 }
 
-/**
- * A held slot on its way back, as a condition on `worker_launches`: its
- * worker was asked to go, or says it is going, and no turn is open on its
- * session. A scheduler pass and a turn's end both count these, so neither
- * frees a second slot for a session one is already coming back for.
- */
-export function slotOnItsWayBack(): SQL {
-  return sql`(
-    (${workerLaunches.drainRequestedAt} IS NOT NULL OR EXISTS (
+/** Over `worker_launches`: its worker was asked to go, or says it is going. */
+export function workerLeaving(): SQL {
+  return sql`(${workerLaunches.drainRequestedAt} IS NOT NULL OR EXISTS (
       SELECT 1 FROM ${attempts}
       WHERE ${attempts.id} = ${workerLaunches.claimedAttemptId}
         AND ${attempts.state} = 'draining'
-    ))
+    ))`;
+}
+
+/** Over `worker_launches`: a poll told its worker of the handover asked. */
+export function seatHandoverTold(): SQL {
+  return sql`(${workerLaunches.handoverToldAt} >= ${workerLaunches.handoverRequestedAt})`;
+}
+
+/**
+ * Over `worker_launches`: a seat handover asked of it still counts as its
+ * slot coming back, told or asked within `SEAT_RULES.handoverUntoldMs`.
+ */
+export function seatHandoverComing(): SQL {
+  const untold = sql.raw(`${SEAT_RULES.handoverUntoldMs} * interval '1 ms'`);
+  return sql`(${workerLaunches.handoverRequestedAt} IS NOT NULL AND (
+      ${seatHandoverTold()}
+      OR ${workerLaunches.handoverRequestedAt} > clock_timestamp() - ${untold}
+    ))`;
+}
+
+/**
+ * A held slot on its way back, as a condition on `worker_launches`: its
+ * worker was asked to go, says it is going, or was asked to hand its seat
+ * over (`seatHandoverComing`), and no turn is open on its session. A
+ * scheduler pass and a turn's end both count these, so neither frees a
+ * second slot for a session one is already coming back for.
+ */
+export function slotOnItsWayBack(): SQL {
+  return sql`(
+    (${workerLeaving()} OR ${seatHandoverComing()})
     AND NOT EXISTS (
       SELECT 1 FROM ${turns}
       WHERE ${turns.sessionId} = ${workerLaunches.sessionId}

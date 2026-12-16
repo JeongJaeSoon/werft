@@ -238,6 +238,7 @@ export { payloadHash } from "./payload-hash.ts";
 export { delay } from "./polling.ts";
 export * from "./scheduler/execution-backend-common.ts";
 export * from "./scheduler/execution-urls.ts";
+export * from "./scheduler/handover.ts";
 export * from "./scheduler/launch-order.ts";
 export * from "./scheduler/session-scheduler.ts";
 export * from "./scheduler/turn-end-return.ts";

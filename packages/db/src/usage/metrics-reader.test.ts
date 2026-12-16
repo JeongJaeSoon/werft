@@ -711,6 +711,70 @@ describe("input storage", () => {
   });
 });
 
+describe("seat handovers", () => {
+  /**
+   * A launch asked `asked` seconds ago (null: the ask was taken back), told
+   * `told` seconds ago (null: never), its slot back `released` seconds ago
+   * (null: still held).
+   */
+  async function launch(times: {
+    asked: number | null;
+    told: number | null;
+    released: number | null;
+  }) {
+    const ago = (seconds: number | null) =>
+      seconds === null ? null : new Date(Date.now() - seconds * 1_000);
+    await client.query(
+      `INSERT INTO worker_launches (execution_id, generation, session_id, backend,
+         handover_requested_at, handover_told_at, slot_released_at)
+       VALUES ($1, 1, $2, 'local_docker', $3, $4, $5)`,
+      [
+        `exec-${crypto.randomUUID()}`,
+        await session(),
+        ago(times.asked),
+        ago(times.told),
+        ago(times.released),
+      ],
+    );
+  }
+
+  test("with no handover ever told, everything reads zero", async () => {
+    await launch({ asked: null, told: null, released: null });
+    await launch({ asked: 30, told: null, released: null });
+
+    expect((await read()).seatHandovers).toEqual({
+      told: 0,
+      handed: 0,
+      seconds: 0,
+      le: [0, 0, 0, 0, 0, 0],
+    });
+  });
+
+  test("a launch counts once it was told, and as handed over only if its slot came back while the ask stood, timed from the ask", async () => {
+    // Told, gone 20 s and 100 s after the ask.
+    await launch({ asked: 120, told: 118, released: 100 });
+    await launch({ asked: 200, told: 199, released: 100 });
+    // Told and still stopping.
+    await launch({ asked: 10, told: 9, released: null });
+    // Told and stayed: the ask was taken back, here or gone later.
+    await launch({ asked: null, told: 300, released: null });
+    await launch({ asked: null, told: 300, released: 60 });
+    // Stayed once, asked again and not told yet.
+    await launch({ asked: 5, told: 300, released: null });
+    // Asked, never told, and gone by another way.
+    await launch({ asked: 50, told: null, released: 20 });
+
+    const { seatHandovers } = await read();
+
+    expect(seatHandovers).toMatchObject({
+      told: 6,
+      handed: 2,
+      le: [0, 0, 1, 1, 2, 2],
+    });
+    expect(seatHandovers.seconds).toBeCloseTo(120, 0);
+  });
+});
+
 describe("scheduler passes", () => {
   test("null before any pass added itself, then the totals as the pass wrote them", async () => {
     await client.query("DELETE FROM scheduler_pass_totals");

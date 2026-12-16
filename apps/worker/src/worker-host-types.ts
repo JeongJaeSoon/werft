@@ -417,6 +417,8 @@ export type OwedCheckpoint = {
   heldSince?: number;
   failures: number;
   holdSpent: boolean;
+  /** Why the last capture that failed was refused. */
+  refused?: CaptureRefusal["reason"];
 };
 
 /** Undefined for a refusal no later capture of this run can get past. */
