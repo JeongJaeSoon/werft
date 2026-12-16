@@ -22,7 +22,6 @@ import {
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
 import * as schema from "../schema.ts";
-import { LINE_ORDER } from "../sessions/line-facts.ts";
 import {
   attempts,
   checkpoints,
@@ -34,6 +33,7 @@ import {
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
+import { LINE_ORDER } from "../sessions/line-facts.ts";
 import { sessionPinColumns, testClaimCatalog } from "../testing/spec-pins.ts";
 
 /**
