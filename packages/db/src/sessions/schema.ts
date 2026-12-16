@@ -324,6 +324,7 @@ export const sessions = pgTable(
     // every new message refuse while it is set. Nothing clears it; a close
     // ends the session.
     sourceDeletedAt: timestamp("source_deleted_at", { withTimezone: true }),
+    adminStop: jsonb("admin_stop").$type<Record<"at" | "reason", string>>(),
     // Startups that failed before their worker was ready for input: a restore
     // not reported ready, or any claim that never asked for input. The attempt
     // is the one claimed and not yet ready the count is consecutive, cleared by

@@ -4833,7 +4833,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Admin",
     summary: "Stop any session of the workspace, with a reason",
     description:
-      "Admins, whatever the session's share. The `justification` is recorded with the decision and becomes the stop reason. Otherwise as `POST /v1/sessions/{id}/terminate`.",
+      "Admins, whatever the session's share. The `justification` is recorded with the decision and becomes the stop reason. The session's `admin_termination` then says when and why (not who), and its requester can no longer resume it or start it fresh (403 FORBIDDEN, `details.reason_code` `admin_terminated`), only start a new session; this holds for a session already stopped too. Otherwise as `POST /v1/sessions/{id}/terminate`.",
     auth: "session",
     body: "AdminTerminateSessionRequest",
     success: { status: 202, schema: "TerminateSessionResponse" },
@@ -6265,7 +6265,7 @@ export const API_ROUTE_DECLARATIONS = [
       PENDING_REQUESTS_OPEN:
         "The session's parked turn still has a request that is neither answered nor expired: answer it, or wait for its `expires_at`. Its answer then resumes the session.",
       FORBIDDEN:
-        "Also when an operator revoked the session's execution authority.",
+        "Also when an operator revoked the session's execution authority, and when an admin terminated the session (`details.reason_code` `admin_terminated`; its `admin_termination` says when and why): start a new session instead.",
       RECOVERY_REQUIRED:
         "The session is stopping or needs recovery, or a turn's outcome is unknown.",
       REQUEST_STALE: "The session is already active.",
@@ -6309,7 +6309,7 @@ export const API_ROUTE_DECLARATIONS = [
       SOURCE_DELETED:
         "`start_fresh` or `retry_restore` on a session stopped because a source of one of its turns was deleted in Slack; `close` is the decision left.",
       FORBIDDEN:
-        "The credential holds neither `sessions:recover` nor, for `abandon` and `start_fresh`, `sessions:write`. Also when an operator revoked the session's execution authority.",
+        "The credential holds neither `sessions:recover` nor, for `abandon` and `start_fresh`, `sessions:write`. Also when an operator revoked the session's execution authority, and `start_fresh` on a session an admin terminated (`details.reason_code` `admin_terminated`).",
       NOT_FOUND: "Also when `target_turn_id` names no turn of the session.",
       REQUEST_STALE:
         "The decision does not apply to the session now: `close` or `start_fresh` on a session not awaiting recovery, `confirm_completed`, `abandon` or `start_fresh` with a `target_turn_id` naming a turn whose outcome is not unknown, or `retry_restore` on a session a failed restore did not stop.",
