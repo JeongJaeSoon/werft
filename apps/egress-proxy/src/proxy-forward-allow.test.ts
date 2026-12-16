@@ -649,10 +649,22 @@ describe("a destination on the proxy's own lists, its turn marked first", () => 
     expect(dialled).toEqual([]);
   });
 
-  test("an address whose attempts all lost their session is refused as a destination off the lists would be", async () => {
+  test("an address whose one attempt lost its session is refused as a destination off the lists would be", async () => {
     authority.mark = () => ({
       status: 200,
       body: { decision: "deny", reason: "stale" },
+    });
+    const answer = await (await client(proxy.port)).send(
+      "CONNECT registry.example.com:443 HTTP/1.1",
+    );
+    expect(answer).toStartWith("HTTP/1.1 403 Forbidden");
+    expect(dialled).toEqual([]);
+  });
+
+  test("an address more than one attempt is bound to is refused as a destination off the lists would be", async () => {
+    authority.mark = () => ({
+      status: 200,
+      body: { decision: "deny", reason: "shared_address" },
     });
     const answer = await (await client(proxy.port)).send(
       "CONNECT registry.example.com:443 HTTP/1.1",

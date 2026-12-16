@@ -75,11 +75,17 @@ export type ForwardBound = "bound" | "refused" | "revoked" | "unread";
  * open turn. Allowed, it says who marked it: the attempt the token named
  * (`token`), the attempts bound to the peer (`address`), or no one, the lists
  * opening it alone (`none`); `open` when the API's allow does not say (an
- * older API). `stale` when the attempt no longer holds its session; `unread`
- * when no answer that can be acted on came, an older API's refusal of the
- * question among them.
+ * older API). `stale` when the attempt no longer holds its session;
+ * `shared_address` when more than one attempt is bound to the peer, so whose
+ * request it is cannot be told; `unread` when no answer that can be acted on
+ * came, an older API's refusal of the question among them.
  */
-export type ForwardMarked = ForwardMarkedBy | "open" | "stale" | "unread";
+export type ForwardMarked =
+  | ForwardMarkedBy
+  | "open"
+  | "stale"
+  | "shared_address"
+  | "unread";
 
 export type ForwardMarkedBy = "token" | "address" | "none";
 
@@ -580,8 +586,11 @@ export function createForwardAllow(options: {
           marked = MARKED_BY.has(said.marked)
             ? (said.marked as ForwardMarkedBy)
             : "open";
-        } else if (said?.decision === "deny" && said.reason === "stale") {
-          marked = "stale";
+        } else if (
+          said?.decision === "deny" &&
+          (said.reason === "stale" || said.reason === "shared_address")
+        ) {
+          marked = said.reason;
         }
       } else {
         await response.body?.cancel();

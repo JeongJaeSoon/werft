@@ -32,6 +32,7 @@ const request = {
 function marking(
   mark: ForwardAllow["mark"],
   markAt: ForwardAllow["markAt"] = async () => "unread",
+  logger: ProxyLogger = silent,
 ) {
   const asked: ForwardQuestion[] = [];
   const askedAt: ForwardAddressQuestion[] = [];
@@ -58,7 +59,7 @@ function marking(
     asked,
     askedAt,
     markListed: createListedMark({
-      logger: silent,
+      logger,
       forwardAllow,
       gateway: { host: "gateway.internal", port: 8080 },
     }),
@@ -190,13 +191,39 @@ describe("a listed destination asked for without a token", () => {
     );
   });
 
-  test("an address whose attempts all lost their session is refused: 403", async () => {
+  test("an address whose one attempt lost its session is refused: 403", async () => {
     const { markListed } = marking(
       async () => "token",
       async () => "stale",
     );
     const refused = await markListed(unnamed, LISTED, "10.0.3.2", () => 1_000);
     expect(refused.kind === "reply" ? refused.status : null).toBe(403);
+  });
+
+  test("an address more than one attempt is bound to is refused: 403, its line saying why", async () => {
+    for (const sent of [request, unnamed]) {
+      const warned: Array<[string, unknown]> = [];
+      const { markListed } = marking(
+        async () => "shared_address",
+        async () => "shared_address",
+        {
+          ...silent,
+          warn: (message, fields) => warned.push([message, fields]),
+        },
+      );
+      const refused = await markListed(sent, LISTED, "10.0.3.2", () => 1_000);
+      expect(refused.kind === "reply" ? refused.status : null).toBe(403);
+      expect(warned).toEqual([
+        [
+          "Egress denied",
+          expect.objectContaining({
+            host: "registry.example.com",
+            reason: "shared_address",
+            list: "proxy",
+          }),
+        ],
+      ]);
+    }
   });
 
   test("who marked it is carried as the API said it, and left out when it did not say", async () => {

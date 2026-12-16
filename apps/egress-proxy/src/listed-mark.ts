@@ -20,11 +20,12 @@ import {
  * open turn before it is dialled: what a call there did outside is known to
  * no one, so a turn cut off after one is not a turn that touched nothing.
  * Only the worker gateway is not asked about. A request without a token is
- * asked about by its peer, whose bound attempts are marked: a browser drops
- * the token from the proxy's address and still goes out. A mark that cannot
- * be written opens nothing, an older API's refusal of the question among
- * them; an attempt fenced out of its session, or a token revoked or expired,
- * is refused as a destination off the lists would be.
+ * asked about by its peer, whose one bound attempt is marked: a browser drops
+ * the token from the proxy's address and still goes out. A peer more than one
+ * attempt is bound to is refused, as whose request it is cannot be told. A
+ * mark that cannot be written opens nothing, an older API's refusal of the
+ * question among them; an attempt fenced out of its session, or a token
+ * revoked or expired, is refused as a destination off the lists would be.
  */
 export type ListedMark = (
   request: UnlistedRequest,
@@ -70,18 +71,23 @@ export function createListedMark(options: {
       ).catch(() => "unread" as const);
     }
     if (marked === "open") return { kind: "open" };
-    if (marked !== "stale" && marked !== "unread") {
+    if (
+      marked !== "stale" &&
+      marked !== "shared_address" &&
+      marked !== "unread"
+    ) {
       return { kind: "open", mark: marked };
     }
+    const refused = marked !== "unread";
     logger.warn("Egress denied", {
       ...loggedHost(request.host, {
-        reason: marked === "stale" ? "stale" : "the turn could not be marked",
+        reason: refused ? marked : "the turn could not be marked",
       }),
       method: request.kind,
       port: request.port,
       list: "proxy",
     });
-    return marked === "stale"
+    return refused
       ? {
           kind: "reply",
           status: 403,
