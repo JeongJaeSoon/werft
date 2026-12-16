@@ -211,6 +211,10 @@ import {
   type McpEgressRequest,
 } from "./mcp-egress/mcp-egress.ts";
 import {
+  type McpServerRefusalReport,
+  recordWorkspaceMcpServerRefusal,
+} from "./mcp-egress/mcp-server-refusal.ts";
+import {
   createWorkspaceMcpEgress,
   type WorkspaceMcpCallCredential,
 } from "./mcp-egress/workspace-mcp-egress.ts";
@@ -2424,6 +2428,24 @@ export function createWorkerGateway(deps: {
         attempt_id: result.attemptId,
         upstream: decision.upstream,
       };
+    },
+
+    // The egress proxy's word that a workspace MCP server itself answered an
+    // exchange 401 or 403. The token is judged as the exchange's was, so a
+    // report of an attempt that no longer owns its session keeps nothing.
+    async recordMcpServerRefusal(
+      request: { token: string } & McpServerRefusalReport,
+    ): Promise<"recorded" | "not_workspace_server"> {
+      const result = await authorizedEgress({
+        token: request.token,
+        purpose: "mcp",
+      });
+      if (deps.workspaceMcp === undefined) return "not_workspace_server";
+      return recordWorkspaceMcpServerRefusal(
+        deps.workspaceMcp.store,
+        { sessionId: result.sessionId, attemptId: result.attemptId },
+        request,
+      );
     },
 
     // A public registry carries no credential, so the gateway's part is the

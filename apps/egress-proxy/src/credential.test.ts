@@ -42,6 +42,7 @@ import {
   MCP_SERVER_UNAUTHORIZED,
   UPSTREAM_UNREACHED_HEADER,
 } from "./credential-constants.ts";
+import type { McpServerRefusal } from "./denial-report.ts";
 import { createProxyLogger } from "./logger.ts";
 import { listenerOptions } from "./main.ts";
 import { connectionsWithin } from "./open-files.ts";
@@ -8512,6 +8513,137 @@ describe("startCredentialProxy", () => {
       expect(response.status).toBe(401);
       expect(await response.text()).toBe("egress token refused\n");
       expect(up.seen).toEqual([]);
+    });
+
+    describe("an MCP server's own refusal is reported", () => {
+      const refusing = (status: number) => {
+        const up = upstream(() => new Response("no", { status }));
+        const auth = authorizer(
+          granting(`http://upstream.test:${up.port}/mcp`, [
+            ["authorization", `Bearer ${SERVICE_ACCOUNT}`],
+          ]),
+        );
+        const reported: McpServerRefusal[] = [];
+        const server = proxy(auth.url, up.port, {
+          reportMcpServerRefusal: (refusal) => reported.push(refusal),
+        });
+        return { server, reported, up };
+      };
+
+      test("a 401 and a 403 are each reported once, with the token, server, method and tool", async () => {
+        for (const status of [401, 403] as const) {
+          const { server, reported } = refusing(status);
+          const response = await call(server.port, TOOLS_CALL);
+          expect(response.status).toBe(status);
+          await response.body?.cancel();
+          expect(reported).toEqual([
+            {
+              token: WORKER_TOKEN,
+              server: "fake",
+              method: "tools/call",
+              tool: "whoami",
+              status,
+            },
+          ]);
+        }
+      });
+
+      test("a refusal of no tool call names its method and no tool, and one of a GET neither", async () => {
+        const { server, reported } = refusing(401);
+        const listed = await call(
+          server.port,
+          '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
+        );
+        await listed.body?.cancel();
+        const streamed = await call(server.port, "", "GET");
+        await streamed.body?.cancel();
+        expect(reported).toEqual([
+          {
+            token: WORKER_TOKEN,
+            server: "fake",
+            method: "tools/list",
+            tool: null,
+            status: 401,
+          },
+          {
+            token: WORKER_TOKEN,
+            server: "fake",
+            method: null,
+            tool: null,
+            status: 401,
+          },
+        ]);
+      });
+
+      test("a 200, 404 or 500 is not reported", async () => {
+        for (const status of [200, 404, 500]) {
+          const { server, reported, up } = refusing(status);
+          const response = await call(server.port, TOOLS_CALL);
+          expect(response.status).toBe(status);
+          await response.body?.cancel();
+          expect([status, up.seen.length, reported]).toEqual([status, 1, []]);
+        }
+      });
+
+      test("a refusal Werft makes itself is not reported: the call never reached the server", async () => {
+        const up = upstream(() => new Response("no", { status: 401 }));
+        const reported: McpServerRefusal[] = [];
+        for (const status of [401, 403]) {
+          const auth = authorizer(() =>
+            Response.json(
+              {
+                code: "FORBIDDEN",
+                message: "The workspace does not allow this MCP tool",
+              },
+              { status },
+            ),
+          );
+          const server = proxy(auth.url, up.port, {
+            reportMcpServerRefusal: (refusal) => reported.push(refusal),
+          });
+          const response = await call(server.port, TOOLS_CALL);
+          expect(response.status).toBe(status);
+          await response.body?.cancel();
+        }
+        expect(up.seen).toEqual([]);
+        expect(reported).toEqual([]);
+      });
+
+      test("the built-in server's 401 is the API's own and is not reported", async () => {
+        const api = Bun.serve({
+          hostname: "127.0.0.1",
+          port: 0,
+          fetch(request) {
+            return new URL(request.url).pathname === "/authorize"
+              ? Response.json({
+                  session_id: "sess-1",
+                  attempt_id: "att-1",
+                  upstream: { url: "/mcp/github", headers: [] },
+                })
+              : new Response("no", { status: 401 });
+          },
+        });
+        servers.push(api);
+        const reported: McpServerRefusal[] = [];
+        const server = proxy(`http://127.0.0.1:${api.port}`, 1, {
+          resolve: async (host) => (host === "127.0.0.1" ? ["127.0.0.1"] : []),
+          reportMcpServerRefusal: (refusal) => reported.push(refusal),
+        });
+        const response = await fetch(
+          `http://127.0.0.1:${server.port}/mcp/github`,
+          {
+            method: "POST",
+            headers: {
+              authorization: `Bearer ${WORKER_TOKEN}`,
+              "content-type": "application/json",
+            },
+            body: TOOLS_CALL,
+          },
+        );
+        expect(response.status).toBe(401);
+        await response.body?.cancel();
+        expect(reported).toEqual([]);
+      });
     });
 
     test("asks again as a regrant while the exchange is open", async () => {
