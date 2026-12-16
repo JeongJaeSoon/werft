@@ -77,5 +77,6 @@ export {
   turnPlace,
   turnPlacesWithoutChannels,
   turnRowPlace,
+  writeStartShare,
 } from "./session-shares.ts";
 export { userDisplayName } from "./user-names.ts";

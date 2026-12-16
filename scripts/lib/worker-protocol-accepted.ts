@@ -14,4 +14,17 @@ export const ACCEPTED: readonly {
   problem: string;
   why: string;
   proof: string;
-}[] = [];
+}[] = [
+  {
+    problem:
+      "/pending-control request $.answers_after: the receiver's upper bound is 2147483647; the sender's is 9007199254740991",
+    why: "A worker starts its cursor at 0 and moves it only to an answer sequence the server sent, which an int4 column holds; the baseline worker does the same.",
+    proof: "apps/worker/src/pending-requests.test.ts",
+  },
+  {
+    problem:
+      "/register-pending request $.checkpoint.answers_through: the receiver's upper bound is 2147483647; the sender's is 9007199254740991",
+    why: "The worker sends its answers_after cursor here, bounded as above.",
+    proof: "apps/worker/src/pending-requests.test.ts",
+  },
+];

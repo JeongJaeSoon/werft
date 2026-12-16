@@ -38,11 +38,7 @@ export function CardTab({
   }, [editing]);
   return (
     <>
-      <EffectiveBehavior
-        detail={detail}
-        manages={manages}
-        toRelease={toRelease}
-      />
+      <EffectiveBehavior detail={detail} manages={manages} />
       {/* The panel stays mounted, so an open editor keeps its input across tabs. */}
       {editing && manages ? (
         <CardEditor
