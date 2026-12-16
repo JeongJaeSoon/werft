@@ -322,9 +322,7 @@ async function summaries(
       last_denied_at: iso(row.last_at),
       denied_turns: Number(row.denied_turns),
       // Ordered here: the database's collation is not this order.
-      reasons: EGRESS_DENIAL_REASONS.filter((one) =>
-        row.reasons.includes(one),
-      ),
+      reasons: EGRESS_DENIAL_REASONS.filter((one) => row.reasons.includes(one)),
       methods: [...row.methods].sort(),
       hints: EGRESS_DENIAL_HINTS.filter((one) => row.hints.includes(one)),
     })),

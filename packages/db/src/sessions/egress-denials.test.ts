@@ -208,10 +208,7 @@ describe("a refusal the proxy reports", () => {
       .update(sessions)
       .set({ workspaceId: agent.workspaceId, agentReleaseId: agent.releaseId })
       .where(
-        inArray(sessions.id, [
-          first.worker.sessionId,
-          second.worker.sessionId,
-        ]),
+        inArray(sessions.id, [first.worker.sessionId, second.worker.sessionId]),
       );
     const lines = await createPostgresEgressDenialRead(db).summaries({
       workspaceId: agent.workspaceId,
