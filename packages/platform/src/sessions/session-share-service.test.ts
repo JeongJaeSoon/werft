@@ -7,9 +7,9 @@ describe("startShareOf: how a new session starts shared", () => {
       shareScope: "private",
       rememberShareScope: "private",
     });
-    expect(startShareOf({ body: { share_scope: "workspace" } }, true)).toEqual(
-      { rememberShareScope: "workspace" },
-    );
+    expect(startShareOf({ body: { share_scope: "workspace" } }, true)).toEqual({
+      rememberShareScope: "workspace",
+    });
   });
 
   test("an API key's choice opens the session so and is not remembered", () => {
@@ -33,5 +33,23 @@ describe("startShareOf: how a new session starts shared", () => {
     expect(startShareOf({ shareScope: "private", body: {} }, false)).toEqual({
       shareScope: "private",
     });
+  });
+
+  test("a body's workspace or private never wins over the place's scope, for a key or a person", () => {
+    for (const place of ["private", "private_channel"] as const) {
+      for (const sent of ["workspace", "private"] as const) {
+        for (const signedIn of [false, true]) {
+          expect({
+            place,
+            sent,
+            signedIn,
+            scope: startShareOf(
+              { shareScope: place, body: { share_scope: sent } },
+              signedIn,
+            ).shareScope,
+          }).toEqual({ place, sent, signedIn, scope: place });
+        }
+      }
+    }
   });
 });

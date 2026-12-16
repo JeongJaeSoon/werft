@@ -930,6 +930,54 @@ describe("새 세션의 누가 보나", () => {
       },
     ]);
   });
+
+  test("고르고 닫았다가 다시 열면 고른 값은 지워지고 기억한 값으로 시작한다", async () => {
+    const server = await released();
+    renderAt(DETAIL, {
+      ...meAs(meWith("workspace")),
+      ...server.routes,
+      "POST /v1/sessions": created,
+    });
+    const first = await openDialog();
+    await first.user.click(radio(first.dialog, ONLY_ME));
+    expect(checked(first.dialog)).toEqual(["private"]);
+    await first.user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog") === null).toBe(true),
+    );
+    await first.user.click(await button());
+    const again = await screen.findByRole("dialog");
+    expect(checked(again)).toEqual(["workspace"]);
+  });
+
+  for (const unknown of ["team", "toString"]) {
+    test(`서버가 모르는 값 ${unknown}을 주면 팀이 보기가 골라지고 workspace로 보낸다`, async () => {
+      const server = await released();
+      // Production only warns on an answer off the contract, so it still
+      // reaches the screen.
+      const { api, history } = renderAt(
+        DETAIL,
+        {
+          ...meAs({
+            ...me(),
+            session_defaults: { share_scope: unknown as never },
+          }),
+          ...server.routes,
+          "POST /v1/sessions": created,
+        },
+        "ko",
+        "warn",
+      );
+      const { user, dialog } = await openDialog();
+      expect(checked(dialog)).toEqual(["workspace"]);
+      await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
+      await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
+      await waitFor(() =>
+        expect(history.location.pathname).toBe(`/sessions/${SESSION_ID}`),
+      );
+      expect(posted(api)[0]?.body).toMatchObject({ share_scope: "workspace" });
+    });
+  }
 });
 
 describe("이 판이 읽을 수 없는 릴리스", () => {
