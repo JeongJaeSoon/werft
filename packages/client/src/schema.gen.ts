@@ -8103,7 +8103,7 @@ export interface components {
              */
             title_deleted_at: string | null;
             /**
-             * @description The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session not started as a preview is pinned to the active release at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active release, so it keeps the release it holds (null when nothing held it back), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.
+             * @description The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session not started as a preview is pinned to the active release at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active release and its skills, so it keeps the release and skills it holds (null when nothing held it back; `skills_unresolved` may come while `release_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.
              * @default null
              */
             agent: {
@@ -8116,7 +8116,7 @@ export interface components {
                 /** @default null */
                 release_is_active: boolean | null;
                 /** @default null */
-                release_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified") | null;
+                release_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
                 /** @default null */
                 archived: boolean | null;
             } | null;
@@ -8254,7 +8254,7 @@ export interface components {
              */
             title_deleted_at: string | null;
             /**
-             * @description The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session not started as a preview is pinned to the active release at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active release, so it keeps the release it holds (null when nothing held it back), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.
+             * @description The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session not started as a preview is pinned to the active release at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active release and its skills, so it keeps the release and skills it holds (null when nothing held it back; `skills_unresolved` may come while `release_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.
              * @default null
              */
             agent: {
@@ -8267,7 +8267,7 @@ export interface components {
                 /** @default null */
                 release_is_active: boolean | null;
                 /** @default null */
-                release_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified") | null;
+                release_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
                 /** @default null */
                 archived: boolean | null;
             } | null;
@@ -15170,7 +15170,7 @@ export interface components {
                     reviewed_by: string | null;
                     reviewed_at: string | null;
                     archived_at: string | null;
-                    /** @description The skill's current version: what a following attachment uses in a new session. */
+                    /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                     current: boolean;
                 }[];
                 /** @description The versions an attachment other than `forbidden` may name, oldest first: approved and not archived; for a registered repository's skill, only one a manager approved over a check's pass, or the current one a check approved before managers did. `forbidden` takes any version not archived. */
@@ -15235,7 +15235,7 @@ export interface components {
                 reviewed_by: string | null;
                 reviewed_at: string | null;
                 archived_at: string | null;
-                /** @description The skill's current version: what a following attachment uses in a new session. */
+                /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                 current: boolean;
             };
             receipt_id: string | null;
@@ -16962,7 +16962,7 @@ export interface components {
                 reviewed_by: string | null;
                 reviewed_at: string | null;
                 archived_at: string | null;
-                /** @description The skill's current version: what a following attachment uses in a new session. */
+                /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                 current: boolean;
             };
             to: {
@@ -17001,7 +17001,7 @@ export interface components {
                 reviewed_by: string | null;
                 reviewed_at: string | null;
                 archived_at: string | null;
-                /** @description The skill's current version: what a following attachment uses in a new session. */
+                /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                 current: boolean;
             };
             /** Format: uuid */
@@ -17048,7 +17048,7 @@ export interface components {
                 reviewed_by: string | null;
                 reviewed_at: string | null;
                 archived_at: string | null;
-                /** @description The skill's current version: what a following attachment uses in a new session. */
+                /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                 current: boolean;
             };
             previous_approved: {
@@ -17087,7 +17087,7 @@ export interface components {
                 reviewed_by: string | null;
                 reviewed_at: string | null;
                 archived_at: string | null;
-                /** @description The skill's current version: what a following attachment uses in a new session. */
+                /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                 current: boolean;
             } | null;
             /** @description Every file of the stored tree, by path. */
@@ -17167,7 +17167,7 @@ export interface components {
                 reviewed_by: string | null;
                 reviewed_at: string | null;
                 archived_at: string | null;
-                /** @description The skill's current version: what a following attachment uses in a new session. */
+                /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                 current: boolean;
             };
             /** @description Null when the version already was in that state. */
@@ -17180,7 +17180,7 @@ export interface components {
             mode: "required" | "forbidden";
         } | {
             /**
-             * @description Follow the skill's current version: each new session takes the one current when it starts.
+             * @description Follow the skill's current version: each turn of a session takes the one current when the turn starts.
              * @constant
              */
             follow: true;
@@ -17256,11 +17256,11 @@ export interface components {
                     reviewed_by: string | null;
                     reviewed_at: string | null;
                     archived_at: string | null;
-                    /** @description The skill's current version: what a following attachment uses in a new session. */
+                    /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                     current: boolean;
                 } | null;
                 /**
-                 * @description Anything but `ok` and a new session leaves the attachment out, even a `required` one, while a `forbidden` one still keeps the name out; it can still be taken back.
+                 * @description Anything but `ok` and a session's next turn leaves the attachment out, even a `required` one, while a `forbidden` one still keeps the name out; it can still be taken back.
                  * @enum {string}
                  */
                 availability: "ok" | "hidden" | "withdrawn";
