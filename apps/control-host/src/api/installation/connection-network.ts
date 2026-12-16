@@ -392,7 +392,7 @@ function untilStopped(
   });
 }
 
-async function carryListed<T>(
+export async function carryListed<T>(
   rows: readonly T[],
   urlOf: (row: T) => string | null,
   idOf: (row: T) => string,

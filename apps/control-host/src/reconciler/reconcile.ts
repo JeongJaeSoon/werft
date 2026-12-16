@@ -70,33 +70,14 @@ export type ReconcilerLogger = {
 export const TASK_TIME_CLOSES_PER_PASS = 50;
 
 // The fill (packages/db sessions/neutral-fields.ts) passes rows once 60 seconds old
-// and runs every 15 seconds; held this long, it has stopped.
+// and runs every 15 seconds; holding the cursor this long past a row it could
+// pass, it has stopped.
 const FILL_HOLD_WARN_SECONDS = 300;
-
-export type ReconcilerEnvironment = {
-  // Present only to be refused: see runReconciler.
-  HEARTBEAT_TTL_SEC?: string;
-};
 
 /** The rows one pass takes of each kind it works through. */
 export const RECONCILER_BATCH_SIZE = 100;
 
-/** Refuses a bad setting before any row is touched; the service loop calls it once at startup. */
-export function assertReconcilerEnvironment(
-  environment: Readonly<Record<string, string | undefined>>,
-): void {
-  // Every lease this judges carries the deadline its writer stamped from the
-  // API's HEARTBEAT_TTL_SEC. A value here could only disagree with that one,
-  // and silently ignoring it would let an operator believe it applies.
-  if (environment.HEARTBEAT_TTL_SEC !== undefined) {
-    throw new Error(
-      "HEARTBEAT_TTL_SEC is read by the API only; the reconciler judges the lease deadlines stored with each heartbeat. Unset it here.",
-    );
-  }
-}
-
 export async function runReconciler(input: {
-  environment?: ReconcilerEnvironment;
   /** The console's `reconciler_dry_run`, read once for the pass. */
   dryRun: boolean;
   logger: ReconcilerLogger;
@@ -210,7 +191,6 @@ export async function runReconciler(input: {
   // because it spends what is left of its own time budget catching up.
   projectToolCalls(): Promise<ToolCallProjection>;
 }): Promise<ReconcilerRun> {
-  assertReconcilerEnvironment(input.environment ?? process.env);
   const { dryRun } = input;
   const limit = RECONCILER_BATCH_SIZE;
   const now = input.now ?? new Date();

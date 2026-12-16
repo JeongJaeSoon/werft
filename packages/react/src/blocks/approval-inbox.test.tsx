@@ -81,9 +81,12 @@ function renderInbox({
   relations: related = [],
   refuse,
   more = false,
+  sessionCount,
 }: {
   /** GET /v1/pending-requests says more requests are open than it read. */
   more?: boolean;
+  /** GET /v1/pending-requests counts this many sessions waiting on the reader. */
+  sessionCount?: number;
   /** What every answer gets back instead of a receipt. */
   refuse?: { status: number; error: Record<string, unknown> };
   open: PendingRequest[];
@@ -165,6 +168,7 @@ function renderInbox({
           request: { ...request, answerable: true },
         })),
         more,
+        ...(sessionCount === undefined ? {} : { session_count: sessionCount }),
       });
     }
     if (route === `GET /v1/sessions/${NEWER_ID}/pending-requests`) {
@@ -509,6 +513,26 @@ describe("ApprovalInbox", () => {
     });
     await view.findByText("Permission request: Bash");
     expect(view.getByText("1+")).toBeTruthy();
+  });
+
+  test("서버가 세션 수를 세어 주면 받은 목록이 그보다 짧아도 그 수를 + 없이 쓴다", async () => {
+    const view = renderInbox({
+      open: [permission("req_1", "Bash")],
+      layout: "summary",
+      more: true,
+      sessionCount: 130,
+      extra: {
+        source: "answerable",
+        title: "Requests waiting on you",
+        limit: 1,
+        more: (count) => <span>{`${count} more sessions`}</span>,
+      },
+    });
+    await view.findByText("Permission request: Bash");
+    expect(view.getByText("130")).toBeTruthy();
+    expect(view.queryByText("1+")).toBeNull();
+    expect(view.getByText("130 sessions waiting for an answer")).toBeTruthy();
+    expect(view.getByText("129 more sessions")).toBeTruthy();
   });
 
   test("요청이 이미 닫힌 세션은 줄도 수도 없이 빠지고, 대기 목록을 다시 읽는다", async () => {

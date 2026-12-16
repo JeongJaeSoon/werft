@@ -47,7 +47,7 @@ If installation token issuance fails for clone, push, or PR, the repository rout
 | `404` | Whether the target repository is included in that App installation |
 | `422` | Repository name format |
 
-Allow outbound traffic from the API container to `api.github.com:443` and from the egress proxy to `github.com:443` (`EGRESS_CREDENTIAL_ALLOWLIST`). Do not add `github.com` to the forward list (`EGRESS_ALLOWLIST`).
+Allow outbound traffic from the API container to `api.github.com:443` and from the egress proxy to `github.com:443` (`EGRESS_CREDENTIAL_ALLOWLIST`). Do not add `github.com` to the workspace's [allowed addresses](/agents/network-access).
 
 ### GitHub Enterprise Server
 

@@ -4,16 +4,26 @@ import {
   conversationDecisionToolsKnown,
 } from "@werft-ai/contracts";
 import { conversationRepositoryReadSchema } from "@werft-ai/contracts/repository-reads";
+import type { StructuredLogger } from "@werft-ai/observability";
 import type {
   ConversationReadTools,
+  ConversationRuntimeToken,
   ConversationRuntimeTurns,
 } from "@werft-ai/platform";
+import type { Context } from "hono";
 import {
+  type ApiEnvironment,
   ApiHttpError,
   type ApiRouter,
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
+
+// The token the front check found, which every route below has.
+function caller(context: Context<ApiEnvironment>) {
+  const token = context.get("runtimeToken");
+  return token === undefined ? {} : { token };
+}
 
 function bearerToken(value: string | undefined): string | null {
   const match = value ? /^Bearer ([^\s]+)$/.exec(value) : null;
@@ -41,15 +51,19 @@ export function registerConversationRuntimeRoutes(
   deps: {
     turns: ConversationRuntimeTurns;
     readTools: Pick<ConversationReadTools, "call" | "decide">;
-    isRuntimeBearer: (token: string | null) => boolean;
+    runtimeTokenOf: (
+      token: string | null,
+    ) => Promise<ConversationRuntimeToken | null>;
+    /** Whose request lines carry the runtime token's id. */
+    logger?: Pick<StructuredLogger, "withContext">;
     stop?: AbortSignal;
   },
 ) {
   router.use("*", async (context, next) => {
     const token = bearerToken(context.req.header("Authorization"));
-    const runtime = deps.isRuntimeBearer(token);
+    const runtime = await deps.runtimeTokenOf(token);
     const own = routePaths.has(context.req.path.replace(/\/$/, ""));
-    if (runtime !== own) {
+    if ((runtime !== null) !== own) {
       // A worker's credential on these routes, or the runtime's on any other.
       if (own && token === null) {
         throw new ApiHttpError(401, "UNAUTHORIZED", "A bearer is required");
@@ -62,7 +76,13 @@ export function registerConversationRuntimeRoutes(
           : "The conversation runtime's bearer opens its own routes only",
       );
     }
-    await next();
+    // Each route acts as this token: a lease it took is its own alone.
+    if (runtime !== null) context.set("runtimeToken", runtime);
+    if (runtime === null || deps.logger === undefined) {
+      await next();
+      return;
+    }
+    await deps.logger.withContext({ runtime_token_id: runtime.id }, next);
   });
 
   router.post(
@@ -75,6 +95,7 @@ export function registerConversationRuntimeRoutes(
       const gone = context.req.raw.signal;
       const turn = await deps.turns.nextTurn({
         runtimeId: body.runtime_id,
+        ...caller(context),
         waitMs: body.wait_ms ?? 0,
         ...(body.turns_at_once === undefined
           ? {}
@@ -110,6 +131,7 @@ export function registerConversationRuntimeRoutes(
       const body = await parseJsonBody(context, request);
       const reported = await deps.turns.turnResult({
         runtimeId: body.runtime_id,
+        ...caller(context),
         turnId: body.turn_id,
         leaseId: body.lease_id,
         result: body.result,
@@ -151,6 +173,7 @@ export function registerConversationRuntimeRoutes(
       // Timed here, as the beat is taken: the body names no time.
       const lost = await deps.turns.beat({
         runtimeId: body.runtime_id,
+        ...caller(context),
         leases: body.leases.map((lease) => ({
           turnId: lease.turn_id,
           leaseId: lease.lease_id,
@@ -167,6 +190,7 @@ export function registerConversationRuntimeRoutes(
       const body = await parseJsonBody(context, request);
       const answered = await deps.readTools.call({
         runtimeId: body.runtime_id,
+        ...caller(context),
         turnId: body.turn_id,
         leaseId: body.lease_id,
         // The protocol names a repository read's tool; what its arguments
@@ -206,6 +230,7 @@ export function registerConversationRuntimeRoutes(
       const body = await parseJsonBody(context, request);
       const answered = await deps.readTools.decide({
         runtimeId: body.runtime_id,
+        ...caller(context),
         turnId: body.turn_id,
         leaseId: body.lease_id,
         decision: body.decision,

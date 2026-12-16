@@ -4,8 +4,10 @@
 //
 //   bun run apps/control-host/src/wiring/installation-config-carry.ts
 import {
+  carrySnapshotModelRates,
   createPostgresEgressDestinationStore,
   createPostgresInstallationConfigStore,
+  type ModelRatesCarry,
 } from "@werft-ai/db";
 import {
   createLogger,
@@ -25,8 +27,8 @@ type EgressAllowlistCarrier = Pick<
 
 /**
  * EGRESS_ALLOWLIST into every workspace's allowed addresses, once: the
- * egress proxy still reads the variable in this release, so what was open
- * stays open and nothing more opens. An entry that is no exact host:port
+ * egress proxy reads the variable no more, so what was open stays open
+ * through the rows and nothing more opens. An entry that is no exact host:port
  * (a wildcard, a path) is left out and named by its place in the list, and
  * so is the trace collector's host, which the console refuses as an allowed
  * address. The warnings never carry a host or the value.
@@ -63,7 +65,7 @@ export async function carryEgressAllowlist(
     skipped.length === 0
       ? []
       : [
-          `EGRESS_ALLOWLIST entries ${skipped.join(", ")} are no exact host:port and were not carried into the allowed addresses; add what they should open in the console before the release that stops reading it`,
+          `EGRESS_ALLOWLIST entries ${skipped.join(", ")} are no exact host:port and were not carried into the allowed addresses; the egress proxy no longer reads it, so add what they should open in the console`,
         ];
   if (collectors.length > 0) {
     warnings.push(
@@ -74,18 +76,45 @@ export async function carryEgressAllowlist(
   const carry = await store.carryEnvAllowlist(entries);
   if (carry.outcome === "carried") {
     warnings.push(
-      `EGRESS_ALLOWLIST was carried into the allowed addresses of ${carry.workspaces} workspaces (${carry.added} added); the egress proxy still reads it in this release, remove it before the next`,
+      `EGRESS_ALLOWLIST was carried into the allowed addresses of ${carry.workspaces} workspaces (${carry.added} added) and is no longer read; remove it`,
     );
   } else if (carry.outcome === "already_carried") {
     warnings.push(
-      "EGRESS_ALLOWLIST was carried into the allowed addresses before and is not carried again; the egress proxy still reads it in this release, remove it before the next",
+      "EGRESS_ALLOWLIST was carried into the allowed addresses before, is not carried again and is no longer read; remove it",
     );
   } else {
     warnings.push(
-      "EGRESS_ALLOWLIST is carried into the allowed addresses by the first migrate after a workspace exists; until the next release the egress proxy reads it",
+      "EGRESS_ALLOWLIST is no longer read; the first migrate after a workspace exists carries it into the allowed addresses",
     );
   }
   return warnings;
+}
+
+/**
+ * The LiteLLM snapshot's rates into the operator's own, once, before the
+ * release that drops the snapshot. An older role still prices a carried
+ * model from the snapshot, at the same rates, so this runs before every
+ * role is upgraded. The note names counts only.
+ */
+export async function carrySnapshotRates(
+  carry: () => Promise<ModelRatesCarry>,
+): Promise<string[]> {
+  const result = await carry();
+  if (result.outcome === "already_carried") return [];
+  const notes = [
+    `The LiteLLM snapshot's rates were carried into the operator's rates of ${result.models} models on ${result.connections} connections; the next release no longer has the snapshot`,
+  ];
+  if (result.notCarried > 0) {
+    notes.push(
+      `${result.notCarried} models the LiteLLM snapshot prices by prompt length were not carried; set their rates in the console before the next release, or their calls are refused on a public endpoint and cost nothing inside the operator's network`,
+    );
+  }
+  if (result.unlinked > 0) {
+    notes.push(
+      `${result.unlinked} calls the LiteLLM snapshot priced name no connection or no model asked for, and were not read for names to carry`,
+    );
+  }
+  return notes;
 }
 
 async function main(): Promise<void> {
@@ -105,6 +134,9 @@ async function main(): Promise<void> {
           process.env,
           createPostgresEgressDestinationStore(db),
         )),
+      );
+      warnings.push(
+        ...(await carrySnapshotRates(() => carrySnapshotModelRates(db))),
       );
       for (const warning of warnings)
         process.stderr.write(`note: ${warning}\n`);

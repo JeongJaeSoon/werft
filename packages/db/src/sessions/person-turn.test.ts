@@ -290,6 +290,53 @@ describe("whether a person sent the turn, as each entrance writes it", () => {
     });
     expect(line[1]?.grade).toBe("second");
   });
+
+  test("a task turn's row in the provider's line is under its turn's slot owner: a person's turn the person's, the agent's own the agent's, and an attempt running no turn no one's", async () => {
+    const s = await slackAcceptanceStage(db);
+    const person = await started(slackStart(s));
+    const agentKey = await key(s.workspaceId, "agent", { agentId: s.agentId });
+    const own = await started(apiStart(s, agentKey));
+    const target = await sessionCallTargetOf(db, person);
+    await keepProviderThrottle(db, {
+      connectionId: target?.connectionId as string,
+      model: target?.model as string,
+      retryAfterSeconds: 30,
+    });
+    const idle = randomUUID();
+    for (const asks of [
+      { sessionId: person, attemptId: await lastTurnRunning(person) },
+      { sessionId: own, attemptId: await lastTurnRunning(own) },
+      { sessionId: own, attemptId: idle },
+    ]) {
+      expect((await askProviderLineFor(db, asks, randomUUID())).go).toBe(false);
+    }
+    const owners = Object.fromEntries(
+      (
+        await db
+          .select({
+            key: providerCallLine.lineKey,
+            owner: providerCallLine.ownerKey,
+          })
+          .from(providerCallLine)
+      ).map((row) => [row.key, row.owner]),
+    );
+    const turnOf = async (sessionId: string) =>
+      (
+        await db
+          .select({ id: turns.id, owner: turns.queueOwner })
+          .from(turns)
+          .where(eq(turns.sessionId, sessionId))
+      )[0];
+    const personTurnRow = await turnOf(person);
+    const ownTurnRow = await turnOf(own);
+    expect(personTurnRow?.owner as string | undefined).toBe(`user:${s.userId}`);
+    expect(ownTurnRow?.owner as string | undefined).toBe(`agent:${s.agentId}`);
+    expect(owners).toEqual({
+      [`turn:${personTurnRow?.id}`]: `user:${s.userId}`,
+      [`turn:${ownTurnRow?.id}`]: `agent:${s.agentId}`,
+      [`attempt:${idle}`]: null,
+    });
+  });
 });
 
 describe("whether a requester is a person who sent the input", () => {
