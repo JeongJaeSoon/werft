@@ -35,6 +35,7 @@ import {
   me,
   memberMe,
   RECEIPT_ID,
+  type Recorded,
   SCOPE,
 } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
@@ -739,10 +740,10 @@ describe("새 세션의 누가 보나", () => {
     const id = group.getAttribute("aria-describedby") ?? "";
     return document.getElementById(id)?.textContent;
   };
-  const posted = (api: { calls: { method: string; path: string }[] }) =>
+  const posted = (api: { calls: readonly Recorded[] }) =>
     api.calls.filter(
       (call) => call.method === "POST" && call.path === "/v1/sessions",
-    ) as { body: unknown; headers: Headers }[];
+    );
 
   test("처음 쓰는 사람(기억 없음)은 팀이 보기를 고른 채 열리고 워크스페이스 안내를 보이며 workspace로 보낸다", async () => {
     const server = await released();
