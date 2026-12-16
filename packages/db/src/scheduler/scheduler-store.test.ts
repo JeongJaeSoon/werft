@@ -2,6 +2,8 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { createHash } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  parseSessionId,
+  TURN_RAN_LONG_REASON,
   TURN_SLOT_YIELDED_REASON,
   TURN_TIMEOUT_BEFORE_INPUT_REASON,
 } from "@werft-ai/contracts";
@@ -11,9 +13,12 @@ import {
 } from "@werft-ai/contracts/queue-keys";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
+  entrustedSeats,
   launchNonceFingerprint,
+  lineOrderOf,
   planLaunches,
   SEAT_RULES,
+  yieldsWanted,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, inArray } from "drizzle-orm";
@@ -2790,6 +2795,18 @@ describe("long work in line waits only behind short work: no count of long work 
       startedAt: ago(ranS + 30),
       endedAt: ago(30),
     });
+    await carriedOn(sessionId, inLine);
+    return sessionId;
+  }
+
+  /**
+   * Turn 1 carried on by the session's last queued turn; with `personAhead`,
+   * a turn a person sent while turn 1 ran is queued ahead of it.
+   */
+  async function carriedOn(
+    sessionId: string,
+    inLine: InLine & { personAhead?: boolean },
+  ) {
     if (inLine.personAhead) {
       await db.insert(turns).values({
         sessionId,
@@ -2808,6 +2825,61 @@ describe("long work in line waits only behind short work: no count of long work 
       requesterAuth: { carried_from: { turn: "1", reason: "boundary_stop" } },
       ...queued(inLine),
     });
+  }
+
+  /**
+   * A session in line whose first turn ran `ranS` and ended `ran_long`, and
+   * whose worker went at that boundary and gave its slot back. `drained`:
+   * the scheduler had asked the launch to drain for its replacement; else
+   * the worker gave the slot back at the turn's end on its own.
+   */
+  async function ranLongInLine(
+    ranS: number,
+    {
+      drained,
+      ...inLine
+    }: InLine & { drained: boolean; personAhead?: boolean },
+  ) {
+    const sessionId = await insertUnassigned();
+    const executionId = `exec-${sessionId}`;
+    const attemptId = `attempt-${sessionId}`;
+    await db.insert(executions).values({
+      backend: "local_docker",
+      desiredState: "terminated",
+      generation: 1,
+      id: executionId,
+      observedState: "terminated",
+      sessionId,
+    });
+    await db.insert(workerLaunches).values({
+      backend: "local_docker",
+      executionId,
+      generation: 1,
+      sessionId,
+      slotReleasedAt: ago(20),
+      ...(drained ? { drainRequestedAt: ago(ranS) } : {}),
+    });
+    await db.insert(attempts).values({
+      id: attemptId,
+      sessionId,
+      executionId,
+      leaseEpoch: 1,
+      executionGeneration: 1,
+      authRevision: 1,
+      state: "exited",
+      leaseExpiresAt: ago(20),
+    });
+    await db.insert(turns).values({
+      sessionId,
+      sequence: 1,
+      message: "long",
+      status: "interrupted",
+      terminalReason: TURN_RAN_LONG_REASON,
+      attemptId,
+      startedAt: ago(ranS + 30),
+      endedAt: ago(30),
+    });
+    await carriedOn(sessionId, inLine);
     return sessionId;
   }
 
@@ -3124,6 +3196,147 @@ describe("long work in line waits only behind short work: no count of long work 
         ]);
         read.push(expected);
       }
+    });
+  });
+
+  describe("a long turn cut at its turn time on a worker drained for its replacement: its session comes back as one that yielded", () => {
+    const readLine = async () =>
+      new Map(
+        (await store.inspectDemand({ limit: 20 })).waiting.map((waits) => [
+          `${waits.sessionId}`,
+          {
+            long: waits.long,
+            carriesYield: waits.carriesYield,
+            order: lineOrderOf(waits),
+          },
+        ]),
+      );
+
+    test("the turn that carries it on keeps its place: behind a short session that came later and ahead of new long work that came first; with a person's turn queued ahead it moves from short work to coming back; a second short of the long-turn time it is short work", async () => {
+      const fresh = await newLongInLine({ waitedS: 600 });
+      const back = await ranLongInLine(RAN_LONG_S, {
+        drained: true,
+        waitedS: 300,
+      });
+      const short = await shortInLine({ waitedS: 10 });
+
+      expect(await pickedInOrder()).toEqual([short, back, fresh]);
+
+      const personAhead = await ranLongInLine(RAN_LONG_S, {
+        drained: true,
+        personAhead: true,
+      });
+      const shortTurn = await ranLongInLine(SEAT_RULES.longTurnSec - 1, {
+        drained: true,
+      });
+      const read = await readLine();
+      expect(read.get(back)).toEqual({
+        long: true,
+        carriesYield: true,
+        order: 1,
+      });
+      expect(read.get(personAhead)).toEqual({
+        long: false,
+        carriesYield: true,
+        order: 1,
+      });
+      expect(read.get(shortTurn)).toEqual({
+        long: false,
+        carriesYield: undefined,
+        order: 0,
+      });
+    });
+
+    test("a long turn cut at its turn time whose worker gave its slot back at the turn's end on its own waits as other long work, as before: behind new long work that came first", async () => {
+      const fresh = await newLongInLine({ waitedS: 600 });
+      const gaveBack = await ranLongInLine(RAN_LONG_S, {
+        drained: false,
+        waitedS: 300,
+      });
+      const short = await shortInLine({ waitedS: 10 });
+
+      expect(await pickedInOrder()).toEqual([short, fresh, gaveBack]);
+
+      const personAhead = await ranLongInLine(RAN_LONG_S, {
+        drained: false,
+        personAhead: true,
+      });
+      const read = await readLine();
+      expect(read.get(gaveBack)).toEqual({
+        long: true,
+        carriesYield: undefined,
+        order: 2,
+      });
+      expect(read.get(personAhead)).toEqual({
+        long: false,
+        carriesYield: undefined,
+        order: 0,
+      });
+    });
+
+    test("the seat rule holds: it counts as long work, keeps no seat a yield entrusted, and asks no running turn to yield, where the same session given back on its own would", async () => {
+      const ME = "agent:me";
+      const drained = await ranLongInLine(RAN_LONG_S, {
+        drained: true,
+        owner: "agent:drained",
+      });
+      const drainedPerson = await ranLongInLine(RAN_LONG_S, {
+        drained: true,
+        owner: "agent:drained-person",
+        personAhead: true,
+      });
+      const gaveBackPerson = await ranLongInLine(RAN_LONG_S, {
+        drained: false,
+        owner: "agent:gave-back-person",
+        personAhead: true,
+      });
+      const line = await store.inspectDemand({ limit: 20 });
+      const now = new Date();
+      const waitsOf = (sessionId: string) =>
+        line.waiting.filter((waits) => waits.sessionId === sessionId);
+
+      expect(waitsOf(drained)).toMatchObject([{ long: true }]);
+      expect(
+        line.waiting.map((waits) => waits.gaveSlotByYield ?? false),
+      ).toEqual([false, false, false]);
+      expect(entrustedSeats(line.waiting, now)).toBe(0);
+
+      const running = parseSessionId(crypto.randomUUID());
+      const asks = (sessionId: string) =>
+        yieldsWanted({
+          enabled: true,
+          afterMs: 0,
+          askAfterWaitMs: 0,
+          holdMs: 0,
+          slotLimit: SLOTS,
+          ownerSharePercent: SEAT_RULES.ownerSharePercent,
+          free: 0,
+          returning: 0,
+          owners: [
+            {
+              owner: queueOwnerKeySchema.parse(ME),
+              running: 7,
+              releasedAt: null,
+              lastSource: null,
+            },
+          ],
+          waiting: waitsOf(sessionId),
+          turns: [
+            {
+              sessionId: running,
+              owner: queueOwnerKeySchema.parse(ME),
+              source: queueSourceKeySchema.parse("chat"),
+              ranMs: RAN_LONG_S * 1_000,
+              asked: false,
+              requestedAt: ago(RAN_LONG_S),
+              yieldedRecently: false,
+            },
+          ],
+          now,
+        }).ask;
+      expect(asks(drained)).toEqual([]);
+      expect(asks(drainedPerson)).toEqual([]);
+      expect(asks(gaveBackPerson)).toEqual([running]);
     });
   });
 });
