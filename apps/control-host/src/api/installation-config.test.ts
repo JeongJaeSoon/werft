@@ -80,12 +80,18 @@ test("both the read and the save answer whether this deployment can archive, and
     store: {
       setValues: async () => ({ changed: true }),
       allowedAddresses: async () => [],
+      savedAddressRefusals: async () => [
+        { host: "github.com:443", reason: "credential_route_host" },
+      ],
     },
     sessionArchive: status,
     runtimeReport: async () => report,
   });
   const owner = signInAdmin();
   const read = await admin.read(owner);
+  expect(read.allowed_address_refusals).toEqual([
+    { host: "github.com:443", reason: "credential_route_host" },
+  ]);
   expect(read.session_archive).toEqual(status);
   expect(read.conversation_turns_at_once).toBe(30);
   expect(read.conversation_turns_reported_at).toBe("2026-12-08T03:00:00.000Z");
@@ -110,6 +116,7 @@ test("a member who saves installation settings is refused and nothing is stored 
         return { changed: true };
       },
       allowedAddresses: async () => [],
+      savedAddressRefusals: async () => [],
     },
     sessionArchive: { available: true, reason: null },
     runtimeReport: async () => null,
@@ -160,6 +167,7 @@ function overlapAdmin(saved: string[]) {
         return { changed: true };
       },
       allowedAddresses: async () => allowed,
+      savedAddressRefusals: async () => [],
     },
     sessionArchive: { available: true, reason: null },
     runtimeReport: async () => null,

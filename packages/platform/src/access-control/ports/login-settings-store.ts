@@ -1,3 +1,8 @@
+import type {
+  CredentialLifetimes,
+  UpdateCredentialLifetimesRequest,
+} from "@werft-ai/contracts";
+
 /** Who may sign in with a password. */
 export type PasswordLogin = "on" | "emergency_only";
 
@@ -79,4 +84,16 @@ export interface LoginSettingsStore {
     userId: string;
     audit: LoginSettingsAudit;
   }): Promise<SetEmergencyAdminResult>;
+  /** The most days a sign-in and each kind of API key may live. */
+  readCredentialLifetimes(): Promise<CredentialLifetimes>;
+  /**
+   * Changes the kinds named and answers all of them as they then stand. The
+   * `set_credential_lifetimes` receipt commits with it, a change to the
+   * values already stored included. No key or session row is written: a
+   * key's maximum is put on keys issued afterwards.
+   */
+  setCredentialLifetimes(input: {
+    change: UpdateCredentialLifetimesRequest;
+    audit: LoginSettingsAudit;
+  }): Promise<CredentialLifetimes>;
 }

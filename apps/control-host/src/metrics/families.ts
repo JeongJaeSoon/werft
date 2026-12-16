@@ -4,6 +4,7 @@
 import { ENDED_ADMISSION_STATES } from "@werft-ai/contracts";
 import type { PlatformMetricsSnapshot } from "@werft-ai/db";
 import {
+  type ProviderCallGrade,
   publicStatus,
   SCHEDULER_PASS_DURATION_BUCKETS,
   SCHEDULER_PASS_PHASES,
@@ -31,6 +32,8 @@ export const TURN_DURATION_BUCKETS = [
 export const TOOL_LABEL_LIMIT = 100;
 const MODEL_LABEL_LIMIT = 50;
 export const OTHER = "other";
+
+const PROVIDER_CALL_GRADES: readonly ProviderCallGrade[] = ["first", "second"];
 
 export type SessionState =
   | "ended"
@@ -132,6 +135,21 @@ class Tally {
   }
 }
 
+/** Keeps the largest value of samples whose labels became equal, in first order. */
+class Longest {
+  private readonly rows = new Map<string, Sample>();
+  add(labels: Labels, value: number) {
+    const key = JSON.stringify(labels);
+    const row = this.rows.get(key);
+    if (row === undefined || Number(row.value) < value) {
+      this.rows.set(key, { labels, value });
+    }
+  }
+  samples(): Sample[] {
+    return [...this.rows.values()];
+  }
+}
+
 // cost_usd is numeric(14, 6): summed as integer micro-dollars, so folding
 // several models into `other` adds no float error.
 function micros(text: string): bigint {
@@ -221,6 +239,46 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     };
     throttled.add(labels, row.throttled ? 1n : 0n);
     throttles.add(labels, BigInt(row.count));
+  }
+
+  // Each grade of every line a provider stood up has a series, 0 while
+  // empty; an agent has one only while it has a call in a line.
+  const lineWaiting = new Tally();
+  const lineOldest = new Longest();
+  for (const row of snapshot.providerThrottles) {
+    for (const grade of PROVIDER_CALL_GRADES) {
+      const labels = {
+        connection: row.connectionId,
+        model: throttledModel(row.model),
+        grade,
+      };
+      lineWaiting.add(labels, 0n);
+      lineOldest.add(labels, 0);
+    }
+  }
+  const agentWaiting = new Tally();
+  const agentOldest = new Longest();
+  for (const row of snapshot.providerLineWaits) {
+    const labels = {
+      connection: row.connectionId,
+      model: throttledModel(row.model),
+      grade: row.grade,
+    };
+    lineWaiting.add(labels, BigInt(row.waiting));
+    lineOldest.add(labels, row.oldestWaitSeconds);
+    agentWaiting.add({ ...labels, agent: row.agent }, BigInt(row.waiting));
+    agentOldest.add({ ...labels, agent: row.agent }, row.oldestWaitSeconds);
+  }
+  const agentSent = new Tally();
+  for (const row of snapshot.providerLineOuts) {
+    agentSent.add(
+      {
+        connection: row.connectionId,
+        model: throttledModel(row.model),
+        agent: row.agent,
+      },
+      BigInt(row.sent),
+    );
   }
 
   const durations: Sample[] = [];
@@ -350,6 +408,36 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       samples: throttles.samples(),
     },
     {
+      name: "provider_line_waiting",
+      type: "gauge",
+      help: "Model calls standing in a provider's line on the connection and model and still asking, by grade: first (a person waits on it), second (anything else). 0 when none waits.",
+      samples: lineWaiting.samples(),
+    },
+    {
+      name: "provider_line_oldest_wait_seconds",
+      type: "gauge",
+      help: "How long the longest-waiting call of provider_line_waiting has waited since its first ask, by grade; 0 when none waits.",
+      samples: lineOldest.samples(),
+    },
+    {
+      name: "provider_line_agent_waiting",
+      type: "gauge",
+      help: "provider_line_waiting by the agent's slug; only agents with a call in a line. agent _none is a session with no agent, _unknown a call whose agent is not read back (a judgment or summary call).",
+      samples: agentWaiting.samples(),
+    },
+    {
+      name: "provider_line_agent_oldest_wait_seconds",
+      type: "gauge",
+      help: "provider_line_oldest_wait_seconds by the agent's slug; only agents with a call in a line.",
+      samples: agentOldest.samples(),
+    },
+    {
+      name: "provider_line_agent_sent_last_minute",
+      type: "gauge",
+      help: "Second-grade model calls a standing line let out for the agent's own work in the last minute, by the agent's slug; only agents it let one out for. A call the provider turned away and the line let out again counts again. agent _unknown is an agent no longer read back.",
+      samples: agentSent.samples(),
+    },
+    {
       name: "launch_queue_sessions",
       type: "gauge",
       help: "Sessions waiting for the scheduler to launch a worker.",
@@ -459,6 +547,27 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       type: "counter",
       help: "Overheard channel posts removed from the judgment buffer before any judgment read them, because the agent stopped listening to the channel.",
       samples: [{ labels: {}, value: snapshot.overheardUnlistenedDropped }],
+    },
+    {
+      name: "egress_denials_last_10m",
+      type: "gauge",
+      help: "Destinations the egress proxy refused a session's engine that were recorded in the last ten minutes, all sessions together: one per turn, host and port, at most 50 per attempt.",
+      samples: [{ labels: {}, value: snapshot.recentEgressDenials.total }],
+    },
+    {
+      name: "egress_denials_top_session_last_10m",
+      type: "gauge",
+      help: "The most egress_denials_last_10m one session recorded; which session it is is read off egress_denials.",
+      samples: [{ labels: {}, value: snapshot.recentEgressDenials.topSession }],
+    },
+    {
+      name: "tool_denials_last_10m",
+      type: "gauge",
+      help: "Tool calls refused in the last ten minutes, by the audit record's basis: not_permitted (the agent's tool policy), hook_deny, approval_denied, approval_expired or approval_cancelled.",
+      samples: snapshot.recentToolDenials.map((row) => ({
+        labels: { basis: row.basis },
+        value: row.count,
+      })),
     },
     {
       name: "input_queue_oldest_age_seconds",

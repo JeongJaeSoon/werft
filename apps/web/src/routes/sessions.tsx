@@ -50,9 +50,12 @@ import {
 import { LoadFailure } from "../components/load-failure.tsx";
 import { NoApproverAdminsLink } from "../components/no-approver-admins-link.tsx";
 import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
+import { reasonCode } from "../components/refusal.ts";
 import { SEARCH_MAX, useSearchTerm } from "../components/search-term.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
+import { AdminStopNotice } from "./session-admin-stop.tsx";
+import { useAgentStopOnSession } from "./session-agent-stop.tsx";
 import { SessionGitHubWork } from "./session-github-work.tsx";
 import { SessionOutputsPanel } from "./session-outputs.tsx";
 import { SessionsOverview } from "./session-overview.tsx";
@@ -668,6 +671,7 @@ export function SessionDetailScreen() {
   const { tab } = sessionSearch(useSearch({ from: "/authed/sessions/$id" }));
   const navigate = useNavigate({ from: "/sessions/$id" });
   const unavailable = useUnavailable();
+  const agentStop = useAgentStopOnSession(id);
   const [takenOver, setTakenOver] = useState<string | null>(null);
   return (
     // The screen fills the area under the top bar, so the chat reaches the bottom.
@@ -690,6 +694,8 @@ export function SessionDetailScreen() {
         timelineExtra={(session) => <SessionGitHubWork session={session} />}
         notice={(session) => (
           <>
+            {agentStop.notice}
+            {session ? <AdminStopNotice session={session} /> : null}
             {session ? <SessionTaskClosing session={session} /> : null}
             {session ? <SessionWorkspaceRetention session={session} /> : null}
             <SessionTakeover
@@ -705,8 +711,12 @@ export function SessionDetailScreen() {
             <NoApproverAdminsLink agentId={session.agent.id} />
           ) : null
         }
-        unavailable={unavailable}
-        refusal={(error) => t(errorKey(error.code))}
+        unavailable={{ ...agentStop.unavailable, ...unavailable }}
+        refusal={(error) =>
+          reasonCode(error) === "admin_terminated"
+            ? t("session.adminStop.refused")
+            : t(errorKey(error.code))
+        }
       />
     </div>
   );

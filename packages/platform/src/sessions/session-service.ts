@@ -43,10 +43,12 @@ import {
 } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
+  ADMIN_TERMINATED,
   type AuthorizationPolicy,
   agentPrivateError,
   type Caller,
   callerLimitedMessage,
+  EXECUTION_REVOKED,
   isAgentPrivate,
   NOT_FOUND,
   refusedUnlessUndecided,
@@ -70,8 +72,8 @@ import {
 } from "../catalog/index.ts";
 import {
   type ExtensionRefusal,
-  resolveSessionExtensions,
   type SessionExtensionsDeps,
+  sessionExtensionsOf,
 } from "../extensions/index.ts";
 import {
   budgetExceeded,
@@ -418,15 +420,6 @@ export function createSessionService(deps: {
     );
   }
 
-  // 403 rather than a state conflict: no retry or later request by the
-  // owner changes the answer, only the operator's restore does.
-  function executionRevoked(): never {
-    throw new SessionServiceError(
-      "FORBIDDEN",
-      "An operator revoked this session's execution authority; it cannot run again until the operator restores it",
-    );
-  }
-
   // Who can fix what a session lacks: the agent's administrators.
   async function adminContactsOf(workspaceId: string, agentId: string) {
     return adminContactsFrom(
@@ -630,7 +623,8 @@ export function createSessionService(deps: {
     // A claim settles within the pass that took it unless the daemon did not
     // answer; then the next pass settles it.
     workspace_reclaiming: WORKSPACE_RECLAIMING,
-    execution_revoked: executionRevoked,
+    execution_revoked: EXECUTION_REVOKED,
+    admin_terminated: ADMIN_TERMINATED,
     not_restore_failed: (result: { admissionState: AdmissionState }) =>
       new SessionServiceError(
         "REQUEST_STALE",
@@ -984,24 +978,15 @@ export function createSessionService(deps: {
       let extensionPlugins: { name: string; plugin_name: string }[] = [];
       let extensionRefusal: SessionServiceError | null = null;
       if (deps.extensions && runtime !== undefined) {
-        const resolved = await resolveSessionExtensions(deps.extensions, {
+        const resolved = await sessionExtensionsOf(deps.extensions, {
           workspaceId: actor.ownerId,
           agentId: release.agent_id,
           runtimeKind: runtime.kind,
           tools: release.effective_tools.tools,
         });
         if (resolved.ok) {
-          extensions = resolved.extensions.map((e) => ({
-            bundle_id: e.bundleId,
-            name: e.name,
-            digest: e.digest,
-            scope: e.scope,
-          }));
-          extensionPlugins = resolved.extensions.flatMap((e) =>
-            e.pluginName === undefined
-              ? []
-              : [{ name: e.name, plugin_name: e.pluginName }],
-          );
+          extensions = resolved.extensions;
+          extensionPlugins = resolved.plugins;
         } else {
           extensionRefusal = extensionRefusalError(resolved.refusal);
         }
@@ -1354,6 +1339,9 @@ export function createSessionService(deps: {
           ? {}
           : { expectedAdmissionState: input.body.expected_admission_state }),
         reason: input.body.reason ?? input.justification ?? null,
+        ...(input.justification === undefined
+          ? {}
+          : { adminReason: input.justification }),
         now: now(),
       });
       return {

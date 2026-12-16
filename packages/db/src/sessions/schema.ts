@@ -66,6 +66,7 @@ import {
 } from "../schema-shared.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { attempts } from "./schema-executions.ts";
+import { sessionStopMarkerColumns } from "./schema-stop-markers.ts";
 
 /**
  * As much of a turn's stored source set as the session runtime knows: its
@@ -310,20 +311,7 @@ export const sessions = pgTable(
     // needs_input. A record of what was published, not a state
     // it flips only in the transaction that writes that status event.
     inputAnnounced: boolean("input_announced").notNull().default(false),
-    // An operator revoked this session's execution authority.
-    // Independent of admission_state on purpose: every lifecycle path that
-    // would dispatch again (resume, start_fresh, a claim) refuses while it
-    // is set, and only the operator's restore command clears it.
-    executionRevokedAt: timestamp("execution_revoked_at", {
-      withTimezone: true,
-    }),
-    executionRevokedReason: text("execution_revoked_reason"),
-    // A Slack message among the sources of one of the session's turns was
-    // deleted (stopOnDeletedSource). Like executionRevokedAt it is apart
-    // from admission_state: the session stops, and resume, start_fresh and
-    // every new message refuse while it is set. Nothing clears it; a close
-    // ends the session.
-    sourceDeletedAt: timestamp("source_deleted_at", { withTimezone: true }),
+    ...sessionStopMarkerColumns,
     // Startups that failed before their worker was ready for input: a restore
     // not reported ready, or any claim that never asked for input. The attempt
     // is the one claimed and not yet ready the count is consecutive, cleared by
@@ -365,21 +353,22 @@ export const sessions = pgTable(
     usageTeamId: uuid("usage_team_id"),
     requesterKind: text("requester_kind"),
     requesterId: text("requester_id"),
+    // The starter's caller limit and the starts below, taken at the start and
+    // each turn boundary (`sessionStartsNow`); changes between only narrow.
     callerLimit: jsonb("caller_limit").$type<unknown>(),
     callerLimitDigest: text("caller_limit_digest"),
-    // An `agent` session's GitHub settings as they were when it started
-    // (`githubPolicyStartSchema`); later changes can only narrow them for it.
-    // Null on a session without one, which reads the row alone.
+    // An `agent` session's GitHub settings (`githubPolicyStartSchema`). Null
+    // on a session without one, which reads the row alone.
     githubPolicyStart: jsonb("github_policy_start").$type<unknown>(),
     // The agent's MCP settings as they were when the session started
     // (`mcpStartSchema`); later changes can only narrow them for it. Null
     // on a session started without a settings row, which follows its
     // release's card and pins.
     mcpStart: jsonb("mcp_start").$type<unknown>(),
-    // The workspace MCP servers the agent had on when the session started,
-    // with their tools then (`workspaceMcpStartSchema`); later changes can
-    // only narrow them for it. Null on a session started before the column,
-    // which reaches no workspace server.
+    // The workspace MCP servers the agent had on, with their tools then
+    // (`workspaceMcpStartSchema`). Null when it had none, and on a session
+    // that has had no turn boundary since the column, which reaches no
+    // workspace server.
     workspaceMcpStart: jsonb("workspace_mcp_start").$type<unknown>(),
     // The agent's run rules and their revision as a session started while
     // run rules applied. Nothing writes or reads it any more; kept with the
@@ -453,7 +442,7 @@ export const sessions = pgTable(
     ),
     check(
       "sessions_execution_revoked_check",
-      sql`(${table.executionRevokedAt} IS NULL) = (${table.executionRevokedReason} IS NULL)`,
+      sql`(${table.executionRevokedAt} IS NULL) = (${table.executionRevokedReason} IS NULL) AND (${table.executionRevokedBy} IS NULL OR (${table.executionRevokedAt} IS NOT NULL AND ${table.executionRevokedBy} IN ('operator', 'admin')))`,
     ),
     check(
       "sessions_task_closed_reason_check",

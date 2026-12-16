@@ -250,6 +250,7 @@ const ADMIN_PERMISSIONS: AuthMeResponse["permissions"] = [
   "team.manage",
   "api_key.manage",
   "agent.manage",
+  "agent.emergency_stop",
   "agent.admin.manage",
   "agent.ownerless.manage",
   "credential.bind",

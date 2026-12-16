@@ -60,6 +60,11 @@ export function decimalUsd(value: number): string {
   return `0.${"0".repeat(Number(power) - 1)}${lead}${fraction}`;
 }
 
+const lineWait = (wait: { waiting: number; oldestWaitSec: number } | null) =>
+  wait === null
+    ? null
+    : { waiting: wait.waiting, oldest_wait_sec: wait.oldestWaitSec };
+
 export function requireInstallationReader(
   authorization: AuthorizationPolicy,
   actor: Caller,
@@ -110,7 +115,10 @@ export function createLimitsService(deps: {
     // Every owner's turns, so the installation readers' alone, as the limits.
     async getExecutionQueueFlow(actor: Caller): Promise<ExecutionQueueFlow> {
       await requireInstallationReader(authorization, actor);
-      const flow = await reader.executionQueueFlow(EXECUTION_QUEUE_WINDOW_SEC);
+      const flow = await reader.executionQueueFlow(
+        EXECUTION_QUEUE_WINDOW_SEC,
+        sessionBudgetOf(await limitsNow()),
+      );
       return {
         window_sec: EXECUTION_QUEUE_WINDOW_SEC,
         refreshed_at: flow.readAt.toISOString(),
@@ -123,6 +131,11 @@ export function createLimitsService(deps: {
           execution_slots_used: flow.history.executionSlotsUsed,
           execution_slot_limit: flow.history.executionSlotLimit,
         },
+        agents: flow.agents.map(({ agent, seatLine, modelLine }) => ({
+          agent,
+          seat_line: lineWait(seatLine),
+          model_line: lineWait(modelLine),
+        })),
       };
     },
 

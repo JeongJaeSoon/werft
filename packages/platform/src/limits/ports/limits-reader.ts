@@ -57,6 +57,20 @@ export type ExecutionQueueFlowRecord = {
   /** Over the turns a worker took in the window; null when it took none. */
   claimWaitP95Ms: number | null;
   history: ExecutionQueueHistoryRecord;
+  /** Only agents with something waiting in either line, longest wait first. */
+  agents: ExecutionQueueAgentRecord[];
+};
+
+type LineWaitRecord = { waiting: number; oldestWaitSec: number };
+
+/**
+ * One agent's sessions in the scheduler's line and model calls in a
+ * provider's line, each null with none; `agent` null for no agent.
+ */
+export type ExecutionQueueAgentRecord = {
+  agent: { id: string; slug: string; name: string } | null;
+  seatLine: LineWaitRecord | null;
+  modelLine: LineWaitRecord | null;
 };
 
 /**
@@ -73,5 +87,9 @@ export type ExecutionQueueHistoryRecord = {
 export interface LimitsReader {
   /** `budget` judges which sessions the scheduler's line holds. */
   installationUsage(budget: SessionBudget): Promise<InstallationUsage>;
-  executionQueueFlow(windowSec: number): Promise<ExecutionQueueFlowRecord>;
+  /** `budget` judges which sessions the scheduler's line holds. */
+  executionQueueFlow(
+    windowSec: number,
+    budget: SessionBudget,
+  ): Promise<ExecutionQueueFlowRecord>;
 }
