@@ -61,6 +61,7 @@ export * from "./access-control/require-permitted.ts";
 export * from "./access-control/sign-in-admin.ts";
 export * from "./sessions/session-cleanup-admin.ts";
 export * from "./sessions/session-share-service.ts";
+export * from "./sessions/console-changes.ts";
 export * from "./access-control/service-errors.ts";
 export * from "./decision/index.ts";
 export * from "./surface/action-notice.ts";
