@@ -3,12 +3,14 @@ import {
   CONVERSATION_RUNTIME_ROUTES,
   conversationDecisionToolsKnown,
 } from "@werft-ai/contracts";
+import { followUpToolArgsSchema } from "@werft-ai/contracts/follow-ups";
 import { conversationRepositoryReadSchema } from "@werft-ai/contracts/repository-reads";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
   ConversationReadTools,
   ConversationRuntimeToken,
   ConversationRuntimeTurns,
+  FollowUpTool,
 } from "@werft-ai/platform";
 import type { Context } from "hono";
 import {
@@ -51,6 +53,7 @@ export function registerConversationRuntimeRoutes(
   deps: {
     turns: ConversationRuntimeTurns;
     readTools: Pick<ConversationReadTools, "call" | "decide">;
+    followUps?: Pick<FollowUpTool, "call">;
     runtimeTokenOf: (
       token: string | null,
     ) => Promise<ConversationRuntimeToken | null>;
@@ -252,6 +255,55 @@ export function registerConversationRuntimeRoutes(
             409,
             "REQUEST_EXPIRED",
             "The turn's lease is over: it decides nothing more",
+          );
+      }
+    },
+  );
+
+  router.post(
+    `${CONVERSATION_RUNTIME_ROUTE_PREFIX}/follow-up-tool`,
+    async (context) => {
+      const { request, response } =
+        CONVERSATION_RUNTIME_ROUTES["/follow-up-tool"];
+      // What the arguments may be is the follow-ups contract's, refused as
+      // a bad request before anything is judged.
+      const body = await parseJsonBody(
+        context,
+        request.extend({ args: followUpToolArgsSchema }),
+      );
+      // A control host built without the tool sets none.
+      if (deps.followUps === undefined) {
+        return jsonWithSchema(context, response, {
+          outcome: "refused",
+          reason: "tool_not_allowed",
+        });
+      }
+      const answered = await deps.followUps.call({
+        runtimeId: body.runtime_id,
+        ...caller(context),
+        turnId: body.turn_id,
+        leaseId: body.lease_id,
+        args: body.args,
+      });
+      switch (answered.outcome) {
+        case "set":
+        case "cancelled":
+        case "none_set":
+        case "refused":
+          return jsonWithSchema(context, response, answered);
+        case "unknown_turn":
+          throw new ApiHttpError(404, "NOT_FOUND", "No such turn");
+        case "not_holder":
+          throw new ApiHttpError(
+            403,
+            "FORBIDDEN",
+            "The turn is not leased to this runtime under this lease",
+          );
+        case "lease_expired":
+          throw new ApiHttpError(
+            409,
+            "REQUEST_EXPIRED",
+            "The turn's lease is over: it sets nothing more",
           );
       }
     },

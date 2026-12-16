@@ -119,6 +119,35 @@ async function entryAt(
 }
 
 /**
+ * Whether another organization shares a channel turn's channel, as of now:
+ * the binding's word while it is fresh, else Slack's. Null when Slack would
+ * not say; `unbound` when the agent is not bound there now.
+ */
+export function channelSharingNow(deps: {
+  store: Pick<ConversationReadToolStore, "channelBinding">;
+  sharing: ChannelSharingReadable;
+  now: () => Date;
+}) {
+  return async (
+    turn: ConversationToolTurn,
+  ): Promise<SlackChannelSharing | null | "unbound"> => {
+    const binding = await deps.store.channelBinding(turn);
+    if (binding === null) return "unbound";
+    if (binding.externalShared) return "external";
+    const observedAt = binding.sharingObservedAt?.getTime() ?? null;
+    if (
+      observedAt !== null &&
+      deps.now().getTime() - observedAt <= REPOSITORY_READ_SHARING_FRESH_MS
+    ) {
+      return "internal";
+    }
+    return deps.sharing
+      .sharingOf(turn.workspaceId, turn.agentId, binding.channelId)
+      .catch(() => null);
+  };
+}
+
+/**
  * An agent's own turn reading one of its repositories, as the control host
  * answers it: the turn's place is judged, then the GitHub gate, then GitHub
  * is read with the gate's read-only token, secret shapes are masked, and the
@@ -163,25 +192,7 @@ export function createConversationRepositoryReads(deps: {
       privateInInternalChannel: deps.privateInInternalChannel,
     });
 
-  // Whether another organization shares the turn's channel, as of now; null
-  // when Slack would not say.
-  async function sharingNow(
-    turn: ConversationToolTurn,
-  ): Promise<SlackChannelSharing | null | "unbound"> {
-    const binding = await deps.store.channelBinding(turn);
-    if (binding === null) return "unbound";
-    if (binding.externalShared) return "external";
-    const observedAt = binding.sharingObservedAt?.getTime() ?? null;
-    if (
-      observedAt !== null &&
-      now().getTime() - observedAt <= REPOSITORY_READ_SHARING_FRESH_MS
-    ) {
-      return "internal";
-    }
-    return deps.sharing
-      .sharingOf(turn.workspaceId, turn.agentId, binding.channelId)
-      .catch(() => null);
-  }
+  const sharingNow = channelSharingNow({ ...deps, now });
 
   // A token for one kind of read. No kind's token is used unless every
   // access it holds is `read`: one granted nothing by name would hold all

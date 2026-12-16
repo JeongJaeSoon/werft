@@ -307,6 +307,16 @@ export const conversationRuntimeTurnSchema = z
       .min(1)
       .max(32)
       .optional(),
+    /**
+     * The follow-up tools the engine is given, by name: those of a person's
+     * call in a channel's thread, which sets the thread's follow-up. Only in a
+     * turn handed to a runtime that said it takes the field (`takes`).
+     */
+    follow_up_tools: z
+      .array(z.string().min(1).max(64))
+      .min(1)
+      .max(32)
+      .optional(),
   })
   .strict();
 export type ConversationRuntimeTurn = z.infer<
@@ -320,6 +330,7 @@ export type ConversationRuntimeTurn = z.infer<
 export const CONVERSATION_TURN_TAKES = [
   "reads_first",
   "repository_read_tools",
+  "follow_up_tools",
 ] as const;
 export type ConversationTurnTake = (typeof CONVERSATION_TURN_TAKES)[number];
 
@@ -652,6 +663,48 @@ export type ConversationDecisionToolResponse = z.infer<
   typeof conversationDecisionToolResponseSchema
 >;
 
+/**
+ * A follow-up tool call. Its arguments are the follow-ups contract's, read
+ * by the control host before anything is set, and refused when they do not
+ * parse.
+ */
+export const conversationFollowUpToolRequestSchema = z
+  .object({ ...leaseShape, args: z.record(z.string(), z.unknown()) })
+  .strict();
+export type ConversationFollowUpToolRequest = z.infer<
+  typeof conversationFollowUpToolRequestSchema
+>;
+/**
+ * `set`: the thread's follow-up wakes at `due_at`, and `replaced_note` is the
+ * note of the one it replaced there, to fold into the new one. `cancelled`,
+ * and `none_set` when no follow-up was open in the thread. `reason` is a word
+ * of the follow-ups contract or `tool_call_limit`, read as a word: a later
+ * control host's is no error to a runtime that does not know it.
+ */
+export const conversationFollowUpToolResponseSchema = z.discriminatedUnion(
+  "outcome",
+  [
+    z
+      .object({
+        outcome: z.literal("set"),
+        due_at: timestampSchema,
+        replaced_note: z.string().max(TASK_INTERPRETATION_TEXT_MAX).nullable(),
+      })
+      .strict(),
+    z.object({ outcome: z.literal("cancelled") }).strict(),
+    z.object({ outcome: z.literal("none_set") }).strict(),
+    z
+      .object({
+        outcome: z.literal("refused"),
+        reason: z.string().regex(/^[a-z_]{1,64}$/),
+      })
+      .strict(),
+  ],
+);
+export type ConversationFollowUpToolResponse = z.infer<
+  typeof conversationFollowUpToolResponseSchema
+>;
+
 export const CONVERSATION_RUNTIME_ROUTE_PREFIX = "/conversation-runtime";
 // Every route the conversation runtime's bearer opens, under /internal.
 export const CONVERSATION_RUNTIME_ROUTES = {
@@ -674,6 +727,10 @@ export const CONVERSATION_RUNTIME_ROUTES = {
   "/decision-tool": {
     request: conversationDecisionToolRequestSchema,
     response: conversationDecisionToolResponseSchema,
+  },
+  "/follow-up-tool": {
+    request: conversationFollowUpToolRequestSchema,
+    response: conversationFollowUpToolResponseSchema,
   },
 } as const;
 export type ConversationRuntimeRoute = keyof typeof CONVERSATION_RUNTIME_ROUTES;

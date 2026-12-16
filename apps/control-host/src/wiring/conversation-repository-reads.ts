@@ -1,7 +1,9 @@
 import type { ConversationRuntimeTurn } from "@werft-ai/contracts";
 import {
+  channelSharingNow,
   createConversationReadTools,
   createConversationRepositoryReads,
+  createFollowUpTool,
   createTopicSessionChecks,
 } from "@werft-ai/platform";
 
@@ -9,6 +11,7 @@ type RepositoryReadDeps = Parameters<
   typeof createConversationRepositoryReads
 >[0];
 type ReadToolDeps = Parameters<typeof createConversationReadTools>[0];
+type FollowUpToolDeps = Parameters<typeof createFollowUpTool>[0];
 
 /**
  * An agent's repository reads for its own conversation turns: answered by
@@ -34,10 +37,23 @@ export function wireConversationReads(
     Omit<ReadToolDeps, "repositories" | "contexts"> & {
       contexts: ReadToolDeps["contexts"] &
         Parameters<typeof createTopicSessionChecks>[0]["contexts"];
-    },
+    } & Pick<FollowUpToolDeps, "followUps" | "agents" | "budgets">,
 ) {
   const repositories = wireConversationRepositoryReads(deps);
   return {
+    // A person's call in a channel sets its thread's follow-up; a woken
+    // turn's chain reads as quiet, so it sets none.
+    followUpTool: createFollowUpTool({
+      store: deps.store,
+      followUps: deps.followUps,
+      sharingOf: channelSharingNow({
+        store: deps.store,
+        sharing: deps.sharing,
+        now: () => new Date(),
+      }),
+      agents: deps.agents,
+      budgets: deps.budgets,
+    }),
     topicSessionChecks: createTopicSessionChecks({
       contexts: deps.contexts,
       turns: deps.store,

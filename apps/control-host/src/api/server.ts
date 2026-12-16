@@ -30,6 +30,7 @@ import {
   createPostgresCredentialBindingStore,
   createPostgresEnvVariableStore,
   createPostgresExtensionBundleStore,
+  createPostgresFollowUpStore,
   createPostgresGitHubAppManifestStore,
   createPostgresGitHubAppStore,
   createPostgresGitHubGateStore,
@@ -1900,6 +1901,9 @@ const conversationReads = wireConversationReads({
   sharing: slackChannelKinds,
   catalog,
   logger,
+  followUps: createPostgresFollowUpStore(db),
+  agents: agentStore,
+  budgets: createPostgresTeamStore(db),
 });
 // Wakes the polls on the turn queue; while it hears nothing they poll as before.
 const conversationTurnNotifier =
@@ -2479,6 +2483,7 @@ const runtimeRoutes = await startupWait(
     conversationRuntimeRoutes(db, conversationRuntime, logger, {
       turns: conversationTurns,
       readTools: conversationReads.readTools,
+      followUps: conversationReads.followUpTool,
     }),
   isStorageUnavailable,
 );

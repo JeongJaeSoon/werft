@@ -1171,6 +1171,10 @@ export function createConversationRuntimeTurns(deps: {
         input.takes?.includes(
           "repository_read_tools" satisfies ConversationTurnTake,
         ) === true;
+      const takesFollowUpTools =
+        input.takes?.includes(
+          "follow_up_tools" satisfies ConversationTurnTake,
+        ) === true;
       const deadline = now().getTime() + input.waitMs;
       for (;;) {
         if (input.stop?.aborted === true) return null;
@@ -1185,16 +1189,25 @@ export function createConversationRuntimeTurns(deps: {
             ...tokenOf(input),
           });
           if (turn !== null) {
-            // Checked with the repository read tools the turn was queued
-            // with; a runtime that did not say it takes them is handed none.
-            const { repository_read_tools: repositoryReadTools, ...checked } =
-              deps.topicSessions === undefined
-                ? turn
-                : await deps.topicSessions.handOut(turn);
-            const handed: ConversationRuntimeTurn =
-              takesRepositoryReadTools && repositoryReadTools !== undefined
-                ? { ...checked, repository_read_tools: repositoryReadTools }
-                : checked;
+            // Checked with the repository read and follow-up tools the turn
+            // was queued with; a runtime that did not say it takes them is
+            // handed none.
+            const {
+              repository_read_tools: repositoryReadTools,
+              follow_up_tools: followUpTools,
+              ...checked
+            } = deps.topicSessions === undefined
+              ? turn
+              : await deps.topicSessions.handOut(turn);
+            const handed: ConversationRuntimeTurn = {
+              ...checked,
+              ...(takesRepositoryReadTools && repositoryReadTools !== undefined
+                ? { repository_read_tools: repositoryReadTools }
+                : {}),
+              ...(takesFollowUpTools && followUpTools !== undefined
+                ? { follow_up_tools: followUpTools }
+                : {}),
+            };
             // A folder that cannot be read is left out: the turn is leased
             // already, and runs without it rather than not at all.
             const files = await deps.memory?.(handed.scope).catch(() => null);

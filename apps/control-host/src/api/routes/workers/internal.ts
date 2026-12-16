@@ -3,6 +3,7 @@ import type {
   ConversationReadTools,
   ConversationRuntimeToken,
   ConversationRuntimeTurns,
+  FollowUpTool,
   WorkerGateway,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "../../app.ts";
@@ -24,6 +25,7 @@ export function registerInternalApiRoutes(
     conversationRuntime?: {
       turns: ConversationRuntimeTurns;
       readTools: Pick<ConversationReadTools, "call" | "decide">;
+      followUps?: Pick<FollowUpTool, "call">;
       runtimeTokenOf: (
         token: string | null,
       ) => Promise<ConversationRuntimeToken | null>;

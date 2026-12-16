@@ -16,6 +16,8 @@ import {
   CONVERSATION_TURN_TAKES,
   conversationDecisionSchema,
   conversationDecisionTools,
+  conversationFollowUpToolRequestSchema,
+  conversationFollowUpToolResponseSchema,
   conversationHeartbeatRequestSchema,
   conversationNextTurnRequestSchema,
   conversationReadToolRequestSchema,
@@ -186,7 +188,12 @@ describe("what a runtime says it knows when it asks for a turn", () => {
         ...request,
         takes: [...CONVERSATION_TURN_TAKES, "later_field"],
       }).takes,
-    ).toEqual(["reads_first", "repository_read_tools", "later_field"]);
+    ).toEqual([
+      "reads_first",
+      "repository_read_tools",
+      "follow_up_tools",
+      "later_field",
+    ]);
     for (const takes of ["reads_first", [""], [7]]) {
       expect(
         conversationNextTurnRequestSchema.safeParse({ ...request, takes })
@@ -266,6 +273,7 @@ describe("a runtime's beat for the leases it holds", () => {
       "/heartbeat",
       "/read-tool",
       "/decision-tool",
+      "/follow-up-tool",
     ]);
     expect(CONVERSATION_TURN_BEAT_LEASE_MS).toBe(30_000);
     expect(CONVERSATION_TURN_BEAT_LEASE_MS).toBeLessThan(
@@ -385,7 +393,79 @@ describe("the repository read tools a conversation turn carries", () => {
     expect(CONVERSATION_TURN_TAKES).toEqual([
       "reads_first",
       "repository_read_tools",
+      "follow_up_tools",
     ]);
+  });
+});
+
+describe("the follow-up tool", () => {
+  const lease = () => ({
+    runtime_id: crypto.randomUUID(),
+    turn_id: crypto.randomUUID(),
+    lease_id: crypto.randomUUID(),
+  });
+
+  test("a turn from a control host before the field has none, and one with it names the tools as plain names", () => {
+    expect(conversationRuntimeTurnSchema.parse(turn)).not.toHaveProperty(
+      "follow_up_tools",
+    );
+    const names = ["set_follow_up", "later_tool"];
+    expect(
+      conversationRuntimeTurnSchema.parse({ ...turn, follow_up_tools: names })
+        .follow_up_tools,
+    ).toEqual(names);
+    for (const follow_up_tools of [[], [""], "set_follow_up", [7]]) {
+      expect(
+        conversationRuntimeTurnSchema.safeParse({ ...turn, follow_up_tools })
+          .success,
+      ).toBe(false);
+    }
+  });
+
+  test("a call carries its lease and its arguments, which the follow-ups contract reads", () => {
+    const call = { ...lease(), args: { action: "cancel" } };
+    expect<unknown>(conversationFollowUpToolRequestSchema.parse(call)).toEqual(
+      call,
+    );
+    for (const bad of [
+      { ...lease() },
+      { ...lease(), args: "cancel" },
+      { ...lease(), args: {}, tool: "set_follow_up" },
+      { args: {} },
+    ]) {
+      expect(conversationFollowUpToolRequestSchema.safeParse(bad).success).toBe(
+        false,
+      );
+    }
+  });
+
+  test("an answer is set with its time and the note it replaced, cancelled, none set, or refused with a word", () => {
+    const at = new Date().toISOString();
+    for (const answer of [
+      { outcome: "set", due_at: at, replaced_note: null },
+      { outcome: "set", due_at: at, replaced_note: "look at the PR" },
+      { outcome: "cancelled" },
+      { outcome: "none_set" },
+      { outcome: "refused", reason: "thread_quiet" },
+      // A later control host's word is no error to this runtime.
+      { outcome: "refused", reason: "later_reason" },
+    ]) {
+      expect<unknown>(
+        conversationFollowUpToolResponseSchema.parse(answer),
+      ).toEqual(answer);
+    }
+    for (const bad of [
+      { outcome: "set", due_at: "tomorrow", replaced_note: null },
+      { outcome: "set", due_at: at },
+      { outcome: "refused", reason: "Thread quiet" },
+      { outcome: "refused", reason: "" },
+      { outcome: "cancelled", note: "x" },
+      { outcome: "woken" },
+    ]) {
+      expect(
+        conversationFollowUpToolResponseSchema.safeParse(bad).success,
+      ).toBe(false);
+    }
   });
 });
 

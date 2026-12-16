@@ -1250,4 +1250,125 @@ describe("follow-ups", () => {
       ]);
     });
   });
+
+  describe("what a turn that sets one is", () => {
+    const mentionTs = "1700000000.000300";
+
+    async function mentioned(
+      turnId: ConversationTurnId,
+      kind: string | null,
+    ): Promise<void> {
+      await client.query(
+        `INSERT INTO conversation_engagements (workspace_id, agent_id,
+           team_id, channel_id, ts, kind, conversation_turn_id)
+         VALUES ($1, $2, $3, $4, $5, 'mention', $6)`,
+        [
+          world.workspaceId,
+          world.agentId,
+          FOLLOW_UP_TEAM,
+          FOLLOW_UP_CHANNEL,
+          mentionTs,
+          turnId,
+        ],
+      );
+      await client.query(
+        "UPDATE conversation_turns SET slack_subject = $2::jsonb WHERE id = $1",
+        [
+          turnId,
+          JSON.stringify({
+            subject: {
+              principal: null,
+              surface:
+                kind === null
+                  ? { kind: "slack" }
+                  : { kind: "slack", slack_user_kind: kind },
+            },
+            slackUserId: "U0ASKER",
+          }),
+        ],
+      );
+    }
+
+    test("a person's mention: none woke it, it rests on the mention, its author as the call was judged", async () => {
+      const turnId = await followUpTurn(db, world, topicId);
+      await mentioned(turnId, "guest");
+      expect(
+        await store().armingOf({ workspaceId: world.workspaceId, turnId }),
+      ).toEqual({ wokenFor: null, sourceTs: mentionTs, authorKind: "guest" });
+    });
+
+    test("an author kind not kept, or a word not known, is none; a turn with no mention rests on nothing", async () => {
+      const unkept = await followUpTurn(db, world, topicId);
+      await mentioned(unkept, null);
+      expect(
+        (
+          await store().armingOf({
+            workspaceId: world.workspaceId,
+            turnId: unkept,
+          })
+        )?.authorKind,
+      ).toBeNull();
+      const bare = await followUpTurn(db, world, topicId);
+      await client.query(
+        `UPDATE conversation_turns SET slack_subject = '{"subject":{"surface":{"slack_user_kind":"owner"}}}'::jsonb WHERE id = $1`,
+        [bare],
+      );
+      expect(
+        await store().armingOf({
+          workspaceId: world.workspaceId,
+          turnId: bare,
+        }),
+      ).toEqual({ wokenFor: null, sourceTs: null, authorKind: null });
+    });
+
+    test("a turn a follow-up woke, by its try in the line or its row: for who asked first, on the post it rested on", async () => {
+      const arming = await followUpTurn(db, world, topicId);
+      const first = await armed(arming, {
+        askedBy: { kind: "user", id: "user-1" },
+        sourceTs: "1700000000.000250",
+      });
+      const queuedTurn = await followUpTurn(db, world, topicId);
+      await followUpQueuedTry(db, {
+        followUpId: first.followUp.id,
+        turnId: queuedTurn,
+        topicId,
+        agentId: world.agentId,
+      });
+      const woken = {
+        wokenFor: { kind: "user" as const, id: "user-1" },
+        sourceTs: "1700000000.000250",
+        authorKind: null,
+      };
+      expect(
+        await store().armingOf({
+          workspaceId: world.workspaceId,
+          turnId: queuedTurn,
+        }),
+      ).toEqual(woken);
+      const rowTurn = await followUpTurn(db, world, topicId);
+      await client.query(
+        "UPDATE conversation_follow_ups SET woken_turn_id = $2 WHERE id = $1",
+        [first.followUp.id, rowTurn],
+      );
+      expect(
+        await store().armingOf({
+          workspaceId: world.workspaceId,
+          turnId: rowTurn,
+        }),
+      ).toEqual(woken);
+    });
+
+    test("another workspace's turn, or none: null", async () => {
+      const turnId = await followUpTurn(db, world, topicId);
+      expect(
+        await store().armingOf({ workspaceId: randomUUID(), turnId }),
+      ).toBeNull();
+      expect(
+        await store().armingOf({
+          workspaceId: world.workspaceId,
+          turnId: randomUUID() as ConversationTurnId,
+        }),
+      ).toBeNull();
+    });
+  });
 });

@@ -15,6 +15,7 @@ import {
   createConversationRuntimeTurns,
   createMemoryConversationTurnQueue,
   PERSON_TURN_TAKE_MS,
+  type QueuedConversationTurn,
 } from "@werft-ai/platform";
 import { CONVERSATION_TURN_EXIT, main } from "../cli/conversation-turn.ts";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
@@ -512,6 +513,81 @@ describe("an operator's conversation turn", () => {
     expect(PERSON_TURN_TAKE_MS).toBe(30 * 60_000);
   });
 
+  test("a mention in a channel's thread is queued with the follow-up tool, first try or again; one in a DM with none", async () => {
+    const queuedTurns: QueuedConversationTurn[] = [];
+    const mention = {
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      conversationId: CONVERSATION,
+      topicId: TOPIC,
+      installationId: "install-1",
+      message: { teamId: "T1", channelId: "C1", ts: "100.000001" },
+      requesterUserId: "user-1",
+      text: "remind me when the PR is reviewed",
+      surfaceSubject: null,
+    };
+    const mentionsIn = (place: "channel" | "dm") =>
+      createMentionConversationTurns({
+        calls: {
+          issueMentionTurn: async () =>
+            ({
+              outcome: "issued",
+              token: ["wec", "mention"].join("_"),
+              expiresAt: new Date(Date.now() + 180_000),
+              place,
+            }) as never,
+          endTurn: async () => {
+            throw new Error("a queued turn is not ended here");
+          },
+        },
+        queue: {
+          async enqueue(turn) {
+            queuedTurns.push(turn);
+            return "queued";
+          },
+        },
+        statuses: { releaseReset: async () => {} },
+        agents: {
+          get: async () => ({
+            active_release: {
+              id: RELEASE,
+              connection_id: "anthropic",
+              runtime_config_snapshot: { model: "claude-haiku-5" },
+            },
+          }),
+        } as never,
+        catalog: {
+          connections: {
+            anthropic: {
+              provider: {
+                kind: "anthropic",
+                endpoint: "https://api.anthropic.com",
+              },
+            },
+          },
+        } as never,
+        runtimeKinds: ["claude_agent_sdk"],
+        retries: {
+          requestOf: async () =>
+            ({ ...mention, inputId: crypto.randomUUID(), attempt: 1 }) as never,
+        },
+      });
+
+    const channel = mentionsIn("channel");
+    await channel.start(mention as never, async () => {});
+    await channel.retry(crypto.randomUUID() as never, async () => {});
+    await mentionsIn("dm").start(mention as never, async () => {});
+    expect(queuedTurns.map((turn) => turn.follow_up_tools)).toEqual([
+      ["set_follow_up"],
+      ["set_follow_up"],
+      undefined,
+    ]);
+    // A person's turn reads no repository, wherever it is.
+    for (const turn of queuedTurns) {
+      expect(turn).not.toHaveProperty("repository_read_tools");
+    }
+  });
+
   test("an operator's turn, called as a mention is, is queued to wait 30 s all the same", async () => {
     // A clock that moves between two reads would cut the wait short.
     const h = operatorHarness({ realTime: true, decided: true, stepMs: 1 });
@@ -545,7 +621,7 @@ describe("an operator's conversation turn", () => {
     const turn = await h.turns.nextTurn({
       runtimeId,
       waitMs: 2_000,
-      takes: ["repository_read_tools"],
+      takes: ["repository_read_tools", "follow_up_tools"],
     });
     if (turn === null) throw new Error("the turn was not queued");
     expect(turn.decision_tools).toEqual([
@@ -554,9 +630,10 @@ describe("an operator's conversation turn", () => {
       "spawn_task",
       "no_reply",
     ]);
-    // Not the agent's own turn: no repository read tool, whatever its
-    // runtime takes.
+    // Not the agent's own turn: no repository read tool, and no person's
+    // call in a thread: no follow-up tool, whatever its runtime takes.
     expect(turn).not.toHaveProperty("repository_read_tools");
+    expect(turn).not.toHaveProperty("follow_up_tools");
     const result = {
       outcome: "completed",
       text: "",
