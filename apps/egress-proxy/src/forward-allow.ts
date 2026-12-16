@@ -363,6 +363,12 @@ export function createForwardAllow(options: {
         for (const key of lookup.seen([]) ?? []) keys.add(key);
       }),
     );
+    // A NAT64 answer is reached at the IPv4 address it carries, which an
+    // address the judge is asked about may be written as.
+    for (const key of [...keys]) {
+      const carried = nat64Ipv4(key);
+      if (carried !== null) keys.add(carried);
+    }
     return keys;
   }
 
