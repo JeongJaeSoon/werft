@@ -4193,6 +4193,12 @@ describe("a session waiting on a recovery decision", () => {
 });
 
 describe("session runtime", () => {
+  // A card whose answer is on its way stays in the page, hidden.
+  const shownText = (text: string) => {
+    const node = screen.queryByText(text);
+    return node !== null && node.closest("[hidden]") === null;
+  };
+
   test("allows a permission request from the keyboard; the answered request leaves", async () => {
     const user = await setupUser();
     let open = [{ ...pending.items[0], expires_at: LATER }];
@@ -4454,7 +4460,7 @@ describe("session runtime", () => {
     // waitFor's polling starves the refetch while the answer is held, so the
     // test waits on the clock instead.
     await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(screen.queryByText("권한 요청: Bash")).toBeNull();
+    expect(shownText("권한 요청: Bash")).toBe(false);
     expect(document.activeElement?.closest("article")?.textContent).toContain(
       "권한 요청: Write",
     );
@@ -4492,7 +4498,7 @@ describe("session runtime", () => {
     act(() => stream.emit("ev_1", "status", { phase: "running" }));
     // As above, the clock instead of waitFor while the answer is held.
     await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(screen.queryByText("권한 요청: Bash")).toBeNull();
+    expect(shownText("권한 요청: Bash")).toBe(false);
     await act(async () =>
       release(apiError(409, "REQUEST_EXPIRED", "request expired")),
     );
