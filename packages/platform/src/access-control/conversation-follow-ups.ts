@@ -109,7 +109,7 @@ export function createConversationFollowUpService(deps: {
 
   /**
    * Per conversation, once: whether its follow-ups are listed and whether a
-   * pending one's note is shown. A list offers a line, so no decision is kept.
+   * open one's note is shown. A list offers a line, so no decision is kept.
    */
   async function sightOf(
     caller: Caller,

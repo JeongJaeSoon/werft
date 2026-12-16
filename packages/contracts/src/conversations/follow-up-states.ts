@@ -3,9 +3,10 @@
 // tool arguments and time rules into every bundle of the core's schemas.
 
 /**
- * Where a follow-up is. It leaves `pending` once: `woken` (its turn was
- * queued), `cancelled`, `replaced` (another was set in its thread) or
- * `dropped` (it could not wake).
+ * Where a follow-up is. `pending` and `held` are open, one per thread: a
+ * held one waits for a person with its note kept, and wakes no turn. It
+ * ends once: `woken` (its turn was queued), `cancelled`, `replaced` (another
+ * was set in its thread) or `dropped` (it could not wake).
  */
 export const FOLLOW_UP_STATE_VALUES = [
   "pending",
@@ -13,10 +14,11 @@ export const FOLLOW_UP_STATE_VALUES = [
   "cancelled",
   "replaced",
   "dropped",
+  "held",
 ] as const;
 export type FollowUpState = (typeof FOLLOW_UP_STATE_VALUES)[number];
 
-/** Why a follow-up was cancelled or dropped. */
+/** Why a follow-up was cancelled, dropped or held. */
 export const FOLLOW_UP_END_REASON_VALUES = [
   "cancelled_by_person",
   "cancelled_by_agent",
@@ -34,5 +36,18 @@ export const FOLLOW_UP_END_REASON_VALUES = [
   "waits_for_person",
   // Its time passed by more than the grace while the server was down.
   "server_down",
+  // No person posted in its thread for a week.
+  "thread_quiet",
 ] as const;
 export type FollowUpEndReason = (typeof FOLLOW_UP_END_REASON_VALUES)[number];
+
+/**
+ * Why a chain of woken turns stops to wait for a person: it is held, not
+ * ended. The same shape three times with no person between, or no person's
+ * post in the thread for a week. A follow-up a person set is never held.
+ */
+export const FOLLOW_UP_HOLD_REASON_VALUES = [
+  "waits_for_person",
+  "thread_quiet",
+] as const;
+export type FollowUpHoldReason = (typeof FOLLOW_UP_HOLD_REASON_VALUES)[number];

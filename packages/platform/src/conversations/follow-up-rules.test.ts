@@ -2,17 +2,21 @@ import { describe, expect, test } from "bun:test";
 import { SCHEDULED_TURN_GRACE_MS } from "@werft-ai/contracts";
 import { ROUTINE_RUN_GRACE_MS } from "../routines/routine-pass.ts";
 import {
+  FOLLOW_UP_THREAD_QUIET_MS,
   type FollowUpThreadEvent,
   type FollowUpTry,
   followUpChainTimes,
   followUpChainWaits,
+  followUpHold,
   followUpNext,
   followUpSetting,
+  followUpThreadQuiet,
   WOKEN_TURN_REARM,
 } from "./follow-up-rules.ts";
 
 type SettingInput = Parameters<typeof followUpSetting>[0];
 
+const now = Date.UTC(2026, 11, 16, 9);
 const call: SettingInput = {
   requesterKind: "slack_user",
   turn: "called",
@@ -21,6 +25,8 @@ const call: SettingInput = {
   author: "member",
   teamBudgetTakes: true,
   thread: [],
+  lastPersonAt: now - 60_000,
+  now,
 };
 
 const person: FollowUpThreadEvent = { by: "person" };
@@ -178,6 +184,58 @@ describe("a chain of woken turns", () => {
     }
     expect(wakes).toBe(3);
     expect(followUpChainWaits(thread)).toBe(true);
+  });
+
+  test("a week with no person's post holds the chain, to the millisecond; no person's post known is quiet", () => {
+    const week = 7 * 24 * 60 * 60_000;
+    expect(FOLLOW_UP_THREAD_QUIET_MS).toBe(week);
+    expect(followUpThreadQuiet(now - week + 1, now)).toBe(false);
+    expect(followUpThreadQuiet(now - week, now)).toBe(true);
+    expect(followUpThreadQuiet(null, now)).toBe(true);
+    expect(
+      followUpSetting({ ...woken, thread: [person], lastPersonAt: now - week }),
+    ).toEqual({ outcome: "refused", reason: "thread_quiet" });
+    expect(
+      followUpSetting({
+        ...woken,
+        thread: [person],
+        lastPersonAt: now - week + 1,
+      }),
+    ).toEqual({ outcome: "set" });
+    expect(
+      followUpSetting({ ...woken, thread: [person], lastPersonAt: null }),
+    ).toEqual({ outcome: "refused", reason: "thread_quiet" });
+  });
+
+  test("one a person set is never held, however quiet the thread or long the chain", () => {
+    for (const lastPersonAt of [null, now - 30 * FOLLOW_UP_THREAD_QUIET_MS]) {
+      const held = {
+        thread: [person, quiet, quiet, quiet],
+        lastPersonAt,
+        now,
+      };
+      expect(followUpHold({ ...held, armedBy: "person" })).toBeNull();
+      expect(followUpSetting({ ...call, ...held })).toEqual({ outcome: "set" });
+    }
+  });
+
+  test("a chain both three times one shape and a week quiet is held for the three times", () => {
+    const both = {
+      armedBy: "woken",
+      thread: [person, quiet, quiet, quiet],
+      lastPersonAt: now - FOLLOW_UP_THREAD_QUIET_MS,
+      now,
+    } as const;
+    expect(followUpHold(both)).toBe("waits_for_person");
+    expect(followUpHold({ ...both, thread: [person, quiet, quiet] })).toBe(
+      "thread_quiet",
+    );
+    expect(followUpHold({ ...both, lastPersonAt: now - 60_000 })).toBe(
+      "waits_for_person",
+    );
+    expect(
+      followUpHold({ ...both, thread: [person], lastPersonAt: now - 60_000 }),
+    ).toBeNull();
   });
 
   test("when woken turns may not set one, every woken turn is refused", () => {

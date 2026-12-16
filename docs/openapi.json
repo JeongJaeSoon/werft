@@ -460,6 +460,7 @@
             "maximum": 100
           },
           "state": {
+            "description": "`pending`: the open follow-ups, `pending` and `held`. `ended`: the rest.",
             "type": "string",
             "enum": [
               "pending",
@@ -52569,7 +52570,8 @@
                     "woken",
                     "cancelled",
                     "replaced",
-                    "dropped"
+                    "dropped",
+                    "held"
                   ]
                 },
                 "end_reason": {
@@ -52587,7 +52589,8 @@
                         "conversation_off",
                         "budget_refused",
                         "waits_for_person",
-                        "server_down"
+                        "server_down",
+                        "thread_quiet"
                       ]
                     },
                     {
@@ -52756,7 +52759,8 @@
           "pending_count": {
             "type": "integer",
             "minimum": 0,
-            "maximum": 9007199254740991
+            "maximum": 9007199254740991,
+            "description": "The open follow-ups (`pending` and `held`) this reader sees, whatever the page holds."
           }
         },
         "required": [
@@ -52784,7 +52788,8 @@
                   "woken",
                   "cancelled",
                   "replaced",
-                  "dropped"
+                  "dropped",
+                  "held"
                 ]
               },
               "end_reason": {
@@ -52802,7 +52807,8 @@
                       "conversation_off",
                       "budget_refused",
                       "waits_for_person",
-                      "server_down"
+                      "server_down",
+                      "thread_quiet"
                     ]
                   },
                   {
@@ -122197,6 +122203,7 @@
             "in": "query",
             "required": false,
             "schema": {
+              "description": "`pending`: the open follow-ups, `pending` and `held`. `ended`: the rest.",
               "type": "string",
               "enum": [
                 "pending",

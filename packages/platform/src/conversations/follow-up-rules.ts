@@ -6,7 +6,10 @@ import {
   type SlackUserKind,
   slackUnheardReasonOf,
 } from "@werft-ai/contracts";
-import type { FollowUpSetRefusal } from "@werft-ai/contracts/follow-ups";
+import type {
+  FollowUpHoldReason,
+  FollowUpSetRefusal,
+} from "@werft-ai/contracts/follow-ups";
 import { BOT_TALK_SAME_SHAPE_TIMES, plain } from "../surface/ports/bot-talk.ts";
 
 // The pure rules of follow-ups: which turn may set one where it is, when a
@@ -81,6 +84,44 @@ export function followUpChainWaits(
   return followUpChainTimes(events) >= rearm.waitsForPersonAt;
 }
 
+/** How long a thread goes with no person's post before a chain is held. */
+export const FOLLOW_UP_THREAD_QUIET_MS = 7 * 24 * 60 * 60_000;
+
+/**
+ * Whether no person posted in the thread for a week by `now`. With no
+ * person's post known there is nothing to say one is there, so it is quiet.
+ */
+export function followUpThreadQuiet(
+  lastPersonAt: number | null,
+  now: number,
+): boolean {
+  return (
+    lastPersonAt === null || now - lastPersonAt >= FOLLOW_UP_THREAD_QUIET_MS
+  );
+}
+
+/**
+ * Why a follow-up's chain is held for a person, or null while it goes on:
+ * read when a woken turn sets the next one and again when that one is due.
+ * One a person set is never held, so "look again in two weeks" wakes in two
+ * weeks; only what woken turns set is. The same shape three times is read
+ * first.
+ */
+export function followUpHold(
+  input: {
+    armedBy: "person" | "woken";
+    thread: readonly FollowUpThreadEvent[];
+    lastPersonAt: number | null;
+    now: number;
+  },
+  rearm: typeof WOKEN_TURN_REARM = WOKEN_TURN_REARM,
+): FollowUpHoldReason | null {
+  if (input.armedBy === "person") return null;
+  if (followUpChainWaits(input.thread, rearm)) return "waits_for_person";
+  if (followUpThreadQuiet(input.lastPersonAt, input.now)) return "thread_quiet";
+  return null;
+}
+
 export type FollowUpSetting =
   | { outcome: "set" }
   | { outcome: "refused"; reason: FollowUpSetRefusal };
@@ -90,7 +131,8 @@ export type FollowUpSetting =
  * woken turn, in a channel thread whose audience is known to be this
  * organization's: a Slack bot, an unasked turn, a routine and an operator
  * never set one. `author` is the person who asked: for a woken turn, the
- * first of its chain. The team's budget must take the agent's own work.
+ * first of its chain. The team's budget must take the agent's own work, and
+ * a woken turn's chain must not be held.
  */
 export function followUpSetting(
   input: {
@@ -101,6 +143,9 @@ export function followUpSetting(
     author: SlackUserKind | null;
     teamBudgetTakes: boolean;
     thread: readonly FollowUpThreadEvent[];
+    /** When a person last posted in the thread; null when none is known. */
+    lastPersonAt: number | null;
+    now: number;
   },
   rearm: typeof WOKEN_TURN_REARM = WOKEN_TURN_REARM,
 ): FollowUpSetting {
@@ -121,9 +166,11 @@ export function followUpSetting(
   });
   if (unheard !== null) return refused(unheard);
   if (!input.teamBudgetTakes) return refused("budget_refused");
-  if (woken && followUpChainWaits(input.thread, rearm)) {
-    return refused("waits_for_person");
-  }
+  const hold = followUpHold(
+    { ...input, armedBy: woken ? "woken" : "person" },
+    rearm,
+  );
+  if (hold !== null) return refused(hold);
   return { outcome: "set" };
 }
 

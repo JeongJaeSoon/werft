@@ -153,35 +153,39 @@ async function stopUnstartedTry(
   return "stopped";
 }
 
+// A follow-up still open: one per thread, pending or held for a person.
+const OPEN = sql`('pending', 'held')`;
+
 /**
- * Ends the pending one the target names, once, and with it its try that has
- * not started; null when none is pending.
+ * Ends the open one the target names, once, and with it its try that has
+ * not started; null when none is open. `before`: the state it ended from.
  */
-async function cancelPending(
+async function cancelOpen(
   tx: Database,
   input: FollowUpCancelInput,
-): Promise<FollowUpCancel | null> {
+): Promise<(FollowUpCancel & { before: FollowUpState }) | null> {
   const by =
     input.by.kind === "person"
       ? { reason: "cancelled_by_person", userId: input.by.userId }
       : { reason: "cancelled_by_agent", userId: null };
-  const [pending] = rowsOf<{
+  const [open] = rowsOf<{
     id: string;
     topic_id: string;
     woken_turn_id: string | null;
+    state: FollowUpState;
   }>(
     await tx.execute(sql`
       SELECT id::text AS id, topic_id::text AS topic_id,
-        woken_turn_id::text AS woken_turn_id
+        woken_turn_id::text AS woken_turn_id, state
       FROM conversation_follow_ups
       WHERE workspace_id = ${input.workspaceId}::uuid
-        AND state = 'pending' AND ${cancelTarget(input.target)}
+        AND state IN ${OPEN} AND ${cancelTarget(input.target)}
       FOR UPDATE`),
   );
-  if (pending === undefined) return null;
+  if (open === undefined) return null;
   // With the cancel or not at all: a try ended and a follow-up left pending
   // would be queued again.
-  const turn = await stopUnstartedTry(tx, pending);
+  const turn = await stopUnstartedTry(tx, open);
   // Cancelled at once even when its turn already runs: that turn runs to its
   // end, and stays named here, which shuts it out of setting the next one.
   const [cancelled] = rowsOf<FollowUpRow>(
@@ -190,11 +194,11 @@ async function cancelPending(
       SET state = 'cancelled', note = NULL, ended_at = now(),
         end_reason = ${by.reason},
         ended_by_user_id = ${by.userId}::uuid
-      WHERE id = ${pending.id}::uuid AND state = 'pending'
+      WHERE id = ${open.id}::uuid AND state IN ${OPEN}
       RETURNING *`),
   );
   if (cancelled === undefined) throw new Error("follow-up not cancelled");
-  return { followUp: recordOf(cancelled), turn };
+  return { followUp: recordOf(cancelled), turn, before: open.state };
 }
 
 type ListedRow = FollowUpRow & {
@@ -279,9 +283,10 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
         }>(
           await tx.execute(sql`
             UPDATE conversation_follow_ups f
-            SET state = 'replaced', note = NULL, ended_at = now()
+            SET state = 'replaced', note = NULL, ended_at = now(),
+              end_reason = NULL
             FROM conversation_follow_ups prev
-            WHERE f.id = prev.id AND f.state = 'pending'
+            WHERE f.id = prev.id AND f.state IN ${OPEN}
               AND f.agent_id = ${turn.agent_id}::uuid
               AND f.topic_id = ${turn.topic_id}::uuid
             RETURNING f.id::text AS id, prev.note,
@@ -320,11 +325,41 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
         if (!("id" in input.target)) {
           await tx.execute(lockThread(input.target.topicId));
         }
-        return cancelPending(tx, input);
+        const cancelled = await cancelOpen(tx, input);
+        return (
+          cancelled && { followUp: cancelled.followUp, turn: cancelled.turn }
+        );
+      }),
+    holdAtomic: (input) =>
+      db.transaction(async (tx) => {
+        const [pending] = rowsOf<{
+          id: string;
+          topic_id: string;
+          woken_turn_id: string | null;
+        }>(
+          await tx.execute(sql`
+            SELECT id::text AS id, topic_id::text AS topic_id,
+              woken_turn_id::text AS woken_turn_id
+            FROM conversation_follow_ups
+            WHERE id = ${input.id}::uuid AND state = 'pending'
+            FOR UPDATE`),
+        );
+        if (pending === undefined) return null;
+        // As a cancel: a held one that left a try in the line would run it.
+        await stopUnstartedTry(tx, pending);
+        const [held] = rowsOf<FollowUpRow>(
+          await tx.execute(sql`
+            UPDATE conversation_follow_ups
+            SET state = 'held', end_reason = ${input.reason}
+            WHERE id = ${pending.id}::uuid AND state = 'pending'
+            RETURNING *`),
+        );
+        if (held === undefined) throw new Error("follow-up not held");
+        return recordOf(held);
       }),
     cancelAudited: (input, audit) =>
       db.transaction(async (tx) => {
-        const cancelled = await cancelPending(tx, {
+        const cancelled = await cancelOpen(tx, {
           workspaceId: input.workspaceId,
           target: { id: input.id },
           by: { kind: "person", userId: input.userId },
@@ -340,7 +375,7 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
           result: {
             follow_up_id: followUp.id,
             conversation_id: followUp.conversationId,
-            state_before: "pending",
+            state_before: cancelled.before,
             state_after: followUp.state,
           },
         });
@@ -358,7 +393,7 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
             (c.kind <> 'channel'
               OR ${channelKindOf(sql`c`)} IS DISTINCT FROM 'public_channel')
               AS closed,
-            count(*) FILTER (WHERE f.state = 'pending') AS pending
+            count(*) FILTER (WHERE f.state IN ${OPEN}) AS pending
           FROM conversation_follow_ups f
           JOIN conversations c ON c.id = f.conversation_id
           WHERE f.workspace_id = ${workspaceId}::uuid
@@ -377,8 +412,8 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
         sql`f.workspace_id = ${input.workspaceId}::uuid`,
         sql`f.agent_id = ${input.agentId}::uuid`,
       ];
-      if (input.state === "pending") where.push(sql`f.state = 'pending'`);
-      if (input.state === "ended") where.push(sql`f.state <> 'pending'`);
+      if (input.state === "pending") where.push(sql`f.state IN ${OPEN}`);
+      if (input.state === "ended") where.push(sql`f.state NOT IN ${OPEN}`);
       if (input.conversationIds !== null) {
         if (input.conversationIds.length === 0) {
           return { items: [], nextCursor: null };
