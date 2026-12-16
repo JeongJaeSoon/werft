@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   PROVIDER_LINE_CALM_MS,
@@ -8,11 +8,15 @@ import {
   type ProviderCallGrade,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { providerCallLine, providerThrottles } from "../schema.ts";
+import {
+  providerCallLine,
+  providerLineOuts,
+  providerThrottles,
+} from "../schema.ts";
 import { askProviderLine, providerCallAnswered } from "./provider-line.ts";
 import { keepProviderThrottle } from "./provider-throttles.ts";
 
@@ -516,4 +520,85 @@ test("a 429 on another connection or model holds this one's calls back in nothin
     retryAfterSeconds: 30,
   });
   expect(await ask("turn-a")).toEqual({ go: true });
+});
+
+describe("whose calls the line lets out", () => {
+  const askAs = (
+    key: string,
+    grade: ProviderCallGrade,
+    ownerKey: string | null,
+    exchangeId: string = crypto.randomUUID(),
+  ) =>
+    askProviderLine(db, {
+      connectionId,
+      model,
+      key,
+      grade,
+      ownerKey,
+      exchangeId,
+    });
+  const outs = () =>
+    db
+      .select({
+        connectionId: providerLineOuts.connectionId,
+        ownerKey: providerLineOuts.ownerKey,
+      })
+      .from(providerLineOuts)
+      .orderBy(asc(providerLineOuts.outAt));
+
+  test("a row takes its turn's owner key at its first ask, and a later ask writes the key it reads over it, as it does the grade", async () => {
+    await provider429();
+    expect((await askAs("turn-a", "second", "agent:helper")).go).toBe(false);
+    expect(await rowOf("turn-a")).toMatchObject({
+      grade: "second",
+      ownerKey: "agent:helper",
+    });
+    expect((await askAs("turn-a", "first", "user:person")).go).toBe(false);
+    expect(await rowOf("turn-a")).toMatchObject({
+      grade: "first",
+      ownerKey: "user:person",
+    });
+    expect((await askAs("turn-a", "first", null)).go).toBe(false);
+    expect((await rowOf("turn-a"))?.ownerKey).toBeNull();
+  });
+
+  test("a standing line keeps one row for each second-grade call it lets out, under its owner key; not for a first-grade call, a call that waits, the exchange let out asking again, or a call where no line stands", async () => {
+    expect((await askAs("calm", "second", "agent:calm")).go).toBe(true);
+    await provider429();
+    await waitOver();
+    expect((await askAs("person", "first", "user:person")).go).toBe(true);
+    expect(await outs()).toEqual([]);
+    await headQuiet();
+    const exchangeId = crypto.randomUUID();
+    expect((await askAs("bg", "second", "agent:helper", exchangeId)).go).toBe(
+      true,
+    );
+    expect((await askAs("bg", "second", "agent:helper", exchangeId)).go).toBe(
+      true,
+    );
+    await provider429(30);
+    expect((await askAs("bg-2", "second", "agent:other")).go).toBe(false);
+    expect(await outs()).toEqual([{ connectionId, ownerKey: "agent:helper" }]);
+  });
+
+  test("a kept row past the minute is gone at the line's next ask; one within it and another line's stay", async () => {
+    const keptOut = (line: string, ownerKey: string, secondsAgo: number) =>
+      db.insert(providerLineOuts).values({
+        connectionId: line,
+        model,
+        ownerKey,
+        outAt: sql`clock_timestamp() - make_interval(secs => ${secondsAgo}::int)`,
+      });
+    await keptOut(connectionId, "agent:old", 61);
+    await keptOut(connectionId, "agent:recent", 30);
+    await keptOut("another", "agent:elsewhere", 61);
+    await provider429();
+    expect(await goes("turn-a")).toBe(false);
+    expect(
+      (await outs()).map((row) => [row.connectionId, row.ownerKey]),
+    ).toEqual([
+      ["another", "agent:elsewhere"],
+      [connectionId, "agent:recent"],
+    ]);
+  });
 });
