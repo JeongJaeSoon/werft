@@ -76,6 +76,7 @@ const agentService = () =>
       identity: createDatabaseIdentityReader(db),
     }),
     store: createPostgresAgentWorkspaceMcpStore(db),
+    connections: servers(),
   });
 const sealing = SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
 const servers = () => createPostgresWorkspaceMcpStore(db, sealing);

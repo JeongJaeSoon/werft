@@ -1,6 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type { AgentWorkspaceMcpServer } from "@werft-ai/contracts";
+import type {
+  AgentMcpConnection,
+  AgentWorkspaceMcpServer,
+} from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { workspaceMcpKo } from "../../i18n/workspace-mcp.ts";
 import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
 import {
   apiError,
@@ -11,6 +15,7 @@ import {
   USER_ID,
 } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
+import { mcpSignInOf } from "../workspace-mcp-servers.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -180,5 +185,212 @@ describe("에이전트의 워크스페이스 MCP 서버", () => {
       expect(within(mcp).queryAllByRole("switch")).toEqual([]),
     );
     expect(mcp.textContent).toMatch(/권한/);
+  });
+});
+
+describe("에이전트 계정 연결", () => {
+  const ko = (key: keyof typeof workspaceMcpKo, name: string) =>
+    workspaceMcpKo[key].replace("{name}", name);
+  const UNUSED = workspaceMcpKo["agentMcpConnection.unused"];
+  const own = (over: Partial<AgentMcpConnection> = {}): AgentMcpConnection => ({
+    auth_kind: "oauth",
+    state: "none",
+    reauth_reason: null,
+    connected_by: null,
+    connected_at: null,
+    ...over,
+  });
+  const rowIn = (mcp: HTMLElement, name: string) =>
+    within(mcp)
+      .getAllByRole("listitem")
+      .find((item) => item.textContent?.includes(name)) as HTMLElement;
+  const writes = (api: {
+    calls: { method: string; path: string; body: unknown }[];
+  }) => api.calls.filter((c) => c.method !== "GET");
+
+  test("a row shows the agent's own account apart, says it is not used yet; a release before it shows nothing", async () => {
+    const items = [
+      server(1, {
+        agent_connection: own({
+          auth_kind: "bearer",
+          state: "active",
+          connected_by: { user_id: USER_ID, display_name: "Ada" },
+          connected_at: "2026-12-01T00:00:00.000Z",
+        }),
+      }),
+      server(2),
+    ];
+    renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${SERVERS}`]: () => json(200, { items }),
+    });
+    const mcp = await section();
+    await within(mcp).findByRole("switch", { name: "srv-1 켜기" });
+    const first = rowIn(mcp, "srv-1");
+    expect(first.textContent).toContain(
+      workspaceMcpKo["agentMcpConnection.title"],
+    );
+    expect(first.textContent).toContain("Ada이(가) 연결함");
+    expect(first.textContent).toContain(UNUSED);
+    expect(
+      within(first).getByRole("button", {
+        name: ko("agentMcpConnection.tokenFor", "srv-1"),
+      }),
+    ).toBeDefined();
+    expect(
+      within(first).getByRole("button", {
+        name: ko("agentMcpConnection.disconnectFor", "srv-1"),
+      }),
+    ).toBeDefined();
+    expect(rowIn(mcp, "srv-2").textContent).not.toContain(UNUSED);
+  });
+
+  test("a manager puts in the agent's token on the agent's path, and the answer shows", async () => {
+    const value = crypto.randomUUID();
+    const before = [
+      server(1, { agent_connection: own({ auth_kind: "bearer" }) }),
+    ];
+    const after = [
+      server(1, {
+        agent_connection: own({
+          auth_kind: "bearer",
+          state: "active",
+          connected_by: { user_id: USER_ID, display_name: "Owner" },
+          connected_at: "2026-12-01T00:00:00.000Z",
+        }),
+      }),
+    ];
+    const { api, services } = renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${SERVERS}`]: () => json(200, { items: before }),
+      [`PUT ${SERVERS}/${id(1)}/token`]: () =>
+        json(200, { servers: { items: after } }),
+    });
+    const user = await setupUser();
+    const mcp = await section();
+    await user.click(
+      await within(mcp).findByRole("button", {
+        name: ko("agentMcpConnection.tokenFor", "srv-1"),
+      }),
+    );
+    const dialog = await screen.findByRole("dialog");
+    await user.type(
+      dialog.querySelector('input[name="token"]') as HTMLInputElement,
+      value,
+    );
+    await user.click(within(dialog).getByRole("button", { name: "저장" }));
+    expect(
+      await within(mcp).findByText(
+        ko("agentMcpConnection.tokenSaved", "srv-1"),
+      ),
+    ).toBeDefined();
+    expect(writes(api).map((c) => [c.method, c.path, c.body])).toEqual([
+      ["PUT", `${SERVERS}/${id(1)}/token`, { token: value }],
+    ]);
+    expect(rowIn(mcp, "srv-1").textContent).toContain("Owner이(가) 연결함");
+    await waitFor(() =>
+      expect(services.queryClient.getMutationCache().getAll()).toEqual([]),
+    );
+  });
+
+  test("connect leaves for the authorization server and marks the sign-in as this agent's", async () => {
+    const authorization = "https://auth.example.com/authorize?state=s1";
+    sessionStorage.clear();
+    const { api, left } = renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${SERVERS}`]: () =>
+        json(200, { items: [server(1, { agent_connection: own() })] }),
+      [`POST ${SERVERS}/${id(1)}/oauth/start`]: () =>
+        json(200, {
+          authorization_url: authorization,
+          expires_at: "2026-12-01T00:10:00.000Z",
+        }),
+    });
+    const user = await setupUser();
+    const mcp = await section();
+    await user.click(
+      await within(mcp).findByRole("button", {
+        name: ko("agentMcpConnection.connectFor", "srv-1"),
+      }),
+    );
+    await waitFor(() => expect(left).toEqual([authorization]));
+    expect(writes(api).map((c) => c.path)).toEqual([
+      `${SERVERS}/${id(1)}/oauth/start`,
+    ]);
+    expect(mcpSignInOf(id(1))).toEqual({ kind: "agent", id: AGENT_ID });
+    sessionStorage.clear();
+  });
+
+  test("disconnect asks first and says when revocation was not accepted", async () => {
+    const connected = own({
+      state: "active",
+      connected_by: { user_id: USER_ID, display_name: "Owner" },
+      connected_at: "2026-12-01T00:00:00.000Z",
+    });
+    const { api } = renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, me()),
+      [`GET ${SERVERS}`]: () =>
+        json(200, { items: [server(1, { agent_connection: connected })] }),
+      [`POST ${SERVERS}/${id(1)}/disconnect`]: () =>
+        json(200, {
+          servers: { items: [server(1, { agent_connection: own() })] },
+          revoked: false,
+        }),
+    });
+    const user = await setupUser();
+    const mcp = await section();
+    await user.click(
+      await within(mcp).findByRole("button", {
+        name: ko("agentMcpConnection.disconnectFor", "srv-1"),
+      }),
+    );
+    const confirm = await screen.findByRole("dialog");
+    expect(writes(api)).toEqual([]);
+    await user.click(
+      within(confirm).getByRole("button", {
+        name: workspaceMcpKo["agentMcpConnection.disconnect"],
+      }),
+    );
+    expect(
+      await within(mcp).findByText(
+        ko("agentMcpConnection.disconnectedNotRevoked", "srv-1"),
+      ),
+    ).toBeDefined();
+    expect(writes(api).map((c) => c.path)).toEqual([
+      `${SERVERS}/${id(1)}/disconnect`,
+    ]);
+  });
+
+  test("someone who reads the tab but does not manage the agent sees the account and no buttons for it", async () => {
+    renderAt(ACCESS, {
+      ...agentServer().routes,
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      // In no team of the agent's, so not one of its admins.
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+      [`GET ${SERVERS}`]: () =>
+        json(200, {
+          items: [
+            server(1, {
+              agent_connection: own({ auth_kind: "bearer", state: "active" }),
+            }),
+          ],
+        }),
+    });
+    const mcp = await section();
+    expect(await within(mcp).findByText(UNUSED)).toBeDefined();
+    expect(
+      within(mcp).queryByRole("button", {
+        name: ko("agentMcpConnection.tokenFor", "srv-1"),
+      }),
+    ).toBe(null);
+    expect(
+      within(mcp).queryByRole("button", {
+        name: ko("agentMcpConnection.disconnectFor", "srv-1"),
+      }),
+    ).toBe(null);
   });
 });

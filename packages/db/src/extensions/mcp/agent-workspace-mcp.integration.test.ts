@@ -82,6 +82,8 @@ integration("agent workspace MCP servers on PostgreSQL", () => {
         identity: createDatabaseIdentityReader(db),
       }),
       store: createPostgresAgentWorkspaceMcpStore(db),
+      // The agent's own connections are read in workspace-mcp-subject-writes.test.ts.
+      connections: { list: async () => [] },
     });
 
   async function person(workspaceId: string, role: "admin" | "member") {

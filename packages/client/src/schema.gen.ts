@@ -5443,7 +5443,7 @@ export interface paths {
         get?: never;
         /**
          * Put in the agent's own static token for a workspace MCP server
-         * @description Admins and the agent's admins signed in to the console as a person; never an API key, and not the members of its managing team. A `bearer` server only (400 `not_bearer`; a server that takes no credential is 400 `no_credential`). Stores the token as the agent's connection to the server, apart from the workspace's, made by the caller. The agent's calls do not use this connection yet: they go on with the workspace's. Writes a `set_workspace_mcp_credential` receipt on the agent, never the token.
+         * @description Agent managers signed in to the console as a person; never an API key. A `bearer` server only (400 `not_bearer`; a server that takes no credential is 400 `no_credential`). Stores the token as the agent's connection to the server, apart from the workspace's, made by the caller. The agent's calls do not use this connection yet: they go on with the workspace's. Writes a `set_workspace_mcp_credential` receipt on the agent, never the token.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -5466,7 +5466,7 @@ export interface paths {
         put?: never;
         /**
          * Start signing in to a workspace MCP server for the agent
-         * @description Admins and the agent's admins signed in to the console as a person; never an API key, and not the members of its managing team. An `oauth` server only. Registers the server's client by DCR when it has none, as the workspace's sign-in does, then answers the authorization URL for the browser. The authorization server sends the browser back to the server's `redirect_uri`, the workspace's callback page, which finishes it with `POST …/oauth/complete` on the agent. The sign-in is bound to the caller and expires in 10 minutes. Needs `CONSOLE_ORIGIN`.
+         * @description Agent managers signed in to the console as a person; never an API key. An `oauth` server only. Registers the server's client by DCR when it has none, as the workspace's sign-in does, then answers the authorization URL for the browser. The authorization server sends the browser back to the server's `redirect_uri`, the workspace's callback page, which finishes it with `POST …/oauth/complete` on the agent. The sign-in is bound to the caller and expires in 10 minutes. Needs `CONSOLE_ORIGIN`.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -5488,7 +5488,7 @@ export interface paths {
         put?: never;
         /**
          * Finish signing in to a workspace MCP server for the agent
-         * @description Admins and the agent's admins signed in to the console as a person; never an API key, and not the members of its managing team. The console's callback page posts what the authorization server sent back. Only the person who started the sign-in may finish it, before it expires and while they still manage the agent; `iss`, when sent, must be the pinned issuer. The tokens are stored as the agent's connection and a `connect_workspace_mcp_server` receipt is written on the agent. The agent's calls do not use this connection yet: they go on with the workspace's.
+         * @description Agent managers signed in to the console as a person; never an API key. The console's callback page posts what the authorization server sent back. Only the person who started the sign-in may finish it, before it expires and while they still manage the agent; `iss`, when sent, must be the pinned issuer. The tokens are stored as the agent's connection and a `connect_workspace_mcp_server` receipt is written on the agent. The agent's calls do not use this connection yet: they go on with the workspace's.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -5510,7 +5510,7 @@ export interface paths {
         put?: never;
         /**
          * Disconnect the agent's own connection to a workspace MCP server
-         * @description Admins and the agent's admins signed in to the console as a person; never an API key, and not the members of its managing team. Deletes the agent's stored tokens (a static token too) and asks the authorization server to revoke them (best effort; `revoked` null when there was nothing to revoke or no endpoint). The workspace's connection stays as it is. Disabling the member who connected it disconnects it too, without the revocation request. A server that takes no credential answers 400 `no_credential`, one of an `auth_kind` this release does not know 400 `auth_kind_unsupported`. Writes a `disconnect_workspace_mcp_server` receipt on the agent.
+         * @description Agent managers signed in to the console as a person; never an API key. Deletes the agent's stored tokens (a static token too) and asks the authorization server to revoke them (best effort; `revoked` null when there was nothing to revoke or no endpoint). The workspace's connection stays as it is. Disabling the member who connected it disconnects it too, without the revocation request. A server that takes no credential answers 400 `no_credential`, one of an `auth_kind` this release does not know 400 `auth_kind_unsupported`. Writes a `disconnect_workspace_mcp_server` receipt on the agent.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */

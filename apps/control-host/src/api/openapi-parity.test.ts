@@ -329,7 +329,11 @@ function apiApp() {
         {} as Parameters<typeof registerGitHubPackagesRoutes>[1],
       );
       registerAgentGitHubRoutes(router, {} as AgentGitHubService);
-      registerAgentWorkspaceMcpRoutes(router, {} as AgentWorkspaceMcpService);
+      registerAgentWorkspaceMcpRoutes(
+        router,
+        {} as AgentWorkspaceMcpService,
+        {} as WorkspaceMcpService,
+      );
       registerAgentPullRequestRoutes(router, {} as AgentPullRequestService);
       registerGitHubWorkRoutes(router, {} as GitHubWorkService);
       registerSessionAttributionRoutes(router, {} as SessionAttributionService);

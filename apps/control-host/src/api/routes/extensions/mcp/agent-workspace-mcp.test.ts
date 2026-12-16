@@ -1,18 +1,22 @@
 import { describe, expect, test } from "bun:test";
 import {
+  agentMcpConnectionResponseSchema,
   agentWorkspaceMcpServerListSchema,
   apiErrorResponseSchema,
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
+  disconnectAgentMcpConnectionResponseSchema,
   putAgentWorkspaceMcpServersResponseSchema,
   putAgentWorkspaceMcpToolsResponseSchema,
   REQUEST_BODY_MAX_BYTES,
+  startWorkspaceMcpOAuthResponseSchema,
 } from "@werft-ai/contracts";
 import {
   type AgentWorkspaceMcpServerRow,
   type AgentWorkspaceMcpStore,
   createAgentWorkspaceMcpService,
   createAuthorizationPolicy,
+  SessionServiceError,
 } from "@werft-ai/platform";
 import { fakeWebSessions } from "../../../../testing/web-session.ts";
 import { recordRouteErrors } from "../../../route-error-coverage.ts";
@@ -32,7 +36,18 @@ const CONNECTOR = "019a0000-0000-7000-8000-0000000000e1";
 
 const { cookieFor, identity, keyStore, key: KEY } = fakeWebSessions(WORKSPACE);
 
-function appWith(more: readonly string[] = []) {
+type Connections = Parameters<typeof registerAgentWorkspaceMcpRoutes>[2];
+type WorkspaceMcpServerRecord = Awaited<
+  ReturnType<
+    Parameters<typeof createAgentWorkspaceMcpService>[0]["connections"]["list"]
+  >
+>[number];
+
+function appWith(
+  more: readonly string[] = [],
+  connections: Partial<Connections> = {},
+  agentConnections: readonly WorkspaceMcpServerRecord[] = [],
+) {
   const known = new Set([TRACKER, WIKI, ...more]);
   const on = new Set<string>([TRACKER]);
   let blocked: string[] = [];
@@ -126,11 +141,13 @@ function appWith(more: readonly string[] = []) {
         createAgentWorkspaceMcpService({
           authorization: createAuthorizationPolicy({}),
           store,
+          connections: { list: async () => [...agentConnections] },
         }),
+        connections as Connections,
       ),
   });
   const call = async (
-    method: "GET" | "PUT",
+    method: "GET" | "PUT" | "POST",
     path: string,
     request: { cookie?: string; key?: boolean; body?: unknown } = {},
   ) => {
@@ -436,5 +453,189 @@ describe("the agent workspace MCP tools API", () => {
     });
     expect(huge.status).toBe(413);
     expect(toolPuts).toEqual([]);
+  });
+});
+
+const connectionPath = (end: string, id = AGENT, server = TRACKER) =>
+  `/v1/agents/${id}/mcp/workspace-servers/${server}/${end}`;
+
+const agentConnected = {
+  id: TRACKER,
+  authKind: "bearer",
+  connection: {
+    state: "active",
+    reauthReason: null,
+    connectedBy: { userId: CONNECTOR, displayName: "Ada" },
+    connectedAt: new Date("2026-12-01T00:00:00.000Z"),
+  },
+} as unknown as WorkspaceMcpServerRecord;
+
+describe("the agent's own MCP connection API", () => {
+  test("a token goes to the writer with the agent and the server; the answer is the agent's tab, with no token", async () => {
+    const token = crypto.randomUUID();
+    const written: unknown[][] = [];
+    const { call } = appWith(
+      [],
+      {
+        async putAgentBearerToken(_caller, agentId, serverId, body) {
+          written.push([agentId, serverId, body.token]);
+        },
+      },
+      [agentConnected],
+    );
+    const saved = await call("PUT", connectionPath("token"), {
+      cookie: cookieFor("admin"),
+      body: { token },
+    });
+    expect(saved.status).toBe(200);
+    expect(written).toEqual([[AGENT, TRACKER, token]]);
+    const items = agentMcpConnectionResponseSchema.parse(saved.json).servers
+      .items;
+    expect(items.map((item) => item.agent_connection)).toEqual([
+      {
+        auth_kind: "bearer",
+        state: "active",
+        reauth_reason: null,
+        connected_by: { user_id: CONNECTOR, display_name: "Ada" },
+        connected_at: "2026-12-01T00:00:00.000Z",
+      },
+      undefined,
+    ]);
+    expect(saved.text).not.toContain(token);
+  });
+
+  test("start answers where to sign in, complete hands on the code, disconnect says whether the token was revoked", async () => {
+    const seen: unknown[][] = [];
+    const { call } = appWith([], {
+      async startAgentOAuth(_caller, agentId, serverId) {
+        seen.push(["start", agentId, serverId]);
+        return {
+          authorization_url: "https://auth.example.com/authorize?state=s",
+          expires_at: "2026-12-01T00:10:00.000Z",
+        };
+      },
+      async completeAgentOAuth(_caller, agentId, serverId, body) {
+        seen.push(["complete", agentId, serverId, body]);
+      },
+      async disconnectAgent(_caller, agentId, serverId) {
+        seen.push(["disconnect", agentId, serverId]);
+        return true;
+      },
+    });
+    const admin = cookieFor("admin");
+    const started = await call("POST", connectionPath("oauth/start"), {
+      cookie: admin,
+    });
+    expect(startWorkspaceMcpOAuthResponseSchema.parse(started.json)).toEqual({
+      authorization_url: "https://auth.example.com/authorize?state=s",
+      expires_at: "2026-12-01T00:10:00.000Z",
+    });
+    const completed = await call("POST", connectionPath("oauth/complete"), {
+      cookie: admin,
+      body: { code: "example-code", state: "s" },
+    });
+    expect(completed.status).toBe(200);
+    expect(
+      agentMcpConnectionResponseSchema.parse(completed.json).servers.items,
+    ).toHaveLength(2);
+    const cut = await call("POST", connectionPath("disconnect"), {
+      cookie: admin,
+    });
+    expect(
+      disconnectAgentMcpConnectionResponseSchema.parse(cut.json).revoked,
+    ).toBe(true);
+    expect(seen).toEqual([
+      ["start", AGENT, TRACKER],
+      ["complete", AGENT, TRACKER, { code: "example-code", state: "s" }],
+      ["disconnect", AGENT, TRACKER],
+    ]);
+  });
+
+  test("each writer refusal keeps its status; no session is 401; a malformed or huge body or a server id that is no id never reaches the writer", async () => {
+    const codes = [
+      ["BAD_REQUEST", 400],
+      ["FORBIDDEN", 403],
+      ["NOT_FOUND", 404],
+      ["BACKEND_UNAVAILABLE", 503],
+    ] as const;
+    const requests = [
+      ["PUT", "token", { token: crypto.randomUUID() }],
+      ["POST", "oauth/start", undefined],
+      ["POST", "oauth/complete", { code: "c", state: "s" }],
+      ["POST", "disconnect", undefined],
+    ] as const;
+    for (const [code, status] of codes) {
+      const fail = async (): Promise<never> => {
+        throw new SessionServiceError(code, "no");
+      };
+      const { call } = appWith([], {
+        putAgentBearerToken: fail,
+        startAgentOAuth: fail,
+        completeAgentOAuth: fail,
+        disconnectAgent: fail,
+      });
+      for (const [method, end, body] of requests) {
+        const answered = await call(method, connectionPath(end), {
+          cookie: cookieFor("admin"),
+          body,
+        });
+        expect([end, answered.status]).toEqual([end, status]);
+        expect(apiErrorResponseSchema.parse(answered.json).error.code).toBe(
+          code,
+        );
+      }
+    }
+
+    const reached: string[] = [];
+    const { call } = appWith([], {
+      async putAgentBearerToken() {
+        reached.push("token");
+      },
+      async startAgentOAuth() {
+        reached.push("start");
+        throw new Error("unreachable");
+      },
+      async completeAgentOAuth() {
+        reached.push("complete");
+      },
+      async disconnectAgent() {
+        reached.push("disconnect");
+        return null;
+      },
+    });
+    for (const [method, end, body] of requests) {
+      expect((await call(method, connectionPath(end), { body })).status).toBe(
+        401,
+      );
+    }
+    const owner = cookieFor("admin");
+    for (const [end, bad] of [
+      ["token", {}],
+      ["token", { token: crypto.randomUUID(), extra: 1 }],
+      ["oauth/complete", { code: "c" }],
+    ] as const) {
+      const method = end === "token" ? "PUT" : "POST";
+      expect(
+        (await call(method, connectionPath(end), { cookie: owner, body: bad }))
+          .status,
+      ).toBe(400);
+      expect(
+        (
+          await call(method, connectionPath(end), {
+            cookie: owner,
+            body: { pad: "x".repeat(REQUEST_BODY_MAX_BYTES) },
+          })
+        ).status,
+      ).toBe(413);
+    }
+    expect(
+      (
+        await call("PUT", connectionPath("token", AGENT, "tracker"), {
+          cookie: owner,
+          body: { token: crypto.randomUUID() },
+        })
+      ).status,
+    ).toBe(404);
+    expect(reached).toEqual([]);
   });
 });

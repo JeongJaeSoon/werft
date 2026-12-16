@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkspaceMcpServer } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
   json,
@@ -9,6 +10,7 @@ import {
   USER_ID,
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { markMcpSignIn, mcpSignInOf } from "./workspace-mcp-servers.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -791,5 +793,44 @@ describe("OAuth 콜백", () => {
     expect(writes(api.calls).map((call) => call.path)).toEqual([
       `${LIST}/${WIKI}/oauth/complete`,
     ]);
+  });
+
+  test("an agent's sign-in completes on the agent and returns to its access tab", async () => {
+    const AGENT_SERVERS = `/v1/agents/${AGENT_ID}/mcp/workspace-servers`;
+    const row = {
+      server_id: WIKI,
+      name: "wiki",
+      on: true,
+      state: "active" as const,
+      connected_by: OWNER,
+      tool_count: 0,
+      tool_default: "read_only" as const,
+      tools: [],
+      agent_connection: {
+        auth_kind: "oauth",
+        state: "active" as const,
+        reauth_reason: null,
+        connected_by: OWNER,
+        connected_at: AT,
+      },
+    };
+    markMcpSignIn(WIKI, { kind: "agent", id: AGENT_ID });
+    const { api, history } = renderAt(`${CALLBACK}?code=c1&state=s1`, {
+      ...agentServer().routes,
+      ...routes([]),
+      [`GET ${AGENT_SERVERS}`]: () => json(200, { items: [row] }),
+      [`POST ${AGENT_SERVERS}/${WIKI}/oauth/complete`]: () =>
+        json(200, { servers: { items: [row] } }),
+    });
+    expect(
+      await screen.findByText("wiki에 에이전트 계정을 연결했습니다."),
+    ).toBeDefined();
+    expect(history.location.pathname).toBe(`/agents/${AGENT_ID}`);
+    expect(
+      writes(api.calls).map((call) => [call.path, call.body] as const),
+    ).toEqual([
+      [`${AGENT_SERVERS}/${WIKI}/oauth/complete`, { code: "c1", state: "s1" }],
+    ]);
+    expect(mcpSignInOf(WIKI)).toBe(null);
   });
 });

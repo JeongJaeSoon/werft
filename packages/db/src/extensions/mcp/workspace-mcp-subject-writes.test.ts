@@ -4,14 +4,25 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { AgentId, UserId } from "@werft-ai/contracts";
 import {
   type Caller,
+  createAgentWorkspaceMcpService,
+  createAuthorizationPolicy,
+  createWorkspaceMcpService,
   SecretKey,
+  SessionServiceError,
   WORKSPACE_MCP_WORKSPACE,
   type WorkspaceMcpOAuthPin,
   type WorkspaceMcpSubject,
 } from "@werft-ai/platform";
+import {
+  FAKE_ISSUER,
+  FAKE_MCP_URL,
+  fakeRemote,
+} from "@werft-ai/platform/testing/workspace-mcp";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, like } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createDatabaseAgentAuthority } from "../../access-control/agent-authority.ts";
+import { createDatabaseIdentityReader } from "../../access-control/identity-reader.ts";
 import { createPostgresMemberStore } from "../../index.ts";
 import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
@@ -32,6 +43,7 @@ import {
   newTeam,
   person,
 } from "../../testing/people.ts";
+import { createPostgresAgentWorkspaceMcpStore } from "./agent-workspace-mcp.ts";
 import { createPostgresWorkspaceMcpStore } from "./workspace-mcp.ts";
 
 const PIN: WorkspaceMcpOAuthPin = {
@@ -638,5 +650,188 @@ describe("writing a person's workspace MCP connection", () => {
     ).toBe("bearer");
     expect(await store().readFlow(ws, oauthId, agentOf(made))).toBe(null);
     expect(await secretOwnersOf(oauthId)).toEqual([]);
+  });
+
+  function services(accepted: string[] = []) {
+    const remote = fakeRemote({ accepted });
+    const authorization = createAuthorizationPolicy({
+      identity: createDatabaseIdentityReader(db),
+      agents: createDatabaseAgentAuthority(db),
+    });
+    const connections = store();
+    return {
+      remote,
+      connections,
+      service: createWorkspaceMcpService({
+        authorization,
+        store: connections,
+        secretStoreOn: true,
+        remote: { http: remote.http, allowsUrl: remote.allowsUrl },
+        serverUrlProblem: () => null,
+        serverNetwork: async () => ({ network: "public" }),
+        redirectUriFor: (id) =>
+          `https://console.example.com/settings/workspace/mcp-servers/${id}/callback`,
+      }),
+      tab: createAgentWorkspaceMcpService({
+        authorization,
+        store: createPostgresAgentWorkspaceMcpStore(db),
+        connections,
+      }),
+    };
+  }
+
+  async function refusalOf(run: Promise<unknown>) {
+    try {
+      await run;
+    } catch (error) {
+      if (!(error instanceof SessionServiceError)) throw error;
+      const details = error.details as { reason_code?: string } | null;
+      return `${error.code}:${details?.reason_code ?? ""}`;
+    }
+    return "answered";
+  }
+
+  const rowOf = async (
+    context: ReturnType<typeof services>,
+    caller: Caller,
+    agentId: AgentId,
+    serverId: string,
+  ) =>
+    (await context.tab.list(caller, agentId)).items.find(
+      (item) => item.server_id === serverId,
+    );
+
+  test("an agent's manager puts in the agent's token; the agent's tab shows it and no answer or receipt holds it", async () => {
+    const { ws, admin, member } = await world();
+    const shared = fresh();
+    const own = fresh();
+    const context = services([shared, own]);
+    const server = await context.service.create(admin, {
+      name: `tracker-${randomUUID().slice(0, 8)}`,
+      url: FAKE_MCP_URL,
+      auth_kind: "bearer",
+      token: shared,
+    });
+    const agentId = await agentIn(ws, member);
+
+    await context.service.putAgentBearerToken(member, agentId, server.id, {
+      token: own,
+    });
+
+    const row = await rowOf(context, member, agentId, server.id);
+    expect(row?.agent_connection).toEqual({
+      auth_kind: "bearer",
+      state: "active",
+      reauth_reason: null,
+      connected_by: { user_id: idOf(member), display_name: "member" },
+      connected_at: expect.any(String),
+    });
+    expect(row?.connected_by?.user_id).toBe(idOf(admin));
+    expect(
+      await context.connections.credentialOf(ws, server.id, agentOf(agentId)),
+    ).toEqual({ kind: "bearer", token: own });
+    expect(
+      await context.connections.credentialOf(
+        ws,
+        server.id,
+        WORKSPACE_MCP_WORKSPACE,
+      ),
+    ).toEqual({ kind: "bearer", token: shared });
+    const written = await db
+      .select({ targetRef: receipts.targetRef, result: receipts.result })
+      .from(receipts)
+      .where(eq(receipts.ownerId, ws));
+    expect(written.length).toBeGreaterThan(0);
+    expect(JSON.stringify([row, written])).not.toContain(own);
+  });
+
+  test("an agent's manager signs the agent in on the workspace's callback, then disconnects the agent alone", async () => {
+    const { ws, admin, member } = await world();
+    const context = services();
+    const server = await context.service.create(admin, {
+      name: `docs-${randomUUID().slice(0, 8)}`,
+      url: FAKE_MCP_URL,
+      auth_kind: "oauth",
+    });
+    const agentId = await agentIn(ws, member);
+
+    const started = await context.service.startAgentOAuth(
+      member,
+      agentId,
+      server.id,
+    );
+    const url = new URL(started.authorization_url);
+    expect(url.searchParams.get("redirect_uri")).toBe(
+      `https://console.example.com/settings/workspace/mcp-servers/${server.id}/callback`,
+    );
+    const back = {
+      code: "example-code",
+      state: url.searchParams.get("state") ?? "",
+      iss: FAKE_ISSUER,
+    };
+    expect(
+      await refusalOf(context.service.completeOAuth(admin, server.id, back)),
+    ).toMatch(/:oauth_state_invalid$/);
+    await context.service.completeAgentOAuth(member, agentId, server.id, back);
+
+    expect(
+      (await context.connections.credentialOf(ws, server.id, agentOf(agentId)))
+        ?.kind,
+    ).toBe("oauth");
+    expect(
+      await context.connections.credentialOf(
+        ws,
+        server.id,
+        WORKSPACE_MCP_WORKSPACE,
+      ),
+    ).toBe(null);
+    expect(
+      (await rowOf(context, member, agentId, server.id))?.agent_connection
+        ?.state,
+    ).toBe("active");
+
+    expect(
+      await context.service.disconnectAgent(member, agentId, server.id),
+    ).toBe(true);
+    expect(context.remote.revoked).toHaveLength(1);
+    expect(
+      (await rowOf(context, member, agentId, server.id))?.agent_connection
+        ?.state,
+    ).toBe("none");
+  });
+
+  test("another team's member, another agent's admin and a plain member are refused the agent's connection: 403", async () => {
+    const { ws, admin, member } = await world();
+    const context = services();
+    const server = await context.service.create(admin, {
+      name: `docs-${randomUUID().slice(0, 8)}`,
+      url: FAKE_MCP_URL,
+      auth_kind: "oauth",
+    });
+    const teamMember = await person(db, ws, "member");
+    const team = await newTeam(db, admin);
+    await joinTeam(db, admin, team, teamMember);
+    const otherAdmin = await person(db, ws, "member");
+    await agentIn(ws, otherAdmin, team);
+    const agentId = await agentIn(ws, member);
+    const plain = await person(db, ws, "member");
+    const runs = (caller: Caller) => [
+      context.service.putAgentBearerToken(caller, agentId, server.id, {
+        token: fresh(),
+      }),
+      context.service.startAgentOAuth(caller, agentId, server.id),
+      context.service.completeAgentOAuth(caller, agentId, server.id, {
+        code: "example-code",
+        state: fresh(),
+      }),
+      context.service.disconnectAgent(caller, agentId, server.id),
+    ];
+
+    for (const caller of [teamMember, otherAdmin, plain]) {
+      for (const run of runs(caller)) {
+        expect(await refusalOf(run)).toBe("FORBIDDEN:role");
+      }
+    }
+    expect(await subjectsOf(server.id)).toEqual(["workspace"]);
   });
 });

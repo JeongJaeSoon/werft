@@ -1,5 +1,6 @@
 import { randomBytes, timingSafeEqual } from "node:crypto";
 import {
+  type AgentId,
   type CompleteWorkspaceMcpOAuthRequest,
   type CreateWorkspaceMcpServerRequest,
   type DeleteWorkspaceMcpServerResponse,
@@ -115,7 +116,10 @@ export type WorkspaceMcpServiceDeps = {
   newId?: () => string;
 };
 
-/** Who writes which connection: an admin the workspace's, a person their own. */
+/**
+ * Who writes which connection: an admin the workspace's, an agent's manager
+ * the agent's, a person their own.
+ */
 type Writer = { check: ManagerCheck; subject: WorkspaceMcpSubject };
 
 /** What a call goes with; null for a server that takes no credential. */
@@ -291,6 +295,25 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     return {
       check: { principal: caller, actorUserId: userId },
       subject: { kind: "user", userId: userId as UserId },
+    };
+  }
+
+  /** An agent's manager, for that agent's own connection. */
+  async function agentWriter(caller: Caller, agentId: string): Promise<Writer> {
+    await requirePermitted(authorization, caller, "agent.manage", {
+      kind: "agent",
+      id: agentId,
+    });
+    const userId = caller.actor?.userId;
+    if (consoleUserOf(caller) === null || !userId) {
+      throw consoleSessionRequired(
+        "An agent's MCP connections are changed from a signed-in console session, not with an API key",
+      );
+    }
+    if (!deps.secretStoreOn) throw SECRET_STORE_OFF();
+    return {
+      check: { principal: caller, actorUserId: userId },
+      subject: { kind: "agent", agentId: agentId.toLowerCase() as AgentId },
     };
   }
 
@@ -831,6 +854,45 @@ export function createWorkspaceMcpService(deps: WorkspaceMcpServiceDeps) {
     ): Promise<DisconnectPersonalMcpConnectionResponse> {
       const cutOff = await cut(caller, serverId, await selfWriter(caller));
       return { connection: personal(cutOff.record), revoked: cutOff.revoked };
+    },
+
+    /** The agent's own static token for a `bearer` server; the server's tools are not read. */
+    async putAgentBearerToken(
+      caller: Caller,
+      agentId: string,
+      serverId: string,
+      body: PutWorkspaceMcpBearerTokenRequest,
+    ): Promise<void> {
+      const writer = await agentWriter(caller, agentId);
+      await saveToken(caller, serverId, body, writer);
+    },
+
+    async startAgentOAuth(
+      caller: Caller,
+      agentId: string,
+      serverId: string,
+    ): Promise<StartWorkspaceMcpOAuthResponse> {
+      return startSignIn(caller, serverId, await agentWriter(caller, agentId));
+    },
+
+    async completeAgentOAuth(
+      caller: Caller,
+      agentId: string,
+      serverId: string,
+      body: CompleteWorkspaceMcpOAuthRequest,
+    ): Promise<void> {
+      const writer = await agentWriter(caller, agentId);
+      await finishSignIn(caller, serverId, body, writer);
+    },
+
+    /** Whether the token was revoked at the server, as `disconnect` answers it. */
+    async disconnectAgent(
+      caller: Caller,
+      agentId: string,
+      serverId: string,
+    ): Promise<boolean | null> {
+      const writer = await agentWriter(caller, agentId);
+      return (await cut(caller, serverId, writer)).revoked;
     },
   };
 }
