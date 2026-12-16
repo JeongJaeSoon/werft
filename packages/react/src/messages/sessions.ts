@@ -233,7 +233,21 @@ export const sessionsKo = {
   "session.share.retry": "다시 시도",
   "session.release.title": "이 세션이 쓰는 릴리스",
   "session.release.version": "버전 {version}",
-  "session.release.notActive": "활성 릴리스 아님",
+  "session.release.notActive": "지금 설정 아님",
+  "session.release.unapplied.engineChanged":
+    "새 설정을 적용하지 못함: 엔진이 다름",
+  "session.release.unapplied.connectionMissing":
+    "새 설정을 적용하지 못함: 모델 연결이 꺼졌거나 없음",
+  "session.release.unapplied.modelRemoved":
+    "새 설정을 적용하지 못함: 모델이 연결의 사용할 모델에서 빠짐",
+  "session.release.unapplied.runtimeUnshipped":
+    "새 설정을 적용하지 못함: worker 이미지에 그 런타임 버전이 없음",
+  "session.release.unapplied.credentialUnbound":
+    "새 설정을 적용하지 못함: 자격 증명이 에이전트에 연결되지 않음",
+  "session.release.unapplied.callerLimited":
+    "새 설정을 적용하지 못함: 기다리는 메시지를 보낸 사람이 새 설정을 쓸 수 없게 제한됨",
+  "session.release.unapplied.specUnverified":
+    "새 설정을 적용하지 못함: 설정을 확인하지 못함",
   "session.controls.title": "세션 조작",
   "session.tabs.chat": "대화",
   "session.tabs.outputs": "성과물",
@@ -365,7 +379,7 @@ export const sessionsKo = {
   "session.event.error.modelNotAllowed":
     "{model}이(가) 연결의 모델 목록에서 제외되어 이 세션의 모델 요청이 차단되었습니다. 관리자에게 모델 목록 복원을 요청하거나, 다른 모델로 새 세션을 시작하세요.",
   "session.event.error.modelRemoved":
-    "이 세션이 쓰던 모델 {model}이(가) 연결 {connection}의 사용할 모델에서 빠져 멈췄습니다. 보낸 메시지는 지워지지 않고 기다립니다. 관리자가 워크스페이스 설정 > 에이전트 연결 > 모델 연결에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 실행됩니다. 에이전트의 모델을 바꿨다면 새 세션에서 시작하세요.",
+    "이 세션이 쓰던 모델 {model}이(가) 연결 {connection}의 사용할 모델에서 빠져 멈췄습니다. 보낸 메시지는 지워지지 않고 기다립니다. 관리자가 워크스페이스 설정 > 에이전트 연결 > 모델 연결에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 실행됩니다. 에이전트의 모델을 다른 모델로 바꿔 저장했을 때도 메시지를 한 번 더 보내면 새 모델로 이어서 실행됩니다.",
   "session.event.error.budgetAccountUser":
     "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
   "session.event.error.budgetAccountTeam":
@@ -385,6 +399,9 @@ export const sessionsKo = {
   "session.event.workerGone": "하던 턴이 끊겼습니다.",
   "session.event.workerGoneNote":
     "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
+  "session.event.cutTurnRetrying": "하던 턴이 끊겨 다시 시도합니다.",
+  "session.event.cutTurnGaveUp":
+    "하던 턴이 끊겨 다시 시도했지만 이어 가지 못했습니다.",
   "session.event.emergencyStopped":
     "관리자가 이 채널에서 에이전트를 긴급 정지했습니다. 채널이 다시 켜지면 세션을 재개하고 이어서 할 수 있습니다.",
   "session.status.ownershipLost": "중단됨",
@@ -402,6 +419,8 @@ export const sessionsKo = {
     "{model}을(를) 쓰던 모델 연결이 꺼지거나 없어져 이 세션의 모델 요청이 차단되었습니다. 관리자에게 연결 복원을 요청하거나, 다른 연결로 만든 릴리스로 새 세션을 시작하세요.",
   "session.event.modelMigrated":
     "{from}이(가) 허용 목록에서 빠져 같은 시리즈의 {to}(으)로 옮겼습니다. 다음 턴부터 {to}(으)로 실행됩니다.",
+  "session.event.agentReleaseChanged":
+    "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다.",
   "session.event.workerImageReplaced":
     "worker 이미지 {from}이(가) 철회되어 {to}(으)로 띄웁니다.",
   "session.event.checkpointRestoreFallback":
@@ -695,7 +714,21 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.share.retry": "Try again",
   "session.release.title": "Release this session uses",
   "session.release.version": "Version {version}",
-  "session.release.notActive": "Not the active release",
+  "session.release.notActive": "Not the current settings",
+  "session.release.unapplied.engineChanged":
+    "New settings not applied: they run on another engine",
+  "session.release.unapplied.connectionMissing":
+    "New settings not applied: their model connection is disabled or gone",
+  "session.release.unapplied.modelRemoved":
+    "New settings not applied: their model is off the connection's models in use",
+  "session.release.unapplied.runtimeUnshipped":
+    "New settings not applied: the worker images do not ship their runtime version",
+  "session.release.unapplied.credentialUnbound":
+    "New settings not applied: a credential they use is not bound to the agent",
+  "session.release.unapplied.callerLimited":
+    "New settings not applied: whoever sent a waiting message may not use them",
+  "session.release.unapplied.specUnverified":
+    "New settings not applied: they could not be verified",
   "session.controls.title": "Session controls",
   "session.tabs.chat": "Conversation",
   "session.tabs.outputs": "Outputs",
@@ -827,7 +860,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.error.modelNotAllowed":
     "Model requests for this session were blocked because {model} is no longer on its connection's model list. Ask an administrator to restore access, or start a new session with another model.",
   "session.event.error.modelRemoved":
-    "This session stopped: its model {model} was taken off the models in use of connection {connection}. The messages you sent are kept and wait. After an admin turns the model back on under Workspace settings > Agent connections > Model connections, send one more message: only then does the session run again, starting with the ones that waited. If the agent's model was changed instead, start a new session.",
+    "This session stopped: its model {model} was taken off the models in use of connection {connection}. The messages you sent are kept and wait. After an admin turns the model back on under Workspace settings > Agent connections > Model connections, send one more message: only then does the session run again, starting with the ones that waited. If the agent was saved with another model instead, one more message runs them on that model.",
   "session.event.error.budgetAccountUser":
     "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit.",
   "session.event.error.budgetAccountTeam":
@@ -847,6 +880,9 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.workerGone": "The turn was cut off.",
   "session.event.workerGoneNote":
     "Work done after the last save may still be there.",
+  "session.event.cutTurnRetrying": "The turn was cut off. Trying again.",
+  "session.event.cutTurnGaveUp":
+    "The turn was cut off, and trying again did not get it going.",
   "session.event.emergencyStopped":
     "An admin emergency-stopped this agent in its channel. Once the channel is turned on again, resume the session to continue.",
   "session.status.ownershipLost": "Cut off",
@@ -865,6 +901,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Model requests for this session were blocked because the model connection that served {model} was disabled or is gone. Ask an administrator to restore it, or start a new session on a release that uses another connection.",
   "session.event.modelMigrated":
     "{from} left the allowed list, so the session moved to {to}, the next model of the same series. It runs on {to} from this turn on.",
+  "session.event.agentReleaseChanged":
+    "The agent's settings changed. The session runs with the new settings from this turn on.",
   "session.event.workerImageReplaced":
     "Worker image {from} was retracted, so the session launches on {to} instead.",
   "session.event.checkpointRestoreFallback":
@@ -1154,7 +1192,21 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.share.retry": "再試行",
   "session.release.title": "このセッションが使うリリース",
   "session.release.version": "バージョン {version}",
-  "session.release.notActive": "有効なリリースではない",
+  "session.release.notActive": "現在の設定ではない",
+  "session.release.unapplied.engineChanged":
+    "新しい設定は未適用: 別のエンジンで動く",
+  "session.release.unapplied.connectionMissing":
+    "新しい設定は未適用: モデル接続が無効か、なくなっている",
+  "session.release.unapplied.modelRemoved":
+    "新しい設定は未適用: モデルが接続の「使用するモデル」から外れている",
+  "session.release.unapplied.runtimeUnshipped":
+    "新しい設定は未適用: ランタイムのバージョンが worker イメージに入っていない",
+  "session.release.unapplied.credentialUnbound":
+    "新しい設定は未適用: 認証情報がエージェントに紐づいていない",
+  "session.release.unapplied.callerLimited":
+    "新しい設定は未適用: 待機中のメッセージの送信者が新しい設定を使えないよう制限されている",
+  "session.release.unapplied.specUnverified":
+    "新しい設定は未適用: 設定を確認できなかった",
   "session.controls.title": "セッション操作",
   "session.tabs.chat": "会話",
   "session.tabs.outputs": "成果物",
@@ -1280,7 +1332,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.error.modelNotAllowed":
     "{model} が接続のモデル一覧から外れたため、このセッションのモデルリクエストがブロックされました。管理者に許可の復元を依頼するか、別のモデルで新しいセッションを開始してください。",
   "session.event.error.modelRemoved":
-    "このセッションが使っていたモデル {model} が接続 {connection} の「使用するモデル」から外れたため、止まりました。送ったメッセージは消えずに待機します。管理者が「ワークスペース設定 > エージェント接続 > モデル接続」でそのモデルをもう一度オンにしたあと、メッセージをもう一度送ったときに、待機していたメッセージから順に再開します。エージェントのモデルを変更した場合は、新しいセッションで始めてください。",
+    "このセッションが使っていたモデル {model} が接続 {connection} の「使用するモデル」から外れたため、止まりました。送ったメッセージは消えずに待機します。管理者が「ワークスペース設定 > エージェント接続 > モデル接続」でそのモデルをもう一度オンにしたあと、メッセージをもう一度送ったときに、待機していたメッセージから順に再開します。エージェントのモデルを別のモデルに変えて保存した場合も、メッセージをもう一度送ると新しいモデルで続きから再開します。",
   "session.event.error.budgetAccountUser":
     "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
   "session.event.error.budgetAccountTeam":
@@ -1300,6 +1352,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.workerGone": "作業中のターンが途切れました。",
   "session.event.workerGoneNote":
     "最後の保存の後に行った作業は残っている場合があります。",
+  "session.event.cutTurnRetrying":
+    "作業中のターンが途切れたため、再試行します。",
+  "session.event.cutTurnGaveUp":
+    "作業中のターンが途切れ、再試行しましたが続けられませんでした。",
   "session.event.emergencyStopped":
     "管理者がこのチャンネルでエージェントを緊急停止しました。チャンネルが再びオンになったら、セッションを再開して続きから進められます。",
   "session.status.ownershipLost": "中断",
@@ -1318,6 +1374,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "{model} を使っていたモデル接続が無効になったかなくなったため、このセッションのモデルリクエストがブロックされました。管理者に復元を依頼するか、別の接続のリリースで新しいセッションを開始してください。",
   "session.event.modelMigrated":
     "{from} が許可リストから外れたため、同じシリーズの {to} に切り替えました。このターンから {to} で実行されます。",
+  "session.event.agentReleaseChanged":
+    "エージェントの設定が変わりました。このターンから新しい設定で実行されます。",
   "session.event.workerImageReplaced":
     "worker イメージ {from} が撤回されたため、{to} で起動します。",
   "session.event.checkpointRestoreFallback":

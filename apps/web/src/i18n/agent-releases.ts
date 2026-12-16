@@ -1,16 +1,16 @@
 export const agentReleasesKo = {
-  "agent.releases.preview": "미리 써 보기",
-  "agent.releases.previewFor": "미리 써 보기: {release}",
+  "agent.releases.preview": "시험",
+  "agent.releases.previewFor": "시험: {release}",
   "agent.releaseLabel": "릴리스 {release} · {connection}",
   "agent.versionLabel": "버전 {version}",
   "agent.versionShort": "v{version}",
-  "agent.releases.title": "릴리스",
+  "agent.releases.title": "변경 이력",
   "agent.releases.auto":
     "릴리스는 연결이나 카드가 바뀌면 자동으로 만들어집니다.",
   "agent.releases.colVersion": "버전",
   "agent.releases.colStatus": "상태",
   "agent.releases.colBy": "만든 사람",
-  "agent.releases.colActivated": "활성화 시각",
+  "agent.releases.colActivated": "적용 시각",
   "agent.releases.activePeriod": "{from} ~ {to}",
   "agent.releases.noteNone": "—",
   "agent.releases.instructionsTruncated":
@@ -23,7 +23,7 @@ export const agentReleasesKo = {
     "저장소의 지침 파일을 쓸 수 없습니다({size} KiB를 넘는 파일, 저장소 밖을 가리키는 링크 등). 대화 판단은 고정 기준만 쓰고, 파일이 그대로면 세션도 시작하지 않습니다.",
   "agent.releases.colActions": "동작",
   "agent.releases.previous": "이전",
-  "agent.releases.never": "활성화 전",
+  "agent.releases.never": "적용 전",
   "agent.releases.byMember": "구성원",
   "agent.releases.emptyBody":
     "연결이나 카드를 바꿔 저장하면 릴리스가 여기에 쌓입니다.",
@@ -31,39 +31,39 @@ export const agentReleasesKo = {
   "agent.releases.accessNoRelease":
     "저장소와 GitHub 설정 변경입니다. 새 릴리스를 만들지 않습니다.",
   "agent.releases.accessNoReleaseMcp": "새 릴리스를 만들지 않습니다.",
-  "agent.releases.rollback": "되돌리기",
-  "agent.releases.rollbackFor": "{release}(으)로 되돌리기",
+  "agent.releases.rollback": "이 설정으로 되돌리기",
+  "agent.releases.rollbackFor": "{release}의 설정으로 되돌리기",
   "agent.releases.rollingBack": "되돌리는 중…",
-  "agent.releases.turnOn": "켜기",
-  "agent.releases.turnOnFor": "{release} 켜기",
-  "agent.releases.turningOn": "켜는 중…",
-  "agent.rollback.title": "{release}(으)로 되돌릴까요?",
-  "agent.turnOn.title": "{release}을(를) 켤까요?",
+  "agent.releases.turnOn": "이 설정 쓰기",
+  "agent.releases.turnOnFor": "{release}의 설정 쓰기",
+  "agent.releases.turningOn": "적용하는 중…",
+  "agent.rollback.title": "{release}의 설정으로 되돌릴까요?",
+  "agent.turnOn.title": "{release}의 설정을 쓸까요?",
   "agent.rollback.content":
-    "새 세션이 이 릴리스의 모델·지시·도구로 시작합니다.",
+    "새 세션은 바로, 진행 중인 세션은 다음 턴부터 이 릴리스의 모델·지시·도구를 씁니다.",
   "agent.rollback.settingsKept": "저장소와 GitHub 설정은 지금 그대로입니다.",
   "agent.rollback.mayRefuse":
     "연결이 꺼졌거나 그 모델이 연결에서 빠졌거나, 자격 증명이 연결되지 않았으면 거절되고 지금 설정이 유지됩니다.",
   "agent.rollback.kept": "되돌리지 않았습니다. 지금 설정이 유지됩니다.",
   "agent.rollback.unknown":
-    "{release}(으)로 되돌렸는지 확인하지 못했습니다. 응답을 받지 못했고 상태도 다시 읽지 못했습니다. 릴리스 목록에서 활성 릴리스를 확인하세요.",
+    "{release}의 설정으로 되돌렸는지 확인하지 못했습니다. 응답을 받지 못했고 상태도 다시 읽지 못했습니다. 변경 이력에서 지금 설정을 확인하세요.",
   "agent.rollback.movedMeanwhile":
-    "{release}(으)로 되돌렸는지 확인하지 못했습니다. 응답을 받지 못했고, 그 사이 활성 릴리스가 다른 릴리스로 바뀌었습니다. 릴리스 목록에서 지금 활성 릴리스를 확인하세요.",
-  "agent.rolledBack": "{release}(으)로 되돌렸습니다.",
-  "agent.turnedOn": "{release}을(를) 켰습니다.",
+    "{release}의 설정으로 되돌렸는지 확인하지 못했습니다. 응답을 받지 못했고, 그 사이 지금 설정이 다른 릴리스로 바뀌었습니다. 변경 이력에서 지금 설정을 확인하세요.",
+  "agent.rolledBack": "{release}의 설정으로 되돌렸습니다.",
+  "agent.turnedOn": "이제 {release}의 설정을 씁니다.",
   "agent.turnedOn.unchecked":
-    "{release}을(를) 켰습니다. 켠 뒤 설정을 다시 읽지 못해 결과는 확인하지 못했습니다.",
+    "이제 {release}의 설정을 씁니다. 바꾼 뒤 설정을 다시 읽지 못해 결과는 확인하지 못했습니다.",
   "agent.rolledBack.unchecked":
-    "{release}(으)로 되돌렸습니다. 되돌린 뒤 설정을 다시 읽지 못해 결과는 확인하지 못했습니다.",
+    "{release}의 설정으로 되돌렸습니다. 되돌린 뒤 설정을 다시 읽지 못해 결과는 확인하지 못했습니다.",
   "agent.releases.empty": "아직 릴리스가 없습니다.",
   "agent.releases.unreadable":
-    "이 판이 읽을 수 없는 릴리스 {release}가 있습니다. 더 새 판이 만든 릴리스라 목록에 보이지 않고, 활성으로 바꾸거나 세션을 시작할 수 없습니다.",
+    "이 판이 읽을 수 없는 릴리스 {release}가 있습니다. 더 새 판이 만든 릴리스라 목록에 보이지 않고, 지금 설정으로 쓰거나 세션을 시작할 수 없습니다.",
   "agent.releases.unreadableActive":
-    "활성 릴리스 {release}를 이 판이 읽을 수 없어 세션을 시작할 수 없습니다. 이 판보다 새 판으로 올리거나 다른 릴리스를 활성으로 바꾸세요.",
+    "지금 설정인 릴리스 {release}를 이 판이 읽을 수 없어 세션을 시작할 수 없습니다. 이 판보다 새 판으로 올리거나 다른 릴리스의 설정을 쓰세요.",
   "release.copyId": "릴리스 ID 복사",
   "newSession.releaseUnreadable":
-    "릴리스 {release}를 이 판이 읽을 수 없어 세션을 시작하지 못했습니다. 이 판보다 새 판으로 올리거나 다른 릴리스를 활성으로 바꾸세요.",
-  "agent.releases.active": "활성",
+    "릴리스 {release}를 이 판이 읽을 수 없어 세션을 시작하지 못했습니다. 이 판보다 새 판으로 올리거나 다른 릴리스의 설정을 쓰세요.",
+  "agent.releases.active": "지금 설정",
   "agent.releases.byUnknown": "작성자 정보 없음",
   "agent.releases.changesFirst": "첫 릴리스",
   "agent.releases.changesNone": "직전 릴리스와 같음",
@@ -104,18 +104,18 @@ export const agentReleasesKo = {
 };
 
 export const agentReleasesEn: Record<keyof typeof agentReleasesKo, string> = {
-  "agent.releases.preview": "Preview",
-  "agent.releases.previewFor": "Preview: {release}",
+  "agent.releases.preview": "Test",
+  "agent.releases.previewFor": "Test: {release}",
   "agent.releaseLabel": "Release {release} · {connection}",
   "agent.versionLabel": "Version {version}",
   "agent.versionShort": "v{version}",
-  "agent.releases.title": "Releases",
+  "agent.releases.title": "Change history",
   "agent.releases.auto":
     "Releases are made automatically when the connection or the card changes.",
   "agent.releases.colVersion": "Version",
   "agent.releases.colStatus": "Status",
   "agent.releases.colBy": "Created by",
-  "agent.releases.colActivated": "Activated",
+  "agent.releases.colActivated": "Applied",
   "agent.releases.activePeriod": "{from} – {to}",
   "agent.releases.noteNone": "—",
   "agent.releases.instructionsTruncated":
@@ -128,7 +128,7 @@ export const agentReleasesEn: Record<keyof typeof agentReleasesKo, string> = {
     "The repository's instruction file cannot be used (a file over {size} KiB, a link out of the repository, and the like). Conversation judgments use the fixed criteria only, and while the file stays so, sessions do not start either.",
   "agent.releases.colActions": "Actions",
   "agent.releases.previous": "Previous",
-  "agent.releases.never": "Never active",
+  "agent.releases.never": "Never applied",
   "agent.releases.byMember": "A member",
   "agent.releases.emptyBody":
     "Releases appear here once you save a change to the connection or the card.",
@@ -136,40 +136,40 @@ export const agentReleasesEn: Record<keyof typeof agentReleasesKo, string> = {
   "agent.releases.accessNoRelease":
     "A change to repositories and GitHub settings. It makes no new release.",
   "agent.releases.accessNoReleaseMcp": "It makes no new release.",
-  "agent.releases.rollback": "Roll back",
-  "agent.releases.rollbackFor": "Roll back to {release}",
-  "agent.releases.rollingBack": "Rolling back…",
-  "agent.releases.turnOn": "Turn on",
-  "agent.releases.turnOnFor": "Turn on {release}",
-  "agent.releases.turningOn": "Turning on…",
-  "agent.rollback.title": "Roll back to {release}?",
-  "agent.turnOn.title": "Turn on {release}?",
+  "agent.releases.rollback": "Go back to these settings",
+  "agent.releases.rollbackFor": "Go back to the settings of {release}",
+  "agent.releases.rollingBack": "Going back…",
+  "agent.releases.turnOn": "Use these settings",
+  "agent.releases.turnOnFor": "Use the settings of {release}",
+  "agent.releases.turningOn": "Applying…",
+  "agent.rollback.title": "Go back to the settings of {release}?",
+  "agent.turnOn.title": "Use the settings of {release}?",
   "agent.rollback.content":
-    "New sessions start with this release's model, instructions and tools.",
+    "New sessions use this release's model, instructions and tools at once, and sessions under way from their next turn.",
   "agent.rollback.settingsKept":
     "Repository and GitHub settings stay as they are now.",
   "agent.rollback.mayRefuse":
     "A disabled connection, a model taken off it, or credentials that are not connected refuse the rollback and the current settings stay.",
   "agent.rollback.kept": "Nothing was rolled back. The current settings stay.",
   "agent.rollback.unknown":
-    "Could not confirm whether it was rolled back to {release}. No answer came back and the state could not be read again. Check the active release in the list.",
+    "Could not confirm whether it went back to the settings of {release}. No answer came back and the state could not be read again. Check the current settings in the change history.",
   "agent.rollback.movedMeanwhile":
-    "Could not confirm whether it was rolled back to {release}. No answer came back, and the active release has changed to a different one since. Check the active release in the list.",
-  "agent.rolledBack": "Rolled back to {release}.",
-  "agent.turnedOn": "Turned on {release}.",
+    "Could not confirm whether it went back to the settings of {release}. No answer came back, and the current settings have changed to another release since. Check the current settings in the change history.",
+  "agent.rolledBack": "Went back to the settings of {release}.",
+  "agent.turnedOn": "Now using the settings of {release}.",
   "agent.turnedOn.unchecked":
-    "Turned on {release}. The settings could not be read again, so the result is not checked.",
+    "Now using the settings of {release}. The settings could not be read again, so the result is not checked.",
   "agent.rolledBack.unchecked":
-    "Rolled back to {release}. The settings could not be read again, so the result is not checked.",
+    "Went back to the settings of {release}. The settings could not be read again, so the result is not checked.",
   "agent.releases.empty": "No releases yet.",
   "agent.releases.unreadable":
-    "Release {release} can't be read by this version. A newer version made it, so it isn't listed and can't be activated or start sessions.",
+    "Release {release} can't be read by this version. A newer version made it, so it isn't listed and can't become the current settings or start sessions.",
   "agent.releases.unreadableActive":
-    "The active release {release} can't be read by this version, so sessions can't start. Upgrade to a newer version than this one, or activate another release.",
+    "Release {release}, the current settings, can't be read by this version, so sessions can't start. Upgrade to a newer version than this one, or use the settings of another release.",
   "release.copyId": "Copy release ID",
   "newSession.releaseUnreadable":
-    "The session couldn't start because this version can't read release {release}. Upgrade to a newer version than this one, or activate another release.",
-  "agent.releases.active": "Active",
+    "The session couldn't start because this version can't read release {release}. Upgrade to a newer version than this one, or use the settings of another release.",
+  "agent.releases.active": "Current",
   "agent.releases.byUnknown": "Author not recorded",
   "agent.releases.changesFirst": "First release",
   "agent.releases.changesNone": "Same as the previous release",
@@ -210,18 +210,18 @@ export const agentReleasesEn: Record<keyof typeof agentReleasesKo, string> = {
 };
 
 export const agentReleasesJa: Record<keyof typeof agentReleasesKo, string> = {
-  "agent.releases.preview": "プレビュー",
-  "agent.releases.previewFor": "プレビュー: {release}",
+  "agent.releases.preview": "テスト",
+  "agent.releases.previewFor": "テスト: {release}",
   "agent.releaseLabel": "リリース {release} · {connection}",
   "agent.versionLabel": "バージョン {version}",
   "agent.versionShort": "v{version}",
-  "agent.releases.title": "リリース",
+  "agent.releases.title": "変更履歴",
   "agent.releases.auto":
     "リリースは、接続やカードが変わると自動で作成されます。",
   "agent.releases.colVersion": "バージョン",
   "agent.releases.colStatus": "状態",
   "agent.releases.colBy": "作成者",
-  "agent.releases.colActivated": "有効化日時",
+  "agent.releases.colActivated": "適用日時",
   "agent.releases.activePeriod": "{from}〜{to}",
   "agent.releases.noteNone": "—",
   "agent.releases.instructionsTruncated":
@@ -234,7 +234,7 @@ export const agentReleasesJa: Record<keyof typeof agentReleasesKo, string> = {
     "リポジトリの指示ファイルを使えません（{size} KiB を超えるファイル、リポジトリ外を指すリンクなど）。会話の判断は固定の基準だけを使い、ファイルがこのままならセッションも始まりません。",
   "agent.releases.colActions": "操作",
   "agent.releases.previous": "以前",
-  "agent.releases.never": "有効化前",
+  "agent.releases.never": "適用前",
   "agent.releases.byMember": "メンバー",
   "agent.releases.emptyBody":
     "接続やカードの変更を保存すると、リリースがここに表示されます。",
@@ -242,39 +242,39 @@ export const agentReleasesJa: Record<keyof typeof agentReleasesKo, string> = {
   "agent.releases.accessNoRelease":
     "リポジトリと GitHub 設定の変更です。新しいリリースは作成しません。",
   "agent.releases.accessNoReleaseMcp": "新しいリリースは作成しません。",
-  "agent.releases.rollback": "元に戻す",
-  "agent.releases.rollbackFor": "{release}に戻す",
+  "agent.releases.rollback": "この設定に戻す",
+  "agent.releases.rollbackFor": "{release}の設定に戻す",
   "agent.releases.rollingBack": "戻しています…",
-  "agent.releases.turnOn": "有効にする",
-  "agent.releases.turnOnFor": "{release}を有効にする",
-  "agent.releases.turningOn": "有効にしています…",
-  "agent.rollback.title": "{release}に戻しますか？",
-  "agent.turnOn.title": "{release}を有効にしますか？",
+  "agent.releases.turnOn": "この設定を使う",
+  "agent.releases.turnOnFor": "{release}の設定を使う",
+  "agent.releases.turningOn": "適用しています…",
+  "agent.rollback.title": "{release}の設定に戻しますか？",
+  "agent.turnOn.title": "{release}の設定を使いますか？",
   "agent.rollback.content":
-    "新しいセッションは、このリリースのモデル・指示・ツールで始まります。",
+    "新しいセッションはすぐに、進行中のセッションは次のターンから、このリリースのモデル・指示・ツールを使います。",
   "agent.rollback.settingsKept": "リポジトリと GitHub の設定は現在のままです。",
   "agent.rollback.mayRefuse":
     "接続が無効、モデルが接続から外れた、または資格情報が未接続の場合は拒否され、現在の設定が維持されます。",
   "agent.rollback.kept": "戻していません。現在の設定が維持されます。",
   "agent.rollback.unknown":
-    "{release}に戻したか確認できませんでした。応答を受け取れず、状態も再読み込みできませんでした。一覧で有効なリリースを確認してください。",
+    "{release}の設定に戻したか確認できませんでした。応答を受け取れず、状態も再読み込みできませんでした。変更履歴で現在の設定を確認してください。",
   "agent.rollback.movedMeanwhile":
-    "{release}に戻したか確認できませんでした。応答を受け取れず、その間に有効なリリースが別のものに変わりました。一覧で現在有効なリリースを確認してください。",
-  "agent.rolledBack": "{release}に戻しました。",
-  "agent.turnedOn": "{release}を有効にしました。",
+    "{release}の設定に戻したか確認できませんでした。応答を受け取れず、その間に現在の設定が別のリリースに変わりました。変更履歴で現在の設定を確認してください。",
+  "agent.rolledBack": "{release}の設定に戻しました。",
+  "agent.turnedOn": "{release}の設定を使い始めました。",
   "agent.turnedOn.unchecked":
-    "{release}を有効にしました。設定を読み直せなかったため、結果は確認できていません。",
+    "{release}の設定を使い始めました。設定を読み直せなかったため、結果は確認できていません。",
   "agent.rolledBack.unchecked":
-    "{release}に戻しました。設定を読み直せなかったため、結果は確認できていません。",
+    "{release}の設定に戻しました。設定を読み直せなかったため、結果は確認できていません。",
   "agent.releases.empty": "リリースはまだありません。",
   "agent.releases.unreadable":
-    "このバージョンでは読み取れないリリース {release} があります。より新しいバージョンが作ったリリースのため一覧に表示されず、有効化やセッションの開始もできません。",
+    "このバージョンでは読み取れないリリース {release} があります。より新しいバージョンが作ったリリースのため一覧に表示されず、現在の設定にすることもセッションの開始もできません。",
   "agent.releases.unreadableActive":
-    "有効なリリース {release} をこのバージョンでは読み取れないため、セッションを開始できません。このバージョンより新しいバージョンに上げるか、別のリリースを有効にしてください。",
+    "現在の設定であるリリース {release} をこのバージョンでは読み取れないため、セッションを開始できません。このバージョンより新しいバージョンに上げるか、別のリリースの設定を使ってください。",
   "release.copyId": "リリース ID をコピー",
   "newSession.releaseUnreadable":
-    "このバージョンではリリース {release} を読み取れないため、セッションを開始できませんでした。このバージョンより新しいバージョンに上げるか、別のリリースを有効にしてください。",
-  "agent.releases.active": "有効",
+    "このバージョンではリリース {release} を読み取れないため、セッションを開始できませんでした。このバージョンより新しいバージョンに上げるか、別のリリースの設定を使ってください。",
+  "agent.releases.active": "現在の設定",
   "agent.releases.byUnknown": "作成者の記録なし",
   "agent.releases.changesFirst": "最初のリリース",
   "agent.releases.changesNone": "直前のリリースと同じ",

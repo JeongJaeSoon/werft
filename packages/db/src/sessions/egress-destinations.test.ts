@@ -139,6 +139,20 @@ describe("adding an allowed address inside a caller's transaction", () => {
     expect(rows[0]?.name).toBe("still usable");
     expect(await counts()).toEqual({ rows: 0, receipts: 0 });
   });
+
+  test("[보안] a saved package download host, however written, is refused with neither row nor receipt; another port is added", async () => {
+    await pool.query(
+      "INSERT INTO installation_config (key, value) VALUES ('packages_redirect_hosts', $1)",
+      [JSON.stringify(["API.example.com.:443"])],
+    );
+    expect((await addEgressDestination(db, change())).outcome).toBe(
+      "packages_redirect_host",
+    );
+    expect(await counts()).toEqual({ rows: 0, receipts: 0 });
+    expect(
+      (await addEgressDestination(db, { ...change(), port: 8443 })).outcome,
+    ).toBe("added");
+  });
 });
 
 const newAgent = async (workspaceId = ws) => {

@@ -99,6 +99,7 @@ function podSpecOf(m: Manifest): any {
 }
 
 const DIGEST_REF = /^[^@\s]+@sha256:[0-9a-f]{64}$/;
+const CUT_TURN_RETRY_SINCE = "cut-turn-retry-since";
 const SCHEDULER_RULES = {
   pods: ["create", "delete", "get", "list"],
   "pods/log": ["get"],
@@ -114,6 +115,7 @@ function check(
   label: string,
   manifests: Manifest[],
   scheduler: boolean,
+  workerBudget = false,
 ): string[] {
   const errors: string[] = [];
   const fail = (m: Manifest, message: string) =>
@@ -132,8 +134,10 @@ function check(
       fail(m, "pod runAsNonRoot is not true");
     }
     const wantsToken = component === "scheduler";
-    if (pod.automountServiceAccountToken !== wantsToken) {
-      fail(m, `automountServiceAccountToken is not ${wantsToken}`);
+    // The cut-turn-retry-since hook reads its Deployments with its own token.
+    const mounts = wantsToken || componentOf(m) === CUT_TURN_RETRY_SINCE;
+    if (pod.automountServiceAccountToken !== mounts) {
+      fail(m, `automountServiceAccountToken is not ${mounts}`);
     }
     for (const c of [...(pod.initContainers ?? []), ...pod.containers]) {
       const where = `container ${c.name}`;
@@ -167,7 +171,10 @@ function check(
     errors.push(`${label}: only ${workloads} workloads rendered`);
   }
 
-  const roles = manifests.filter((m) => m.kind === "Role");
+  // checkCutTurnRetrySinceHook holds the hook's Role to its own rule.
+  const roles = manifests.filter(
+    (m) => m.kind === "Role" && componentOf(m) !== CUT_TURN_RETRY_SINCE,
+  );
   if (roles.length !== (scheduler ? 1 : 0)) {
     errors.push(
       `${label}: expected ${scheduler ? 1 : 0} Role, got ${roles.length}`,
@@ -207,6 +214,38 @@ function check(
     );
     if (!/^[1-9]\d*$/.test(disk?.value ?? "")) {
       fail(m, "worker ephemeral-storage is not a positive MB count");
+    }
+  }
+
+  // Worker Pods have no controller, so the budget takes only a whole-number
+  // minAvailable; one at the int32 top allows no eviction at all. Off by
+  // default: it stalls a node drain.
+  const budgets = manifests.filter((m) => m.kind === "PodDisruptionBudget");
+  const wantBudgets = scheduler && workerBudget ? 1 : 0;
+  if (budgets.length !== wantBudgets) {
+    errors.push(
+      `${label}: expected ${wantBudgets} PodDisruptionBudget, got ${budgets.length}`,
+    );
+  }
+  for (const budget of budgets) {
+    const selector = budget.spec.selector?.matchLabels ?? {};
+    const want = {
+      ...WORKER_LABELS,
+      "werft.installation": selector["werft.installation"],
+    };
+    if (
+      !selector["werft.installation"] ||
+      JSON.stringify(Object.entries(selector).sort()) !==
+        JSON.stringify(Object.entries(want).sort()) ||
+      budget.spec.selector.matchExpressions !== undefined
+    ) {
+      fail(budget, `selector ${JSON.stringify(budget.spec.selector)}`);
+    }
+    if (
+      budget.spec.minAvailable !== 2147483647 ||
+      budget.spec.maxUnavailable !== undefined
+    ) {
+      fail(budget, "must allow no worker eviction (minAvailable 2147483647)");
     }
   }
 
@@ -1081,6 +1120,87 @@ function checkApiMetrics(
 
 // The upgrade check gates the migration, so it must run first, on upgrades
 // only, once, and see nothing but the database and the release's own values.
+/**
+ * The hook that writes cut_turn_retry_since: its Role may get the rendered
+ * control-host Deployments and the egress proxy's by name and nothing else,
+ * and it waits on each of them; its Job alone mounts
+ * that ServiceAccount's token, and it waits the longest grace of them.
+ */
+function checkCutTurnRetrySinceHook(
+  label: string,
+  manifests: Manifest[],
+  expected: { deployments: string[]; grace: number },
+): string[] {
+  const errors: string[] = [];
+  const mine = manifests.filter((m) => componentOf(m) === CUT_TURN_RETRY_SINCE);
+  const kinds = mine.map((m) => m.kind).sort();
+  if (
+    JSON.stringify(kinds) !==
+    JSON.stringify(["Job", "Role", "RoleBinding", "ServiceAccount"])
+  ) {
+    return [`${label}: cut-turn-retry-since renders ${kinds.join(", ")}`];
+  }
+  const fail = (message: string) =>
+    errors.push(`${label}: cut-turn-retry-since: ${message}`);
+  for (const m of mine) {
+    if (
+      m.metadata.annotations?.["helm.sh/hook"] !== "post-install,post-upgrade"
+    ) {
+      fail(`${m.kind} is not a post-install,post-upgrade hook`);
+    }
+  }
+  const role = mine.find((m) => m.kind === "Role");
+  if (
+    JSON.stringify(role?.rules) !==
+    JSON.stringify([
+      {
+        apiGroups: ["apps"],
+        resources: ["deployments"],
+        resourceNames: expected.deployments,
+        verbs: ["get"],
+      },
+    ])
+  ) {
+    fail(
+      `Role rules ${JSON.stringify(role?.rules)} are not get on the Deployments`,
+    );
+  }
+  const binding = mine.find((m) => m.kind === "RoleBinding");
+  const account = mine.find((m) => m.kind === "ServiceAccount");
+  if (
+    binding?.roleRef?.name !== role?.metadata.name ||
+    JSON.stringify(binding?.subjects?.map((s) => [s.kind, s.name])) !==
+      JSON.stringify([["ServiceAccount", account?.metadata.name]])
+  ) {
+    fail("RoleBinding does not bind the hook's Role to its ServiceAccount");
+  }
+  const job = mine.find((m) => m.kind === "Job");
+  const pod = job === undefined ? undefined : podSpecOf(job);
+  if (pod?.serviceAccountName !== account?.metadata.name) {
+    fail("Job does not run as the hook's ServiceAccount");
+  }
+  for (const m of manifests) {
+    if (m === job) continue;
+    if (podSpecOf(m)?.serviceAccountName === account?.metadata.name) {
+      fail(`${m.kind}/${m.metadata.name} runs as the hook's ServiceAccount`);
+    }
+  }
+  const args: string[] = pod?.containers?.[0]?.args ?? [];
+  const named = args.flatMap((arg, i) =>
+    args[i - 1] === "--deployment" ? [arg] : [],
+  );
+  if (JSON.stringify(named) !== JSON.stringify(expected.deployments)) {
+    fail(
+      `waits on ${named.join(", ")}, not ${expected.deployments.join(", ")}`,
+    );
+  }
+  const grace = args[args.indexOf("--grace-seconds") + 1];
+  if (!args.includes("--after-rollout") || grace !== String(expected.grace)) {
+    fail(`waits ${grace} s of grace after the rollout, not ${expected.grace}`);
+  }
+  return errors;
+}
+
 function checkUpgradeHook(
   label: string,
   manifests: Manifest[],
@@ -2146,11 +2266,67 @@ function checkServiceNameLength(): string[] {
 
 const errors = [
   ...checkServiceNameLength(),
+  ...checkCutTurnRetrySinceHook("default", render(["-f", ciDigests]), {
+    deployments: [
+      "ap-werft-api",
+      "ap-werft-reconciler",
+      "ap-werft-egress-proxy",
+      "ap-werft-scheduler",
+      "ap-werft-slack",
+    ],
+    grace: 45,
+  }),
+  ...checkCutTurnRetrySinceHook(
+    "scheduler and slack off, metrics on",
+    render([
+      "-f",
+      ciDigests,
+      "--set",
+      "scheduler.enabled=false",
+      "--set",
+      "slack.enabled=false",
+      "--set",
+      "metrics.enabled=true",
+      "--set",
+      "metrics.terminationGracePeriodSeconds=50",
+    ]),
+    {
+      deployments: [
+        "ap-werft-api",
+        "ap-werft-reconciler",
+        "ap-werft-egress-proxy",
+        "ap-werft-metrics",
+      ],
+      grace: 50,
+    },
+  ),
   ...check("default", render(["-f", ciDigests]), true),
   ...check("slack off", slackOff, true),
   ...check(
     "scheduler off",
     render(["-f", ciDigests, "--set", "scheduler.enabled=false"]),
+    false,
+  ),
+  ...check(
+    "worker budget on",
+    render([
+      "-f",
+      ciDigests,
+      "--set",
+      "scheduler.workerDisruptionBudget.enabled=true",
+    ]),
+    true,
+    true,
+  ),
+  // The budget belongs to the scheduler's file: no scheduler, no budget.
+  ...check(
+    "worker budget on, scheduler off",
+    render([
+      "-f",
+      ciDigests,
+      "--set",
+      "scheduler.enabled=false,scheduler.workerDisruptionBudget.enabled=true",
+    ]),
     false,
   ),
   ...check("aws example", render(["-f", ciDigests, "-f", awsExample]), true),
@@ -4044,6 +4220,80 @@ function checkWorkerPrePull(): string[] {
 }
 errors.push(...checkWorkerPrePull());
 
+/**
+ * worker.runtimeClassName reaches the scheduler, which names it on the
+ * worker Pods it makes, and nothing else: no Pod the chart renders runs
+ * under it. Unset, the render is what it was before the value existed.
+ */
+function checkWorkerRuntimeClass(): string[] {
+  const found: string[] = [];
+  const fail = (message: string) =>
+    found.push(`worker runtime class: ${message}`);
+  const NAME = "EXECUTION_K8S_WORKER_RUNTIME_CLASS";
+  // Every optional workload on, so a Pod the value must not reach renders.
+  const every = [
+    "-f",
+    ciDigests,
+    ...[
+      "worker.prePull.enabled=true",
+      "slack.enabled=true",
+      "metrics.enabled=true",
+      "conversationRuntime.enabled=true",
+      "checkpointGc.enabled=true",
+      "sessionArchive.enabled=true",
+    ].flatMap((value) => ["--set", value]),
+  ];
+  const text = (args: string[]) => {
+    const { ok, out } = helmTemplate(args);
+    if (!ok) throw new Error(`helm template ${args.join(" ")} failed:\n${out}`);
+    return out;
+  };
+  const off = text(every);
+  if (text([...every, "--set", "worker.runtimeClassName="]) !== off) {
+    fail("an empty value renders other than leaving it unset");
+  }
+  if (off.includes("runtimeClassName") || off.includes(NAME)) {
+    fail("unset, the render still names a runtime class");
+  }
+  const on = text([...every, "--set", "worker.runtimeClassName=gvisor"]);
+  const manifests = (Bun.YAML.parse(on) as (Manifest | null)[]).filter(
+    (doc): doc is Manifest => doc !== null,
+  );
+  const carriers = manifests.flatMap((m) =>
+    [podSpecOf(m) ?? m.spec?.template?.spec]
+      .filter((spec) => spec !== undefined)
+      .flatMap((spec) => [
+        ...("runtimeClassName" in spec ? [`${m.kind}/${m.metadata.name}`] : []),
+        ...[...(spec.initContainers ?? []), ...(spec.containers ?? [])]
+          .filter((c: Container) => c.env?.some((e) => e.name === NAME))
+          .map(
+            (c: { name: string }) => `${m.kind}/${m.metadata.name}/${c.name}`,
+          ),
+      ]),
+  );
+  if (
+    JSON.stringify(carriers) !== '["Deployment/ap-werft-scheduler/scheduler"]'
+  ) {
+    fail(
+      `set, it reaches ${JSON.stringify(carriers)}, not the scheduler alone`,
+    );
+  }
+  const scheduler = manifests.find(
+    (m) => m.kind === "Deployment" && m.metadata.name === "ap-werft-scheduler",
+  );
+  const value = (
+    scheduler ? (podSpecOf(scheduler).containers[0].env as EnvVar[]) : []
+  ).find((e) => e.name === NAME)?.value;
+  if (value !== "gvisor") fail(`the scheduler is told ${value}, not gvisor`);
+  // The one env entry is the whole difference.
+  const entry = `\n            - name: ${NAME}\n              value: "gvisor"`;
+  if (!on.includes(entry) || on.replace(entry, "") !== off) {
+    fail("set, the render differs by more than the scheduler's one entry");
+  }
+  return found;
+}
+errors.push(...checkWorkerRuntimeClass());
+
 const smallNodeExample = join(chart, "values-small-node.example.yaml");
 
 /** NOTES.txt, which `helm template` leaves out; a client dry run needs no cluster. */
@@ -4407,5 +4657,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler alone), worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples`,
 );

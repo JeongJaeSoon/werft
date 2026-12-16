@@ -1,6 +1,11 @@
 import { defaultReportMode } from "@werft-ai/contracts";
 import { type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import {
+  turnIsRetry,
+  type WaitingTurnAlias,
+  waitingTurnColumns,
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 // A `summary` link the start pass has not moved yet still reads NULL, true,
@@ -75,6 +80,30 @@ export const reportsStartOnly = (link: SQL) => sql`(
 /** Whether inputs asked from the web or the API show in the link's thread. */
 export const mirrorsInstructions = (link: SQL) =>
   sql`(${link}.mirror_instructions AND NOT ${unmovedSummary(link)})`;
+
+// A turn asked from the web or the API after its thread was linked, with no
+// `instruction` row yet, or, `settled`, none past its sends: an answer waits
+// for it, a backoff included, so it never goes first. A platform turn has no
+// channel; NULL here would make `NOT owesInstruction` drop its answer. A
+// cut-off turn's run again repeats an input the thread was shown.
+export const owesInstruction = (
+  alias: WaitingTurnAlias,
+  link: SQL,
+  settled = false,
+) => {
+  const turn = waitingTurnColumns(alias);
+  return sql`(
+  coalesce(${turn.channel} IN ('web', 'api'), false)
+  AND NOT ${turnIsRetry(alias)}
+  AND ${turn.createdAt} >= ${link}.created_at
+  AND ${mirrorsInstructions(link)}
+  AND NOT EXISTS (
+    SELECT 1 FROM slack_outbox oi
+    WHERE oi.dedupe_key = 'instruction:' || ${link}.id || ':' || ${turn.sequence}
+      ${settled ? sql`AND oi.status NOT IN ('pending', 'sending')` : sql``}
+  )
+)`;
+};
 
 /** Whether approval cards and questions go to the link's thread. */
 export const postsPrompts = (link: SQL) =>

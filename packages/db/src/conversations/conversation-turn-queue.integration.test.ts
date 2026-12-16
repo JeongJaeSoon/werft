@@ -86,6 +86,7 @@ if (testDatabaseUrl()) {
     return {
       queue: createPostgresConversationTurnQueue(db, key),
       turn: fixture.turn,
+      token: fixture.token,
     };
   });
 }

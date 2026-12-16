@@ -4,9 +4,11 @@ import type {
   ConversationTurnId,
   ConversationTurnLeaseId,
 } from "@werft-ai/contracts";
+import type { ConversationRuntimeToken } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { leaseHeldUnder } from "./runtime-tokens.ts";
 
 /** The lease a conversation runtime names a turn's spans by. */
 export interface ConversationTurnLeaseRef {
@@ -17,8 +19,8 @@ export interface ConversationTurnLeaseRef {
 
 /**
  * Whose a turn's spans are, by its queue row: a turn never queued (or one a
- * delete took) is unknown; one still waiting, or leased to another runtime
- * or under another lease, is not the holder's.
+ * delete took) is unknown; one still waiting, or leased to another runtime,
+ * under another lease or under another runtime token, is not the holder's.
  */
 export type ConversationTurnHold =
   | "unknown_turn"
@@ -48,6 +50,8 @@ export function createPostgresConversationTurnTelemetryStore(db: Database) {
   return {
     async holdOf(
       lease: ConversationTurnLeaseRef,
+      /** The token the spans came with (`holdsLease`). */
+      token?: ConversationRuntimeToken,
     ): Promise<ConversationTurnHold> {
       const [row] = rowsOf<{
         turn_id: ConversationTurnId;
@@ -62,7 +66,8 @@ export function createPostgresConversationTurnTelemetryStore(db: Database) {
         await db.execute(sql`
           SELECT q.turn_id::text AS turn_id,
             coalesce(q.lease_id = ${lease.leaseId}::uuid
-              AND q.runtime_id = ${lease.runtimeId}::uuid, false) AS holder,
+              AND q.runtime_id = ${lease.runtimeId}::uuid
+              AND ${leaseHeldUnder(sql.raw("q.runtime_token_id"), token)}, false) AS holder,
             (q.state = 'leased' AND q.lease_expires_at > now()) AS held,
             coalesce(q.outcome ->> 'reason' = 'lease_expired'
               OR (q.state = 'leased' AND q.lease_expires_at <= now()),

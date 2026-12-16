@@ -266,20 +266,26 @@ export function ApprovalInbox({
       : // The host's error state carries its own frame.
         renderError(read.error, () => void read.refetch());
   } else {
-    const more = across
-      ? answerable.data?.more === true
-      : waiting.data?.next_cursor != null;
-    const left = shown.length - drawn.length;
-    if (shown.length > 0) {
+    // A server that counts every open request says how many sessions wait
+    // on the caller; an older one leaves the list's own count, at least.
+    const counted = across ? answerable.data?.session_count : undefined;
+    const more =
+      counted === undefined &&
+      (across
+        ? answerable.data?.more === true
+        : waiting.data?.next_cursor != null);
+    const total = Math.max(counted ?? 0, shown.length);
+    const left = total - drawn.length;
+    if (total > 0) {
       count = (
         <Badge variant="amber">
           <span aria-hidden="true">
-            {shown.length}
+            {total}
             {more ? "+" : ""}
           </span>
           <span className="sr-only">
             {t(more ? "inbox.countMore" : "inbox.count", {
-              count: shown.length,
+              count: total,
             })}
           </span>
         </Badge>

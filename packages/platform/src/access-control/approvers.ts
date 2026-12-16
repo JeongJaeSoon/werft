@@ -171,6 +171,68 @@ export async function approves(
   );
 }
 
+/**
+ * `approves` for each of `places`, for one person: each agent's admins and
+ * each channel's members are asked once, however many requests wait there.
+ * A judgement that fails is `refused`'s to answer, or to throw.
+ */
+export async function approvesEach(
+  places: readonly RequestPlace[],
+  person: {
+    userId: string;
+    role: WorkspaceRole;
+    isAgentAdmin: (agentId: string) => Promise<boolean>;
+  },
+  channelMembers: AnswerMembershipCheck | undefined,
+  refused: (error: unknown) => boolean,
+): Promise<boolean[]> {
+  const once = <T>(
+    memo: Map<string, Promise<T>>,
+    key: string,
+    read: () => Promise<T>,
+  ) => {
+    let answer = memo.get(key);
+    if (answer === undefined) {
+      answer = read();
+      memo.set(key, answer);
+    }
+    return answer;
+  };
+  const admins = new Map<string, Promise<boolean>>();
+  const members = new Map<string, Promise<AnswerMembership>>();
+  const memberCheck: AnswerMembershipCheck | undefined =
+    channelMembers === undefined
+      ? undefined
+      : {
+          answerMembership: (question) =>
+            once(
+              members,
+              `${question.workspaceId}:${question.agentId}:${question.channelId}`,
+              () => channelMembers.answerMembership(question),
+            ),
+        };
+  return Promise.all(
+    places.map((at) =>
+      approves(
+        at,
+        {
+          userId: person.userId,
+          role: person.role,
+          isAgentAdmin: () => {
+            const agentId = at.agentId;
+            return agentId === null
+              ? Promise.resolve(false)
+              : once(admins, agentId.toLowerCase(), () =>
+                  person.isAgentAdmin(agentId),
+                );
+          },
+        },
+        memberCheck,
+      ).catch(refused),
+    ),
+  );
+}
+
 // Members asked about at once; more would spend the Slack install's rate
 // limit on one request.
 const CHANNEL_CHECKS_AT_ONCE = 8;

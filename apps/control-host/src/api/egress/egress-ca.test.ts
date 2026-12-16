@@ -356,6 +356,7 @@ describe("the routes as the server registers them", () => {
       authorization,
       network: async () => ({ network: "public" }),
       listed: null,
+      redirectHosts: async () => [],
       tracing: undefined,
       secretKey: key,
     });

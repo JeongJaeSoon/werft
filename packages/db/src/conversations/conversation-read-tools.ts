@@ -13,6 +13,7 @@ import {
   type ConversationReadToolStore,
   type ConversationTaskDraft,
   type ConversationToolTurn,
+  holdsLease,
   type SourcePlace,
   sourceSetOf,
   storedSourceSet,
@@ -35,6 +36,7 @@ import { threadLinkSession } from "../surface/index.ts";
 import { lockedTurnReadDeleted } from "./conversation-turns.ts";
 import { directSourceDeletedAt, servedTitle } from "./deleted-sources.ts";
 import { turnAnswerTexts } from "./input-texts.ts";
+import { leaseHeldUnder } from "./runtime-tokens.ts";
 import { dmTaskHere, standaloneTaskOf } from "./standalone-tasks.ts";
 import { recordTurnRepositoryRead } from "./turn-repository-reads.ts";
 
@@ -54,6 +56,7 @@ type AdmitRow = {
   state: string;
   lease_id: string | null;
   runtime_id: string | null;
+  runtime_token_id: string | null;
   lease_expires_at: Date | string | null;
   workspace_id: string;
   agent_id: string;
@@ -127,7 +130,8 @@ export function createPostgresConversationReadToolStore(
       return db.transaction(async (tx) => {
         const [row] = rowsOf<AdmitRow>(
           await tx.execute(sql`
-            SELECT q.state, q.lease_id, q.runtime_id, q.lease_expires_at,
+            SELECT q.state, q.lease_id, q.runtime_id, q.runtime_token_id,
+              q.lease_expires_at,
               t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
               t.requester_kind, t.requester_id, t.slack_installation_id,
               c.kind, c.team_id, c.channel_id, c.person_user_id,
@@ -148,7 +152,8 @@ export function createPostgresConversationReadToolStore(
         if (
           row.state !== "leased" ||
           row.lease_id !== input.leaseId ||
-          row.runtime_id !== input.runtimeId
+          row.runtime_id !== input.runtimeId ||
+          !holdsLease(row.runtime_token_id, input.token)
         ) {
           return { outcome: "not_holder" };
         }
@@ -205,7 +210,7 @@ export function createPostgresConversationReadToolStore(
       });
     },
 
-    async recordDecision({ turnId, leaseId, runtimeId, decision }) {
+    async recordDecision({ turnId, leaseId, runtimeId, decision, token }) {
       // A read that joined the sources after the check takes it all again:
       // checking under the turn's row lock would turn the lock order round.
       // Each read is a counted tool call, so the sources settle.
@@ -237,6 +242,7 @@ export function createPostgresConversationReadToolStore(
                 WHERE q.turn_id = p.turn_id AND q.state = 'leased'
                   AND q.lease_id = ${leaseId}::uuid
                   AND q.runtime_id = ${runtimeId}::uuid
+                  AND ${leaseHeldUnder(sql.raw("q.runtime_token_id"), token)}
                   AND q.lease_expires_at > clock_timestamp()
               ) AS held
               FROM conversation_turn_permits p

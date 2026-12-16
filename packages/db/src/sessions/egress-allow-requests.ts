@@ -52,7 +52,12 @@ const iso = (value: Date | string) => new Date(value).toISOString();
 
 /** A refusal inside a transaction: whatever it wrote is rolled back. */
 class Refused extends Error {
-  constructor(readonly outcome: "actor_inactive" | "agent_not_found") {
+  constructor(
+    readonly outcome:
+      | "actor_inactive"
+      | "agent_not_found"
+      | "packages_redirect_host",
+  ) {
     super(outcome);
   }
 }
@@ -432,6 +437,11 @@ export function createPostgresEgressAllowRequestStore(
       const ws = input.workspaceId.toLowerCase();
       try {
         return await db.transaction(async (tx) => {
+          // Taken before the request row, as a direct add takes it before
+          // anything: the add below takes it again.
+          await tx.execute(
+            sql`SELECT pg_advisory_xact_lock(hashtext('installation_config'))`,
+          );
           if (!(await stillManager(tx, ws, input.actorUserId))) {
             return { outcome: "actor_inactive" as const };
           }
@@ -479,7 +489,8 @@ export function createPostgresEgressAllowRequestStore(
             });
             if (
               added.outcome === "actor_inactive" ||
-              added.outcome === "agent_not_found"
+              added.outcome === "agent_not_found" ||
+              added.outcome === "packages_redirect_host"
             ) {
               throw new Refused(added.outcome);
             }

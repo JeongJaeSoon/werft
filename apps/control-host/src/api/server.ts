@@ -298,8 +298,8 @@ import {
 } from "./checkpoints.ts";
 import { conversationConsoleRoutes } from "./conversation-console.ts";
 import {
-  conversationRuntimeBearer,
   conversationRuntimeConfigFromEnv,
+  conversationRuntimeRoutes,
   createOperatorConversationTurns,
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
@@ -316,7 +316,6 @@ import {
   sessionTitleEgressUrlFromEnv,
   werftMcpGrantKeyOf,
 } from "./egress/egress-authorizer.ts";
-import { egressDenialRoutes } from "./egress/egress-denial-routes.ts";
 import { egressDestinationRoutes } from "./egress/egress-destination-routes.ts";
 import { routeEgressReports } from "./egress/egress-forward.ts";
 import {
@@ -501,6 +500,7 @@ import {
 } from "./storage-counter-check.ts";
 import { installedToolCatalogView } from "./tool-catalogs.ts";
 import { startTelemetryIngest } from "./tracing-startup.ts";
+import { workerReportRoutes } from "./worker-report-routes.ts";
 
 // The sessions API is storage-backed, so a process without a database would
 // advertise routes it cannot serve; refuse to start instead.
@@ -2403,7 +2403,7 @@ const app = createApiApp({
       logger,
     });
     registerSlackJudgmentRoutes(router, slackJudgments);
-    egressDenialRoutes({ db, authorization })(router);
+    workerReportRoutes({ db, authorization })(router);
     sessionCleanupRoutes({ db, authorization })(router);
     conversationConsole(router);
     slackPresses.proposalStartRoutes(router);
@@ -2480,6 +2480,15 @@ const server = serveApiApp(app, {
 // With PORT=0 the OS picks the port; this line is the only place it shows.
 logger.info("API listening", { port: server.port });
 
+const runtimeRoutes = await startupWait(
+  "database",
+  () =>
+    conversationRuntimeRoutes(db, conversationRuntime, logger, {
+      turns: conversationTurns,
+      readTools: conversationReads.readTools,
+    }),
+  isStorageUnavailable,
+);
 // Workers and the conversation runtime call /internal here, through the
 // egress proxy; the public listener above has no /internal route at all.
 const internalApp = createInternalApiApp({
@@ -2489,17 +2498,7 @@ const internalApp = createInternalApiApp({
       workers,
       tracing: new RequestTracing(tracer),
       stop: shutdown.stopWaiting,
-      ...(conversationRuntime === null
-        ? {}
-        : {
-            conversationRuntime: {
-              turns: conversationTurns,
-              readTools: conversationReads.readTools,
-              isRuntimeBearer: conversationRuntimeBearer(
-                conversationRuntime.tokens,
-              ),
-            },
-          }),
+      ...runtimeRoutes,
     }),
 });
 const internalServer = serveApiApp(internalApp, {

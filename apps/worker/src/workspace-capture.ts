@@ -23,11 +23,11 @@ import {
 } from "@werft-ai/runtime-core";
 import type { GitResourceLimits } from "@werft-ai/system";
 import { copyIndex, required, unrepresentable } from "./capture-checks.ts";
+import type { GitExtras } from "./git-environment.ts";
 import {
   check,
   filterOverrides,
   type Git,
-  type GitExtras,
   GitOutputLimitError,
   GitResourceLimitError,
   type GitResult,

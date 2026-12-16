@@ -23,7 +23,6 @@ import {
   providerConnections,
   pushRequests,
   receipts,
-  workerCredentials,
   workspaces,
 } from "./schema.ts";
 import { writeSecretInTx } from "./secrets/secret-values.ts";
@@ -450,13 +449,11 @@ integration(
           [attemptId, await session(id), `exec-${id}`],
         );
         for (const purpose of ["repository", "provider"]) {
-          await db.insert(workerCredentials).values({
-            tokenHash: randomBytes(32),
-            attemptId,
-            purpose: purpose as never,
-            binding: before[id],
-            expiresAt: new Date(Date.now() + 60_000),
-          });
+          // By name: today's schema names columns 0287 does not have yet.
+          await pool.query(
+            "INSERT INTO worker_credentials (token_hash, attempt_id, purpose, binding, expires_at) VALUES ($1, $2, $3, $4, now() + interval '1 minute')",
+            [randomBytes(32), attemptId, purpose, before[id]],
+          );
         }
       }
 

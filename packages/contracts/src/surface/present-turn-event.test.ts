@@ -351,6 +351,27 @@ describe("presentTurnEvent", () => {
     ]);
   });
 
+  test("a cut-off turn run again by itself says so, and its last run says the retries ended", () => {
+    const summary = (retry: string | undefined) =>
+      presentTurnEvent({
+        event: "status",
+        data: {
+          phase: "idle",
+          code: "WORKER_OWNERSHIP_LOST",
+          admission_state: "active",
+          terminal_reason: "worker_gone",
+          ...(retry === undefined ? {} : { retry }),
+        },
+      }).summary;
+    expect(summary("again")).toEqual([
+      { key: "session.event.cutTurnRetrying" },
+    ]);
+    expect(summary("gave_up")).toEqual([
+      { key: "session.event.cutTurnGaveUp" },
+    ]);
+    expect(summary(undefined)).toEqual([{ key: "session.event.workerGone" }]);
+  });
+
   test("a stored status failure whose code this build no longer words still reads as a failure, by its code", () => {
     expect(
       presentTurnEvent({
@@ -684,6 +705,24 @@ describe("presentTurnEvent", () => {
         data: { type: "system", subtype: "model_migrated", from: "claude-old" },
       }),
     ).toMatchObject({ summary: [{ text: "model_migrated" }] });
+  });
+
+  test("a session pinned to its agent's new release says its settings changed, without the release ids", () => {
+    const moved = {
+      type: "system",
+      subtype: "agent_release_changed",
+      from: "sha256:earlier",
+      to: "sha256:active",
+    };
+    expect(presentTurnEvent({ event: "system", data: moved }).summary).toEqual([
+      { key: "session.event.agentReleaseChanged" },
+    ]);
+    expect(
+      presentTurnEvent({
+        event: "system",
+        data: { type: "system", subtype: "agent_release_changed" },
+      }),
+    ).toMatchObject({ summary: [{ text: "agent_release_changed" }] });
   });
 
   test("a launch moved off a retracted worker image names both images", () => {

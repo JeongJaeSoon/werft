@@ -76,6 +76,7 @@ import {
   type ProviderCallbackSearch,
   providerCallbackSearch,
 } from "./routes/provider-callback.tsx";
+import { RuntimePackagesScreen } from "./routes/runtime-packages.tsx";
 import {
   SessionCleanupsScreen,
   type SessionCleanupsSearch,
@@ -460,6 +461,12 @@ const executionLimits = createRoute({
   component: ExecutionLimitsScreen,
 });
 
+const runtimePackages = createRoute({
+  getParentRoute: () => authed,
+  path: "/settings/workspace/runtime/packages",
+  component: RuntimePackagesScreen,
+});
+
 const loginProvider = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/login/$providerId",
@@ -594,6 +601,7 @@ const routeTree = root.addChildren([
     loginProviders,
     loginProvider,
     executionLimits,
+    runtimePackages,
     auditLog,
     ownerlessAgents,
     sessionCleanups,
