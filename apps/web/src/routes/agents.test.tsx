@@ -240,6 +240,22 @@ async function seedRelease(
   );
 }
 
+/** A save whose answer waits until `release()`; the request is recorded as soon as it is sent. */
+function heldSave(server: ReturnType<typeof agentServer>) {
+  let release = () => {};
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return {
+    release,
+    route: async (request: Request) => {
+      await held;
+      return server.routes[`PATCH /v1/agents/${AGENT_ID}`](request);
+    },
+  };
+}
+const patchesOf = (api: Api) => api.calls.filter((c) => c.method === "PATCH");
+
 const FORBIDDEN_ISSUE = (code: string) => ({
   issues: [
     {
@@ -2431,6 +2447,126 @@ describe("게시 전 에이전트", () => {
     const card = screen.getByRole("tabpanel", { name: "상세 설정" });
     await within(card).findByText("이제 이 설정을 씁니다.");
     expect(document.activeElement === edit).toBe(true);
+  });
+
+  test("알림의 다시 시도는 답을 기다리는 동안 꺼져 있어 두 번 눌러도 저장은 한 번만 보낸다", async () => {
+    const server = agentServer();
+    await seedRelease(server);
+    await server.routes[`PATCH /v1/agents/${AGENT_ID}`](
+      new Request("https://console.test/", {
+        method: "PATCH",
+        body: JSON.stringify({ card: { ...CARD, language: "en" } }),
+      }),
+    );
+    expect(server.detail().draft?.failure).toBe("release_refused");
+    const held = heldSave(server);
+    const { api } = renderAt(CARD_TAB, {
+      ...meOk,
+      ...server.routes,
+      [`PATCH /v1/agents/${AGENT_ID}`]: held.route,
+    });
+    const user = await setupUser();
+    const retry = (await screen.findByRole("button", {
+      name: "다시 시도",
+    })) as HTMLButtonElement;
+    await user.dblClick(retry);
+    await waitFor(() => expect(retry.disabled).toBe(true));
+    expect(
+      (screen.getByRole("button", { name: "버리기" }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    await user.click(retry);
+    expect(patchesOf(api)).toHaveLength(1);
+    held.release();
+    await screen.findByText("이제 이 설정을 씁니다.");
+    expect(patchesOf(api)).toHaveLength(1);
+  });
+
+  test("알림의 저장은 답을 기다리는 동안 꺼져 있어 두 번 눌러도 저장은 한 번만 보낸다", async () => {
+    const server = agentServer();
+    await seedRelease(server);
+    await saveOnly(server, { ...CARD, language: "en" });
+    const held = heldSave(server);
+    const { api } = renderAt(CARD_TAB, {
+      ...meOk,
+      ...server.routes,
+      [`PATCH /v1/agents/${AGENT_ID}`]: held.route,
+    });
+    const user = await setupUser();
+    const card = await screen.findByRole("tabpanel", { name: "상세 설정" });
+    const alert = (
+      await within(card).findByText("아직 쓰지 않는 변경이 있습니다")
+    ).closest("[data-status=saved]") as HTMLElement;
+    const save = within(alert).getByRole("button", {
+      name: "저장",
+    }) as HTMLButtonElement;
+    await user.dblClick(save);
+    await waitFor(() => expect(save.disabled).toBe(true));
+    expect(
+      (
+        within(alert).getByRole("button", {
+          name: "버리기",
+        }) as HTMLButtonElement
+      ).disabled,
+    ).toBe(true);
+    await user.click(save);
+    expect(patchesOf(api)).toHaveLength(1);
+    held.release();
+    await screen.findByText("이제 이 설정을 씁니다.");
+    expect(patchesOf(api)).toHaveLength(1);
+  });
+
+  test("알림에서 다시 저장하는 동안에는 지금 설정을 쓴다는 말을 하지 않고, 답이 와야 말한다", async () => {
+    const server = agentServer();
+    await seedRelease(server);
+    await server.routes[`PATCH /v1/agents/${AGENT_ID}`](
+      new Request("https://console.test/", {
+        method: "PATCH",
+        body: JSON.stringify({ card: { ...CARD, language: "en" } }),
+      }),
+    );
+    const held = heldSave(server);
+    const { api } = renderAt(CARD_TAB, {
+      ...meOk,
+      ...server.routes,
+      [`PATCH /v1/agents/${AGENT_ID}`]: held.route,
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "다시 시도" }));
+    await waitFor(() => expect(patchesOf(api)).toHaveLength(1));
+    // The server has not answered: nothing says the settings are in use yet.
+    expect(screen.queryByText("이제 이 설정을 씁니다.")).toBeNull();
+    expect(screen.queryByText(/이 설정을 씁니다/)).toBeNull();
+    held.release();
+    expect(await screen.findByText("이제 이 설정을 씁니다.")).toBeDefined();
+  });
+
+  test("편집 폼의 저장은 답을 기다리는 동안 꺼져 있고 지금 설정을 쓴다는 말도 하지 않는다", async () => {
+    const server = agentServer();
+    await seedRelease(server);
+    const held = heldSave(server);
+    const { api } = renderAt(CARD_TAB, {
+      ...meOk,
+      ...server.routes,
+      [`PATCH /v1/agents/${AGENT_ID}`]: held.route,
+    });
+    const user = await setupUser();
+    await openCardEditor(user);
+    await user.selectOptions(await screen.findByLabelText("답변 언어"), "en");
+    const form = screen
+      .getByLabelText("답변 언어")
+      .closest("form") as HTMLElement;
+    const submit = within(form).getByRole("button", {
+      name: "저장",
+    }) as HTMLButtonElement;
+    await user.dblClick(submit);
+    await waitFor(() => expect(submit.disabled).toBe(true));
+    await user.click(submit);
+    expect(patchesOf(api)).toHaveLength(1);
+    expect(screen.queryByText(/이 설정을 씁니다/)).toBeNull();
+    held.release();
+    expect(await screen.findByText(/이 설정을 씁니다/)).toBeDefined();
+    expect(patchesOf(api)).toHaveLength(1);
   });
 
   test("저장하고 시험하기가 더 새 저장에 밀리면 미리보기를 열지 않는다", async () => {
