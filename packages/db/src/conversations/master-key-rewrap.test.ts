@@ -405,10 +405,11 @@ describe("sealing the database again under a new master key", () => {
 
     expect(handle).not.toBeNull();
     // Every own key, enumerable or not, accessors included.
-    expect(Reflect.ownKeys(handle as object).map(String).sort()).toEqual([
-      "opens",
-      "reseal",
-    ]);
+    expect(
+      Reflect.ownKeys(handle as object)
+        .map(String)
+        .sort(),
+    ).toEqual(["opens", "reseal"]);
     expect(Object.getPrototypeOf(handle)).toBe(Object.prototype);
   }, 60_000);
 });
