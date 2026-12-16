@@ -8,7 +8,7 @@ import {
   createApiClient,
 } from "@werft-ai/client";
 import type { ConsoleSessionChange } from "@werft-ai/contracts";
-import { queryKeysOf, withQueryScope } from "@werft-ai/core";
+import { queryKeysOf, queryScopeFilter, withQueryScope } from "@werft-ai/core";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 import type { ReactNode } from "react";
 import {
@@ -194,6 +194,79 @@ describe("the console stream's frames draw into the cache", () => {
     entries.forEach((key, at) => {
       expect(queryClient.getQueryData(key)).toBe(before[at]);
     });
+  });
+
+  test("a frame is kept for its session under its own scope only", () => {
+    const client = scoped();
+    const other = withQueryScope(
+      createApiClient({ baseUrl: "https://console.test" }),
+      {
+        actor: "user:u-2",
+        workspace: "w-1",
+      },
+    );
+    const queryClient = new QueryClient();
+    const id = randomUUID();
+    applyConsoleChanges(queryClient, client, [answered(id)]);
+    expect(
+      queryClient.getQueryData(queryKeysOf(client).consoleFrame(id)),
+    ).toEqual({ change: answered(id), seq: expect.any(Number) });
+    expect(
+      queryClient.getQueryData(queryKeysOf(other).consoleFrame(id)),
+    ).toBeUndefined();
+  });
+
+  test("a frame stays until its scope is dropped, and goes with it", () => {
+    const client = scoped();
+    const otherScope = { actor: "user:u-2", workspace: "w-1" };
+    const other = withQueryScope(
+      createApiClient({ baseUrl: "https://console.test" }),
+      otherScope,
+    );
+    // Outside a browser the cache keeps entries forever by default.
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { gcTime: 5 * 60 * 1000 } },
+    });
+    const id = randomUUID();
+    applyConsoleChanges(queryClient, client, [answered(id)]);
+    applyConsoleChanges(queryClient, other, [answered(id)]);
+    const frame = queryKeysOf(client).consoleFrame(id);
+    expect(queryClient.getQueryCache().find({ queryKey: frame })?.gcTime).toBe(
+      Infinity,
+    );
+    const sessions = queryKeysOf(client).sessions;
+    queryClient.setQueryData(sessions, { items: [] });
+    expect(
+      queryClient.getQueryCache().find({ queryKey: sessions })?.gcTime,
+    ).toBe(5 * 60 * 1000);
+    queryClient.removeQueries(queryScopeFilter(SCOPE));
+    expect(queryClient.getQueryData(frame)).toBeUndefined();
+    expect(
+      queryClient.getQueryData(queryKeysOf(other).consoleFrame(id)),
+    ).toEqual({ change: answered(id), seq: expect.any(Number) });
+  });
+
+  test("an ended session's frame goes when no answer is on its way; a running or waiting one stays", () => {
+    const client = scoped();
+    const queryClient = new QueryClient();
+    const [ended, running, waiting] = [
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+    ];
+    applyConsoleChanges(queryClient, client, [
+      { session_id: ended, status: "stopped", open_request_ids: [] },
+      answered(running),
+      { session_id: waiting, status: "idle", open_request_ids: ["req-a"] },
+    ]);
+    const frame = (id: string) =>
+      queryClient.getQueryCache().find({
+        queryKey: queryKeysOf(client).consoleFrame(id),
+        exact: true,
+      });
+    expect(frame(ended)).toBeUndefined();
+    expect(frame(running)).toBeDefined();
+    expect(frame(waiting)).toBeDefined();
   });
 
   test("a session that stopped leaves the home screen's running list", () => {
