@@ -1,0 +1,421 @@
+import { describe, expect, test } from "bun:test";
+import type { AgentRun } from "@werft-ai/runtime-core";
+import type {
+  EngineMessage,
+  ScriptedStep,
+} from "@werft-ai/runtime-core/testing";
+
+import type { WorkerTimeouts } from "./config.ts";
+import type { EventPublisher } from "./event-publisher.ts";
+import { FakeWorkerGateway } from "./testing/fake-gateway.ts";
+import { noWorkspace } from "./testing/no-workspace.ts";
+import { scriptedRuntime, startScripted } from "./testing/scripted-engine.ts";
+import { committedOn, resultMessage } from "./testing/sdk-messages.ts";
+import { waitFor } from "./testing/wait-for.ts";
+import {
+  type RuntimeRegistry,
+  WorkerHost,
+  type WorkerLogger,
+} from "./worker-host.ts";
+import type { Settlement, Stop } from "./worker-host-types.ts";
+import { WakeupNotices } from "./worker-host-wakeups.ts";
+
+const SESSION_ID = "11111111-1111-4111-8111-111111111111";
+
+const silent: WorkerLogger = {
+  info: () => {},
+  warn: () => {},
+  error: () => {},
+};
+
+const timeouts: WorkerTimeouts = {
+  answerPollIntervalMs: 2,
+  claimTimeoutMs: 200,
+  drainTimeoutMs: 1_000,
+  heartbeatIntervalMs: 10_000,
+  idleTimeoutMs: 60,
+  maxTurnMs: 60_000,
+  nextInputRetryTimeoutMs: 60_000,
+  nextInputWaitMs: 15,
+  questionTimeoutMs: 200,
+  requestTimeoutMs: 1_000,
+  startupTimeoutMs: 60_000,
+};
+
+/** The run's own record of the wakeup the engine's main thread has pending. */
+type EngineWakeups = {
+  record(response: unknown): boolean;
+  answerBegan(now: number): void;
+};
+
+function wakeupsOf(run: AgentRun): EngineWakeups {
+  const wakeups = (run as unknown as { wakeups?: EngineWakeups }).wakeups;
+  if (wakeups === undefined) throw new Error("the run keeps no wakeups");
+  return wakeups;
+}
+
+/**
+ * Sets the given wakeup as each input is sent, in order, as the engine's
+ * ScheduleWakeup result would; none past them. The scripted engine does not
+ * tell the run when it begins an answer of its own, so the first event of
+ * each such answer, an `init` (`TurnLedger.onUnpromptedStart`), tells it
+ * here.
+ */
+function settingOnSend(...times: number[]) {
+  return (run: AgentRun): AgentRun =>
+    new Proxy(run, {
+      get(target, key, receiver) {
+        if (key === "send") {
+          return async (...args: Parameters<AgentRun["send"]>) => {
+            const at = times.shift();
+            if (at !== undefined)
+              wakeupsOf(target).record({ scheduledFor: at });
+            return target.send(...args);
+          };
+        }
+        if (key === "events") {
+          return async function* () {
+            for await (const event of target.events()) {
+              if (
+                event.type === "public" &&
+                event.event.event === "system" &&
+                event.event.data.subtype === "init"
+              ) {
+                wakeupsOf(target).answerBegan(Date.now());
+              }
+              yield event;
+            }
+          };
+        }
+        const value = Reflect.get(target, key, receiver);
+        return typeof value === "function" ? value.bind(target) : value;
+      },
+    });
+}
+
+function harness(
+  steps: ScriptedStep[],
+  overrides: {
+    timeouts?: Partial<WorkerTimeouts>;
+    wrapRun?: (run: AgentRun) => AgentRun;
+  } = {},
+) {
+  const gateway = new FakeWorkerGateway();
+  const runtime = scriptedRuntime(steps);
+  const runtimes: RuntimeRegistry = {
+    launcherFor: () => ({
+      start: (launch) => {
+        const run = startScripted(runtime, launch);
+        return overrides.wrapRun?.(run) ?? run;
+      },
+    }),
+  };
+  const host = new WorkerHost({
+    checkpoints: committedOn(gateway),
+    execution: { bootstrapNonce: "wln_test", generation: 1, id: "exec-1" },
+    gateway,
+    logger: silent,
+    runtimes,
+    timeouts: { ...timeouts, ...overrides.timeouts },
+    workspace: noWorkspace,
+  });
+  return { gateway, host, runtime };
+}
+
+/** The wakeup notices the session's stream got, in order. */
+function noticesOf(gateway: FakeWorkerGateway): unknown[] {
+  return gateway.events
+    .filter(
+      (event) =>
+        event.event === "system" &&
+        typeof event.data.subtype === "string" &&
+        event.data.subtype.startsWith("wakeup_"),
+    )
+    .map((event) => event.data);
+}
+
+function reply(text: string): EngineMessage {
+  return {
+    type: "assistant",
+    message: { role: "assistant", content: [{ type: "text", text }] },
+    parent_tool_use_id: null,
+  };
+}
+
+const namelessResult: EngineMessage = {
+  ...resultMessage(SESSION_ID, 1),
+  user_message_uuid: null,
+};
+
+/** The engine wakes with no input sent and answers `text`. */
+function wokenAnswer(text: string): ScriptedStep[] {
+  return [
+    { type: "emit", message: { type: "system", subtype: "init" } },
+    { type: "emit", message: reply(text) },
+    { type: "emit", message: namelessResult },
+  ];
+}
+
+const iso = (at: number) => new Date(at).toISOString();
+
+describe("WorkerHost wakeup notices", () => {
+  test("a wakeup that fires is told set, then fired right before the answer it woke, and nothing at the idle exit", async () => {
+    const at = Date.now() - 1_000;
+    const { gateway, host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "delay", delayMs: 20 },
+        ...wokenAnswer("checked again"),
+        { type: "await-input" },
+      ],
+      { wrapRun: settingOnSend(at) },
+    );
+    gateway.enqueue("check back on it");
+
+    const summary = await host.runLoop();
+
+    expect(summary.outcome).toBe("idle");
+    expect(noticesOf(gateway)).toEqual([
+      { type: "system", subtype: "wakeup_set", at: iso(at) },
+      { type: "system", subtype: "wakeup_fired", at: iso(at) },
+    ]);
+    // Ahead of the answer's first event, which began it.
+    const kinds = gateway.events.map((event) => [
+      event.event,
+      event.event === "system" ? event.data.subtype : null,
+    ]);
+    const fired = kinds.findIndex(([, subtype]) => subtype === "wakeup_fired");
+    expect(kinds.slice(fired + 1, fired + 3)).toEqual([
+      ["system", "init"],
+      ["assistant", null],
+    ]);
+  });
+
+  test("a wakeup still pending at an idle exit is told dropped once, for the idle exit", async () => {
+    const at = Date.now() - 1_000;
+    const { gateway, host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "await-input" },
+      ],
+      { wrapRun: settingOnSend(at) },
+    );
+    gateway.enqueue("check back on it");
+
+    const summary = await host.runLoop();
+
+    expect(summary.outcome).toBe("idle");
+    expect(noticesOf(gateway)).toEqual([
+      { type: "system", subtype: "wakeup_set", at: iso(at) },
+      {
+        type: "system",
+        subtype: "wakeup_dropped",
+        reason: "idle_exit",
+        at: iso(at),
+      },
+    ]);
+  });
+
+  test("a wakeup still pending when a drain is asked of an idle worker is told dropped for the drain", async () => {
+    const at = Date.now() - 1_000;
+    const { gateway, host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "await-input" },
+      ],
+      { timeouts: { idleTimeoutMs: 60_000 }, wrapRun: settingOnSend(at) },
+    );
+    gateway.enqueue("check back on it");
+    const loop = host.runLoop();
+    await waitFor(() => gateway.finalized.length === 1, "turn 1 finalized");
+
+    host.drain("received SIGTERM");
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("drained");
+    expect(noticesOf(gateway)).toEqual([
+      { type: "system", subtype: "wakeup_set", at: iso(at) },
+      {
+        type: "system",
+        subtype: "wakeup_dropped",
+        reason: "drained",
+        at: iso(at),
+      },
+    ]);
+  });
+
+  test("an engine that sets the same time again is told once, and a new time is told again; only the last is dropped", async () => {
+    const first = Date.now() - 2_000;
+    const second = Date.now() - 1_000;
+    const { gateway, host } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 2) },
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 3) },
+        { type: "await-input" },
+      ],
+      { wrapRun: settingOnSend(first, first, second) },
+    );
+    gateway.enqueue("one");
+    gateway.enqueue("two");
+    gateway.enqueue("three");
+
+    await host.runLoop();
+
+    expect(noticesOf(gateway)).toEqual([
+      { type: "system", subtype: "wakeup_set", at: iso(first) },
+      { type: "system", subtype: "wakeup_set", at: iso(second) },
+      {
+        type: "system",
+        subtype: "wakeup_dropped",
+        reason: "idle_exit",
+        at: iso(second),
+      },
+    ]);
+  });
+
+  test("with no wakeup pending, an idle exit and a drain tell nothing", async () => {
+    const steps: ScriptedStep[] = [
+      { type: "await-input" },
+      { type: "emit", message: resultMessage(SESSION_ID, 1) },
+      { type: "await-input" },
+    ];
+    const idle = harness(steps);
+    idle.gateway.enqueue("one");
+    expect((await idle.host.runLoop()).outcome).toBe("idle");
+
+    const drained = harness(steps, { timeouts: { idleTimeoutMs: 60_000 } });
+    drained.gateway.enqueue("one");
+    const loop = drained.host.runLoop();
+    await waitFor(
+      () => drained.gateway.finalized.length === 1,
+      "turn 1 finalized",
+    );
+    drained.host.drain("received SIGTERM");
+    expect((await loop).outcome).toBe("drained");
+
+    expect(noticesOf(idle.gateway)).toEqual([]);
+    expect(noticesOf(drained.gateway)).toEqual([]);
+  });
+
+  test("an attempt that fails with a wakeup pending tells no drop: the session shows the attempt ended", async () => {
+    const at = Date.now() - 1_000;
+    const { gateway, host } = harness(
+      // The engine's stream ends after the turn.
+      [
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 1) },
+      ],
+      { wrapRun: settingOnSend(at) },
+    );
+    gateway.enqueue("check back on it");
+
+    const summary = await host.runLoop();
+
+    expect(summary.outcome).toBe("failed");
+    expect(noticesOf(gateway)).toEqual([
+      { type: "system", subtype: "wakeup_set", at: iso(at) },
+    ]);
+  });
+});
+
+/** A run whose pending wakeups the test sets. */
+function fakeRun(times: number[]): AgentRun {
+  return { pendingWakeups: () => times } as unknown as AgentRun;
+}
+
+function noticesAt(now: number) {
+  const published: unknown[] = [];
+  const publisher = {
+    publish: (events: Array<{ data: unknown }>) => {
+      published.push(...events.map((event) => event.data));
+    },
+  } as unknown as EventPublisher;
+  const notices = new WakeupNotices(
+    () => publisher,
+    () => new Date(now),
+  );
+  return { notices, published };
+}
+
+const settled = (status: Settlement["status"], reason: string | null) =>
+  ({ status, reason, result: null }) as Settlement;
+const ANY_EVENT = { type: "model.activity" } as never;
+const NOW = Date.parse("2027-01-15T08:00:00.000Z");
+
+describe("WakeupNotices", () => {
+  test("a wakeup gone at its time is fired, the boundary included; one gone before it, or during a turn, is told nothing", () => {
+    const due = noticesAt(NOW);
+    const times = [NOW];
+    const run = fakeRun(times);
+    due.notices.observe(run, ANY_EVENT, false);
+    times.length = 0;
+    due.notices.observe(run, ANY_EVENT, false);
+    expect(due.published).toEqual([
+      { type: "system", subtype: "wakeup_set", at: iso(NOW) },
+      { type: "system", subtype: "wakeup_fired", at: iso(NOW) },
+    ]);
+
+    const early = noticesAt(NOW);
+    const later = [NOW + 1];
+    early.notices.observe(fakeRun(later), ANY_EVENT, false);
+    later.length = 0;
+    early.notices.observe(fakeRun(later), ANY_EVENT, false);
+    expect(early.published).toEqual([
+      { type: "system", subtype: "wakeup_set", at: iso(NOW + 1) },
+    ]);
+
+    const inTurn = noticesAt(NOW);
+    const pending = [NOW - 1];
+    inTurn.notices.observe(fakeRun(pending), ANY_EVENT, true);
+    pending.length = 0;
+    inTurn.notices.observe(fakeRun(pending), ANY_EVENT, true);
+    expect(inTurn.published).toEqual([
+      { type: "system", subtype: "wakeup_set", at: iso(NOW - 1) },
+    ]);
+  });
+
+  test.each<[string, Stop["kind"], Settlement | undefined, string | null]>([
+    ["an idle exit", "idle", undefined, "idle_exit"],
+    ["a drain", "drain", undefined, "drained"],
+    [
+      "a drain after a parked turn",
+      "drain",
+      settled("interrupted", "input_wait_parked"),
+      "parked",
+    ],
+    [
+      "a drain after a turn that was not parked",
+      "drain",
+      settled("completed", null),
+      "drained",
+    ],
+    ["a failure", "failed", undefined, null],
+    ["a lost lease", "lost", undefined, null],
+    ["a pause", "paused", undefined, null],
+  ])("at the end of %s", (_name, kind, last, reason) => {
+    const { notices, published } = noticesAt(NOW);
+    if (last !== undefined) notices.settled(last);
+    const run = fakeRun([NOW + 60_000]);
+    notices.ended(run, { kind, reason: "test" });
+    notices.ended(run, { kind, reason: "test" });
+    expect(published).toEqual(
+      reason === null
+        ? []
+        : [
+            {
+              type: "system",
+              subtype: "wakeup_dropped",
+              reason,
+              at: iso(NOW + 60_000),
+            },
+          ],
+    );
+  });
+});

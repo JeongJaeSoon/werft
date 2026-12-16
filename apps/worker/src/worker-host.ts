@@ -99,6 +99,7 @@ import {
   type WorkerHostOptions,
   type WorkerRunSummary,
 } from "./worker-host-types.ts";
+import { WakeupNotices } from "./worker-host-wakeups.ts";
 import { WorkspaceQuota } from "./workspace-quota.ts";
 import { INTERRUPT_CAPTURE_MS } from "./yield-preflight.ts";
 
@@ -202,9 +203,11 @@ export class WorkerHost {
   private readonly startup: WorkerStartup;
   private readonly approvals: TurnApprovals;
   private readonly owedCapture: OwedCapture;
+  private readonly wakeups: WakeupNotices;
 
   constructor(options: WorkerHostOptions) {
     this.options = options;
+    this.wakeups = new WakeupNotices(() => this.publisher, options.now);
     this.checkpoints = options.checkpoints;
     // Until a claim names the rest, the nonce and the host's own secrets.
     this.scrubber = new SecretScrubber([
@@ -1844,6 +1847,7 @@ export class WorkerHost {
       : stopped
         ? { ...reported, reason: stoppedTurnReason(ask.reason) }
         : reported;
+    this.wakeups.settled(settlement);
     // The event tail has to be durable before the turn is declared over: a
     // finalize that overtakes its own events publishes a closed turn whose
     // stream is still arriving. Both waits end with the drain budget, so a
@@ -2691,6 +2695,7 @@ export class WorkerHost {
             event.type === "public" ? this.frameTurn(event.inputs) : undefined;
           if (event.type === "public") publicIsOurs = framed !== null;
           const turn = this.turn;
+          this.wakeups.observe(run, event, turn?.closed === false);
           // Another input's events belong to no turn, by the rule settlement
           // applies, so they must not reach this turn's spans either.
           const ours =
@@ -2961,6 +2966,7 @@ export class WorkerHost {
    * lease is gone while shutdown waits on something else.
    */
   private async shutdown(run: AgentRun | undefined): Promise<void> {
+    this.wakeups.ended(run, this.stopping);
     this.pending?.cancelAll(
       "shutdown",
       this.ownerLost

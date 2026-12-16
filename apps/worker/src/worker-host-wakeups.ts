@@ -1,0 +1,97 @@
+import {
+  TURN_INPUT_WAIT_PARKED_REASON,
+  type WakeupDropReason,
+} from "@werft-ai/contracts";
+import {
+  type AgentRun,
+  pendingWakeupsOf,
+  type RuntimeEvent,
+} from "@werft-ai/runtime-core";
+import type { EventPublisher } from "./event-publisher.ts";
+import type { Settlement, Stop } from "./worker-host-types.ts";
+
+type Notice = "wakeup_set" | "wakeup_fired" | "wakeup_dropped";
+
+/**
+ * What the session's stream is told of the wakeups the engine sets for
+ * itself (`AgentRun.pendingWakeups`): one that was set, one that fired, and
+ * one that went without firing, each once. A wakeup lives in the engine
+ * process only, so it is lost when the attempt ends.
+ */
+export class WakeupNotices {
+  /** The pending times as the last event found them. */
+  private seen: readonly number[] = [];
+  private readonly told = new Set<number>();
+  private parked = false;
+
+  constructor(
+    private readonly publisher: () => EventPublisher | undefined,
+    private readonly clock: () => Date = () => new Date(),
+  ) {}
+
+  /**
+   * Read at each runtime event, before it is published: a wakeup that fired
+   * is told ahead of the answer it woke. One that went before its time (the
+   * engine stopped it or set another) fired nothing and is not told.
+   */
+  observe(run: AgentRun, _event: RuntimeEvent, turnOpen: boolean): void {
+    const times = pendingWakeupsOf(run);
+    const now = this.clock().getTime();
+    for (const at of this.seen) {
+      if (times.includes(at) || turnOpen || at > now) continue;
+      if (this.told.has(at)) continue;
+      this.told.add(at);
+      this.notice("wakeup_fired", at);
+    }
+    for (const at of times) {
+      if (!this.seen.includes(at)) this.notice("wakeup_set", at);
+    }
+    this.seen = [...times];
+  }
+
+  /** Tells each wakeup still pending, once, that it will not fire. */
+  drop(run: AgentRun, reason: WakeupDropReason): void {
+    for (const at of pendingWakeupsOf(run)) {
+      if (this.told.has(at)) continue;
+      this.told.add(at);
+      this.notice("wakeup_dropped", at, reason);
+    }
+  }
+
+  /**
+   * At the attempt's end, what its stop does to the wakeups still pending.
+   * A lost lease writes nothing, and a failure or a pause has no reason of
+   * its own: the session shows the attempt ended.
+   */
+  ended(run: AgentRun | undefined, stop: Stop | undefined): void {
+    if (run === undefined) return;
+    if (stop?.kind === "idle") {
+      this.drop(run, "idle_exit");
+    } else if (stop?.kind === "drain") {
+      this.drop(run, this.parked ? "parked" : "drained");
+    }
+  }
+
+  /** Read from each turn's final settlement. */
+  settled(settlement: Settlement): void {
+    this.parked = settlement.reason === TURN_INPUT_WAIT_PARKED_REASON;
+  }
+
+  private notice(subtype: Notice, at: number, reason?: WakeupDropReason): void {
+    this.publisher()?.publish(
+      [
+        {
+          id: `${subtype}:${at}`,
+          event: "system",
+          data: {
+            type: "system",
+            subtype,
+            ...(reason === undefined ? {} : { reason }),
+            at: new Date(at).toISOString(),
+          },
+        },
+      ],
+      null,
+    );
+  }
+}
