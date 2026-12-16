@@ -446,6 +446,27 @@ describe("projectToolCalls", () => {
     expect(moved).toBeLessThan(410);
   });
 
+  test("the wait is measured from the first event after the fill, not the newest one", async () => {
+    await fillHeldAt(6 * 3600, 600);
+    const s = await session();
+    await use(s, "tu-newest", "Bash", {
+      createdAt: new Date(Date.now() - 5000),
+    });
+    const held = (await project()).heldByFillSeconds;
+    expect(held).toBeGreaterThanOrEqual(540);
+    expect(held).toBeLessThan(550);
+  });
+
+  test("while history is still being filled, the wait is how long the fill has been idle", async () => {
+    await fillHeldAt(900, 600);
+    await db.execute(
+      sql`UPDATE neutral_field_progress SET history_through = (SELECT max(id) FROM events) WHERE id = 1`,
+    );
+    const held = (await project()).heldByFillSeconds;
+    expect(held).toBeGreaterThanOrEqual(900);
+    expect(held).toBeLessThan(910);
+  });
+
   test("adds each call to the installation, its starter's and its agent's rows", async () => {
     const mine = await session({ agent: true });
     const theirs = await session({ createdBy: OTHER });
