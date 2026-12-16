@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  type Agent,
   conversationCallKeySchema,
   conversationIdSchema,
   conversationTopicIdSchema,
@@ -22,6 +23,7 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import { createPostgresAgentAdminStore } from "../access-control/agent-admins.ts";
 import { createPostgresAgentIdentityStore } from "../access-control/agent-identities.ts";
 import { createPostgresSurfaceBindingStore } from "../access-control/surface-bindings.ts";
 import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
@@ -491,6 +493,38 @@ describe("an admin of the agent stops it", () => {
       outcome: "reenabled",
       receiptId: null,
     });
+  });
+
+  test("its read and its list row say who stopped it, when and why while it holds, and nothing once it is on", async () => {
+    const s = await stage();
+    // GET /v1/agents/{id} is read over the real stores in the route's test.
+    const read = async () => {
+      const listed = await createPostgresAgentStore(db).list(
+        s.workspaceId,
+        { limit: 50 },
+        { userId: s.agentAdmin.userId },
+      );
+      const administered = await createPostgresAgentAdminStore(
+        db,
+      ).listAdministered(s.workspaceId, s.agentAdmin.userId, 50);
+      const of = (items: readonly Agent[]) =>
+        items.find((agent) => agent.id === s.agentId)?.emergency_stop;
+      return { row: of(listed.items), administered: of(administered) };
+    };
+    expect(await read()).toEqual({ row: null, administered: null });
+    const stopped = await stop(s, s.agentAdmin);
+    if (stopped.outcome !== "stopped") throw new Error(stopped.outcome);
+    const { stoppedAt } = await agentRow(s.agentId);
+    if (!stoppedAt) throw new Error("not stopped");
+    const held = {
+      stopped_at: stoppedAt.toISOString(),
+      stopped_by: { user_id: s.agentAdmin.userId, name: "the member" },
+      reason: "a leak suspected",
+    };
+    expect(await read()).toEqual({ row: held, administered: held });
+    const on = await reenable(s, s.agentAdmin);
+    if (on.outcome !== "reenabled") throw new Error(on.outcome);
+    expect(await read()).toEqual({ row: null, administered: null });
   });
 });
 

@@ -288,9 +288,13 @@ export function AgentReadiness({
       title: t("agent.ready.activate"),
       state: upToDate && runnable ? "done" : "todo",
       desc: !runnable ? (
-        t("agent.ready.notRunnable", {
-          status: t(`agents.status.${agent.status}`),
-        })
+        agent.status !== "archived" && agent.emergency_stop ? (
+          t("agent.estop.stepNotRunnable")
+        ) : (
+          t("agent.ready.notRunnable", {
+            status: t(`agents.status.${agent.status}`),
+          })
+        )
       ) : agent.active_release_id === null ? (
         t("agent.overview.notActive")
       ) : unreadable !== null ? (
@@ -510,9 +514,12 @@ export function CardSummary({
                     : t("agent.card.subDraft")
                   : detail.agent.status === "active"
                     ? t("agent.card.subActive")
-                    : t("agent.card.subStopped", {
-                        status: t(`agents.status.${detail.agent.status}`),
-                      })}
+                    : detail.agent.status !== "archived" &&
+                        detail.agent.emergency_stop
+                      ? t("agent.estop.cardSub")
+                      : t("agent.card.subStopped", {
+                          status: t(`agents.status.${detail.agent.status}`),
+                        })}
             </Text>
           </div>
           <div className="flex flex-none items-center gap-2">
