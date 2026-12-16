@@ -62,6 +62,24 @@ export const VALUES = [
     props: ["borderRadius"],
     tol: 0,
   },
+  // Judged by judgeCards, not slot by slot: pairs, rows and gaps.
+  {
+    what: "card",
+    slots: ["card"],
+    props: [
+      "x",
+      "width",
+      "top",
+      "height",
+      "borderRadius",
+      "paddingTop",
+      "paddingRight",
+      "paddingBottom",
+      "paddingLeft",
+    ],
+    tol: 0,
+    cards: true,
+  },
   {
     what: "color",
     slots: [
@@ -132,6 +150,10 @@ export function measureInPage(values) {
         ? round((b.width / table.getBoundingClientRect().width) * 100)
         : null;
     },
+    paddingTop: (el) => parseFloat(getComputedStyle(el).paddingTop),
+    paddingRight: (el) => parseFloat(getComputedStyle(el).paddingRight),
+    paddingBottom: (el) => parseFloat(getComputedStyle(el).paddingBottom),
+    paddingLeft: (el) => parseFloat(getComputedStyle(el).paddingLeft),
     borderRadius: (el) =>
       round(parseFloat(getComputedStyle(el).borderTopLeftRadius)),
     background: (el) => rgba(getComputedStyle(el).backgroundColor),
@@ -178,6 +200,98 @@ const row = (value, proto, impl, diff, verdict, reason = "") => ({
 });
 
 const overflows = (side) => side.scrollWidth > side.innerWidth;
+
+const px = (name, a, b) => {
+  const diff = Math.round((b - a) * 100) / 100;
+  return row(name, a, b, diff, diff === 0 ? "PASS" : "FAIL");
+};
+
+// Cards pair by DOM order. A different count fails the whole card part (not
+// unconfirmed). Cards whose top differs by under 1px share a row; that is
+// only how rows are cut, not a tolerance. Gaps: along a row, from the left
+// card's right end to the next card's x; between rows, the lower row's top
+// minus the highest bottom of the row above.
+function judgeCards(p, m, frameX) {
+  if (p.length === 0 && m.length === 0) return null;
+  if (p.length !== m.length)
+    return [
+      row(
+        "card[count]",
+        p.length,
+        m.length,
+        "",
+        "FAIL",
+        "카드 수가 시안과 구현이 다름",
+      ),
+    ];
+  const out = [];
+  for (let i = 0; i < p.length; i++) {
+    for (const name of [
+      "borderRadius",
+      "paddingTop",
+      "paddingRight",
+      "paddingBottom",
+      "paddingLeft",
+      "width",
+    ])
+      out.push(px(`card[${i}].${name}`, p[i][name], m[i][name]));
+    out.push(
+      frameX.proto === undefined || frameX.impl === undefined
+        ? row(`card[${i}].x`, "", "", "", "UNCONFIRMED", "page-frame 표식 없음")
+        : px(
+            `card[${i}].x`,
+            Math.round((p[i].x - frameX.proto) * 100) / 100,
+            Math.round((m[i].x - frameX.impl) * 100) / 100,
+          ),
+    );
+  }
+  const rowsOf = (cards) => {
+    const rows = [];
+    for (const c of cards) {
+      const last = rows.at(-1);
+      if (last && Math.abs(c.top - last[0].top) < 1) last.push(c);
+      else rows.push([c]);
+    }
+    return rows;
+  };
+  const pr = rowsOf(p);
+  const mr = rowsOf(m);
+  const shape = (rows) => rows.map((r) => r.length).join(",");
+  if (shape(pr) !== shape(mr)) {
+    out.push(
+      row(
+        "card rows",
+        shape(pr),
+        shape(mr),
+        "",
+        "FAIL",
+        "줄마다 카드 수가 다름",
+      ),
+    );
+    return out;
+  }
+  const bottom = (r) => Math.max(...r.map((c) => c.top + c.height));
+  const spread = (r) => {
+    const h = r.map((c) => c.height);
+    return Math.round((Math.max(...h) - Math.min(...h)) * 100) / 100;
+  };
+  pr.forEach((r, i) => {
+    for (let j = 1; j < r.length; j++) {
+      const gap = (cs) =>
+        Math.round((cs[i][j].x - (cs[i][j - 1].x + cs[i][j - 1].width)) * 100) /
+        100;
+      out.push(px(`card-gap[row ${i}, ${j - 1}-${j}]`, gap(pr), gap(mr)));
+    }
+    if (r.length > 1)
+      out.push(px(`card-row[${i}].heightSpread`, spread(r), spread(mr[i])));
+    if (i > 0) {
+      const gap = (rs) =>
+        Math.round((rs[i][0].top - bottom(rs[i - 1])) * 100) / 100;
+      out.push(px(`card-gap[row ${i - 1}-${i}]`, gap(pr), gap(mr)));
+    }
+  });
+  return out;
+}
 
 // proto, impl: measureInPage results, with the page's errors when known.
 // exampleData: the prototype's example data is in the demo, so table column
@@ -240,6 +354,17 @@ export function judge(
         ),
   );
   for (const v of values) {
+    if (v.cards) {
+      const cards = judgeCards(proto.slots.card ?? [], impl.slots.card ?? [], {
+        proto: proto.slots["page-frame"]?.[0]?.x,
+        impl: impl.slots["page-frame"]?.[0]?.x,
+      });
+      if (cards) {
+        compared++;
+        rows.push(...cards);
+      }
+      continue;
+    }
     for (const slot of v.slots) {
       const p = proto.slots[slot] ?? [];
       const m = impl.slots[slot] ?? [];

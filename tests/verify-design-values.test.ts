@@ -159,7 +159,7 @@ describe("judge", () => {
 
   test("every group tolerance holds: passes at it, fails one unit past it", () => {
     for (const v of VALUES) {
-      if (v.tol === "same") continue;
+      if (v.tol === "same" || v.cards) continue;
       const slot = v.slots[0];
       const prop = v.props[0];
       const at = (d: number) =>
@@ -213,6 +213,156 @@ describe("judge", () => {
       verdict: "FAIL",
       reason: "가로 넘침(시안)",
     });
+  });
+});
+
+type Card = Record<string, number>;
+const card = (
+  x: number,
+  top: number,
+  w = 400,
+  h = 100,
+  over: Card = {},
+): Card => ({
+  x,
+  width: w,
+  top,
+  height: h,
+  borderRadius: 12,
+  paddingTop: 16,
+  paddingRight: 16,
+  paddingBottom: 16,
+  paddingLeft: 16,
+  ...over,
+});
+const cardsOf = (cards: Card[], frameX = 240) =>
+  side({ "page-frame": [{ x: frameX, width: 1200 }], card: cards });
+const verdicts = (p: Card[], i: Card[], px = 240, ix = 240) =>
+  judge(cardsOf(p, px), cardsOf(i, ix));
+const two = [card(240, 0), card(656, 0)];
+
+describe("cards", () => {
+  test("identical cards pass every row", () => {
+    const rows = verdicts(two, two);
+    expect(count(rows).FAIL).toBe(0);
+    expect(find(rows, "card-gap[row 0, 0-1]")).toMatchObject({
+      proto: 16,
+      impl: 16,
+    });
+  });
+
+  test("a different card count fails the card part, not unconfirmed", () => {
+    for (const [p, i] of [
+      [two, [two[0]]],
+      [[two[0]], two],
+      [two, []],
+      [[], two],
+    ]) {
+      const rows = verdicts(p, i);
+      expect(find(rows, "card[count]")).toMatchObject({ verdict: "FAIL" });
+      expect(count(rows).UNCONFIRMED).toBe(0);
+    }
+  });
+
+  test("radius, each padding side, width and x from page-frame are judged at 0px", () => {
+    for (const [name, over] of [
+      ["borderRadius", { borderRadius: 13 }],
+      ["paddingTop", { paddingTop: 17 }],
+      ["paddingRight", { paddingRight: 17 }],
+      ["paddingBottom", { paddingBottom: 17 }],
+      ["paddingLeft", { paddingLeft: 17 }],
+      ["width", { width: 401 }],
+    ] as const) {
+      const rows = verdicts([card(240, 0)], [card(240, 0, 400, 100, over)]);
+      expect([name, find(rows, `card[0].${name}`)?.verdict]).toEqual([
+        name,
+        "FAIL",
+      ]);
+    }
+    // x is measured from page-frame: a frame that moved 15px with its cards is no card fail.
+    const moved = verdicts([card(240, 0)], [card(225, 0)], 240, 225);
+    expect(find(moved, "card[0].x")?.verdict).toBe("PASS");
+    expect(
+      find(verdicts([card(240, 0)], [card(241, 0)]), "card[0].x")?.verdict,
+    ).toBe("FAIL");
+  });
+
+  test("tops under 1px apart share a row; 1px apart do not", () => {
+    const near = [card(240, 0), card(656, 0.99)];
+    expect(find(verdicts(near, near), "card-gap[row 0, 0-1]")).toBeDefined();
+    const far = [card(240, 0), card(656, 1)];
+    const rows = verdicts(far, far);
+    expect(find(rows, "card-gap[row 0, 0-1]")).toBeUndefined();
+    expect(find(rows, "card-gap[row 0-1]")).toMatchObject({ proto: -99 });
+  });
+
+  test("a different row split fails", () => {
+    const rows = verdicts(two, [card(240, 0), card(240, 116)]);
+    expect(find(rows, "card rows")).toMatchObject({
+      proto: "2",
+      impl: "1,1",
+      verdict: "FAIL",
+    });
+  });
+
+  test("the gap between rows is measured from the tallest card above", () => {
+    // Row 0: heights 100 and 140 (bottom 140). Next row starts at 156: gap 16.
+    const cards = [
+      card(240, 0, 400, 100),
+      card(656, 0, 400, 140),
+      card(240, 156),
+    ];
+    const rows = verdicts(cards, cards);
+    expect(find(rows, "card-gap[row 0-1]")).toMatchObject({
+      proto: 16,
+      impl: 16,
+      verdict: "PASS",
+    });
+    // The same page in the console with 8px more under the tall card: 164.
+    const impl = [
+      card(240, 0, 400, 100),
+      card(656, 0, 400, 140),
+      card(240, 164),
+    ];
+    expect(find(verdicts(cards, impl), "card-gap[row 0-1]")).toMatchObject({
+      diff: 8,
+      verdict: "FAIL",
+    });
+  });
+
+  test("cards of one row must have the height spread the prototype has", () => {
+    const proto = [card(240, 0, 400, 100), card(656, 0, 400, 100)];
+    const impl = [card(240, 0, 400, 100), card(656, 0, 400, 101)];
+    expect(
+      find(verdicts(proto, impl), "card-row[0].heightSpread"),
+    ).toMatchObject({ verdict: "FAIL", diff: 1 });
+  });
+
+  test("one card per row (390) is judged by the gaps between rows only", () => {
+    const col = [card(16, 0, 358), card(16, 116, 358)];
+    const rows = verdicts(col, col);
+    expect(find(rows, "card-gap[row 0-1]")).toMatchObject({
+      proto: 16,
+      verdict: "PASS",
+    });
+    expect(
+      rows.some((r: { value: string }) =>
+        r.value.startsWith("card-gap[row 0, "),
+      ),
+    ).toBe(false);
+    expect(
+      rows.some((r: { value: string }) => r.value.includes("heightSpread")),
+    ).toBe(false);
+  });
+
+  test("a screen with no card on either side adds no card row", () => {
+    const rows = judge(
+      side({ "page-frame": [{ x: 240, width: 1200 }] }),
+      side({ "page-frame": [{ x: 240, width: 1200 }] }),
+    );
+    expect(
+      rows.some((r: { value: string }) => r.value.startsWith("card")),
+    ).toBe(false);
   });
 });
 
