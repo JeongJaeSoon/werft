@@ -42,6 +42,37 @@ describe("judge", () => {
     });
   });
 
+  test("a value that is NaN on either side or both fails, never passes", () => {
+    const frame = (x: number) => side({ "page-frame": [{ x, width: 1200 }] });
+    for (const [p, i] of [
+      [NaN, 240],
+      [240, NaN],
+      [NaN, NaN],
+    ]) {
+      expect(find(judge(frame(p), frame(i)), "page-frame[0].x")?.verdict).toBe(
+        "FAIL",
+      );
+    }
+  });
+
+  test("a table column ratio that cannot be measured (null) is unconfirmed, never a pass", () => {
+    for (const [p, i] of [
+      [null, 30],
+      [30, null],
+      [null, null],
+    ]) {
+      const rows = judge(
+        side({ "table-head": [{ colRatio: p }] }),
+        side({ "table-head": [{ colRatio: i }] }),
+        { exampleData: true },
+      );
+      expect(find(rows, "table-head[0].colRatio")).toMatchObject({
+        verdict: "UNCONFIRMED",
+        reason: "잴 수 없음",
+      });
+    }
+  });
+
   test("a table column ratio passes within 1% and fails past it, once example data is in the demo", () => {
     const proto = side({ "table-head": [{ colRatio: 30 }, { colRatio: 30 }] });
     const impl = side({
@@ -251,6 +282,17 @@ describe("cards", () => {
     });
   });
 
+  test("a card value that is NaN fails, never passes", () => {
+    for (const [p, i] of [
+      [NaN, 400],
+      [400, NaN],
+      [NaN, NaN],
+    ]) {
+      const rows = verdicts([card(240, 0, p)], [card(240, 0, i)]);
+      expect(find(rows, "card[0].width")?.verdict).toBe("FAIL");
+    }
+  });
+
   test("a different card count fails the card part, not unconfirmed", () => {
     for (const [p, i] of [
       [two, [two[0]]],
@@ -426,6 +468,22 @@ describe("toMarkdown", () => {
       "# 통과",
     );
     expect(head(side({}))).toBe("# 차이 0곳, 미확인 1곳");
+  });
+
+  test("a value that cannot be measured (null) is written as 미확인 with its reason, and the head is not 통과", () => {
+    const rows = judge(
+      side({ "table-head": [{ colRatio: null }] }),
+      side({ "table-head": [{ colRatio: 30 }] }),
+      { exampleData: true },
+    );
+    const md = toMarkdown([
+      { screen: "usage", width: 1440, locale: "ko", theme: "light", rows },
+    ]);
+    expect(md.split("\n")[0]).toBe("# 차이 0곳, 미확인 1곳");
+    expect(md).toContain(
+      "| table-head[0].colRatio |  | 30 |  | 미확인 | 잴 수 없음 |",
+    );
+    expect(md).toContain("- 미확인 까닭: 잴 수 없음 (1)");
   });
 
   test("counts each verdict and lists failures first", () => {

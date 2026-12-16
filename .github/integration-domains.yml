@@ -420,6 +420,8 @@ domains:
       - file: tests/verify-design-compare.test.ts
         test: pages with no data-slot and a thrown error fail, not pass
       - file: tests/verify-design-compare.test.ts
+        test: a run with only unconfirmed values and no FAIL exits 1, not 0
+      - file: tests/verify-design-compare.test.ts
         test: a console that ignores the language key fails the shot
       - file: tests/verify-design-compare.test.ts
         test: a page error alone fails the shot

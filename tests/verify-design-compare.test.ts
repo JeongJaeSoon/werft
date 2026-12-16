@@ -143,6 +143,18 @@ describe.skipIf(!existsSync(exe))("design-compare.mjs", () => {
     expect(r.md.split("\n")[0]).not.toBe("# 통과");
   }, 90_000);
 
+  test("a run with only unconfirmed values and no FAIL exits 1, not 0", async () => {
+    // The prototype marks a page-frame the console does not: unconfirmed, no FAIL.
+    const r = await run(
+      one,
+      page("werft"),
+      page("ap").replace('data-slot="page-frame"', 'data-x="y"'),
+      "unconfirmed",
+    );
+    expect(r.out).toContain("FAIL 0 UNCONFIRMED 1");
+    expect(r.code).toBe(1);
+  }, 90_000);
+
   test("a console that ignores the language key fails the shot", async () => {
     const r = await run(
       one,
