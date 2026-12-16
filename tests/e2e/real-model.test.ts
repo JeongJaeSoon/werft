@@ -104,7 +104,7 @@ describe("real-model compose layers", () => {
     // The provider route's upstream, never the forward proxy's.
     const destination = { host: endpoint.hostname, port: 443 };
     expect(proxy.credential?.allow).toContainEqual(destination);
-    expect(proxy.allow).not.toContainEqual(destination);
+    expect(proxy.allowPrivate).not.toContainEqual(destination);
     expect(overlay["egress-proxy"]).toBeUndefined();
     for (const name of ["api", "scheduler"]) {
       const env = defaults(base[name], overlay[name]);

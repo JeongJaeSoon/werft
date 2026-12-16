@@ -141,12 +141,10 @@ scheduler が worker コンテナ起動時に読む値です。user、HOME・wor
 | `EGRESS_PROXY_HOST` | `0.0.0.0` | なし | proxy listener バインドアドレス |
 | `EGRESS_PROXY_PORT` | `3128` | なし | forward proxy ポート |
 | `EGRESS_CREDENTIAL_PORT` | `3129` | なし | credential route ポート |
-| `WORKER_GATEWAY_URL` | Compose `http://api:3200` | 自動生成 | worker の control API 優先経路 URL |
+| `WORKER_GATEWAY_URL` | Compose `http://api:3200` | 自動生成 | worker の control API 優先経路 URL。proxy が API に問い合わせずに開く宛先（ほかは `TRACE_INGEST_URL` のみ、ないと proxy は起動を拒否） |
 | `EGRESS_BODY_ROOM_OBJECT_STORE_MIB` | メモリ比計算 | `egressProxy.extraEnv` | object store 送信バッファ（MiB、`512` 未満で警告） |
 | `EGRESS_BODY_ROOM_MODEL_MIB` | メモリ比計算 | `egressProxy.extraEnv` | モデル呼び出しバッファ（MiB、`32` 未満で警告） |
 | `EGRESS_BODY_ROOM_OTHER_MIB` | メモリ比計算 | `egressProxy.extraEnv` | その他 credential route バッファ（MiB、`32` 未満で警告） |
-| `EGRESS_ALLOWLIST` | 空一覧 | `config.egress.allowlist` | forward public `host:port` 一覧（移行後削除） |
-| `EGRESS_PRIVATE_ALLOWLIST` | Compose `api:3200,host.docker.internal:3200` | `config.egress.privateAllowlist` | forward private 宛先（link-local・reserved 禁止） |
 | `EGRESS_CREDENTIAL_ALLOWLIST` | 主要 provider・レジストリ（test-ops 必須） | `config.egress.credentialAllowlist` | credential public `host:port` 一覧 |
 | `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | chart 空一覧（Compose ローカル試験 host） | `config.egress.credentialPrivateAllowlist` | credential private `host:port` 一覧 |
 | `EGRESS_PRIVATE_DENY_HOSTS` | 空一覧 | `config.egress.privateDenyHosts` | 内部網接続で常に遮断する host・IP（ポート禁止） |
@@ -314,10 +312,9 @@ API と slack ロール（サービス名 `werft-slack` 固定）が下のキー
 OTEL_TRACES_EXPORTER=otlp
 OTEL_EXPORTER_OTLP_ENDPOINT=https://otel-collector.example.com:4318
 TRACE_INGEST_URL=http://api:4319
-EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 ```
 
-- **ネットワーク経路**: worker はコレクターへ直接送らず API ingest（`TRACE_INGEST_PORT`）を経由します（コレクター host を許可アドレスに入れると `400 trace_collector_host`）。slack コンテナはコレクターへ直接接続するため、`443` 以外のポートは NetworkPolicy で別途許可します。
+- **ネットワーク経路**: worker はコレクターへ直接送らず API ingest（`TRACE_INGEST_PORT`）を経由します（コレクター host を許可アドレスに入れると `400 trace_collector_host`）。egress proxy は `TRACE_INGEST_URL` のホストとポートを API に問い合わせずに開きます。Compose と chart（`api.extraEnv`）が proxy に同じ値を渡します。slack コンテナはコレクターへ直接接続するため、`443` 以外のポートは NetworkPolicy で別途許可します。
 - **span 構造とサイズ**: `/v1/**` 要求ごとに `{METHOD} {route_template}` root span、セッション turn ごとに `werft.turn`（`werft.turn.queue_wait_ms` 付き）、Slack 処理ごとに `werft.slack_event`・`werft.slack_delivery` が生成されます。コレクター側の最大トレースサイズは `TRACE_MAX_BYTES_PER_TRACE` より大きく設定します。
 
 ## セッションタイトル生成 [#세션-제목-생성]

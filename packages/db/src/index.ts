@@ -208,6 +208,8 @@ export {
 } from "./sessions/egress-denials.ts";
 export {
   createPostgresEgressDestinationStore,
+  type EgressAllowlistCarry,
+  type EgressCarryJudge,
   savedRedirectHosts,
 } from "./sessions/egress-destinations.ts";
 export {

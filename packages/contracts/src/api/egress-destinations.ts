@@ -46,9 +46,9 @@ export const egressDestinationSchema = z
     /** `private` only once an owner or admin acknowledged it. */
     network: egressDestinationNetworkSchema,
     /**
-     * `env_import`: migrate carried it from the installation's
-     * EGRESS_ALLOWLIST, which keeps the address open until the operator
-     * takes it out there. An api from before this field leaves it out.
+     * `env_import`: carried once from the installation's EGRESS_ALLOWLIST
+     * (public) or EGRESS_PRIVATE_ALLOWLIST (private), which nothing reads
+     * now. An api from before this field leaves it out.
      */
     source: egressDestinationSourceSchema.optional(),
     created_by: z
