@@ -168,6 +168,37 @@ describe("the proxy's question about a destination", () => {
     });
   });
 
+  test("an address's entry rules go out as the proxy reads them", async () => {
+    const { answer } = service({
+      ...LISTED("public"),
+      rules: [
+        {
+          kind: "allow",
+          methods: ["GET", "HEAD", "OPTIONS"],
+          pathPatterns: [],
+        },
+        { kind: "block", methods: null, pathPatterns: ["^/admin"] },
+      ],
+    });
+    expect(await answer()).toEqual({
+      kind: "answer",
+      answer: {
+        decision: "allow",
+        network: "public",
+        deny: ["db.internal", "10.9.9.9"],
+        credential_hosts: [],
+        rules: [
+          {
+            kind: "allow",
+            methods: ["GET", "HEAD", "OPTIONS"],
+            path_patterns: [],
+          },
+          { kind: "block", methods: null, path_patterns: ["^/admin"] },
+        ],
+      },
+    });
+  });
+
   test("a private row is asked about again once connected, with the credential hosts at its port", async () => {
     const { answer } = service(LISTED("private"));
     expect(await answer("10.0.0.7", 8443)).toEqual({
