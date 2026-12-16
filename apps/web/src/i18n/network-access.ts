@@ -41,6 +41,7 @@ export const networkAccessKo = {
   "networkAccess.rules.custom": "사용자 지정",
   "networkAccess.rules.customHint": "고른 메서드만 엽니다.",
   "networkAccess.rules.customEmpty": "메서드를 하나 이상 고르세요.",
+  "networkAccess.rules.customPicked": "사용자 지정({methods})",
   "networkAccess.rules.paths": "경로 패턴(선택)",
   "networkAccess.rules.pathsHint":
     "요청 경로(? 앞)에 맞출 정규식을 한 줄에 하나씩 적습니다. 경로 어디에서든 맞으므로 ^로 시작하기를 권합니다. 비우면 모든 경로입니다. 모두 합쳐 2,000바이트(한글 글자당 3바이트, 패턴마다 4바이트 더함)까지 받습니다.",
@@ -247,6 +248,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.rules.custom": "Custom",
   "networkAccess.rules.customHint": "Opens the methods picked only.",
   "networkAccess.rules.customEmpty": "Pick at least one method.",
+  "networkAccess.rules.customPicked": "Custom ({methods})",
   "networkAccess.rules.paths": "Path patterns (optional)",
   "networkAccess.rules.pathsHint":
     "Regular expressions for the request path (before ?), one per line. A pattern matches anywhere in the path, so start it with ^. Left empty, every path. Up to 2,000 bytes together (3 bytes per Korean character, 4 more per pattern).",
@@ -453,6 +455,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.rules.custom": "カスタム",
   "networkAccess.rules.customHint": "選んだメソッドだけを許可します。",
   "networkAccess.rules.customEmpty": "メソッドを 1 つ以上選んでください。",
+  "networkAccess.rules.customPicked": "カスタム（{methods}）",
   "networkAccess.rules.paths": "パスパターン（任意）",
   "networkAccess.rules.pathsHint":
     "リクエストのパス（? より前）に合わせる正規表現を 1 行に 1 つずつ書きます。パスのどこにでも一致するため、^ で始めることをおすすめします。空ならすべてのパスです。合計 2,000 バイト（韓国語は 1 文字 3 バイト、パターンごとに 4 バイト加算）まで受け付けます。",

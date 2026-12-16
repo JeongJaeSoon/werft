@@ -5,7 +5,7 @@ import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, USER_ID } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import {
-  ALLOW_REQUEST_RULES,
+  allowRequestRules,
   NEW_ENTRY_RULES,
   patternRefusal,
   rulesBody,
@@ -24,7 +24,7 @@ const GIT_FETCH =
   "git 받기가 막혔습니다. 전체 메서드로 바꾸거나 문서의 받기만 예를 쓰세요.";
 
 /** A translate that answers the key and the values it was given. */
-const ko =(key: string, vars: Record<string, string | number> = {}) =>
+const ko = (key: string, vars: Record<string, string | number> = {}) =>
   `${key}${JSON.stringify(vars)}`;
 
 function destination(over: Partial<EgressDestination>): EgressDestination {
@@ -71,13 +71,25 @@ async function openAdvanced() {
 }
 
 describe("rulesBody", () => {
-  test("새 항목과 허용 요청은 읽기 전용에서 시작한다", () => {
+  test("새 항목과 막힌 메서드가 없는 허용 요청은 읽기 전용에서 시작한다", () => {
     expect(rulesBody(NEW_ENTRY_RULES)).toEqual({
       methods: ["GET", "HEAD", "OPTIONS"],
     });
-    expect(rulesBody(ALLOW_REQUEST_RULES)).toEqual({
+    expect(rulesBody(allowRequestRules([{}, { denied_methods: [] }]))).toEqual({
       methods: ["GET", "HEAD", "OPTIONS"],
     });
+  });
+
+  test("허용 요청은 요청한 에이전트들의 막힌 메서드를 한 번씩, API의 차례로 미리 고르고, 일곱 밖의 메서드는 고르지 못한다", () => {
+    expect(
+      allowRequestRules([
+        { denied_methods: ["POST", "PROPFIND"] },
+        { denied_methods: ["DELETE", "POST"] },
+      ]),
+    ).toEqual({ choice: "custom", custom: ["POST", "DELETE"], patterns: "" });
+    expect(allowRequestRules([{ denied_methods: ["PROPFIND"] }])).toEqual(
+      NEW_ENTRY_RULES,
+    );
   });
 
   test("전체 메서드에 경로가 없으면 칸을 하나도 싣지 않고, 경로가 있으면 경로만 싣는다", () => {

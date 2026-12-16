@@ -179,6 +179,58 @@ describe("허용 요청 탭", () => {
     ]);
   });
 
+  test("막힌 메서드가 실린 요청은 허용 창이 그 메서드를 미리 골라 저장 전에 보이고, 관리자가 바꿀 수 있다", async () => {
+    const refused = request({
+      agents: [
+        { ...ask(AGENT), denied_methods: ["POST"] },
+        { ...ask(OTHER), denied_methods: ["DELETE", "POST"] },
+      ],
+    });
+    const { api } = renderAt(PAGE, {
+      ...routes([refused]),
+      [`POST ${DECISION}`]: () => json(200, {}),
+    } as never);
+    const user = await requestsTab();
+    await user.click(
+      await screen.findByRole("button", { name: "api.example.com:443 허용" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "api.example.com:443을(를) 허용할까요?",
+    });
+    const summary = within(dialog).getByText("고급: 사용자 지정(POST, DELETE)");
+    await user.click(summary);
+    const post = within(dialog).getByRole("checkbox", { name: "POST" });
+    expect(post.getAttribute("aria-checked")).toBe("true");
+    await user.click(within(dialog).getByRole("checkbox", { name: "DELETE" }));
+    await user.click(within(dialog).getByRole("checkbox", { name: "GET" }));
+    expect(
+      within(dialog).getByText("고급: 사용자 지정(GET, POST)"),
+    ).toBeDefined();
+    await user.click(within(dialog).getByRole("button", { name: "허용" }));
+    await waitFor(() =>
+      expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([
+        { decision: "allow", scope: "workspace", methods: ["GET", "POST"] },
+      ]),
+    );
+  });
+
+  test("막힌 메서드가 없는 옛 요청은 허용 창이 읽기 전용으로 열린다", async () => {
+    renderAt(PAGE, routes([OPEN]));
+    const user = await requestsTab();
+    await user.click(
+      await screen.findByRole("button", { name: "api.example.com:443 허용" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "api.example.com:443을(를) 허용할까요?",
+    });
+    await user.click(within(dialog).getByText("고급: 읽기 전용"));
+    expect(
+      within(dialog)
+        .getByRole("radio", { name: "읽기 전용" })
+        .getAttribute("aria-checked"),
+    ).toBe("true");
+  });
+
   test("허용 창의 고급에서 전체 메서드를 고르면 methods 없이 보내고, 경로 칸은 없다", async () => {
     const { api } = renderAt(PAGE, {
       ...routes([OPEN]),

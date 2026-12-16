@@ -41,7 +41,7 @@ import {
   LIST_REQUESTS,
 } from "./egress-allow-requests-data.ts";
 import {
-  ALLOW_REQUEST_RULES,
+  allowRequestRules,
   RulesFields,
   rulesBody,
 } from "./network-access-rules.tsx";
@@ -362,7 +362,7 @@ function AllowDialog({
 }) {
   const { t } = useI18n();
   const [error, setError] = useState<string | null>(null);
-  const [rules, setRules] = useState(ALLOW_REQUEST_RULES);
+  const [rules, setRules] = useState(() => allowRequestRules(request.agents));
   const [noMethod, setNoMethod] = useState(false);
   // The body the server last answered as private; sent again only once the
   // person confirms, never on the screen's own guess.
@@ -410,7 +410,7 @@ function AllowDialog({
         setError(null);
         setPrivateAsk(null);
         setNoMethod(false);
-        if (!next) setRules(ALLOW_REQUEST_RULES);
+        if (!next) setRules(allowRequestRules(request.agents));
         onOpenChange(next);
       }}
       pending={allow.isPending}

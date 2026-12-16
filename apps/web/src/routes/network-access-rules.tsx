@@ -52,10 +52,22 @@ export const NEW_ENTRY_RULES: RulesDraft = {
 };
 
 /**
- * Where allowing a refused address starts. Whether the refused method is
- * picked ahead waits on whether the request carries it at all.
+ * Where allowing a refused address starts: the methods its askers were
+ * refused, picked ahead as a row of their own beside the address's rows,
+ * else read-only. A refused method outside the seven cannot be picked.
  */
-export const ALLOW_REQUEST_RULES: RulesDraft = NEW_ENTRY_RULES;
+export function allowRequestRules(
+  agents: readonly {
+    readonly denied_methods?: readonly string[] | undefined;
+  }[],
+): RulesDraft {
+  const refused = ENTRY_METHODS.filter((method) =>
+    agents.some((agent) => agent.denied_methods?.includes(method)),
+  );
+  return refused.length === 0
+    ? NEW_ENTRY_RULES
+    : { choice: "custom", custom: refused, patterns: "" };
+}
 
 /**
  * The body's `methods` and `path_patterns`, or null when custom picks no
@@ -125,7 +137,14 @@ export function RulesFields({
         />
         <Text as="span" weight="medium">
           {t("networkAccess.rules.advanced", {
-            choice: t(CHOICES[draft.choice]),
+            choice:
+              draft.choice === "custom" && draft.custom.length > 0
+                ? t("networkAccess.rules.customPicked", {
+                    methods: ENTRY_METHODS.filter((method) =>
+                      draft.custom.includes(method),
+                    ).join(", "),
+                  })
+                : t(CHOICES[draft.choice]),
           })}
         </Text>
       </summary>
