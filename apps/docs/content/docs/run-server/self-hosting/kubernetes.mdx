@@ -273,6 +273,23 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<host>/readyz
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal/x
 ```
 
+3. worker 격리 판정을 읽는다. scheduler가 켜진 설치는 설치·업그레이드 뒤마다 hook Job `werft-isolation-check`가 한 번 돈다. 이 Job은 worker 라벨을 단 Pod에서 api(`3000`·`3100`·`3200`)와 클러스터 DNS에 닿는지 시험하고, 로그 마지막 줄에 판정을 남긴다. 판정은 알림일 뿐이며 어느 판정도 설치·업그레이드를 막지 않는다. `isolationCheck.enabled: false`로 끌 수 있다.
+
+```bash
+kubectl -n werft logs job/werft-isolation-check
+```
+
+| 판정 | 뜻 | 할 일 |
+| --- | --- | --- |
+| `isolated` | worker 라벨 Pod가 egress proxy에만 닿았다 | 없음 |
+| `reachable` | api나 DNS에 닿았다(`FAIL` 줄이 닿은 주소를 적는다). worker가 격리되지 않은 상태다 | 클러스터 CNI가 NetworkPolicy를 집행하는지 확인한다(EKS는 VPC CNI network policy agent를 켠다). `networkPolicy.enabled`가 `true`인지도 본다. 고친 뒤 같은 `VERSION`으로 4단계 명령을 다시 실행하면 Job이 다시 돈다 |
+| `unproven` | egress proxy에도 닿지 못했거나 Service 주소를 받지 못해 판정할 수 없다 | egress proxy Pod가 ready인지 확인하고 4단계 명령을 다시 실행한다 |
+
+4. worker 노드를 점검한다. 아래 두 값은 노드의 설정이라 위 Job도 Werft도 확인하지 않는다. 틀려도 worker는 조용히 돈다. worker가 뜨는 노드(`worker.nodeSelector`로 고른 노드 풀)마다 확인한다.
+
+- **`kernel.yama.ptrace_scope`가 `1` 이상**: 0이거나 Yama가 없으면 worker 안의 도구 명령이 같은 worker의 엔진 메모리(모델 token 포함)를 읽을 수 있다. 노드에서 `cat /proc/sys/kernel/yama/ptrace_scope`로 본다.
+- **kubelet의 `podPidsLimit` 설정**: worker Pod에는 PID 수 칸이 없어 노드 kubelet의 `podPidsLimit`만이 한 worker의 프로세스 수를 묶는다. 설정하지 않으면 worker 하나가 노드의 PID를 다 쓸 수 있다. 노드 풀의 kubelet 설정(EKS는 launch template의 kubelet 인자, 관리형 노드 풀은 그 kubelet 설정)에서 정한다.
+
 ## 자주 막히는 곳
 
 - **첫날 점검 항목**: 설치 직후·1시간 뒤·업무 종료 전에 `kubectl -n werft get job,deploy,pods,pvc`, api·scheduler·reconciler 로그, 각 `--health`, 디스크·inode·PVC 여유를 확인하고, 백업 실패 알림·checkpoint GC 일정·key 폐기 연락 경로·provider 비용 한도를 점검한다(release·namespace가 예시와 다르면 실제 이름으로 바꾼다).

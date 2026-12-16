@@ -273,6 +273,23 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<host>/readyz
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal/x
 ```
 
+3. Read the worker isolation verdict. With the scheduler on, the hook Job `werft-isolation-check` runs once after every install and upgrade. From a Pod carrying the worker labels it tries the api (`3000`, `3100`, `3200`) and the cluster DNS, and leaves its verdict on the last line of its log. The verdict only reports: none of them stops an install or upgrade. Turn it off with `isolationCheck.enabled: false`.
+
+```bash
+kubectl -n werft logs job/werft-isolation-check
+```
+
+| Verdict | Meaning | What to do |
+| --- | --- | --- |
+| `isolated` | The Pod with the worker labels reached the egress proxy alone | Nothing |
+| `reachable` | It reached the api or DNS (the `FAIL` lines name the addresses). Workers are not isolated | Check that the cluster CNI enforces NetworkPolicy (on EKS, enable the VPC CNI network policy agent). Check that `networkPolicy.enabled` is `true`. After the fix, run the step 4 command again with the same `VERSION`; the Job runs again |
+| `unproven` | It did not reach the egress proxy either, or got no Service address, so it cannot tell | Check that the egress proxy Pods are ready and run the step 4 command again |
+
+4. Check the worker nodes. These two values are node settings: neither the Job above nor Werft checks them, and workers run silently when they are wrong. Check every node workers run on (the node pool `worker.nodeSelector` picks).
+
+- **`kernel.yama.ptrace_scope` is `1` or higher**: at 0, or without Yama, a tool command in a worker can read the engine's memory in the same worker, model token included. Read it on the node with `cat /proc/sys/kernel/yama/ptrace_scope`.
+- **The kubelet's `podPidsLimit` is set**: a worker Pod has no field for a PID count, so only the node kubelet's `podPidsLimit` bounds one worker's processes. Unset, one worker can use up the node's PIDs. Set it in the node pool's kubelet configuration (on EKS, the kubelet arguments of the launch template; on a managed node pool, its kubelet settings).
+
 ## Troubleshooting [#자주-막히는-곳]
 
 - **Day-one checks**: Immediately after install, 1 hour later, and before end of day, inspect `kubectl -n werft get job,deploy,pods,pvc`, api/scheduler/reconciler logs, each `--health`, and disk/inode/PVC headroom; also verify backup alerts, checkpoint GC schedule, key revocation contacts, and provider cost limits (adjust names if release or namespace differ).

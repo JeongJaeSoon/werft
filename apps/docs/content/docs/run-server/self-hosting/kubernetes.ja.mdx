@@ -273,6 +273,23 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<host>/readyz
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal/x
 ```
 
+3. worker 隔離の判定を読みます。scheduler が有効な設置では、設置とアップグレードのたびに hook Job `werft-isolation-check` が一度実行されます。この Job は worker ラベルを付けた Pod から api（`3000`・`3100`・`3200`）とクラスタ DNS に届くかを試し、ログの最終行に判定を残します。判定は通知だけで、どの判定も設置・アップグレードを止めません。`isolationCheck.enabled: false` で無効にできます。
+
+```bash
+kubectl -n werft logs job/werft-isolation-check
+```
+
+| 判定 | 意味 | 対応 |
+| --- | --- | --- |
+| `isolated` | worker ラベルの Pod は egress proxy にだけ届いた | なし |
+| `reachable` | api または DNS に届いた（`FAIL` 行が届いたアドレスを示す）。worker は隔離されていない | クラスタの CNI が NetworkPolicy を強制しているか確認します（EKS では VPC CNI network policy agent を有効にします）。`networkPolicy.enabled` が `true` かも確認します。修正後、同じ `VERSION` で手順 4 のコマンドを再実行すると Job が再び実行されます |
+| `unproven` | egress proxy にも届かなかったか Service のアドレスを得られず、判定できない | egress proxy の Pod が ready か確認し、手順 4 のコマンドを再実行します |
+
+4. worker ノードを点検します。次の二つはノードの設定で、上の Job も Werft も確認しません。誤っていても worker は黙って動きます。worker が動くノード（`worker.nodeSelector` で選んだノードプール）ごとに確認します。
+
+- **`kernel.yama.ptrace_scope` が `1` 以上**: 0 または Yama がない場合、worker 内のツールコマンドが同じ worker のエンジンのメモリ（モデル token を含む）を読めます。ノードで `cat /proc/sys/kernel/yama/ptrace_scope` で確認します。
+- **kubelet の `podPidsLimit` を設定**: worker Pod には PID 数の項目がなく、ノード kubelet の `podPidsLimit` だけが一つの worker のプロセス数を抑えます。未設定だと一つの worker がノードの PID を使い切れます。ノードプールの kubelet 設定（EKS は launch template の kubelet 引数、マネージドノードプールはその kubelet 設定）で指定します。
+
 ## よくある問題 [#자주-막히는-곳]
 
 - **初日の点検項目**: 設置直後・1 時間後・終業前に `kubectl -n werft get job,deploy,pods,pvc`、api・scheduler・reconciler のログ、各 `--health`、ディスク・inode・PVC の空き容量を確認し、バックアップ失敗通知・checkpoint GC スケジュール・key 失効連絡経路・provider 費用上限も点検します（release・namespace が例と異なる場合は実際の名前に合わせます）。
