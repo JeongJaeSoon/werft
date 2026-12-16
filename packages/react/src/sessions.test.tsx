@@ -9,6 +9,7 @@ import {
 } from "@werft-ai/client";
 import {
   agentSessionsQuery,
+  consoleFrameKey,
   pendingRequestsQuery,
   queryKeysOf,
   sessionEgressDenialsQuery,
@@ -1054,6 +1055,72 @@ describe("useAnswer", () => {
     expect(
       s.waiting()?.items.map((item) => (item as { id: string }).id),
     ).toEqual([2, 3, 4, 5].map((n) => `session-${n}`));
+  });
+
+  test("(b) 세션의 첫 프레임에서 gcTime이 지나도, 답이 가는 사이 요청을 닫은 프레임은 거절 뒤 되살아남을 막는다", async () => {
+    const s = seeded(["req_1"]);
+    // The app's default gcTime, shortened: the first frame starts the timer.
+    s.h.queryClient.setQueryDefaults(consoleFrameKey(s.h.client, SESSION_ID), {
+      gcTime: 300,
+    });
+    const started = Date.now();
+    const at = (ms: number) =>
+      new Promise((resolve) =>
+        setTimeout(resolve, Math.max(0, started + ms - Date.now())),
+      );
+    act(() => {
+      applyConsoleChanges(s.h.queryClient, s.h.client, [
+        {
+          session_id: SESSION_ID,
+          status: "needs_input",
+          open_request_ids: ["req_1"],
+        },
+      ]);
+      s.h.queryClient.setQueryData(s.h.keys.waiting, s.before.waiting as never);
+      s.h.queryClient.setQueryData(s.h.keys.pending, s.before.pending as never);
+      s.h.queryClient.setQueryData(
+        s.answerableKey,
+        s.before.answerable as never,
+      );
+    });
+    act(() => s.result.current.mutate(allow));
+    await waitFor(() => expect(s.waiting()?.items).toHaveLength(4));
+    await at(150);
+    act(() =>
+      applyConsoleChanges(s.h.queryClient, s.h.client, [
+        { session_id: SESSION_ID, status: "running", open_request_ids: [] },
+      ]),
+    );
+    await at(380);
+    s.release(Response.error());
+    await waitFor(() => expect(s.result.current.isError).toBe(true));
+    expect(s.pending()?.items).toEqual([]);
+    expect(s.answerable()?.items).toEqual([]);
+    expect(
+      s.waiting()?.items.map((item) => (item as { id: string }).id),
+    ).toEqual([2, 3, 4, 5].map((n) => `session-${n}`));
+  });
+
+  test("답할 때 가던 자기 세션 pending 읽기는 답한 요청을 되돌리지 않는다", async () => {
+    const s = fiveWaiting();
+    const [a] = s.ids as [string];
+    s.listed(a);
+    s.holdReads();
+    const answer = s.answering(a);
+    void s.queryClient
+      .fetchQuery({ ...pendingRequestsQuery(s.client, a), staleTime: 0 })
+      .catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    act(() => answer.current.mutate(allow));
+    const own = () =>
+      s.queryClient.getQueryData<{ items: unknown[] }>(
+        pendingRequestsQuery(s.client, a).queryKey,
+      )?.items;
+    await waitFor(() => expect(own()).toEqual([]));
+    await s.openReads();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(own()).toEqual([]);
+    await s.answer(a, receipt());
   });
 
   test("(b) 같은 세션의 프레임이 그 요청을 아직 열린 것으로 들면, 거절 뒤 요청과 배지의 세션이 돌아온다", async () => {

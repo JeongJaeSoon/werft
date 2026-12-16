@@ -10,6 +10,7 @@ import {
   answerablePendingRequestsQuery,
   consoleFrameKey,
   pendingRequestsQuery,
+  queryKeysOf,
   sessionListStatusOf,
   sessionListsFilter,
   sessionQuery,
@@ -113,6 +114,12 @@ export function applyConsoleChanges(
     return pages.some((each, at) => each !== data.pages[at])
       ? { ...data, pages }
       : data;
+  });
+  // Nothing observes a frame, and a later frame's write does not restart the
+  // cache's drop timer from the first, so a frame would vanish while an
+  // answer still reads it. Dropping the scope drops them.
+  queryClient.setQueryDefaults(queryKeysOf(client).consoleFrames, {
+    gcTime: Infinity,
   });
   for (const change of changes) {
     // An answer refused after this frame reads here whether the request it

@@ -227,8 +227,9 @@ export function queryKeysOf(client: ApiClient) {
     connections: [s, "connections"] as const,
     team: (id: string) => [s, "teams", id] as const,
     sessions: [s, "sessions"] as const,
-    // The last console frame about a session; no read fills it. Not under
-    // "sessions", so no session list filter or read reaches it.
+    // The last console frame about each session; no read fills them. Not
+    // under "sessions", so no session list filter or read reaches them.
+    consoleFrames: [s, "console-frames"] as const,
     consoleFrame: (sessionId: string) =>
       [s, "console-frames", sessionId] as const,
     // An object segment, so it never reads as a session id.

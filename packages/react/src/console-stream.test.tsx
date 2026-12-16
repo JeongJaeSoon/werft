@@ -8,7 +8,11 @@ import {
   createApiClient,
 } from "@werft-ai/client";
 import type { ConsoleSessionChange } from "@werft-ai/contracts";
-import { queryKeysOf, withQueryScope } from "@werft-ai/core";
+import {
+  queryKeysOf,
+  queryScopeFilter,
+  withQueryScope,
+} from "@werft-ai/core";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 import type { ReactNode } from "react";
 import {
@@ -214,6 +218,28 @@ describe("the console stream's frames draw into the cache", () => {
     expect(
       queryClient.getQueryData(queryKeysOf(other).consoleFrame(id)),
     ).toBeUndefined();
+  });
+
+  test("a frame stays until its scope is dropped, and goes with it", () => {
+    const client = scoped();
+    const otherScope = { actor: "user:u-2", workspace: "w-1" };
+    const other = withQueryScope(
+      createApiClient({ baseUrl: "https://console.test" }),
+      otherScope,
+    );
+    const queryClient = new QueryClient();
+    const id = randomUUID();
+    applyConsoleChanges(queryClient, client, [answered(id)]);
+    applyConsoleChanges(queryClient, other, [answered(id)]);
+    const frame = queryKeysOf(client).consoleFrame(id);
+    expect(queryClient.getQueryCache().find({ queryKey: frame })?.gcTime).toBe(
+      Infinity,
+    );
+    queryClient.removeQueries(queryScopeFilter(SCOPE));
+    expect(queryClient.getQueryData(frame)).toBeUndefined();
+    expect(
+      queryClient.getQueryData(queryKeysOf(other).consoleFrame(id)),
+    ).toEqual({ change: answered(id), seq: expect.any(Number) });
   });
 
   test("a session that stopped leaves the home screen's running list", () => {
