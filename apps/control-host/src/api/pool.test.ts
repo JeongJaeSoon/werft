@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { createServer, type Socket } from "node:net";
 import {
   WORKER_HEARTBEAT_INTERVAL_MS,
@@ -15,6 +16,7 @@ import { createLogger } from "@werft-ai/observability";
 import { createOtelTracer } from "@werft-ai/observability/otel";
 import { DEFAULT_LEASE_TTL_MS } from "@werft-ai/platform";
 import type { PoolClient } from "pg";
+import ts from "typescript";
 import {
   API_POOL_TIMEOUTS,
   createApiPool,
@@ -51,6 +53,30 @@ test("given the server's tracer, the api pool draws a span for a statement under
   await tracer.shutdown();
   void pool.end();
   expect(names).toEqual(["SELECT", "request"]);
+});
+
+// Without the tracer argument createApiPool still works, so a server.ts that
+// leaves it out would draw no statement span at all.
+test("server.ts hands the api pool the process tracer", () => {
+  const source = ts.createSourceFile(
+    "server.ts",
+    readFileSync(new URL("./server.ts", import.meta.url), "utf8"),
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const tracers: Array<string | null> = [];
+  const visit = (node: ts.Node) => {
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "createApiPool"
+    ) {
+      tracers.push(node.arguments[3]?.getText(source) ?? null);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  expect(tracers).toEqual(["tracer"]);
 });
 
 describe("pool configuration", () => {

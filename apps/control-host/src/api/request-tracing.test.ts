@@ -338,6 +338,40 @@ describe("statements under a request span", () => {
     },
   );
 
+  // The other listed routes: each one dropped from the list would draw a span
+  // per statement again.
+  test.each([
+    ["GET", "/sessions/:id/pending-requests", "/v1/sessions/:id/pending-requests"],
+    ["POST", "/sessions", "/v1/sessions"],
+  ] as const)(
+    "the listed route %s %s sums its statements onto its span",
+    async (method, registered, template) => {
+      const { tracer, spans } = recordingTracer();
+      const client = tracedClient(tracer);
+      const app = createApiApp({
+        keyStore: testKeyStore,
+        tracer,
+        registerRoutes: (router) => {
+          const statements = async (context: Context) => {
+            await client.query("SELECT 1");
+            await client.query("SELECT 2");
+            return context.json({ ok: true });
+          };
+          if (method === "GET") router.get(registered, statements);
+          else router.post(registered, statements);
+        },
+      });
+      const path = template.replace(":id", crypto.randomUUID());
+      expect((await app.request(path, { ...OWNER, method })).status).toBe(200);
+      await tracer.shutdown();
+
+      const server = spans.find(isRequestSpan);
+      expect(server?.name).toBe(`${method} ${template}`);
+      expect(server?.attributes["werft.db.query_count"]).toBe(2);
+      expect(spans.filter((span) => !isRequestSpan(span))).toHaveLength(0);
+    },
+  );
+
   test("a failed statement on a listed route draws its own span with the error status and error.type", async () => {
     const { tracer, spans } = recordingTracer();
     const failure = Object.assign(new Error("canceling statement"), {
@@ -546,6 +580,35 @@ describe("worker gateway call span", () => {
         nextInput?.spanContext().spanId,
       );
     }
+  });
+
+  test("the listed worker route append-events sums its statements onto its span", async () => {
+    const { tracer, spans } = recordingTracer();
+    const tracing = new RequestTracing(tracer);
+    const client = tracedClient(tracer);
+    const app = new Hono();
+    app.post("/internal/worker/append-events", (context) =>
+      tracing.traceGatewayCall(
+        context,
+        { session_id: SESSION, turn_id: "1" },
+        async () => {
+          await client.query("SELECT 1");
+          await client.query("SELECT 2");
+          return context.json({ ok: true });
+        },
+      ),
+    );
+    const response = await app.request("/internal/worker/append-events", {
+      method: "POST",
+      headers: { traceparent: formatTraceparent(turnContext) },
+    });
+    expect(response.status).toBe(200);
+    await tracer.shutdown();
+
+    const server = spans.find(isRequestSpan);
+    expect(server?.name).toBe("POST /internal/worker/append-events");
+    expect(server?.attributes["werft.db.query_count"]).toBe(2);
+    expect(spans.filter((span) => !isRequestSpan(span))).toHaveLength(0);
   });
 
   test("the default tracing creates nothing", async () => {
