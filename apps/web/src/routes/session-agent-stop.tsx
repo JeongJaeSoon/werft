@@ -55,9 +55,15 @@ export function useAgentStopOnSession(id: string): {
   }).data;
   const state = agentStopOnSession(session, agent);
   const stop = agent?.agent.emergency_stop;
+  const why = t("agent.estop.sessionWhy");
+  // The server's own read of the stop, of the agent or of it in a channel,
+  // holds without the agent read: it refuses these whatever the admission.
+  const refused =
+    session?.emergency_stopped === true || state === "held"
+      ? { send: why, pause: why, restart: why, resume: why }
+      : {};
   if (state === "held" && stop && session) {
     const at = formatTableDateTime(stop.stopped_at, locale);
-    const why = t("agent.estop.sessionWhy");
     const paused =
       session.admission_state === "paused" ||
       session.admission_state === "pausing";
@@ -84,7 +90,7 @@ export function useAgentStopOnSession(id: string): {
           </AlertDescription>
         </Alert>
       ),
-      unavailable: { send: why, ...(paused ? { control: why } : {}) },
+      unavailable: { ...refused, ...(paused ? { control: why } : {}) },
     };
   }
   if (state === "lifted") {
@@ -97,5 +103,5 @@ export function useAgentStopOnSession(id: string): {
       unavailable: {},
     };
   }
-  return { notice: null, unavailable: {} };
+  return { notice: null, unavailable: refused };
 }

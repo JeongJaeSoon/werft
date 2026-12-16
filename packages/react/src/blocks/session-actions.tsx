@@ -56,8 +56,15 @@ import {
 } from "../sessions.ts";
 import { useBlockText } from "./text.ts";
 
-/** What a reader can do to a session from these blocks. */
-export type SessionAction = "answer" | "control" | "send";
+/**
+ * What a reader can do to a session from these blocks: `control` is every
+ * header command, a command's own name that command alone.
+ */
+export type SessionAction =
+  | "answer"
+  | "control"
+  | "send"
+  | SessionControl["action"];
 
 export interface SessionActionProps {
   /**
@@ -1255,6 +1262,7 @@ export function SessionControls({
   };
 
   const buttons = actions.map((action) => {
+    const why = unavailable?.[action] ?? reason;
     const label = t(`session.control.${action}`);
     const Icon = CONTROL_ICON[action];
     const button = (
@@ -1265,7 +1273,7 @@ export function SessionControls({
         // Not `disabled`: Chrome takes focus off a disabled button, and the
         // keyboard would lose its place while a command runs; a withheld one
         // still takes hover and focus to say why.
-        aria-disabled={reason !== undefined || control.isPending || undefined}
+        aria-disabled={why !== undefined || control.isPending || undefined}
         size="sm"
         className={cn(
           "aria-disabled:opacity-50 max-xl:w-[var(--werft-control-height-sm)] max-xl:px-0",
@@ -1274,9 +1282,9 @@ export function SessionControls({
         // The ui Tooltip opens on a press too, which a command cannot share;
         // the native one names the icon where the label is hidden. A
         // withheld command has nothing to press, so it shows the reason.
-        title={reason === undefined ? label : undefined}
+        title={why === undefined ? label : undefined}
         onClick={() => {
-          if (reason !== undefined || control.isPending) return;
+          if (why !== undefined || control.isPending) return;
           if (CONFIRMED.has(action)) {
             setConfirmingFor({
               id: session.id,
@@ -1292,9 +1300,9 @@ export function SessionControls({
     );
     // One tree either way, so a reason that clears keeps the focus.
     return (
-      <Tooltip key={action} {...(reason === undefined && { open: false })}>
+      <Tooltip key={action} {...(why === undefined && { open: false })}>
         <TooltipTrigger asChild={true}>{button}</TooltipTrigger>
-        <TooltipContent side="top">{reason}</TooltipContent>
+        <TooltipContent side="top">{why}</TooltipContent>
       </Tooltip>
     );
   });

@@ -183,6 +183,76 @@ describe("세션 화면의 긴급 정지 띠", () => {
     ).toBeNull();
   });
 
+  test("저장본이 없어 열린 채 멈춘 세션: [일시 정지]·[새로 시작]이 꺼지고, 초점을 주면 까닭을 보인다. [세션 종료]는 켜져 있다", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      routes(
+        agentServer({ emergencyStop: STOPPED }).routes,
+        session({
+          admission_state: "active",
+          pause_reason: null,
+          emergency_stopped: true,
+        }),
+      ),
+    );
+    const pause = await screen.findByRole("button", { name: "일시 정지" });
+    const restart = screen.getByRole("button", { name: "새로 시작" });
+    expect(pause.getAttribute("aria-disabled")).toBe("true");
+    expect(restart.getAttribute("aria-disabled")).toBe("true");
+    expect(
+      screen
+        .getByRole("button", { name: "세션 종료" })
+        .getAttribute("aria-disabled"),
+    ).toBeNull();
+    pause.focus();
+    expect(
+      (await screen.findAllByText("에이전트가 긴급 정지됨")).length,
+    ).toBeGreaterThan(0);
+  });
+
+  test("에이전트를 읽을 수 없어도(404) 세션의 emergency_stopped로 [일시 정지]·[새로 시작]을 끈다", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...routes(
+        agentServer().routes,
+        session({
+          admission_state: "active",
+          pause_reason: null,
+          emergency_stopped: true,
+        }),
+      ),
+      [`GET /v1/agents/${AGENT_ID}`]: () =>
+        apiError(404, "NOT_FOUND", "no agent"),
+    });
+    const pause = await screen.findByRole("button", { name: "일시 정지" });
+    expect(pause.getAttribute("aria-disabled")).toBe("true");
+    expect(
+      screen
+        .getByRole("button", { name: "새로 시작" })
+        .getAttribute("aria-disabled"),
+    ).toBe("true");
+  });
+
+  test("멈추지 않은 세션(emergency_stopped false)의 [일시 정지]·[새로 시작]은 켜져 있다", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      routes(
+        agentServer().routes,
+        session({
+          admission_state: "active",
+          pause_reason: null,
+          emergency_stopped: false,
+        }),
+      ),
+    );
+    const pause = await screen.findByRole("button", { name: "일시 정지" });
+    expect(pause.getAttribute("aria-disabled")).toBeNull();
+    expect(
+      screen
+        .getByRole("button", { name: "새로 시작" })
+        .getAttribute("aria-disabled"),
+    ).toBeNull();
+  });
+
   test("에이전트를 읽을 수 없으면(404) 띠가 없다", async () => {
     const { api } = renderAt(`/sessions/${SESSION_ID}`, {
       ...routes(agentServer({ emergencyStop: STOPPED }).routes),
@@ -200,5 +270,79 @@ describe("세션 화면의 긴급 정지 띠", () => {
         "[data-status=agent-emergency-stopped], [data-status=agent-on-again]",
       ),
     ).toBeNull();
+  });
+});
+
+const cancelledQuestion = (
+  over: Record<string, unknown> = {},
+): Record<string, unknown> => ({
+  kind: "question",
+  request_id: crypto.randomUUID(),
+  turn_id: "7",
+  attempt_id: crypto.randomUUID(),
+  created_at: AT,
+  expires_at: "2099-01-01T00:00:00.000Z",
+  // Still the state it was asked in: the screen must not read it.
+  state: "waiting",
+  answerable: false,
+  closed_reason: "agent_emergency_stopped",
+  questions: [
+    {
+      question_id: "q1",
+      prompt: "어느 브랜치에 올릴까요?",
+      options: [{ option_id: "main", label: "main" }],
+      multi_select: false,
+      allow_free_text: false,
+    },
+  ],
+  ...over,
+});
+
+describe("긴급 정지가 취소한 요청", () => {
+  const withCancelled = (cancelled: Record<string, unknown>[]) => ({
+    ...routes(
+      agentServer({ emergencyStop: STOPPED }).routes,
+      session({ emergency_stopped: true }),
+    ),
+    [`GET /v1/sessions/${SESSION_ID}/pending-requests`]: () =>
+      json(200, { answerable: true, items: [], cancelled }),
+  });
+
+  test("closed_reason이 agent_emergency_stopped면 그 까닭을 보이고, 답 단추가 없다", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, withCancelled([cancelledQuestion()]));
+    const line = await screen.findByText("에이전트가 긴급 정지되어 취소됨");
+    const card = line.closest("li");
+    expect(card?.textContent).toContain("어느 브랜치에 올릴까요?");
+    expect(card?.querySelector("button, input, textarea")).toBeNull();
+    expect(screen.queryByRole("button", { name: "답 보내기" })).toBeNull();
+  });
+
+  test("권한 요청도 같은 까닭으로 그리고, 승인 단추가 없다", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      withCancelled([
+        cancelledQuestion({
+          kind: "permission",
+          tool: "Bash",
+          input: { command: "git push" },
+          questions: undefined,
+        }),
+      ]),
+    );
+    const line = await screen.findByText("에이전트가 긴급 정지되어 취소됨");
+    expect(line.closest("li")?.textContent).toContain("권한 요청: Bash");
+    expect(screen.queryByRole("button", { name: /승인/ })).toBeNull();
+  });
+
+  // The contract has one closed_reason and the response is checked against
+  // it, so "another" is one without agent_emergency_stopped: the list it
+  // sits in decides nothing.
+  test("closed_reason이 agent_emergency_stopped가 아니면 긴급 정지 문구가 아니라 취소됨으로 그린다", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      withCancelled([cancelledQuestion({ closed_reason: undefined })]),
+    );
+    await screen.findByText("취소됨");
+    expect(screen.queryByText("에이전트가 긴급 정지되어 취소됨")).toBeNull();
   });
 });

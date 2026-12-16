@@ -180,6 +180,8 @@ export const sessionsKo = {
   "session.pending.question": "질문",
   "session.pending.expires": "{at}까지",
   "session.pending.expired": "만료되어 더 이상 답할 수 없습니다.",
+  "session.pending.closed": "취소됨",
+  "session.pending.closedEmergencyStop": "에이전트가 긴급 정지되어 취소됨",
   "session.pending.parked":
     "답을 기다리며 일시 정지했습니다. 답이 없으면 {at}에 거절로 보고, 작업은 열려 있어 {continue}",
   "session.pending.parkExpired":
@@ -663,6 +665,9 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.pending.expires": "Expires {at}",
   "session.pending.expired":
     "This request has expired and can no longer be answered.",
+  "session.pending.closed": "Cancelled",
+  "session.pending.closedEmergencyStop":
+    "Cancelled because the agent was emergency-stopped",
   "session.pending.parked":
     "Paused while waiting for an answer. With no answer by {at}, it counts as declined; the task stays open, and {continue}",
   "session.pending.parkExpired":
@@ -1148,6 +1153,9 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.pending.question": "質問",
   "session.pending.expires": "{at}まで",
   "session.pending.expired": "期限切れのため、回答できません。",
+  "session.pending.closed": "取り消し済み",
+  "session.pending.closedEmergencyStop":
+    "エージェントが緊急停止されたため取り消し",
   "session.pending.parked":
     "回答を待って一時停止しました。{at}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
   "session.pending.parkExpired":
