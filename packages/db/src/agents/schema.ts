@@ -46,7 +46,8 @@ export const agents = pgTable(
     status: text().notNull().default("active"),
     /**
      * An admin's emergency stop of the whole agent, set together and held
-     * while `status` is `paused`; cleared by turning it on again.
+     * while `status` is `paused`; cleared by turning it on again. An agent
+     * deleted while stopped keeps them, as the record of its stop.
      */
     emergencyStoppedAt: timestamp("emergency_stopped_at", {
       withTimezone: true,
@@ -158,7 +159,7 @@ export const agents = pgTable(
     }),
     check(
       "agents_emergency_stop_check",
-      sql`(${table.emergencyStoppedAt} IS NULL) = (${table.emergencyStoppedBy} IS NULL) AND (${table.emergencyStoppedAt} IS NULL) = (${table.emergencyStopReason} IS NULL) AND (${table.emergencyStoppedAt} IS NULL OR ${table.status} = 'paused')`,
+      sql`(${table.emergencyStoppedAt} IS NULL) = (${table.emergencyStoppedBy} IS NULL) AND (${table.emergencyStoppedAt} IS NULL) = (${table.emergencyStopReason} IS NULL) AND (${table.emergencyStoppedAt} IS NULL OR ${table.status} IN ('paused', 'archived'))`,
     ),
     check(
       "agents_status_check",

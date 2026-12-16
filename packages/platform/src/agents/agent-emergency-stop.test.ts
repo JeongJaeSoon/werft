@@ -163,9 +163,10 @@ describe("the agent's emergency stop service", () => {
 
   test("an API key of the agent's admin is refused", async () => {
     const { answers, calls } = await both(adminKey);
-    expect(answers.every((answer) => answer.startsWith("FORBIDDEN"))).toBe(
-      true,
-    );
+    expect(answers).toEqual([
+      'FORBIDDEN {"reason_code":"role"}',
+      'FORBIDDEN {"reason_code":"role"}',
+    ]);
     expect(calls).toEqual([]);
   });
 

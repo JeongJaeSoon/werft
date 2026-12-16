@@ -30,20 +30,12 @@ export function createAgentEmergencyStopService(deps: {
 }) {
   const { authorization, store } = deps;
 
-  async function permitted(caller: Caller, agentId: string) {
-    await requirePermitted(authorization, caller, ACTION, {
+  // The policy's rule lets in a signed-in person only: a key is refused here.
+  const permitted = (caller: Caller, agentId: string) =>
+    requirePermitted(authorization, caller, ACTION, {
       kind: "agent",
       id: agentId,
     });
-    if (caller.subject.principal?.kind !== "user" || !caller.actor?.userId) {
-      throw new SessionServiceError(
-        "FORBIDDEN",
-        "An agent is stopped or turned on again by a signed-in person, not with an API key",
-        undefined,
-        { reason_code: "person_required" },
-      );
-    }
-  }
 
   const refused = (outcome: string): never => {
     if (outcome === "actor_inactive") throw ACTOR_INACTIVE();

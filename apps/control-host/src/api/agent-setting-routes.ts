@@ -28,13 +28,15 @@ import { registerMemoryRefusalRoutes } from "./routes/memory/memory-refusals.ts"
  * through a release: its memory, what a harvest left out, its one-to-one
  * conversations, its routines, and its emergency stop.
  */
-export function agentSettingRoutes(deps: {
-  db: Parameters<typeof createPostgresMemoryAccessStore>[0];
-  authorization: AuthorizationPolicy;
-  agents: Pick<AgentStore, "get">;
-  logger?: StructuredLogger;
-}): (router: ApiRouter) => void {
-  const { db, authorization, agents, logger } = deps;
+export function agentSettingRoutes(
+  deps: {
+    db: Parameters<typeof createPostgresMemoryAccessStore>[0];
+    authorization: AuthorizationPolicy;
+    agents: Pick<AgentStore, "get">;
+  },
+  logger: StructuredLogger,
+): (router: ApiRouter) => void {
+  const { db, authorization, agents } = deps;
   const refusals = createMemoryRefusalListService({
     authorization,
     agents,
@@ -64,7 +66,7 @@ export function agentSettingRoutes(deps: {
     registerRoutineRoutes(router, routines);
     registerAgentEmergencyStopRoutes(router, {
       service: emergencyStop,
-      ...(logger === undefined ? {} : { logger }),
+      logger,
     });
   };
 }

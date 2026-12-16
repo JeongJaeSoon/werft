@@ -5405,7 +5405,7 @@
         },
         "agents_emergency_stop_check": {
           "name": "agents_emergency_stop_check",
-          "value": "(\"agents\".\"emergency_stopped_at\" IS NULL) = (\"agents\".\"emergency_stopped_by\" IS NULL) AND (\"agents\".\"emergency_stopped_at\" IS NULL) = (\"agents\".\"emergency_stop_reason\" IS NULL) AND (\"agents\".\"emergency_stopped_at\" IS NULL OR \"agents\".\"status\" = 'paused')"
+          "value": "(\"agents\".\"emergency_stopped_at\" IS NULL) = (\"agents\".\"emergency_stopped_by\" IS NULL) AND (\"agents\".\"emergency_stopped_at\" IS NULL) = (\"agents\".\"emergency_stop_reason\" IS NULL) AND (\"agents\".\"emergency_stopped_at\" IS NULL OR \"agents\".\"status\" IN ('paused', 'archived'))"
         },
         "agents_status_check": {
           "name": "agents_status_check",

@@ -2,6 +2,10 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  conversationCallKeySchema,
+  conversationIdSchema,
+  conversationTopicIdSchema,
+  conversationTurnIdSchema,
   DEFAULT_SURFACE_CEILING,
   scopesForRole,
   type WorkspaceRole,
@@ -9,6 +13,7 @@ import {
 import {
   type Caller,
   callerFor,
+  hashConversationCallToken,
   MANAGEMENT_ROLES,
   type SessionCatalog,
   type WorkerGateway,
@@ -19,6 +24,7 @@ import { asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresAgentIdentityStore } from "../access-control/agent-identities.ts";
 import { createPostgresSurfaceBindingStore } from "../access-control/surface-bindings.ts";
+import { createPostgresConversationCalls } from "../conversations/conversation-call-store.ts";
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import { createPostgresSessionUnitOfWork } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -27,10 +33,12 @@ import {
   agentAdmins,
   agentReleases,
   agents,
+  conversationTurns,
   memberships,
   receipts,
   sessions,
   slackApps,
+  slackOutbox,
   turns,
   users,
   workspaces,
@@ -44,10 +52,13 @@ import {
 } from "../surface/slack-installations.ts";
 import { createPostgresSlackOutboxStore } from "../surface/slack-outbox.ts";
 import { commitCheckpoint } from "../testing/checkpoints.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { TEST_MODEL, testSessionCatalog } from "../testing/spec-pins.ts";
 import { createPostgresAgentEmergencyStopStore } from "./agent-emergency-stop.ts";
+import { createPostgresAgentStore } from "./agents.ts";
 
 // An emergency stop of a whole agent by one of its admins: every open session
 // of it stops in one transaction, and nothing starts until it is turned on.
@@ -76,6 +87,7 @@ const LIMITS = { storageLimitBytes: 1e15 };
 // The workspace roles the service lets in beside the agent's admins.
 const MANAGERS = MANAGEMENT_ROLES["agent.emergency_stop"] ?? [];
 const CHANNEL = "C0AGENTSTOP";
+const TEAM = "T0AGENTSTOP";
 
 let client: PGlite;
 let db: Database;
@@ -286,6 +298,110 @@ const resume = async (sessionId: string) =>
     },
   );
 
+/** With foreign keys unchecked: the rows a statement names are not under test. */
+async function loosely<T>(work: () => Promise<T>): Promise<T> {
+  await client.exec("SET session_replication_role = replica");
+  try {
+    return await work();
+  } finally {
+    await client.exec("SET session_replication_role = DEFAULT");
+  }
+}
+
+/** A topic of the agent in a channel, its rollout on, as a mention's turn needs. */
+async function channelTopic(s: Stage) {
+  const conversationId = conversationIdSchema.parse(randomUUID());
+  const topicId = conversationTopicIdSchema.parse(randomUUID());
+  await db
+    .update(agents)
+    .set({ conversationRollout: "on" })
+    .where(eq(agents.id, s.agentId));
+  await loosely(async () => {
+    await client.query(
+      `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id)
+       VALUES ($1, $2, $3, 'channel', $4, $5)`,
+      [conversationId, s.workspaceId, s.agentId, TEAM, CHANNEL],
+    );
+    await client.query(
+      `INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id,
+        conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts)
+       VALUES ($1, $2, $3, $4, 'channel', $5, $6, '600.000100')`,
+      [topicId, s.workspaceId, s.agentId, conversationId, TEAM, CHANNEL],
+    );
+  });
+  return { conversationId, topicId };
+}
+
+type Place = Awaited<ReturnType<typeof channelTopic>>;
+
+const turnOf = (s: Stage, place: Place) => {
+  const turnId = conversationTurnIdSchema.parse(randomUUID());
+  return {
+    turnId,
+    tokenHash: hashConversationCallToken(randomUUID()),
+    workspaceId: s.workspaceId,
+    agentId: s.agentId,
+    ...place,
+    releaseId: null,
+    connectionId: "conn-messages",
+    path: "/v1/messages",
+    model: "claude-sonnet-5",
+    maxTokens: 256,
+    maxRequestBytes: 4_096,
+    callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
+    ttlMs: 180_000,
+  };
+};
+
+/** A person's mention of the agent in the topic's thread, as its turn. */
+const mentionTurn = (s: Stage, place: Place, ts: string) =>
+  loosely(async () => {
+    const turn = turnOf(s, place);
+    const issued = await createPostgresConversationCalls(
+      db,
+    ).issueMentionTurnAtomic({
+      ...turn,
+      requesterUserId: s.member.userId,
+      installationId: randomUUID(),
+      message: { teamId: TEAM, channelId: CHANNEL, ts },
+    });
+    return { turnId: turn.turnId, outcome: issued.outcome };
+  });
+
+const operatorTurn = async (s: Stage, place: Place) => {
+  const turn = turnOf(s, place);
+  const issued = await createPostgresConversationCalls(
+    db,
+  ).issueTurnPermitAtomic({
+    ...turn,
+    requester: { kind: "operator", id: "ops@host" },
+    root: { kind: "key", keyKind: "operator", createdByUserId: null },
+  });
+  return { turnId: turn.turnId, outcome: issued.outcome };
+};
+
+const conversationTurnsOf = (agentId: string) =>
+  db
+    .select({
+      id: conversationTurns.id,
+      state: conversationTurns.state,
+      endReason: conversationTurns.endReason,
+    })
+    .from(conversationTurns)
+    .where(eq(conversationTurns.agentId, agentId));
+
+/** Another session of the agent whose first turn runs. */
+async function anotherSession(s: Stage) {
+  const worker = await claimedSession(db, gateway, OWNER);
+  const next = await gateway.nextInput(worker.principal, worker.scope);
+  if (!next.input) throw new Error("no input delivered");
+  await db
+    .update(sessions)
+    .set({ workspaceId: s.workspaceId, agentReleaseId: s.releaseId })
+    .where(eq(sessions.id, worker.sessionId));
+  return worker.sessionId;
+}
+
 describe("an admin of the agent stops it", () => {
   test("its open session is paused and its running turn cut, the agent paused with who and why, in one receipt", async () => {
     const s = await stage();
@@ -404,6 +520,201 @@ describe("who may stop it", () => {
     expect((await agentRow(s.agentId)).status).toBe("active");
     expect(await turnsOf(s.worker.sessionId)).toMatchObject([
       { sequence: 1, status: "running" },
+    ]);
+  });
+});
+
+describe("who may turn it on", () => {
+  test("a member and an admin of another agent are refused, and the stop holds", async () => {
+    const s = await stage();
+    const elsewhere = await person(s.workspaceId, "member");
+    await fixtureAgent(
+      db,
+      {
+        id: randomUUID(),
+        workspaceId: s.workspaceId,
+        managingTeamId: await fixtureTeam(db, s.workspaceId),
+        slug: "another",
+        name: "another",
+      },
+      { userId: elsewhere.userId },
+    );
+    expect((await stop(s, s.agentAdmin)).outcome).toBe("stopped");
+    for (const who of [s.member, elsewhere]) {
+      expect((await reenable(s, who)).outcome).toBe("outranked");
+    }
+    expect(await agentRow(s.agentId)).toMatchObject({
+      status: "paused",
+      stoppedBy: s.agentAdmin.userId,
+    });
+    expect((await newSession(s)).outcome).toBe("not_runnable");
+  });
+});
+
+describe("a stopped agent is deleted", () => {
+  test("it is archived, and its row keeps who stopped it, when and why", async () => {
+    const s = await stage();
+    expect((await stop(s, s.agentAdmin)).outcome).toBe("stopped");
+    const before = await agentRow(s.agentId);
+    const archived = await createPostgresAgentStore(db).archive({
+      principal: s.workspaceAdmin,
+      workspaceId: s.workspaceId,
+      agentId: s.agentId,
+      managerRoles: MANAGERS,
+      deletedBy: s.workspaceAdmin.userId,
+    });
+    expect(archived.outcome).toBe("archived");
+    const after = await agentRow(s.agentId);
+    expect(after).toMatchObject({
+      status: "archived",
+      stoppedBy: s.agentAdmin.userId,
+      reason: "a leak suspected",
+    });
+    expect(before.stoppedAt).not.toBeNull();
+    expect(after.stoppedAt?.toISOString()).toBe(
+      before.stoppedAt?.toISOString(),
+    );
+    // Deleted, it is no agent to turn on.
+    expect((await reenable(s, s.workspaceAdmin)).outcome).toBe("not_found");
+  });
+});
+
+describe("its conversation turns and posts", () => {
+  test("a mention's turn is refused while the stop holds, as in a stopped channel, and none is written; on again it is issued", async () => {
+    const s = await stage();
+    const place = await channelTopic(s);
+    expect((await stop(s, s.agentAdmin)).outcome).toBe("stopped");
+    expect((await mentionTurn(s, place, "600.000100")).outcome).toBe(
+      "channel_stopped",
+    );
+    expect(await conversationTurnsOf(s.agentId)).toEqual([]);
+    expect((await reenable(s, s.agentAdmin)).outcome).toBe("reenabled");
+    const issued = await mentionTurn(s, place, "600.000100");
+    expect(issued.outcome).toBe("issued");
+    expect(await conversationTurnsOf(s.agentId)).toEqual([
+      { id: issued.turnId, state: "running", endReason: null },
+    ]);
+  });
+
+  test("an operator's turn is refused while the stop holds, and none is written; on again it is issued", async () => {
+    const s = await stage();
+    const place = await channelTopic(s);
+    expect((await stop(s, s.agentAdmin)).outcome).toBe("stopped");
+    expect((await operatorTurn(s, place)).outcome).toBe("channel_stopped");
+    expect(await conversationTurnsOf(s.agentId)).toEqual([]);
+    expect((await reenable(s, s.agentAdmin)).outcome).toBe("reenabled");
+    const issued = await operatorTurn(s, place);
+    expect(issued.outcome).toBe("issued");
+    expect(await conversationTurnsOf(s.agentId)).toEqual([
+      { id: issued.turnId, state: "running", endReason: null },
+    ]);
+  });
+
+  test("a conversation turn running as the stop comes ends with no decision for it, and is counted", async () => {
+    const s = await stage();
+    const place = await channelTopic(s);
+    const running = await mentionTurn(s, place, "600.000100");
+    expect(running.outcome).toBe("issued");
+    expect(await stop(s, s.agentAdmin)).toMatchObject({
+      outcome: "stopped",
+      // The session's turn and the conversation's.
+      stopped: { sessions: 1, turns: 2 },
+    });
+    expect(await conversationTurnsOf(s.agentId)).toEqual([
+      {
+        id: running.turnId,
+        state: "no_decision",
+        endReason: "emergency_stopped",
+      },
+    ]);
+  });
+
+  test("its posts not sent yet are cancelled, one under way is marked so its retry ends failed, and another agent's stay", async () => {
+    const s = await stage();
+    const post = async (status: "pending" | "sending", agentId = s.agentId) => {
+      const id = randomUUID();
+      await loosely(() =>
+        db.insert(slackOutbox).values({
+          id,
+          workspaceId: s.workspaceId,
+          agentId,
+          slackAppId: randomUUID(),
+          installationId: randomUUID(),
+          kind: "reply",
+          channelId: CHANNEL,
+          threadTs: "700.000100",
+          body: { text: "a reply" } as never,
+          dedupeKey: `reply:${id}`,
+          status,
+          // A send under way holds its claim.
+          ...(status === "sending"
+            ? {
+                claimToken: randomUUID(),
+                leaseExpiresAt: new Date(Date.now() + 30_000),
+              }
+            : {}),
+        }),
+      );
+      return id;
+    };
+    const waiting = await post("pending");
+    const underWay = await post("sending");
+    const anothers = await post("pending", randomUUID());
+    expect(await stop(s, s.agentAdmin)).toMatchObject({
+      outcome: "stopped",
+      stopped: { posts: 1 },
+    });
+    const rows = await db
+      .select({
+        id: slackOutbox.id,
+        status: slackOutbox.status,
+        errorCode: slackOutbox.errorCode,
+      })
+      .from(slackOutbox);
+    expect(new Map(rows.map((row) => [row.id, row]))).toEqual(
+      new Map([
+        [
+          waiting,
+          { id: waiting, status: "failed", errorCode: "emergency_stopped" },
+        ],
+        [
+          underWay,
+          { id: underWay, status: "sending", errorCode: "emergency_stopped" },
+        ],
+        [anothers, { id: anothers, status: "pending", errorCode: null }],
+      ]),
+    );
+  });
+});
+
+describe("a session that starts as the stop runs", () => {
+  // A start that read the agent active before the stop wrote its row commits
+  // while the stop waits for that row. One connection has no such wait: a
+  // trigger on the row's write makes the session the agent's at that point.
+  test("one that joins the agent after its sessions were stopped and before its row is written is stopped after the row", async () => {
+    const s = await stage();
+    const late = await anotherSession(s);
+    await db
+      .update(sessions)
+      .set({ agentReleaseId: null })
+      .where(eq(sessions.id, late));
+    await client.exec(`
+      CREATE FUNCTION join_as_the_agent_stops() RETURNS trigger
+      LANGUAGE plpgsql AS $$
+      BEGIN
+        UPDATE sessions SET agent_release_id = '${s.releaseId}'
+        WHERE id = '${late}';
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER join_as_the_agent_stops
+        BEFORE UPDATE OF emergency_stopped_at ON agents
+        FOR EACH ROW EXECUTE FUNCTION join_as_the_agent_stops();`);
+    expect(await stop(s, s.agentAdmin)).toMatchObject({
+      outcome: "stopped",
+      stopped: { sessions: 2, turns: 2 },
+    });
+    expect(await turnsOf(late)).toMatchObject([
+      { sequence: 1, status: "failed", reason: "emergency_stopped" },
     ]);
   });
 });
