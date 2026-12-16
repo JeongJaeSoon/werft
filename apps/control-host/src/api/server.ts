@@ -259,7 +259,7 @@ import {
 } from "./address-reports.ts";
 import { agentSettingRoutes } from "./agent-setting-routes.ts";
 import { ambiguousPathGuard } from "./ambiguous-path.ts";
-import { createSlackEventResponses, serveApiMetrics } from "./api-metrics.ts";
+import { apiCounters, countingFront, serveApiMetrics } from "./api-metrics.ts";
 import {
   API_READINESS_REQUIRED_ENV,
   ApiSettingsError,
@@ -2083,13 +2083,14 @@ const workers = createWorkerGateway({
 });
 // Shared by every listener below, so the count is the process's.
 const ambiguousPaths = ambiguousPathGuard(logger);
+const counters = apiCounters(logger);
 const authorizerListener =
   egressAuthorizer === null
     ? undefined
     : Bun.serve({
         hostname: egressAuthorizer.hostname,
         port: egressAuthorizer.port,
-        fetch: ambiguousPaths.front(
+        fetch: countingFront(ambiguousPaths, counters.authorizerRefusals)(
           "egress-authorizer",
           routePackageHolds(
             createPackageHoldHandler({
@@ -2233,7 +2234,6 @@ const slackPresses = wireSlackPresses({
   logger,
 });
 const probePool = createProbePool(databaseUrl, logger);
-const slackEventResponses = createSlackEventResponses();
 const listener = { logger, tracer, storagePressure };
 const stream = consoleRoutes({ db, authorization, notifier, logger, shutdown });
 const app = createApiApp({
@@ -2242,7 +2242,7 @@ const app = createApiApp({
   identity,
   authorization,
   skillUploads: skills !== undefined,
-  slackEventResponses,
+  slackEventResponses: counters.slackEventResponses,
   registerPublicRoutes: (router) => {
     registerPublicAuthRoutes(router, auth);
     registerSlackEventRoutes(router, { events: slackEvents, logger });
@@ -2494,7 +2494,7 @@ const internalServer = serveApiApp(internalApp, {
 logger.info("Internal API listening", { port: internalServer.port });
 
 // Off unless METRICS_PORT is set; never on the public or /internal port.
-const metricsServer = serveApiMetrics(process.env, slackEventResponses, logger);
+const metricsServer = serveApiMetrics(process.env, counters, logger);
 if (metricsServer !== undefined) {
   logger.info("API metrics listening", { port: metricsServer.port });
 }
