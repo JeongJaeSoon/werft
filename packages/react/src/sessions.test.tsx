@@ -516,7 +516,18 @@ describe("useAnswer", () => {
     const gate = new Promise<Response>((resolve) => {
       release = resolve;
     });
-    const h = harness(() => gate as unknown as Response);
+    // The answer to req_2 has a gate of its own, to let go after req_1's.
+    let releaseSecond: (response: Response) => void = () => {};
+    const second = new Promise<Response>((resolve) => {
+      releaseSecond = resolve;
+    });
+    const h = harness(
+      (sent) =>
+        ((sent.body as { request_id?: string } | undefined)?.request_id ===
+        "req_2"
+          ? second
+          : gate) as unknown as Response,
+    );
     const waiting = {
       items: [SESSION_ID, ...[2, 3, 4, 5].map((n) => `session-${n}`)].map(
         (id) => ({ id, status: "needs_input" }),
@@ -546,6 +557,7 @@ describe("useAnswer", () => {
       h,
       result,
       release,
+      releaseSecond,
       before: { waiting, pending, answerable },
       waiting: () => data(h.keys.waiting),
       pending: () => data(h.keys.pending),
@@ -1169,6 +1181,45 @@ describe("useAnswer", () => {
     expect(
       lastConsoleFrame(s.h.queryClient, s.h.client, SESSION_ID),
     ).toBeUndefined();
+  });
+
+  test("같은 세션에 답 둘이 가는 사이 두 요청을 닫고 멈춘 프레임은 두 답이 차례로 거절된 뒤에도 요청을 되살리지 않고, 마지막 답 뒤에야 지워진다", async () => {
+    const s = seeded(["req_1", "req_2"]);
+    act(() => {
+      s.result.current.mutate(allow);
+      s.result.current.mutate({ ...allow, request_id: "req_2" });
+    });
+    await waitFor(() => expect(s.h.sent).toHaveLength(2));
+    expect(s.pending()?.items).toEqual([]);
+    expect(s.answerable()?.items).toEqual([]);
+    const sessions = () =>
+      s.waiting()?.items.map((item) => (item as { id: string }).id);
+    const others = [2, 3, 4, 5].map((n) => `session-${n}`);
+    expect(sessions()).toEqual(others);
+    // The server took both answers and the session stopped.
+    act(() =>
+      applyConsoleChanges(s.h.queryClient, s.h.client, [
+        { session_id: SESSION_ID, status: "stopped", open_request_ids: [] },
+      ]),
+    );
+    const frame = () =>
+      lastConsoleFrame(s.h.queryClient, s.h.client, SESSION_ID);
+    expect(frame()).toBeDefined();
+    const [first, last] = s.h.queryClient.getMutationCache().getAll();
+    s.release(Response.error());
+    await waitFor(() => expect(first?.state.status).toBe("error"));
+    // The other answer is still on its way and may read the frame.
+    expect(last?.state.status).toBe("pending");
+    expect(frame()).toBeDefined();
+    expect(s.pending()?.items).toEqual([]);
+    expect(s.answerable()?.items).toEqual([]);
+    expect(sessions()).toEqual(others);
+    s.releaseSecond(Response.error());
+    await waitFor(() => expect(last?.state.status).toBe("error"));
+    expect(s.pending()?.items).toEqual([]);
+    expect(s.answerable()?.items).toEqual([]);
+    expect(sessions()).toEqual(others);
+    expect(frame()).toBeUndefined();
   });
 
   test("끝난 세션의 프레임이 지워진 뒤 시작한 답은 프레임 없이 가고, 그 뒤 요청을 닫은 프레임이 거절 뒤 되살아남을 막는다", async () => {
