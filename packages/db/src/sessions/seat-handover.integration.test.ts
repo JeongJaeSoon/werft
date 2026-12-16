@@ -311,6 +311,17 @@ function stage({ db, connectForLock }: Opened) {
     return row;
   }
 
+  /** The handover asked of the worker was told to it `seconds` ago. */
+  async function toldAgo(worker: Pick<Worker, "executionId">, seconds: number) {
+    await db
+      .update(workerLaunches)
+      .set({
+        handoverRequestedAt: ago(seconds + 1),
+        handoverToldAt: ago(seconds),
+      })
+      .where(eq(workerLaunches.executionId, worker.executionId));
+  }
+
   /** The worker is gone: its slot comes back. */
   async function gone(worker: Pick<Worker, "executionId">) {
     backend.running.delete(worker.executionId);
@@ -430,6 +441,7 @@ function stage({ db, connectForLock }: Opened) {
     stateOf,
     stopsAndCaptures,
     store,
+    toldAgo,
     turnEnd,
     turnEnds,
     waits,
@@ -628,7 +640,7 @@ function seatHandover(open: () => Promise<Opened>) {
         ...worker.ref,
         sessionId: worker.sessionId,
         told: false,
-        askedForMs: expect.any(Number),
+        heardForMs: expect.any(Number),
       },
     ]);
 
@@ -772,7 +784,7 @@ function seatHandover(open: () => Promise<Opened>) {
     expect(await pending()).toBe(false);
   }, 60_000);
 
-  test("an ask counts as a slot on its way back while it was told, or asked within the untold time; after that only once told", async () => {
+  test("an ask counts as a slot on its way back for the untold time from when it was asked, and again from when its worker was told; past that it does not, told or not", async () => {
     const s = await staged();
     const worker = await s.background();
     const stopping = async () =>
@@ -792,19 +804,40 @@ function seatHandover(open: () => Promise<Opened>) {
     expect(await stopping()).toEqual([]);
     expect((await s.waits()).asked.map((a) => a.told)).toEqual([false]);
 
-    // Told within the untold time, it counts however long ago it was asked.
+    // Told, it counts from then, however long ago it was asked.
     await askedAgo(UNTOLD_S - 30);
     expect((await s.poll(worker)).stop_background).toBe(true);
-    await s.db
-      .update(workerLaunches)
-      .set({
-        handoverRequestedAt: s.ago(UNTOLD_S * 10),
-        handoverToldAt: s.ago(UNTOLD_S * 9),
-      })
-      .where(eq(workerLaunches.executionId, worker.executionId));
+    const heard = (times: { asked: number; told: number }) =>
+      s.db
+        .update(workerLaunches)
+        .set({
+          handoverRequestedAt: s.ago(times.asked),
+          handoverToldAt: s.ago(times.told),
+        })
+        .where(eq(workerLaunches.executionId, worker.executionId));
+    await heard({ asked: UNTOLD_S * 10, told: UNTOLD_S - 30 });
     expect(await stopping()).toEqual([worker.executionId]);
     // The handover's own slot is not among the stage's other slots coming.
     expect((await s.waits()).stopping).toBe(0);
+    expect(
+      (await s.waits()).asked.map((a) => a.heardForMs <= UNTOLD_S * 1_000),
+    ).toEqual([true]);
+
+    // Told longer ago than that with its slot not back: no slot is counted
+    // on from it, and the ask stands for its worker to finish.
+    await heard({ asked: UNTOLD_S * 10, told: UNTOLD_S + 1 });
+    expect(await stopping()).toEqual([]);
+    const late = await s.waits();
+    expect(late.stopping).toBe(0);
+    expect(
+      late.asked.map((a) => [a.told, a.heardForMs > UNTOLD_S * 1_000]),
+    ).toEqual([[true, true]]);
+    expect(await s.stateOf(worker)).toMatchObject({
+      asked: true,
+      told: true,
+      held: true,
+      attempt: "running",
+    });
   }, 60_000);
 
   test("a poll that comes after the untold time is told nothing and has the ask taken back: one worker stops for the one person, and this one may be asked again", async () => {
@@ -878,6 +911,115 @@ function seatHandover(open: () => Promise<Opened>) {
     await s.gone(older);
     await s.pass(2);
     expect(s.backend.launched).toEqual([persons]);
+    expect((await s.stateOf(newer)).asked).toBe(false);
+  }, 60_000);
+
+  test("a worker told longer ago than the untold time with its slot not back is counted on no more: the pass asks the next worker for the person, the first is left to finish, and its slot when it comes is the person's first all the same", async () => {
+    const s = await staged();
+    const older = await s.background(600);
+    const newer = await s.background(300);
+    // In line first, and nobody waits on it.
+    await s.inLine(KEY, "agent:key", 900);
+    const persons = await s.inLine(WEB, "user:newcomer", 60);
+    expect((await s.pass(2)).seatHandoversAsked).toEqual([older.ref]);
+    expect((await s.poll(older)).stop_background).toBe(true);
+    // Told within the untold time: still the person's slot on its way.
+    await s.toldAgo(older, UNTOLD_S - 30);
+    expect((await s.pass(2)).seatHandoversAsked).toEqual([]);
+    expect((await s.stateOf(newer)).asked).toBe(false);
+
+    await s.toldAgo(older, UNTOLD_S + 1);
+    const late = await s.pass(2);
+
+    expect(late.seatHandoversAsked).toEqual([newer.ref]);
+    // Its capture is its own to finish: nothing is taken back or torn down.
+    expect(late.seatHandoversWithdrawn).toEqual([]);
+    expect(await s.stateOf(older)).toMatchObject({
+      asked: true,
+      told: true,
+      held: true,
+      drained: false,
+      attempt: "running",
+      admission: "active",
+    });
+    // Asked already, it is no worker to ask again, and one ask is counted.
+    expect((await s.waits()).workers).toEqual([]);
+    expect(await s.ask(older)).toBe("moved_on");
+    expect((await s.pass(2)).seatHandoversAsked).toEqual([]);
+
+    // It captures and goes after all: its slot is the person's first, ahead
+    // of the key's session, and the ask the next worker was not told of yet
+    // is taken back with nobody left waiting on it.
+    await s.stopsAndCaptures(older, ["npm"]);
+    await s.gone(older);
+    const back = await s.pass(2);
+    expect(s.backend.launched).toEqual([persons]);
+    expect(back.seatHandoversWithdrawn).toEqual([newer.ref]);
+    expect(await s.stateOf(newer)).toMatchObject({ asked: false, held: true });
+  }, 60_000);
+
+  test("a worker told longer ago than the untold time is not asked again in this idle stretch: not while its ask stands, and not once its capture failed and it stayed", async () => {
+    const s = await staged();
+    const worker = await s.background(600);
+    await s.inLine(WEB, "user:newcomer", 60);
+    expect((await s.pass(1)).seatHandoversAsked).toEqual([worker.ref]);
+    expect((await s.poll(worker)).stop_background).toBe(true);
+    await s.toldAgo(worker, UNTOLD_S + 1);
+
+    // The person still waits and no slot is counted on: it is the only
+    // worker, and it is not asked a second time.
+    expect((await s.pass(1)).seatHandoversAsked).toEqual([]);
+    expect((await s.waits()).workers).toEqual([]);
+    expect(await s.ask(worker)).toBe("moved_on");
+    expect(await s.stateOf(worker)).toMatchObject({ asked: true, told: true });
+
+    // Its capture failed after all: it polls again, and stays.
+    const again = await s.poll(worker);
+    expect(again.stop_background).toBeUndefined();
+    expect(again.draining).toBeUndefined();
+    expect(await s.stateOf(worker)).toMatchObject({
+      asked: false,
+      told: true,
+      held: true,
+      attempt: "running",
+      admission: "active",
+    });
+    expect(
+      (await s.waits()).workers.map((w) => [w.executionId, w.stayed]),
+    ).toEqual([[worker.executionId, true]]);
+    expect(await s.ask(worker)).toBe("not_waiting");
+    expect((await s.pass(1)).seatHandoversAsked).toEqual([]);
+    expect((await s.stateOf(worker)).asked).toBe(false);
+    expect((await s.poll(worker)).stop_background).toBeUndefined();
+  }, 60_000);
+
+  test("a worker on its way out later than the untold time after it was told goes as any worker does: its slot is one the line shares, and no ask", async () => {
+    const s = await staged();
+    const older = await s.background(600);
+    const newer = await s.background(300);
+    await s.inLine(WEB, "user:newcomer", 60);
+    expect((await s.pass(2)).seatHandoversAsked).toEqual([older.ref]);
+    expect((await s.poll(older)).stop_background).toBe(true);
+    await s.stopsAndCaptures(older, ["npm"]);
+    await s.gateway.heartbeat(older.token, {
+      ...older.scope,
+      attempt_state: "draining",
+    });
+    await s.toldAgo(older, UNTOLD_S - 30);
+    const inTime = await s.waits();
+    expect(inTime.asked.map((a) => a.executionId)).toEqual([older.executionId]);
+    expect(inTime.stopping).toBe(0);
+
+    await s.toldAgo(older, UNTOLD_S + 1);
+    const late = await s.waits();
+
+    expect(late.asked).toEqual([]);
+    expect(late.stopping).toBe(1);
+    expect(ids((await s.store.idleWorkers(DOCKER)).stopping)).toEqual([
+      older.executionId,
+    ]);
+    // Counted once, as a slot coming: no second worker for the one person.
+    expect((await s.pass(2)).seatHandoversAsked).toEqual([]);
     expect((await s.stateOf(newer)).asked).toBe(false);
   }, 60_000);
 
@@ -1146,6 +1288,37 @@ function seatHandover(open: () => Promise<Opened>) {
     expect(answer.input?.message).toBe("second input");
     expect(answer.draining).toBeUndefined();
     expect((await s.stateOf(ending)).attempt).toBe("running");
+  }, 60_000);
+
+  test("a handover told longer ago than the untold time is no slot coming back at a turn's end: the session gives its own to the person waiting", async () => {
+    const s = await staged();
+    const background = await s.background(600);
+    const ending = await s.atTurnEnd("agent:a");
+    await s.inLine(WEB, "user:newcomer", 60);
+    expect(await s.ask(background)).toBe("requested");
+    expect((await s.poll(background)).stop_background).toBe(true);
+    await s.toldAgo(background, UNTOLD_S + 1);
+
+    const answer = await s.turnEnd(ending, 2);
+
+    expect(answer.input).toBeNull();
+    expect(answer.draining).toBe(true);
+    expect((await s.stateOf(ending)).attempt).toBe("draining");
+  }, 60_000);
+
+  test("a handover told within the untold time is a slot coming back at a turn's end: the session keeps its own", async () => {
+    const s = await staged();
+    const background = await s.background(600);
+    const ending = await s.atTurnEnd("agent:a");
+    await s.inLine(WEB, "user:newcomer", 60);
+    expect(await s.ask(background)).toBe("requested");
+    expect((await s.poll(background)).stop_background).toBe(true);
+    await s.toldAgo(background, UNTOLD_S - 30);
+
+    const answer = await s.turnEnd(ending, 2);
+
+    expect(answer.input?.message).toBe("second input");
+    expect(answer.draining).toBeUndefined();
   }, 60_000);
 
   test("the pure verdict over what the store read asks the longest idle of the workers it listed", async () => {

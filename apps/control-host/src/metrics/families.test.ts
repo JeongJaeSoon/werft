@@ -41,7 +41,13 @@ function snapshot(
     sessionWorkerImages: [],
     inputStorage: { usedBytes: 0, limitBytes: null },
     providerThrottles: [],
-    seatHandovers: { told: 0, handed: 0, seconds: 0, le: [0, 0, 0, 0, 0, 0] },
+    seatHandovers: {
+      told: 0,
+      handed: 0,
+      seconds: 0,
+      le: [0, 0, 0, 0, 0, 0],
+      late: 0,
+    },
     schedulerPasses: null,
     ...overrides,
   };
@@ -165,6 +171,7 @@ const ALLOWED_LABELS: Record<string, string[]> = {
   sessions_waiting_for_capacity: [],
   seat_handover_requested_total: [],
   seat_handover_duration_seconds: ["le"],
+  seat_handover_late_total: [],
   held_replies_unanswered: [],
   input_queue_oldest_age_seconds: [],
   conversation_turns_waiting: ["class"],
@@ -392,13 +399,15 @@ describe("exposition", () => {
     }
   });
 
-  test("seat handovers are a counter of the workers told and a histogram of the slots that came back, zeros included", () => {
+  test("seat handovers are a counter of the workers told, a histogram of the slots that came back and a counter of those that came back late, zeros included", () => {
     const none = renderMetrics(snapshot()).trimEnd().split("\n");
     expect(none).toContain(
       "# TYPE werft_seat_handover_requested_total counter",
     );
     expect(none).toContain("werft_seat_handover_requested_total 0");
     expect(none).toContain("werft_seat_handover_duration_seconds_count 0");
+    expect(none).toContain("# TYPE werft_seat_handover_late_total counter");
+    expect(none).toContain("werft_seat_handover_late_total 0");
 
     const lines = renderMetrics(
       snapshot({
@@ -407,6 +416,7 @@ describe("exposition", () => {
           handed: 3,
           seconds: 142.5,
           le: [0, 1, 1, 2, 2, 3],
+          late: 1,
         },
       }),
     )
@@ -414,6 +424,7 @@ describe("exposition", () => {
       .split("\n");
 
     expect(lines).toContain("werft_seat_handover_requested_total 5");
+    expect(lines).toContain("werft_seat_handover_late_total 1");
     expect(lines).toContain(
       "# TYPE werft_seat_handover_duration_seconds histogram",
     );

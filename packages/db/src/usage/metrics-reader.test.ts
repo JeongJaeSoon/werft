@@ -8,6 +8,7 @@ import {
 } from "bun:test";
 import { PGlite } from "@electric-sql/pglite";
 import type { ConversationTurnPriorityClass } from "@werft-ai/contracts";
+import { SEAT_RULES } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createPostgresWorkerUnitOfWork } from "../index.ts";
@@ -722,8 +723,10 @@ describe("seat handovers", () => {
     told: number | null;
     released: number | null;
   }) {
+    // One clock read for the row: its times lie exactly as far apart as given.
+    const now = Date.now();
     const ago = (seconds: number | null) =>
-      seconds === null ? null : new Date(Date.now() - seconds * 1_000);
+      seconds === null ? null : new Date(now - seconds * 1_000);
     await client.query(
       `INSERT INTO worker_launches (execution_id, generation, session_id, backend,
          handover_requested_at, handover_told_at, slot_released_at)
@@ -747,6 +750,25 @@ describe("seat handovers", () => {
       handed: 0,
       seconds: 0,
       le: [0, 0, 0, 0, 0, 0],
+      late: 0,
+    });
+  });
+
+  test("a slot that came back later than the untold time after its worker was told counts as late; one back exactly then, still held, or of a worker that stayed does not", async () => {
+    const UNTOLD_S = SEAT_RULES.handoverUntoldMs / 1_000;
+    // Told 400 s ago: back exactly the untold time later, and a second past it.
+    await launch({ asked: 401, told: 400, released: 400 - UNTOLD_S });
+    await launch({ asked: 401, told: 400, released: 400 - UNTOLD_S - 1 });
+    // Asked long before it was told, and back soon after that.
+    await launch({ asked: 900, told: 400, released: 390 });
+    // Told as long ago and still at it, and one that stayed and went later.
+    await launch({ asked: 401, told: 400, released: null });
+    await launch({ asked: null, told: 400, released: 10 });
+
+    expect((await read()).seatHandovers).toMatchObject({
+      told: 5,
+      handed: 3,
+      late: 1,
     });
   });
 
@@ -770,6 +792,7 @@ describe("seat handovers", () => {
       told: 6,
       handed: 2,
       le: [0, 0, 1, 1, 2, 2],
+      late: 0,
     });
     expect(seatHandovers.seconds).toBeCloseTo(120, 0);
   });

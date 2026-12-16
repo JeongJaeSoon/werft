@@ -661,8 +661,11 @@ class MemoryStore implements SchedulerStore {
   readonly backgroundSince = new Map<string, number>();
   /** Background workers told of a handover since their last turn that stayed. */
   readonly stayedSessions = new Set<string>();
-  /** Handovers asked and not taken back, by execution. */
-  readonly handovers = new Map<string, { askedAt: number; told: boolean }>();
+  /**
+   * Handovers asked and not taken back, by execution, with when each was
+   * last heard of on the storage clock: told, or until then asked.
+   */
+  readonly handovers = new Map<string, { heardAt: number; told: boolean }>();
   /** What asking a worker to hand over answers; unset, `requested`. */
   readonly handoverOutcomes = new Map<string, SeatHandoverOutcome>();
   /** The executions a handover was asked of, in order, refused ones included. */
@@ -673,12 +676,19 @@ class MemoryStore implements SchedulerStore {
     this.backgroundSince.set(sessionId, this.storageNow() - idleForMs);
   }
 
+  /** A poll tells the execution's worker of a handover, just now. */
+  handoverTold(executionId: string): void {
+    this.handovers.set(executionId, {
+      heardAt: this.storageNow(),
+      told: true,
+    });
+  }
+
   private handoverComing(row: Launch): boolean {
     const asked = this.handovers.get(row.executionId);
     return (
       asked !== undefined &&
-      (asked.told ||
-        this.storageNow() - asked.askedAt <= SEAT_RULES.handoverUntoldMs)
+      this.storageNow() - asked.heardAt <= SEAT_RULES.handoverUntoldMs
     );
   }
 
@@ -714,7 +724,7 @@ class MemoryStore implements SchedulerStore {
           {
             ...worker(row),
             told: asked.told,
-            askedForMs: this.storageNow() - asked.askedAt,
+            heardForMs: this.storageNow() - asked.heardAt,
           },
         ];
       }),
@@ -729,7 +739,7 @@ class MemoryStore implements SchedulerStore {
     const outcome = this.handoverOutcomes.get(ref.executionId) ?? "requested";
     if (outcome === "requested") {
       this.handovers.set(ref.executionId, {
-        askedAt: this.storageNow(),
+        heardAt: this.storageNow(),
         told: false,
       });
     }
@@ -9838,6 +9848,41 @@ describe("idle workers whose session left background work running", () => {
     expect(h.store.handovers.has(silent.ref.executionId)).toBe(true);
   });
 
+  test("a worker told stops counting once the untold time passed with its slot not back: the next worker is asked for the same person, and the first never again in this idle stretch", async () => {
+    const h = harness(3, IDLE);
+    const slow = backgroundWorker(h, "bg-slow", 15 * MINUTE);
+    const next = backgroundWorker(h, "bg-next", 10 * MINUTE);
+    const last = backgroundWorker(h, "bg-last", 5 * MINUTE);
+    personWaiting(h);
+    expect((await h.run()).seatHandoversAsked).toEqual([slow.ref]);
+    h.store.handoverTold(slow.ref.executionId);
+
+    h.store.elapse(SEAT_RULES.handoverUntoldMs);
+    expect((await h.run()).seatHandoversAsked).toEqual([]);
+    h.store.elapse(1);
+    const late = await h.run();
+
+    expect(late.seatHandoversAsked).toEqual([next.ref]);
+    // Told, its capture is its own to finish: the ask is not taken back.
+    expect(late.seatHandoversWithdrawn).toEqual([]);
+    expect(h.store.handovers.get(slow.ref.executionId)?.told).toBe(true);
+    // One person and one ask counted: no third worker meanwhile.
+    expect((await h.run()).seatHandoversAsked).toEqual([]);
+
+    // The second takes as long: the third is asked, not the first again.
+    h.store.handoverTold(next.ref.executionId);
+    h.store.elapse(SEAT_RULES.handoverUntoldMs + 1);
+    expect((await h.run()).seatHandoversAsked).toEqual([last.ref]);
+    // The first one's capture failed after all, and it stayed: with the
+    // third's time out too, no worker is left to ask, and it is not asked.
+    h.store.handovers.delete(slow.ref.executionId);
+    h.store.stayedSessions.add(slow.row.sessionId);
+    h.store.handoverTold(last.ref.executionId);
+    h.store.elapse(SEAT_RULES.handoverUntoldMs + 1);
+    expect((await h.run()).seatHandoversAsked).toEqual([]);
+    expect(h.store.handoverAsks).toEqual(["bg-slow", "bg-next", "bg-last"]);
+  });
+
   test("an ask not told yet is taken back once the person got another slot; one that was told is left to its worker", async () => {
     const h = harness(2, IDLE);
     const untold = backgroundWorker(h, "bg-untold", 15 * MINUTE);
@@ -9845,9 +9890,7 @@ describe("idle workers whose session left background work running", () => {
     const first = personWaiting(h);
     const second = personWaiting(h);
     expect((await h.run()).seatHandoversAsked).toEqual([untold.ref, told.ref]);
-    const tellTold = h.store.handovers.get(told.ref.executionId);
-    if (!tellTold) throw new Error("no ask");
-    tellTold.told = true;
+    h.store.handoverTold(told.ref.executionId);
 
     // Both people are gone from the line (their sessions were closed).
     h.store.unassigned.delete(first);
@@ -9918,12 +9961,7 @@ describe("idle workers whose session left background work running", () => {
     const setUp = (handover: boolean) => {
       const h = harness(3, { ...IDLE, turnYield: async () => YIELD });
       const background = backgroundWorker(h, "bg", 10 * MINUTE);
-      if (handover) {
-        h.store.handovers.set(background.ref.executionId, {
-          askedAt: 0,
-          told: true,
-        });
-      }
+      if (handover) h.store.handoverTold(background.ref.executionId);
       const idle = h.store.seedActive({
         claimed: true,
         executionId: "idle",

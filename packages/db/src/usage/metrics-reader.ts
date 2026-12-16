@@ -3,7 +3,11 @@ import {
   type ConversationTurnPriorityClass,
   ENDED_ADMISSION_STATES,
 } from "@werft-ai/contracts";
-import type { PricedBy, SessionBudget } from "@werft-ai/platform";
+import {
+  type PricedBy,
+  SEAT_RULES,
+  type SessionBudget,
+} from "@werft-ai/platform";
 import {
   type AnyColumn,
   and,
@@ -145,13 +149,16 @@ export type PlatformMetricsSnapshot = {
    * Launches a poll told to stop their background work for a waiting
    * person, each once. `handed` of them gave their slot back while the ask
    * stood, in `seconds` from the ask in all, `le[i]` of them within
-   * `SEAT_HANDOVER_BUCKETS[i]`. The rest stayed, or are still at it.
+   * `SEAT_HANDOVER_BUCKETS[i]`. The rest stayed, or are still at it. `late`
+   * of those handed gave it back later than `SEAT_RULES.handoverUntoldMs`
+   * after they were told: past when the next worker is asked.
    */
   seatHandovers: {
     told: number;
     handed: number;
     seconds: number;
     le: number[];
+    late: number;
   };
   /** Null before any scheduler pass added itself, as under an older scheduler. */
   schedulerPasses: SchedulerPassTotals | null;
@@ -254,17 +261,21 @@ async function readSeatHandovers(db: Database) {
     (bound) =>
       sql`count(*) FILTER (WHERE ${handed} AND ${seconds} <= ${bound})::int`,
   );
+  const counted = sql.raw(`${SEAT_RULES.handoverUntoldMs} * interval '1 ms'`);
+  const late = sql`${handed} AND ${workerLaunches.slotReleasedAt} - ${workerLaunches.handoverToldAt} > ${counted}`;
   const [row] = rowsOf<{
     told: number;
     handed: number;
     seconds: number;
     le: (number | null)[];
+    late: number;
   }>(
     await db.execute(sql`
     SELECT count(*)::int AS told,
       count(*) FILTER (WHERE ${handed})::int AS handed,
       coalesce(sum(${seconds}) FILTER (WHERE ${handed}), 0)::float8 AS seconds,
-      ARRAY[${sql.join(le, sql`, `)}] AS le
+      ARRAY[${sql.join(le, sql`, `)}] AS le,
+      count(*) FILTER (WHERE ${late})::int AS late
     FROM ${workerLaunches}
     WHERE ${workerLaunches.handoverToldAt} IS NOT NULL
   `),
@@ -274,6 +285,7 @@ async function readSeatHandovers(db: Database) {
     handed: Number(row?.handed ?? 0),
     seconds: Number(row?.seconds ?? 0),
     le: SEAT_HANDOVER_BUCKETS.map((_, i) => Number(row?.le[i] ?? 0)),
+    late: Number(row?.late ?? 0),
   };
 }
 

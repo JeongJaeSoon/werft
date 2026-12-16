@@ -56,9 +56,11 @@ export const SEAT_RULES = {
    */
   yieldEntrustMs: 30_000,
   /**
-   * How long a seat handover no poll has told its worker of still counts as
-   * a slot on its way back: a worker that does not poll, or an older
-   * gateway that knows no handover, holds no waiting person up for longer.
+   * How long a seat handover counts as a slot on its way back with nothing
+   * more heard of it: from the ask until a poll tells its worker, and from
+   * then until the slot is back. A worker that does not poll, an older
+   * gateway that knows no handover, or a capture that takes longer holds no
+   * waiting person up past it: the next worker is asked.
    */
   handoverUntoldMs: 120_000,
 } as const;

@@ -396,6 +396,12 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       ],
     },
     {
+      name: "seat_handover_late_total",
+      type: "counter",
+      help: "Of the workers of seat_handover_duration_seconds, those whose slot came back more than 120 seconds after they were told: the scheduler had stopped counting on that slot and asked the next worker for the same person.",
+      samples: [{ labels: {}, value: snapshot.seatHandovers.late }],
+    },
+    {
       name: "scheduler_pass_duration_seconds",
       type: "histogram",
       help: "Wall-clock time of each scheduler pass that ran under the pass lock, from taking the lock to its summary line.",

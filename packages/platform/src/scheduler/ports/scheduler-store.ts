@@ -302,10 +302,10 @@ export type IdleWorkers = {
    */
   idle: Array<ClaimedWorker & { idleSince: Date }>;
   /**
-   * Asked to drain, or asked to hand their seat over (told, or asked within
-   * `SEAT_RULES.handoverUntoldMs`), still holding their slot, and with no
-   * turn open: room on its way. One a replacement drains while its turn
-   * runs is in neither.
+   * Asked to drain, or asked to hand their seat over (told, or until then
+   * asked, within `SEAT_RULES.handoverUntoldMs`), still holding their slot,
+   * and with no turn open: room on its way. One a replacement drains while
+   * its turn runs is in neither.
    */
   stopping: ClaimedWorker[];
 };
@@ -334,12 +334,14 @@ export type BackgroundWaits = {
   workers: Array<ExecutionRef & BackgroundWorker>;
   /**
    * Handovers asked and not taken back: of workers not on their way out,
-   * and of those told that are, whose slot comes back a waiting person's.
+   * and of those on it that were told within `SEAT_RULES.handoverUntoldMs`,
+   * whose slot comes back a waiting person's.
    */
   asked: Array<ExecutionRef & AskedHandover>;
   /**
    * Slots on their way back as `IdleWorkers.stopping` counts them, less the
-   * handovers in `asked`: the ones the line shares out in its own order.
+   * handovers in `asked`: the ones the line shares out in its own order. A
+   * worker that goes later than that after it was told is one of them.
    */
   stopping: number;
 };

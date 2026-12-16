@@ -92,15 +92,24 @@ export function seatHandoverTold(): SQL {
 }
 
 /**
+ * Over `worker_launches`: when the seat handover asked of it was last heard
+ * of. The time a poll told its worker, which is never before the ask; until
+ * then the ask's own, whatever an earlier ask left in the told time.
+ */
+export function seatHandoverHeardAt(): SQL {
+  return sql`GREATEST(${workerLaunches.handoverRequestedAt}, ${workerLaunches.handoverToldAt})`;
+}
+
+/**
  * Over `worker_launches`: a seat handover asked of it still counts as its
- * slot coming back, told or asked within `SEAT_RULES.handoverUntoldMs`.
+ * slot coming back, last heard of within `SEAT_RULES.handoverUntoldMs`. Past
+ * that a worker told is left to finish its capture, and is a handover under
+ * way no longer.
  */
 export function seatHandoverComing(): SQL {
-  const untold = sql.raw(`${SEAT_RULES.handoverUntoldMs} * interval '1 ms'`);
-  return sql`(${workerLaunches.handoverRequestedAt} IS NOT NULL AND (
-      ${seatHandoverTold()}
-      OR ${workerLaunches.handoverRequestedAt} > clock_timestamp() - ${untold}
-    ))`;
+  const counted = sql.raw(`${SEAT_RULES.handoverUntoldMs} * interval '1 ms'`);
+  return sql`(${workerLaunches.handoverRequestedAt} IS NOT NULL
+    AND ${seatHandoverHeardAt()} > clock_timestamp() - ${counted})`;
 }
 
 /**

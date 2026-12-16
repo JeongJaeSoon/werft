@@ -63,11 +63,12 @@ const worker = (
   ...over,
 });
 
-const asked = (name: string, told: boolean, askedS = 5): AskedHandover => ({
+/** An ask last heard of `heardS` seconds ago: told then, or asked and not told. */
+const asked = (name: string, told: boolean, heardS = 5): AskedHandover => ({
   executionId: name,
   sessionId: id(),
   told,
-  askedForMs: askedS * 1_000,
+  heardForMs: heardS * 1_000,
 });
 
 const facts = (over: Partial<HandoverFacts> = {}): HandoverFacts => ({
@@ -247,31 +248,59 @@ describe("seatHandoversWanted", () => {
     }
   });
 
-  test("an ask nobody was told of for longer than the untold time counts for nothing, and is left as it is while a person waits", () => {
-    const workers = [worker("a", 600)];
-    const waiting = [person("ann")];
-    const at = (askedForMs: number) =>
-      seatHandoversWanted(
-        facts({
-          waiting,
-          workers,
-          asked: [{ ...asked("x", false), askedForMs }],
-        }),
-      );
+  for (const [what, told] of [
+    ["nobody was told of", false],
+    ["whose worker was told", true],
+  ] as const) {
+    test(`an ask ${what} for longer than the untold time counts for nothing, and is left as it is while a person waits`, () => {
+      const workers = [worker("a", 600)];
+      const waiting = [person("ann")];
+      const at = (heardForMs: number, untoldMs: number = UNTOLD_MS) =>
+        seatHandoversWanted(
+          facts({
+            waiting,
+            workers,
+            untoldMs,
+            asked: [{ ...asked("x", told), heardForMs }],
+          }),
+        );
 
-    expect(at(UNTOLD_MS).ask).toEqual([]);
-    const stale = at(UNTOLD_MS + 1);
-    expect(names(stale.ask)).toEqual(["a"]);
-    expect(stale.withdraw).toEqual([]);
-    // Told, it counts however long ago it was asked.
+      // For exactly that long it is still the person's slot coming.
+      expect(at(UNTOLD_MS).ask).toEqual([]);
+      const stale = at(UNTOLD_MS + 1);
+      expect(names(stale.ask)).toEqual(["a"]);
+      expect(stale.withdraw).toEqual([]);
+      // With no such time the same ask would hold the person up for good.
+      expect(at(UNTOLD_MS + 1, Number.POSITIVE_INFINITY).ask).toEqual([]);
+      expect(at(UNTOLD_MS * 100, Number.POSITIVE_INFINITY).ask).toEqual([]);
+    });
+  }
+
+  test("each person left waiting asks one worker past the asks still counted: one that was told too long ago is made up for, and never asked again or taken back", () => {
+    const slow = { ...asked("slow", true), heardForMs: UNTOLD_MS + 1 };
+    const inTime = { ...asked("in-time", true), heardForMs: UNTOLD_MS };
+    const workers = [worker("a", 600), worker("b", 300)];
+
+    // One person: the worker told in time brings their slot, the slow one none.
+    const one = seatHandoversWanted(
+      facts({ waiting: [person("ann")], workers, asked: [slow, inTime] }),
+    );
+    expect(one.ask).toEqual([]);
+    expect(one.withdraw).toEqual([]);
+    // Two people: one more worker, and it is not the slow one again.
+    const two = seatHandoversWanted(
+      facts({
+        waiting: [person("ann"), person("ben")],
+        workers,
+        asked: [slow, inTime],
+      }),
+    );
+    expect(names(two.ask)).toEqual(["a"]);
+    expect(names(two.spare)).toEqual(["b"]);
+    expect(two.withdraw).toEqual([]);
+    // Nobody left waiting: told, it is still its worker's to finish.
     expect(
-      seatHandoversWanted(
-        facts({
-          waiting,
-          workers,
-          asked: [{ ...asked("x", true), askedForMs: UNTOLD_MS * 10 }],
-        }),
-      ).ask,
+      seatHandoversWanted(facts({ workers, asked: [slow, inTime] })).withdraw,
     ).toEqual([]);
   });
 
@@ -402,7 +431,7 @@ describe("seatHandoversWanted, for any line", () => {
   const askedArb = fc.array(
     fc.record({
       told: fc.boolean(),
-      askedForMs: fc.constantFrom(0, 5_000, UNTOLD_MS, UNTOLD_MS + 1),
+      heardForMs: fc.constantFrom(0, 5_000, UNTOLD_MS, UNTOLD_MS + 1),
     }),
     { maxLength: 4 },
   );
@@ -477,7 +506,7 @@ describe("seatHandoversWanted, for any line", () => {
     ).length;
   };
   const standing = (f: HandoverFacts) =>
-    f.asked.filter((a) => a.told || a.askedForMs <= f.untoldMs).length;
+    f.asked.filter((a) => a.heardForMs <= f.untoldMs).length;
 
   test("P1: never more asks than the people left waiting less the asks that stand, nor than the workers that may be asked", () => {
     assertProperty(
