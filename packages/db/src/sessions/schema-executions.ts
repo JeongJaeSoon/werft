@@ -726,6 +726,14 @@ export const workerCredentials = pgTable(
     uniqueIndex("worker_credentials_live_purpose_idx")
       .on(table.attemptId, table.purpose)
       .where(sql`${table.revokedAt} IS NULL`),
+    // The forward proxy asks, for a request that carries no token, which
+    // live attempts are bound to the address it came from. `expires_at` is
+    // left out: every heartbeat moves it.
+    index("worker_credentials_egress_address_idx")
+      .on(table.binding)
+      .where(
+        sql`${table.purpose} = 'egress_report' AND ${table.revokedAt} IS NULL`,
+      ),
     check(
       "worker_credentials_purpose_check",
       sql`${table.purpose} IN (${sqlLiterals(["gateway", ...EGRESS_PURPOSE_VALUES, "egress_report"])})`,

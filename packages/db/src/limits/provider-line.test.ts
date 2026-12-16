@@ -3,6 +3,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   PROVIDER_LINE_CALM_MS,
   PROVIDER_LINE_HEAD_QUIET_MS,
+  PROVIDER_LINE_LATER_BY_SENT_MS,
   PROVIDER_LINE_SEND_INTERVAL_MS,
   PROVIDER_REQUEST_BYTES_A_TOKEN,
   type ProviderCallGrade,
@@ -600,5 +601,222 @@ describe("whose calls the line lets out", () => {
       ["another", "agent:elsewhere"],
       [connectionId, "agent:recent"],
     ]);
+  });
+});
+
+describe("a second-grade call stands later by its owner's sends", () => {
+  const LATER_S = PROVIDER_LINE_LATER_BY_SENT_MS / 1_000;
+  const askAs = (
+    key: string,
+    grade: ProviderCallGrade,
+    ownerKey: string | null,
+    exchangeId: string = crypto.randomUUID(),
+  ) =>
+    askProviderLine(db, {
+      connectionId,
+      model,
+      key,
+      grade,
+      ownerKey,
+      exchangeId,
+    });
+  const goesAs = async (...asked: Parameters<typeof askAs>) =>
+    (await askAs(...asked)).go;
+  /** The line let out `count` second-grade calls of `ownerKey` `secondsAgo` ago. */
+  const sentBefore = (
+    ownerKey: string | null,
+    count: number,
+    secondsAgo = 10,
+  ) =>
+    db.insert(providerLineOuts).values(
+      Array.from({ length: count }, () => ({
+        connectionId,
+        model,
+        ownerKey,
+        outAt: sql`clock_timestamp() - make_interval(secs => ${secondsAgo}::int)`,
+      })),
+    );
+  /** Each row asks once, with its grade and owner, then first waited `seconds` ago. */
+  const standing = async (
+    rows: [string, ProviderCallGrade, string | null, number][],
+  ) => {
+    for (const [key, grade, ownerKey, seconds] of rows) {
+      expect(await goesAs(key, grade, ownerKey)).toBe(false);
+      await waitingFor(key, seconds);
+    }
+  };
+
+  test("it stands PROVIDER_LINE_LATER_BY_SENT_MS later for each call of its owner let out in the last minute: a call that came less than that after it goes first, one that came more after goes behind", async () => {
+    await provider429();
+    await sentBefore("agent:busy", 3);
+    const busyWaited = 40;
+    await standing([
+      ["busy", "second", "agent:busy", busyWaited],
+      ["came-within", "second", "agent:a", busyWaited - 3 * LATER_S + 1],
+      ["came-beyond", "second", "agent:b", busyWaited - 3 * LATER_S - 1],
+    ]);
+    await waitOver();
+    expect(await goesAs("busy", "second", "agent:busy")).toBe(false);
+    expect(await goesAs("came-beyond", "second", "agent:b")).toBe(false);
+    expect(await goesAs("came-within", "second", "agent:a")).toBe(true);
+    await headQuiet();
+    expect(await goesAs("came-beyond", "second", "agent:b")).toBe(false);
+    expect(await goesAs("busy", "second", "agent:busy")).toBe(true);
+    await sinceLastOut(PROVIDER_LINE_SEND_INTERVAL_MS);
+    expect(await goesAs("came-beyond", "second", "agent:b")).toBe(true);
+  });
+
+  test("with one owner every row stands later by the same time: the line lets them out in the order they first waited", async () => {
+    await provider429();
+    await sentBefore("agent:only", 4);
+    await standing([
+      ["first-came", "second", "agent:only", 30],
+      ["then", "second", "agent:only", 20],
+      ["last-came", "second", "agent:only", 10],
+    ]);
+    await waitOver();
+    expect(await goesAs("last-came", "second", "agent:only")).toBe(false);
+    expect(await goesAs("then", "second", "agent:only")).toBe(false);
+    expect(await goesAs("first-came", "second", "agent:only")).toBe(true);
+    await headQuiet();
+    expect(await goesAs("last-came", "second", "agent:only")).toBe(false);
+    expect(await goesAs("then", "second", "agent:only")).toBe(true);
+    await sinceLastOut(PROVIDER_LINE_SEND_INTERVAL_MS);
+    expect(await goesAs("last-came", "second", "agent:only")).toBe(true);
+  });
+
+  test("first-grade calls go in the order they first waited, however many calls of their owners the line let out, and before every second-grade call", async () => {
+    await provider429();
+    await sentBefore("user:busy", 5);
+    await standing([
+      ["busy-person", "first", "user:busy", 20],
+      ["quiet-person", "first", "user:quiet", 10],
+      ["long-background", "second", "agent:never-sent", 600],
+    ]);
+    await waitOver();
+    expect(await goesAs("long-background", "second", "agent:never-sent")).toBe(
+      false,
+    );
+    expect(await goesAs("quiet-person", "first", "user:quiet")).toBe(false);
+    expect(await goesAs("busy-person", "first", "user:busy")).toBe(true);
+    await headQuiet();
+    expect(await goesAs("long-background", "second", "agent:never-sent")).toBe(
+      false,
+    );
+    expect(await goesAs("quiet-person", "first", "user:quiet")).toBe(true);
+    await sinceLastOut(PROVIDER_LINE_SEND_INTERVAL_MS);
+    expect(await goesAs("long-background", "second", "agent:never-sent")).toBe(
+      true,
+    );
+  });
+
+  test("asked again, a row keeps the time it first waited, and stands later only by its owner's sends still within the minute", async () => {
+    await provider429();
+    await sentBefore("agent:busy", 2);
+    await standing([
+      ["busy", "second", "agent:busy", 30],
+      ["other", "second", "agent:other", 15],
+    ]);
+    const stoodAt = (await rowOf("busy"))?.waitingSince;
+    await waitOver();
+    expect(await goesAs("busy", "second", "agent:busy")).toBe(false);
+    expect((await rowOf("busy"))?.waitingSince).toEqual(stoodAt as Date);
+    await db
+      .update(providerLineOuts)
+      .set({ outAt: sql`clock_timestamp() - interval '61 seconds'` })
+      .where(eq(providerLineOuts.ownerKey, "agent:busy"));
+    expect(await goesAs("other", "second", "agent:other")).toBe(false);
+    expect(await goesAs("busy", "second", "agent:busy")).toBe(true);
+    expect((await rowOf("busy"))?.waitingSince).toEqual(stoodAt as Date);
+  });
+
+  test("a row of no owner key, as an older image writes, stands where it first waited however many calls of no owner the line let out", async () => {
+    await provider429();
+    await sentBefore(null, 5);
+    await standing([
+      ["older-image", "second", null, 30],
+      ["newer-image", "second", "agent:new", 20],
+    ]);
+    await waitOver();
+    expect(await goesAs("newer-image", "second", "agent:new")).toBe(false);
+    expect(await goesAs("older-image", "second", null)).toBe(true);
+  });
+
+  test("an owner that keeps sending still gets its waiting call out: only calls that came within the time its sends put it back go before it", async () => {
+    await provider429();
+    const sent = 6;
+    await sentBefore("agent:busy", sent, 5);
+    const stepS = 5;
+    const waiting = new Map<string, string>([["busy-waiting", "agent:busy"]]);
+    const arrivedAt = new Map<string, number>([["busy-waiting", 0]]);
+    const out: string[] = [];
+    for (let round = 1; round <= 30 && !out.includes("busy-waiting"); round++) {
+      // stepS seconds go by, and the provider's wait runs while calls come.
+      await db.update(providerCallLine).set({
+        waitingSince: sql`${providerCallLine.waitingSince} - make_interval(secs => ${stepS}::int)`,
+      });
+      await db.update(providerLineOuts).set({
+        outAt: sql`${providerLineOuts.outAt} - make_interval(secs => ${stepS}::int)`,
+      });
+      await db.update(providerThrottles).set({
+        throttledUntil: sql`clock_timestamp() + interval '1 minute'`,
+      });
+      for (const [key, ownerKey] of [
+        [`busy-${round}`, "agent:busy"],
+        [`other-${round}`, `agent:other-${round}`],
+      ] as const) {
+        waiting.set(key, ownerKey);
+        arrivedAt.set(key, round * stepS);
+      }
+      for (const [key, ownerKey] of waiting) {
+        expect(await goesAs(key, "second", ownerKey)).toBe(false);
+      }
+      // The wait is over and the next send is due: the head goes.
+      await db.update(providerThrottles).set({
+        throttledUntil: sql`clock_timestamp() - interval '1 second'`,
+        probeOutAt: sql`clock_timestamp() - interval '1 minute'`,
+        lastOutAt: sql`clock_timestamp() - interval '1 minute'`,
+      });
+      for (const [key, ownerKey] of waiting) {
+        const exchangeId = crypto.randomUUID();
+        if (await goesAs(key, "second", ownerKey, exchangeId)) {
+          out.push(key);
+          waiting.delete(key);
+          await providerCallAnswered(db, exchangeId);
+          break;
+        }
+      }
+      expect(out).toHaveLength(round);
+    }
+    const before = out.slice(0, out.indexOf("busy-waiting"));
+    expect(out).toContain("busy-waiting");
+    expect(before.length).toBeGreaterThan(0);
+    for (const key of before) {
+      expect(key).toStartWith("other-");
+      expect(arrivedAt.get(key)).toBeLessThanOrEqual(sent * LATER_S);
+    }
+  }, 30_000);
+
+  test("sends of the same owner on another connection or another model do not put its row back on this line: it goes in the order it came", async () => {
+    await provider429();
+    const sentElsewhere = (line: { connectionId: string; model: string }) =>
+      db.insert(providerLineOuts).values(
+        Array.from({ length: 2 }, () => ({
+          ...line,
+          ownerKey: "agent:busy",
+          outAt: sql`clock_timestamp() - interval '10 seconds'`,
+        })),
+      );
+    await sentElsewhere({ connectionId: "another", model });
+    await sentElsewhere({ connectionId, model: "another-model" });
+    // Counted here, those four sends would put busy behind a row that came
+    // 1 s after it.
+    await standing([
+      ["busy", "second", "agent:busy", 30],
+      ["came-after", "second", "agent:other", 29],
+    ]);
+    await waitOver();
+    expect(await goesAs("came-after", "second", "agent:other")).toBe(false);
+    expect(await goesAs("busy", "second", "agent:busy")).toBe(true);
   });
 });

@@ -10,6 +10,7 @@ import type { ModuleMessageKey } from "../messages/index.ts";
 import { useWerft } from "../provider.tsx";
 import { useAgentOpenable } from "../sessions.ts";
 import {
+  cutOffReasonWords,
   type SessionStep,
   type SessionStepState,
   type SessionSteps,
@@ -563,9 +564,8 @@ function StepRow({
           <div className="flex min-w-0 flex-col items-start gap-[var(--werft-space-1)]">
             <Text variant="meta" className="m-0 text-destructive">
               {t(
-                workerGone
-                  ? "session.event.workerGone"
-                  : "session.steps.cutOff",
+                cutOffReasonWords(turn.terminal_reason) ??
+                  "session.steps.cutOff",
               )}
             </Text>
             {cutOffAction?.(step)}

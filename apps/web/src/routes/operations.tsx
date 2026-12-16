@@ -41,6 +41,7 @@ import {
   OPERATIONS_MESSAGES,
   OperationsHead,
   type OperationsTab,
+  QueueAgents,
   QueueFlow,
   QueueHistoryChart,
   SessionCounts,
@@ -230,6 +231,9 @@ function ExecutionQueue() {
       {/* An api from before the samples answers without them: no chart. */}
       {flow.isError || (flow.data && !flow.data.history) ? null : (
         <QueueHistoryChart history={flow.data?.history} />
+      )}
+      {flow.isError || (flow.data && !flow.data.agents) ? null : (
+        <QueueAgents agents={flow.data?.agents} />
       )}
     </>
   );
