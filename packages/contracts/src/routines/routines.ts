@@ -18,13 +18,15 @@ export type RoutineWeekday = 0 | 1 | 2 | 3 | 4 | 5 | 6;
  * Why a scheduled time did not run through, a run that opened and then
  * failed included. `previous_run_open`: the run before it is still open.
  * `server_down`: the server was down when it came, or too late to run it.
- * `failed`: the run failed, while opening or after it opened. The rest are
- * found before a run opens: `agent_stopped`, the agent is paused, archived or
- * stopped in an emergency; `no_agent_admin`, no one administers the agent to
- * answer what the run asks; `place_unreachable`, its channel's binding is
- * gone or the bot is out of the channel; `thread_work_stopped`, the work in
- * its thread waits on a person or is stopped; `budget_refused`, the agent's
- * team budget takes no more of the agent's own work;
+ * `failed`: the run failed, while opening or after it opened, for no reason
+ * named here. The rest are found before a run opens, or fail one opened
+ * since: `agent_stopped`, the agent is paused, archived or stopped in an
+ * emergency; `no_agent_admin`, no one administers the agent to answer what
+ * the run asks; `place_unreachable`, its channel's binding is gone or the bot
+ * is out of the channel; `thread_work_stopped`, the work in its thread waits
+ * on a person or is stopped; `budget_refused`, the agent's team budget takes
+ * no more of the agent's own work, or a budget, its account's or a limit of
+ * the run's session, refused the run's model call;
  * `membership_unconfirmed`, Slack could not say whether the one who made the
  * routine is still in its private channel.
  */

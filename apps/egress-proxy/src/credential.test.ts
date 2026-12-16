@@ -5472,7 +5472,7 @@ describe("startCredentialProxy", () => {
     );
     // The policy the proxy builds from its environment today.
     const { credential } = egressProxyConfigFromEnv({
-      EGRESS_ALLOWLIST: "api.anthropic.com:443",
+      WORKER_GATEWAY_URL: "http://api:3200",
       EGRESS_AUTHORIZER_URL: "http://api:3100",
       EGRESS_AUTHORIZER_TOKEN: "a".repeat(32),
       EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: `upstream.test:${up.port}`,

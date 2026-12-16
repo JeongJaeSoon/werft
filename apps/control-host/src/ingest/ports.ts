@@ -10,6 +10,7 @@ import type {
   ConversationTurnLeaseId,
 } from "@werft-ai/contracts";
 import type { IngestSpan, TraceId } from "@werft-ai/observability";
+import type { ConversationRuntimeToken } from "@werft-ai/platform";
 
 /** Who a session credential belongs to, and whether the attempt still holds the session. */
 export interface IngestAttempt {
@@ -61,15 +62,20 @@ export type ConversationTurnHold =
     };
 
 export interface ConversationTurnHolders {
-  holdOf(lease: ConversationTurnLease): Promise<ConversationTurnHold>;
+  /** Held under `token` as well as the lease (`holdsLease`). */
+  holdOf(
+    lease: ConversationTurnLease,
+    token: ConversationRuntimeToken,
+  ): Promise<ConversationTurnHold>;
 }
 
 /**
- * The conversation runtime's lane: its bearer, checked in memory, and the
- * turns it holds. Absent while the runtime is off.
+ * The conversation runtime's lane: the live runtime token a bearer is, null
+ * for any other bearer, and the turns each token holds. Absent while the
+ * runtime is off.
  */
 export interface ConversationRuntimeLane {
-  isRuntimeBearer(token: string): boolean;
+  runtimeTokenOf(token: string): Promise<ConversationRuntimeToken | null>;
   readonly turns: ConversationTurnHolders;
 }
 

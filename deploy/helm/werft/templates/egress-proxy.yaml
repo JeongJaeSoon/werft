@@ -33,14 +33,14 @@ spec:
               containerPort: 3129
           env:
             {{- include "ap.secretEnv" (dict "root" . "key" "EGRESS_AUTHORIZER_TOKEN") | nindent 12 }}
-            - name: EGRESS_ALLOWLIST
-              value: {{ .Values.config.egress.allowlist | quote }}
-            - name: EGRESS_PRIVATE_ALLOWLIST
-              value: {{ include "ap.privateAllowlist" . | quote }}
-            # The address workers are handed: calls to it stand in the forward
-            # proxy's control line, ahead of all other work.
+            # The address workers are handed, and the one destination they
+            # reach without a workspace allowing it: calls to it stand in the
+            # forward proxy's control line, ahead of all other work.
             - name: WORKER_GATEWAY_URL
               value: {{ include "ap.schedulerGatewayUrl" . | quote }}
+            # The trace ingest the api hands workers opens without asking too:
+            # as the installation's own address no workspace row opens it.
+            {{- include "ap.extraEnv" (pick (.Values.api.extraEnv | default dict) "TRACE_INGEST_URL") | nindent 12 }}
             - name: EGRESS_PROXY_PORT
               value: "3128"
             - name: EGRESS_CREDENTIAL_PORT
@@ -85,6 +85,10 @@ spec:
       affinity:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- if .Values.egressProxy.topologySpread.enabled }}
+      topologySpreadConstraints:
+        {{- include "ap.topologySpread" (dict "root" . "component" "egress-proxy") | trim | nindent 8 }}
+      {{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -126,3 +130,4 @@ spec:
     - name: credential
       port: 3129
       targetPort: credential
+{{- include "ap.podDisruptionBudget" (dict "root" . "component" "egress-proxy" "name" (include "ap.proxyHost" .) "label" "egressProxy" "values" .Values.egressProxy.podDisruptionBudget) }}

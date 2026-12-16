@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { INSTALLATION_CONFIG } from "@werft-ai/contracts";
 import type { InstallationConfigStore } from "@werft-ai/db";
 import {
   createTelemetryPolicy,
@@ -615,7 +616,7 @@ describe("carryEgressAllowlist", () => {
       ],
     ]);
     expect(notes).toEqual([
-      "EGRESS_ALLOWLIST was carried into the allowed addresses of 2 workspaces (4 added); the egress proxy still reads it in this release, remove it before the next",
+      "EGRESS_ALLOWLIST was carried into the allowed addresses of 2 workspaces (4 added) and is no longer read; remove it",
     ]);
     expect(notes.join(" ")).not.toContain("example");
   });
@@ -697,7 +698,7 @@ describe("carryEgressAllowlist", () => {
         before.store,
       ),
     ).toEqual([
-      "EGRESS_ALLOWLIST was carried into the allowed addresses before and is not carried again; the egress proxy still reads it in this release, remove it before the next",
+      "EGRESS_ALLOWLIST was carried into the allowed addresses before, is not carried again and is no longer read; remove it",
     ]);
     const empty = carrier({ outcome: "no_workspace" });
     expect(
@@ -706,7 +707,7 @@ describe("carryEgressAllowlist", () => {
         empty.store,
       ),
     ).toEqual([
-      "EGRESS_ALLOWLIST is carried into the allowed addresses by the first migrate after a workspace exists; until the next release the egress proxy reads it",
+      "EGRESS_ALLOWLIST is no longer read; the first migrate after a workspace exists carries it into the allowed addresses",
     ]);
   });
 });
@@ -732,6 +733,28 @@ describe("createInstallationConfigSource", () => {
       providerMaxRetries: 2,
     });
     expect(source.loaded()).toBe(true);
+  });
+
+  test("with nothing saved an idle worker waits 120 s", async () => {
+    const { source } = sourceOver(memoryStore());
+    expect(await source.get("worker_idle_sec")).toBe(120);
+    expect((await source.view()).worker_idle_sec).toEqual({
+      value: 120,
+      default: 120,
+      saved: false,
+      blocked: false,
+    });
+  });
+
+  test("a saved 1800 stays 1800 under the lower default", async () => {
+    const { source } = sourceOver(memoryStore({ worker_idle_sec: 1800 }));
+    expect(await source.get("worker_idle_sec")).toBe(1800);
+    expect((await source.view()).worker_idle_sec).toEqual({
+      value: 1800,
+      default: INSTALLATION_CONFIG.worker_idle_sec.default,
+      saved: true,
+      blocked: false,
+    });
   });
 
   test("a request that can park is always given its park terms: nothing saved, a false left by the removed switch, or the waits saved", async () => {
