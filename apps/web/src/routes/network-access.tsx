@@ -6,6 +6,7 @@ import {
 import { type ApiClient, unwrap } from "@werft-ai/client";
 import type {
   EgressDestination,
+  EgressEntryMethod,
   ListEgressDenialSummariesResponse,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
@@ -49,6 +50,14 @@ import { StatusScreen } from "../components/status-screen.tsx";
 import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { InspectedHttps } from "./network-access-ca.tsx";
 import { AddressRequests } from "./network-access-requests.tsx";
+import {
+  DenialLines,
+  NEW_ENTRY_RULES,
+  patternRefusal,
+  RulesFields,
+  RulesLine,
+  rulesBody,
+} from "./network-access-rules.tsx";
 import { FormDialog } from "./settings-entries.tsx";
 
 const LIST = "/v1/workspace/egress-destinations";
@@ -82,6 +91,8 @@ type AddBody = {
   readonly port: number;
   readonly agent_id?: string;
   readonly acknowledge_private?: true;
+  readonly methods?: EgressEntryMethod[];
+  readonly path_patterns?: string[];
 };
 
 const networkAccessKey = (client: ApiClient) =>
@@ -303,6 +314,7 @@ function DestinationRow({
             at: formatTimestamp(destination.created_at, locale),
           })}
         </Text>
+        <RulesLine row={destination} />
       </RowLines>
       <RowAction
         variant="danger"
@@ -393,6 +405,7 @@ function RefusedAddresses({
                     last: formatTimestamp(line.last_denied_at, locale),
                   })}
                 </Text>
+                <DenialLines line={line} />
               </RowLines>
             </RowListItem>
           ))}
@@ -419,6 +432,8 @@ function AddDestination({
   const { t } = useI18n();
   const [error, setError] = useState<string | null>(null);
   const [port, setPort] = useState(String(DEFAULT_PORT));
+  const [rules, setRules] = useState(NEW_ENTRY_RULES);
+  const [noMethod, setNoMethod] = useState(false);
   // The body the server last answered as private; sent again only once the
   // person confirms, never on the screen's own guess.
   const [privateAsk, setPrivateAsk] = useState<AddBody | null>(null);
@@ -448,7 +463,7 @@ function AddDestination({
           return;
         }
         setPrivateAsk(null);
-        setError(text);
+        setError(patternRefusal(t, refusal, body?.path_patterns ?? []) ?? text);
       },
     },
   );
@@ -460,7 +475,11 @@ function AddDestination({
       onOpenChange={(next) => {
         setError(null);
         setPrivateAsk(null);
-        if (!next) setPort(String(DEFAULT_PORT));
+        setNoMethod(false);
+        if (!next) {
+          setPort(String(DEFAULT_PORT));
+          setRules(NEW_ENTRY_RULES);
+        }
         onOpenChange(next);
       }}
       pending={add.isPending}
@@ -472,11 +491,15 @@ function AddDestination({
       pendingLabel={t("networkAccess.form.pending")}
       onSubmit={(form) => {
         setError(null);
+        const narrowed = rulesBody(rules);
+        setNoMethod(narrowed === null);
+        if (narrowed === null) return;
         const agentId = String(form.get("agent_id") ?? "");
         add.mutate({
           host: String(form.get("host") ?? "").trim(),
           port: portNumber,
           ...(agentId === "" ? {} : { agent_id: agentId }),
+          ...narrowed,
         });
       }}
     >
@@ -523,6 +546,15 @@ function AddDestination({
           ))}
         </NativeSelect>
       </Field>
+      <RulesFields
+        draft={rules}
+        onChange={(draft) => {
+          setNoMethod(false);
+          setRules(draft);
+        }}
+        paths
+        invalid={noMethod}
+      />
       <ConfirmDialog
         open={privateAsk !== null}
         onOpenChange={(next) => (next ? null : setPrivateAsk(null))}

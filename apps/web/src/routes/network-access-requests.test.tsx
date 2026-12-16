@@ -32,6 +32,7 @@ const AGENT = crypto.randomUUID();
 const OTHER = crypto.randomUUID();
 const ID = crypto.randomUUID();
 const DECISION = `${REQUESTS}/${ID}/decision`;
+const READ_ONLY = ["GET", "HEAD", "OPTIONS"];
 
 const ask = (agentId: string, note: string | null = null) => ({
   agent_id: agentId,
@@ -157,7 +158,7 @@ describe("허용 요청 탭", () => {
       name: "사설 주소를 허용할까요?",
     });
     expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([
-      { decision: "allow", scope: "agent" },
+      { decision: "allow", scope: "agent", methods: READ_ONLY },
     ]);
     await user.click(
       within(confirm).getByRole("button", { name: "사설 주소 허용" }),
@@ -168,9 +169,37 @@ describe("허용 요청 탭", () => {
       ),
     ).toBeDefined();
     expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([
-      { decision: "allow", scope: "agent" },
-      { decision: "allow", scope: "agent", acknowledge_private: true },
+      { decision: "allow", scope: "agent", methods: READ_ONLY },
+      {
+        decision: "allow",
+        scope: "agent",
+        methods: READ_ONLY,
+        acknowledge_private: true,
+      },
     ]);
+  });
+
+  test("허용 창의 고급에서 전체 메서드를 고르면 methods 없이 보내고, 경로 칸은 없다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes([OPEN]),
+      [`POST ${DECISION}`]: () => json(200, {}),
+    } as never);
+    const user = await requestsTab();
+    await user.click(
+      await screen.findByRole("button", { name: "api.example.com:443 허용" }),
+    );
+    const dialog = await screen.findByRole("dialog", {
+      name: "api.example.com:443을(를) 허용할까요?",
+    });
+    await user.click(within(dialog).getByText("고급: 읽기 전용"));
+    expect(within(dialog).queryByLabelText("경로 패턴(선택)")).toBe(null);
+    await user.click(within(dialog).getByLabelText("전체 메서드"));
+    await user.click(within(dialog).getByRole("button", { name: "허용" }));
+    await waitFor(() =>
+      expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([
+        { decision: "allow", scope: "workspace" },
+      ]),
+    );
   });
 
   test("[보안] 자격 증명이 실려 가는 주소는 거절 문구가 창에 남고 다시 보내지 않는다", async () => {
@@ -195,7 +224,7 @@ describe("허용 요청 탭", () => {
       ),
     ).toBeDefined();
     expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([
-      { decision: "allow", scope: "workspace" },
+      { decision: "allow", scope: "workspace", methods: READ_ONLY },
     ]);
   });
 
@@ -221,7 +250,7 @@ describe("허용 요청 탭", () => {
       ),
     ).toBeDefined();
     expect(postsTo(api.calls, DECISION).map((call) => call.body)).toEqual([
-      { decision: "allow", scope: "workspace" },
+      { decision: "allow", scope: "workspace", methods: READ_ONLY },
     ]);
   });
 

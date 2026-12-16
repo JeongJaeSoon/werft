@@ -1,0 +1,356 @@
+import type { ApiError } from "@werft-ai/client";
+import type {
+  EgressDenialSummary,
+  EgressDestination,
+  EgressEntryMethod,
+} from "@werft-ai/contracts";
+import {
+  Checkbox,
+  Field,
+  FieldContent,
+  FieldDescription,
+  FieldLabel,
+  FieldLegend,
+  FieldSet,
+  Link,
+  RadioGroup,
+  RadioGroupItem,
+  Text,
+  Textarea,
+} from "@werft-ai/ui";
+import { ChevronRight } from "lucide-react";
+import { useId } from "react";
+import { docsSiteUrl } from "../docs-site.ts";
+import { type MessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
+
+/** In the order the API keeps them. */
+export const ENTRY_METHODS = [
+  "GET",
+  "HEAD",
+  "POST",
+  "PUT",
+  "PATCH",
+  "DELETE",
+  "OPTIONS",
+] as const satisfies readonly EgressEntryMethod[];
+const READ_ONLY: readonly EgressEntryMethod[] = ["GET", "HEAD", "OPTIONS"];
+
+export type MethodChoice = "read_only" | "all" | "custom";
+
+export type RulesDraft = {
+  readonly choice: MethodChoice;
+  readonly custom: readonly EgressEntryMethod[];
+  /** One pattern a line, as typed. */
+  readonly patterns: string;
+};
+
+/** Where a new allowed address starts, advanced closed or not. */
+export const NEW_ENTRY_RULES: RulesDraft = {
+  choice: "read_only",
+  custom: [],
+  patterns: "",
+};
+
+/**
+ * Where allowing a refused address starts. Whether the refused method is
+ * picked ahead waits on whether the request carries it at all.
+ */
+export const ALLOW_REQUEST_RULES: RulesDraft = NEW_ENTRY_RULES;
+
+/**
+ * The body's `methods` and `path_patterns`, or null when custom picks no
+ * method. All methods and no pattern sends neither, as the form before them
+ * did, so an api without them takes the address too.
+ */
+export function rulesBody(draft: RulesDraft): {
+  methods?: EgressEntryMethod[];
+  path_patterns?: string[];
+} | null {
+  const patterns = patternsOf(draft.patterns);
+  const paths = patterns.length === 0 ? {} : { path_patterns: patterns };
+  if (draft.choice === "all") return paths;
+  const methods =
+    draft.choice === "read_only"
+      ? [...READ_ONLY]
+      : ENTRY_METHODS.filter((method) => draft.custom.includes(method));
+  return methods.length === 0 ? null : { methods, ...paths };
+}
+
+const patternsOf = (text: string) =>
+  text
+    .split("\n")
+    .map((line) => line.trim())
+    .filter((line) => line !== "");
+
+/** Whether the proxy will read the address's HTTPS: methods or paths named. */
+export const inspects = (draft: RulesDraft) =>
+  draft.choice !== "all" || patternsOf(draft.patterns).length > 0;
+
+const CHOICES = {
+  read_only: "networkAccess.rules.read_only",
+  all: "networkAccess.rules.all",
+  custom: "networkAccess.rules.custom",
+} as const satisfies Record<MethodChoice, MessageKey>;
+const HINTS = {
+  read_only: "networkAccess.rules.read_onlyHint",
+  all: "networkAccess.rules.allHint",
+  custom: "networkAccess.rules.customHint",
+} as const satisfies Record<MethodChoice, MessageKey>;
+
+/**
+ * The advanced part of an allowed address: which methods, and with `paths`
+ * the path patterns. Closed, it still holds the choice it shows.
+ */
+export function RulesFields({
+  draft,
+  onChange,
+  paths,
+  invalid,
+}: {
+  readonly draft: RulesDraft;
+  readonly onChange: (draft: RulesDraft) => void;
+  readonly paths: boolean;
+  /** Custom with no method picked: the save was stopped. */
+  readonly invalid: boolean;
+}) {
+  const { t } = useI18n();
+  const legendId = useId();
+  const patternsId = useId();
+  return (
+    <details className="group flex flex-col">
+      <summary className="flex min-h-7 w-fit cursor-pointer list-none items-center gap-2 rounded-control [&::-webkit-details-marker]:hidden">
+        <ChevronRight
+          aria-hidden="true"
+          className="size-4 text-muted-foreground transition-transform group-open:rotate-90 motion-reduce:transition-none"
+        />
+        <Text as="span" weight="medium">
+          {t("networkAccess.rules.advanced", {
+            choice: t(CHOICES[draft.choice]),
+          })}
+        </Text>
+      </summary>
+      <div className="flex flex-col gap-3 pt-2">
+        <FieldSet>
+          <FieldLegend id={legendId} variant="label">
+            {t("networkAccess.rules.methods")}
+          </FieldLegend>
+          <RadioGroup
+            aria-labelledby={legendId}
+            value={draft.choice}
+            onValueChange={(value) =>
+              onChange({ ...draft, choice: value as MethodChoice })
+            }
+          >
+            {(Object.keys(CHOICES) as MethodChoice[]).map((choice) => (
+              <Choice key={choice} choice={choice} />
+            ))}
+          </RadioGroup>
+          {draft.choice === "custom" ? (
+            <div className="flex flex-wrap gap-x-4 gap-y-2 ps-6">
+              {ENTRY_METHODS.map((method) => (
+                <Field key={method} orientation="horizontal">
+                  <Checkbox
+                    checked={draft.custom.includes(method)}
+                    aria-invalid={invalid || undefined}
+                    onCheckedChange={(on) =>
+                      onChange({
+                        ...draft,
+                        custom:
+                          on === true
+                            ? [...draft.custom, method]
+                            : draft.custom.filter((m) => m !== method),
+                      })
+                    }
+                  />
+                  <FieldLabel className="font-normal">{method}</FieldLabel>
+                </Field>
+              ))}
+            </div>
+          ) : null}
+          {invalid ? (
+            <Text variant="sub" role="alert" className="text-destructive">
+              {t("networkAccess.rules.customEmpty")}
+            </Text>
+          ) : null}
+        </FieldSet>
+        {paths ? (
+          <Field>
+            <FieldLabel htmlFor={patternsId}>
+              {t("networkAccess.rules.paths")}
+            </FieldLabel>
+            <Textarea
+              id={patternsId}
+              value={draft.patterns}
+              onChange={(event) =>
+                onChange({ ...draft, patterns: event.currentTarget.value })
+              }
+              autoComplete="off"
+              spellCheck={false}
+              placeholder="^/api/"
+            />
+            <FieldDescription>
+              {t("networkAccess.rules.pathsHint")}
+            </FieldDescription>
+          </Field>
+        ) : null}
+        {inspects(draft) ? (
+          <Text variant="sub">{t("networkAccess.rules.inspected")}</Text>
+        ) : null}
+      </div>
+    </details>
+  );
+}
+
+function Choice({ choice }: { readonly choice: MethodChoice }) {
+  const { t } = useI18n();
+  const id = useId();
+  return (
+    <Field orientation="horizontal">
+      <RadioGroupItem id={id} value={choice} />
+      <FieldContent>
+        <FieldLabel htmlFor={id}>{t(CHOICES[choice])}</FieldLabel>
+        <FieldDescription>{t(HINTS[choice])}</FieldDescription>
+      </FieldContent>
+    </Field>
+  );
+}
+
+/**
+ * What an allowed row is narrowed to, and that Werft reads it; nothing for a
+ * row open to every method and path, or one from an api without the fields.
+ */
+export function RulesLine({
+  row,
+}: {
+  readonly row: Pick<EgressDestination, "methods" | "path_patterns">;
+}) {
+  const { t } = useI18n();
+  const methods = row.methods ?? null;
+  const patterns = row.path_patterns ?? [];
+  if (methods === null && patterns.length === 0) return null;
+  const readOnly =
+    methods !== null &&
+    methods.length === READ_ONLY.length &&
+    READ_ONLY.every((method) => methods.includes(method));
+  const named =
+    methods === null
+      ? t("networkAccess.rules.line.all")
+      : readOnly
+        ? t("networkAccess.rules.line.read_only")
+        : t("networkAccess.rules.line.methods", {
+            methods: methods.join(", "),
+          });
+  return (
+    <>
+      <Text as="span" variant="meta" className="wrap-anywhere">
+        {patterns.length === 0
+          ? named
+          : `${named} · ${t("networkAccess.rules.line.paths", { patterns: patterns.join(", ") })}`}
+      </Text>
+      <Text as="span" variant="meta">
+        {t("networkAccess.rules.inspected")}
+      </Text>
+    </>
+  );
+}
+
+const REASONS = {
+  not_listed: "networkAccess.denied.reason.not_listed",
+  blocked: "networkAccess.denied.reason.blocked",
+  method: "networkAccess.denied.reason.method",
+  path: "networkAccess.denied.reason.path",
+  traversal: "networkAccess.denied.reason.traversal",
+  rule_error: "networkAccess.denied.reason.rule_error",
+  websocket: "networkAccess.denied.reason.websocket",
+  tls_handshake_failed: "networkAccess.denied.reason.tls_handshake_failed",
+} as const satisfies Record<string, MessageKey>;
+
+/** A reason from a newer server shows as sent. */
+const reasonText = (t: Translate, reason: string) =>
+  Object.hasOwn(REASONS, reason)
+    ? t(REASONS[reason as keyof typeof REASONS])
+    : reason;
+
+/**
+ * Why a refused line was refused, by which methods, and the git fetch note.
+ * Nothing from an api without them; a hint this console does not know is
+ * left out.
+ */
+export function DenialLines({
+  line,
+}: {
+  readonly line: Pick<EgressDenialSummary, "reasons" | "methods" | "hints">;
+}) {
+  const { t, locale } = useI18n();
+  const reasons = line.reasons ?? [];
+  const methods = line.methods ?? [];
+  return (
+    <>
+      {reasons.length === 0 ? null : (
+        <Text as="span" variant="meta">
+          {t("networkAccess.denied.reasons", {
+            reasons: reasons.map((reason) => reasonText(t, reason)).join(", "),
+          })}
+        </Text>
+      )}
+      {methods.length === 0 ? null : (
+        <Text as="span" variant="meta">
+          {t("networkAccess.denied.methods", { methods: methods.join(", ") })}
+        </Text>
+      )}
+      {line.hints?.includes("git_fetch") ? (
+        <Text as="span" variant="sub" className="text-foreground">
+          {t("networkAccess.denied.gitFetch")}{" "}
+          <Link
+            underline="always"
+            href={`${docsSiteUrl(locale)}agents/network-access/#git-fetch-only`}
+            target="_blank"
+            newTabLabel={t("networkAccess.docsNewTab")}
+          >
+            {t("networkAccess.denied.gitFetchDoc")}
+          </Link>
+        </Text>
+      ) : null}
+    </>
+  );
+}
+
+const PATTERN_PROBLEMS = {
+  syntax: "networkAccess.error.pattern.syntax",
+  too_long: "networkAccess.error.pattern.too_long",
+  repeat_too_large: "networkAccess.error.pattern.repeat_too_large",
+  too_complex: "networkAccess.error.pattern.too_complex",
+} as const satisfies Record<string, MessageKey>;
+
+/**
+ * The words for a refused pattern, naming which one and at which character
+ * from what was sent; null for any other refusal.
+ */
+export function patternRefusal(
+  t: Translate,
+  error: Pick<ApiError, "details">,
+  sent: readonly string[],
+): string | null {
+  const details = (error.details ?? {}) as Record<string, unknown>;
+  if (details.reason_code === "path_patterns_too_long")
+    return t("networkAccess.error.path_patterns_too_long", {
+      bytes:
+        typeof details.bytes === "number"
+          ? details.bytes.toLocaleString("en")
+          : "?",
+    });
+  if (details.reason_code !== "path_pattern_invalid") return null;
+  const { index, problem, at } = details;
+  if (
+    typeof index !== "number" ||
+    typeof at !== "number" ||
+    typeof problem !== "string" ||
+    !Object.hasOwn(PATTERN_PROBLEMS, problem)
+  )
+    return null;
+  return t(PATTERN_PROBLEMS[problem as keyof typeof PATTERN_PROBLEMS], {
+    index: index + 1,
+    at: at + 1,
+    pattern: sent[index] ?? "",
+  });
+}
