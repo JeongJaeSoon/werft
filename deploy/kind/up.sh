@@ -243,6 +243,11 @@ if [ -z "${CHART_PACKAGE:-}" ]; then
 fi
 
 kubectl create namespace "$NAMESPACE" --dry-run=client -o yaml | kubectl apply -f -
+# A second run may roll a stand-in, whose new Pod an earlier run's level
+# would turn away; RELEASE_POD_SECURITY goes back on below.
+if [ -n "${RELEASE_POD_SECURITY:-}" ]; then
+  kubectl label namespace "$NAMESPACE" --overwrite pod-security.kubernetes.io/enforce=privileged
+fi
 kubectl -n "$NAMESPACE" create configmap localstack-init \
   --from-file=10-create-resources.sh="$root/infra/localstack/init/10-create-resources.sh" \
   --dry-run=client -o yaml | kubectl apply -f -
