@@ -24,7 +24,7 @@ import {
   type SessionActionProps,
   SessionDetail,
 } from "@werft-ai/react/blocks";
-import { ListToolbar } from "@werft-ai/react/components";
+import { ListToolbar, piledCountText } from "@werft-ai/react/components";
 import {
   AppliedFilters,
   Button,
@@ -93,12 +93,34 @@ function statusQuery(status: SessionFilter) {
 }
 
 /** A tab's count; `counts.idle` counts the cut-off sessions too. */
-function tabCount(response: CountSessionsResponse, status: SessionFilter) {
+function tabCount(
+  response: CountSessionsResponse,
+  status: SessionFilter | "all",
+) {
   const { counts } = response;
+  if (status === "all") return response.total;
   // A server older than cut_off leaves it out: none are cut off then.
   return status === "idle"
     ? counts.idle - (counts.cut_off ?? 0)
     : counts[status];
+}
+
+// The tabs whose sessions pile up: the API stops their counts one past 1,000.
+const PILED_TABS: readonly (SessionFilter | "all")[] = [
+  "all",
+  "idle",
+  "cut_off",
+  "stopped",
+  "failed",
+];
+
+/** A tab's count as shown: "1,000+" past where the API stopped counting. */
+function tabCountText(
+  response: CountSessionsResponse,
+  status: SessionFilter | "all",
+) {
+  const count = tabCount(response, status);
+  return PILED_TABS.includes(status) ? piledCountText(count) : count;
 }
 
 /**
@@ -251,11 +273,7 @@ export function SessionsScreen() {
       ? t("session.status.ownershipLost")
       : t(`sessions.status.${name}`);
   const countIn = (response: CountSessionsResponse | undefined) =>
-    response === undefined
-      ? undefined
-      : tab === "all"
-        ? response.total
-        : tabCount(response, tab);
+    response && tabCountText(response, tab);
   const facets: ListFilterFacet[] = [
     {
       id: "status",
@@ -265,12 +283,12 @@ export function SessionsScreen() {
         {
           value: "all",
           label: t("sessionList.filter.all"),
-          count: counts.data?.total,
+          count: counts.data && tabCountText(counts.data, "all"),
         },
         ...statuses.map((name) => ({
           value: name,
           label: statusLabel(name),
-          count: counts.data ? tabCount(counts.data, name) : undefined,
+          count: counts.data && tabCountText(counts.data, name),
         })),
       ],
     },
@@ -319,16 +337,17 @@ export function SessionsScreen() {
                 onValueChange={pick}
                 scroll={true}
               >
-                <SegmentedControlItem value="all" count={counts.data?.total}>
+                <SegmentedControlItem
+                  value="all"
+                  count={counts.data && tabCountText(counts.data, "all")}
+                >
                   {t("sessionList.filter.all")}
                 </SegmentedControlItem>
                 {statuses.map((name) => (
                   <SegmentedControlItem
                     key={name}
                     value={name}
-                    count={
-                      counts.data ? tabCount(counts.data, name) : undefined
-                    }
+                    count={counts.data && tabCountText(counts.data, name)}
                     countTone={FILTER_COUNT_TONE[name]}
                   >
                     {statusLabel(name)}
@@ -384,11 +403,12 @@ export function SessionsScreen() {
               ...(q ? { q } : {}),
             }}
             total={
-              counts.isPlaceholderData || !counts.data
+              // "1,000+" is no total: the pages run on by the list alone.
+              counts.isPlaceholderData ||
+              !counts.data ||
+              typeof tabCountText(counts.data, tab) === "string"
                 ? undefined
-                : tab === "all"
-                  ? counts.data.total
-                  : tabCount(counts.data, tab)
+                : tabCount(counts.data, tab)
             }
             page={address.page ?? 1}
             onPageChange={goToPage}

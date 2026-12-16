@@ -912,6 +912,11 @@ export const listSessionsResponseSchema = pageSchema(
 export const countSessionsQuerySchema = sessionFilterQuerySchema;
 /** The days back, from 00:00 UTC, an agent's or a count's `cost_usd` sums. */
 export const FLEET_COST_DAYS = 30;
+/**
+ * Sessions that pile up (idle, cut off, failed, stopped) are counted one
+ * past this and no further: a figure above it reads "more than this".
+ */
+export const SESSION_COUNT_EXACT_UP_TO = 1_000;
 const sessionCountSchema = z.number().int().nonnegative();
 export const countSessionsResponseSchema = z.object({
   counts: z
@@ -929,10 +934,11 @@ export const countSessionsResponseSchema = z.object({
       }),
     } satisfies Record<SessionStatus | "cut_off", z.ZodType>)
     .meta({
-      description:
-        "For each status, how many items GET /v1/sessions would list with that `status` and the same `relation` and `q`, read to the last page.",
+      description: `For each status, how many items GET /v1/sessions would list with that \`status\` and the same \`relation\` and \`q\`, read to the last page. \`queued\`, \`running\` and \`needs_input\` are counted to the end. \`failed\`, \`stopped\`, \`cut_off\` and the rest of \`idle\` are each counted up to ${SESSION_COUNT_EXACT_UP_TO + 1}: one above ${SESSION_COUNT_EXACT_UP_TO} means more than ${SESSION_COUNT_EXACT_UP_TO}, and so does an \`idle\` above it.`,
     }),
-  total: sessionCountSchema,
+  total: sessionCountSchema.meta({
+    description: `The counts added up, \`cut_off\` once: above ${SESSION_COUNT_EXACT_UP_TO} it means more than ${SESSION_COUNT_EXACT_UP_TO}.`,
+  }),
   cost_usd: costUsdSchema.optional().meta({
     description: `What the counted sessions created since 00:00 UTC ${FLEET_COST_DAYS} days ago cost. Absent from a server older than the field.`,
   }),
