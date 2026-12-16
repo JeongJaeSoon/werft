@@ -347,7 +347,7 @@ describe("useConsoleStream", () => {
     [403, "FORBIDDEN", 0],
     [404, "NOT_FOUND", 0],
   ] as const)(
-    "a stream refused with %d calls onUnauthorized %d time(s)",
+    "a stream refused with %d (%s) calls onUnauthorized %d time(s)",
     async (status, code, calledTimes) => {
       let calls = 0;
       const client = scoped(async () => {

@@ -777,10 +777,18 @@ describe("i18n·반응형·키보드", () => {
         },
       });
       const streams = () => callsTo(api.calls, "/v1/console/stream").length;
+      // The login page sends a still-valid identity back home, so a sign-out
+      // is told by the call itself.
+      let signOuts = 0;
+      const signOut = services.onUnauthorized;
+      services.onUnauthorized = () => {
+        signOuts += 1;
+        signOut();
+      };
       await screen.findByRole("heading", { name: "홈" });
       await waitFor(() => expect(streams()).toBe(1));
-      // Past the refusal: a sign-out would have left the home by now.
       await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(signOuts).toBe(0);
       expect(history.location.pathname).toBe("/");
       signedIn = false;
       await services.queryClient.refetchQueries({ queryKey: ["me"] });
