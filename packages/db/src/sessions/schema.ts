@@ -1124,8 +1124,7 @@ export const queueMessages = pgTable(
     index("queue_messages_head_idx").on(table.sessionId, table.kind, table.id),
   ],
 );
-
-export const unassignedSessions = pgTable("unassigned_sessions", {
+export const unassignedSessions =pgTable("unassigned_sessions", {
   sessionId: uuid("session_id")
     .primaryKey()
     .references(() => sessions.id),
