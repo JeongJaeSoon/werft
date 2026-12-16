@@ -1,6 +1,6 @@
 {
-  "id": "1d529c85-2e8d-45a5-abf1-123c1979a381",
-  "prevId": "b8ba16c5-09c0-475d-bc6d-2a8a2f0cd05e",
+  "id": "7374f406-9c83-4b03-970e-af62c711ab07",
+  "prevId": "1d529c85-2e8d-45a5-abf1-123c1979a381",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2972,6 +2972,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "new_session_share_scope": {
+          "name": "new_session_share_scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -3023,6 +3029,10 @@
         "memberships_role_check": {
           "name": "memberships_role_check",
           "value": "\"memberships\".\"role\" IN ('admin', 'member')"
+        },
+        "memberships_new_session_share_scope_check": {
+          "name": "memberships_new_session_share_scope_check",
+          "value": "\"memberships\".\"new_session_share_scope\" IN ('private', 'workspace')"
         }
       },
       "isRLSEnabled": false

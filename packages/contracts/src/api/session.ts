@@ -804,6 +804,13 @@ export const messageInputSchema = messageTextSchema
     description: `At most ${MESSAGE_MAX_BYTES} bytes of UTF-8, not whitespace alone`,
   });
 
+/** Who sees a session as it opens: its creator alone, or the workspace. */
+export const NEW_SESSION_SHARE_SCOPE_VALUES = ["private", "workspace"] as const;
+export const newSessionShareScopeSchema = z.enum(
+  NEW_SESSION_SHARE_SCOPE_VALUES,
+);
+export type NewSessionShareScope = z.infer<typeof newSessionShareScopeSchema>;
+
 export const createSessionRequestSchema = z
   .object({
     title: sessionTitleSchema.optional().meta({
@@ -852,6 +859,10 @@ export const createSessionRequestSchema = z
     preview: z.boolean().optional().meta({
       description:
         "Starts a preview: the agent's admin tries `agent_release_id` before publishing it, including a release never activated. Only a person signed in to the console may send it (400 for an API key or Slack), and only one who manages the release's agent (403 `FORBIDDEN` with `reason_code: role`; someone who cannot see the agent gets 404 as for a release that is not there). The session is shared with its creator alone and cannot be widened (409), every later message and answer needs the sender to still manage the agent, and it counts toward no achievement. Omitted, false.",
+    }),
+    share_scope: newSessionShareScopeSchema.optional().meta({
+      description:
+        "Who sees the session: `private`, its creator alone, or `workspace`. Omitted, `workspace`; the server never fills in the sender's remembered choice. Sent by a person signed in to the console, it also becomes their choice for this workspace, `session_defaults.share_scope` of `GET /v1/auth/me`, in the same write as the session; an API key's choice is not remembered. A preview is always `private`.",
     }),
     permission_wait: permissionWaitRequestSchema.optional().meta({
       description:

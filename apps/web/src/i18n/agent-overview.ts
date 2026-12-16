@@ -26,6 +26,15 @@ export const agentOverviewKo = {
   "agent.newSession.messageRequired": "메시지를 입력하세요.",
   "agent.newSession.messageTooLong":
     "메시지가 너무 깁니다. {max}KB(UTF-8) 이하로 줄이세요. 한글은 한 글자가 3바이트입니다.",
+  "agent.newSession.share": "누가 보나",
+  "agent.newSession.share.private": "나만 보기",
+  "agent.newSession.share.workspace": "팀이 보기",
+  "agent.newSession.share.privateHint":
+    "나만 봅니다. 내 연결이 있으면 내 계정으로 읽습니다. 다음 새 세션도 이렇게 시작합니다.",
+  "agent.newSession.share.teamHint":
+    "이 에이전트의 팀 사람이 봅니다. 에이전트 계정으로 합니다. 다음 새 세션도 이렇게 시작합니다.",
+  "agent.newSession.share.workspaceHint":
+    "워크스페이스 모두가 봅니다. 에이전트 계정으로 합니다. 다음 새 세션도 이렇게 시작합니다.",
   "agent.newSession.cancel": "취소",
   "agent.newSession.submit": "세션 시작",
   "agent.newSession.submitting": "시작하는 중…",
@@ -99,6 +108,15 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.newSession.messageRequired": "Enter a message.",
   "agent.newSession.messageTooLong":
     "The message is too long. Keep it within {max} KB of UTF-8; letters outside ASCII take 2 to 4 bytes each.",
+  "agent.newSession.share": "Who can see it",
+  "agent.newSession.share.private": "Only me",
+  "agent.newSession.share.workspace": "Team",
+  "agent.newSession.share.privateHint":
+    "Only you can see it. Your own connections are used when you have them. New sessions start this way next time.",
+  "agent.newSession.share.teamHint":
+    "People on this agent's team can see it. The agent's account is used. New sessions start this way next time.",
+  "agent.newSession.share.workspaceHint":
+    "Everyone in the workspace can see it. The agent's account is used. New sessions start this way next time.",
   "agent.newSession.cancel": "Cancel",
   "agent.newSession.submit": "Start session",
   "agent.newSession.submitting": "Starting…",
@@ -164,6 +182,15 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.newSession.messageRequired": "メッセージを入力してください。",
   "agent.newSession.messageTooLong":
     "メッセージが長すぎます。UTF-8 で {max}KB 以内にしてください。日本語は 1 文字 3 バイトです。",
+  "agent.newSession.share": "表示できる人",
+  "agent.newSession.share.private": "自分だけ",
+  "agent.newSession.share.workspace": "チーム",
+  "agent.newSession.share.privateHint":
+    "自分だけが見られます。自分の接続があれば自分のアカウントを使います。次の新しいセッションもこの設定で始まります。",
+  "agent.newSession.share.teamHint":
+    "このエージェントのチームの人が見られます。エージェントのアカウントを使います。次の新しいセッションもこの設定で始まります。",
+  "agent.newSession.share.workspaceHint":
+    "ワークスペースの全員が見られます。エージェントのアカウントを使います。次の新しいセッションもこの設定で始まります。",
   "agent.newSession.cancel": "キャンセル",
   "agent.newSession.submit": "セッションを開始",
   "agent.newSession.submitting": "開始しています…",

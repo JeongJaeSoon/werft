@@ -6934,6 +6934,11 @@ export interface components {
             model?: string;
             /** @description Starts a preview: the agent's admin tries `agent_release_id` before publishing it, including a release never activated. Only a person signed in to the console may send it (400 for an API key or Slack), and only one who manages the release's agent (403 `FORBIDDEN` with `reason_code: role`; someone who cannot see the agent gets 404 as for a release that is not there). The session is shared with its creator alone and cannot be widened (409), every later message and answer needs the sender to still manage the agent, and it counts toward no achievement. Omitted, false. */
             preview?: boolean;
+            /**
+             * @description Who sees the session: `private`, its creator alone, or `workspace`. Omitted, `workspace`; the server never fills in the sender's remembered choice. Sent by a person signed in to the console, it also becomes their choice for this workspace, `session_defaults.share_scope` of `GET /v1/auth/me`, in the same write as the session; an API key's choice is not remembered. A preview is always `private`.
+             * @enum {string}
+             */
+            share_scope?: "private" | "workspace";
             /** @description How long the session's permission and question requests wait for an answer, in seconds: `park_after_seconds` before the platform parks the turn and frees its worker (0 parks at once), `expire_after_seconds` from the request until it stops taking answers and is denied. Each can only shorten the installation's value; a longer one is taken as the installation's. Omitted, the installation's values apply. A request takes the values in force when it is raised. */
             permission_wait?: {
                 park_after_seconds?: number;
@@ -12711,6 +12716,10 @@ export interface components {
             } | null;
             scopes: ("sessions:read" | "sessions:write" | "sessions:approve" | "sessions:control" | "sessions:recover")[];
             permissions: ("workspace.read" | "workspace.manage" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "credential.bind" | "variable.workspace.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use")[];
+            session_defaults?: {
+                /** @enum {string} */
+                share_scope: "private" | "workspace";
+            };
         };
         UpdateAuthMeRequest: {
             /** @enum {string} */
@@ -13308,6 +13317,7 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
+                audience_limited?: boolean;
                 /**
                  * @description The record's state, as before: a draft that was never switched on is `active` too. Do not read it as switched on; read `activation`.
                  * @enum {string}
@@ -13710,6 +13720,7 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
+                audience_limited?: boolean;
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
                 active_release_id: string | null;
@@ -13981,6 +13992,7 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
+                audience_limited?: boolean;
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
                 active_release_id: string | null;
@@ -14641,6 +14653,7 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
+                audience_limited?: boolean;
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
                 active_release_id: string | null;
@@ -14676,6 +14689,7 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
+                audience_limited?: boolean;
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
                 active_release_id: string | null;
@@ -14711,6 +14725,7 @@ export interface components {
                     /** Format: uuid */
                     managing_team_id: string;
                     managing_team_name: string;
+                    audience_limited?: boolean;
                     /** @enum {string} */
                     status: "active" | "paused" | "archived";
                     active_release_id: string | null;
@@ -14749,6 +14764,7 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
+                audience_limited?: boolean;
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
                 active_release_id: string | null;

@@ -7,6 +7,7 @@ import type {
   AgentRelease,
   ConnectionOption,
   CreateSessionResponse,
+  NewSessionShareScope,
 } from "@werft-ai/contracts";
 import {
   agentSessionListsFilter,
@@ -27,14 +28,19 @@ import {
   DialogTitle,
   DialogTrigger,
   Field,
+  FieldDescription,
   FieldError,
   FieldLabel,
+  FieldLegend,
+  FieldSet,
+  RadioGroup,
+  RadioGroupItem,
   Text,
   Textarea,
 } from "@werft-ai/ui";
 import { type FormEvent, type ReactNode, useId, useRef, useState } from "react";
-import { connectionsQuery } from "../../api/queries.ts";
-import { useCan } from "../../auth/guard.tsx";
+import { connectionsQuery, queryKeys } from "../../api/queries.ts";
+import { useCan, useMe } from "../../auth/guard.tsx";
 import { MESSAGE_MAX_BYTES } from "../../auth/limits.ts";
 import { ReasonButton } from "../../auth/reason-button.tsx";
 import { FormError } from "../../components/auth-page.tsx";
@@ -172,7 +178,70 @@ export function NewSessionReason({
 type CreateBody = {
   agent_release_id: string;
   message: string;
+  share_scope: NewSessionShareScope;
 };
+
+// The order the choice reads in; the record keeps a new value from going
+// unlabelled.
+const SHARE_SCOPES = {
+  private: "agent.newSession.share.private",
+  workspace: "agent.newSession.share.workspace",
+} as const satisfies Record<NewSessionShareScope, Parameters<Translate>[0]>;
+
+/**
+ * Who sees the session about to open, and that the next one starts the same.
+ * `workspace` reaches the whole workspace when the agent's managing team is
+ * the holding team, or a server before `audience_limited` does not say.
+ */
+function ShareScopeChoice({
+  value,
+  onChange,
+  disabled,
+  audienceLimited,
+}: {
+  readonly value: NewSessionShareScope;
+  readonly onChange: (next: NewSessionShareScope) => void;
+  readonly disabled: boolean;
+  readonly audienceLimited: boolean;
+}) {
+  const { t } = useI18n();
+  const legendId = useId();
+  const hintId = useId();
+  const itemId = useId();
+  return (
+    <FieldSet>
+      <FieldLegend id={legendId} variant="label">
+        {t("agent.newSession.share")}
+      </FieldLegend>
+      <RadioGroup
+        value={value}
+        onValueChange={(next) => onChange(next as NewSessionShareScope)}
+        disabled={disabled}
+        aria-labelledby={legendId}
+        aria-describedby={hintId}
+        className="flex flex-wrap gap-x-6 gap-y-2"
+      >
+        {(Object.keys(SHARE_SCOPES) as NewSessionShareScope[]).map((scope) => (
+          <Field key={scope} orientation="horizontal" className="w-auto">
+            <RadioGroupItem id={`${itemId}-${scope}`} value={scope} />
+            <FieldLabel htmlFor={`${itemId}-${scope}`}>
+              {t(SHARE_SCOPES[scope])}
+            </FieldLabel>
+          </Field>
+        ))}
+      </RadioGroup>
+      <FieldDescription id={hintId}>
+        {t(
+          value === "private"
+            ? "agent.newSession.share.privateHint"
+            : audienceLimited
+              ? "agent.newSession.share.teamHint"
+              : "agent.newSession.share.workspaceHint",
+        )}
+      </FieldDescription>
+    </FieldSet>
+  );
+}
 type Attempt = {
   readonly key: string;
   readonly body: CreateBody;
@@ -218,8 +287,11 @@ function unreadableReleaseOf(error: ApiError): string | null {
 
 export function NewSessionButton({
   start,
+  audienceLimited,
 }: {
   readonly start: NewSessionStart;
+  /** The agent's `audience_limited`; absent from a server before it. */
+  readonly audienceLimited: boolean | undefined;
 }) {
   const { releaseId, reason, line } = start;
   const { t, locale } = useI18n();
@@ -229,6 +301,11 @@ export function NewSessionButton({
   const fieldId = useId();
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState("");
+  // The person's last choice here, until they pick in this dialog; a server
+  // before `session_defaults` reads as the workspace default.
+  const remembered = useMe()?.session_defaults?.share_scope ?? "workspace";
+  const [picked, setPicked] = useState<NewSessionShareScope | null>(null);
+  const shareScope = picked ?? remembered;
   const [blank, setBlank] = useState(false);
   // The server's limit is UTF-8 bytes, so a character count would not match.
   const tooLong = utf8.encode(message).length > MESSAGE_MAX_BYTES;
@@ -246,6 +323,8 @@ export function NewSessionButton({
       ) as Promise<CreateSessionResponse>,
     onSuccess: async (created) => {
       unanswered.current = null;
+      // The choice sent is the person's default now.
+      void queryClient.invalidateQueries({ queryKey: queryKeys.me });
       void queryClient.invalidateQueries({
         ...sessionsQuery(client),
         exact: true,
@@ -285,10 +364,14 @@ export function NewSessionButton({
       ? (guidanceFor(error.code, locale) ?? t(key))
       : t(key);
   };
-  // The release is left out of the match on purpose: see `unanswered`.
+  // The release is left out of the match on purpose: see `unanswered`. A
+  // changed choice is another request, under a key of its own.
   const sameAsUnanswered = () => {
     const sent = unanswered.current;
-    return sent?.body.message === message ? sent : null;
+    return sent?.body.message === message &&
+      sent.body.share_scope === shareScope
+      ? sent
+      : null;
   };
   // The detail may be read again while the dialog is open and carry no release
   // for a new request: say why. An unanswered one still sends as it was.
@@ -313,7 +396,11 @@ export function NewSessionButton({
         ? null
         : {
             key: crypto.randomUUID(),
-            body: { agent_release_id: releaseId, message },
+            body: {
+              agent_release_id: releaseId,
+              message,
+              share_scope: shareScope,
+            },
           });
     if (next === null) return;
     unanswered.current = next;
@@ -323,7 +410,10 @@ export function NewSessionButton({
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!create.isPending) setOpen(next);
+        if (create.isPending) return;
+        setOpen(next);
+        // Opened again, it starts from the person's choice as now saved.
+        if (next) setPicked(null);
       }}
     >
       <DialogTrigger asChild>
@@ -364,6 +454,12 @@ export function NewSessionButton({
                   : null}
             </FieldError>
           </Field>
+          <ShareScopeChoice
+            value={shareScope}
+            onChange={setPicked}
+            disabled={create.isPending}
+            audienceLimited={audienceLimited === true}
+          />
           {error ? <FormError>{error}</FormError> : null}
           <DialogFooter>
             <DialogClose asChild>

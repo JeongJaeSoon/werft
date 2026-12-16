@@ -3102,6 +3102,13 @@
       "when": 1797408995804,
       "tag": "0537_credential_lifetimes",
       "breakpoints": true
+    },
+    {
+      "idx": 538,
+      "version": "7",
+      "when": 1797414600104,
+      "tag": "0538_new_session_share_scope",
+      "breakpoints": true
     }
   ]
 }
