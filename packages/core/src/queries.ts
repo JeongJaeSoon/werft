@@ -774,10 +774,20 @@ export function sessionListsFilter(client: ApiClient) {
   return { queryKey: queryKeysOf(client).sessions } as const;
 }
 
-/** The status a session list's key filters on (`waitingSessions`: needs_input). */
+/**
+ * The status a session list's key filters on (`waitingSessions`: needs_input;
+ * the home screen's `[…, "sessions", "home", "running"]`: running).
+ */
 export function sessionListStatusOf(query: {
   queryKey: readonly unknown[];
 }): string | undefined {
+  const [, segment, home, homeStatus] = query.queryKey;
+  if (
+    segment === "sessions" &&
+    home === "home" &&
+    typeof homeStatus === "string"
+  )
+    return homeStatus;
   for (const part of query.queryKey) {
     const status = (part as { status?: unknown } | null)?.status;
     if (typeof status === "string") return status;

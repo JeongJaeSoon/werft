@@ -97,7 +97,6 @@ export async function subscribeConsoleEvents(
         return null;
       }
       if (!body) return jittered(backoff);
-      backoff = initialMs;
       opened += 1;
       options.onState?.("open");
       // What changed while it was down went untold.
@@ -113,6 +112,9 @@ export async function subscribeConsoleEvents(
           break;
         }
         if (chunk.done) break;
+        // A server that answers 200 and closes at once never lets the wait
+        // start over: only bytes show it is really there.
+        backoff = initialMs;
         touch();
         for (const raw of parser.push(
           decoder.decode(chunk.value, { stream: true }),

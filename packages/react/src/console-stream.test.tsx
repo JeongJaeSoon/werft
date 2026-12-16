@@ -160,6 +160,63 @@ describe("the console stream's frames draw into the cache", () => {
     applyConsoleChanges(queryClient, client, [answered(randomUUID())]);
     expect(queryClient.getQueryData(keys.waitingSessions)).toEqual(before);
   });
+
+  test("a frame that changes no row leaves every entry and its dataUpdatedAt alone", () => {
+    const client = scoped();
+    const { queryClient, keys, first } = seededCache(client);
+    const entries = [
+      keys.waitingSessions,
+      keys.sessions,
+      keys.session(first),
+      keys.pendingRequests(first),
+      keys.answerablePendingRequests,
+    ];
+    // A fixed old time: a write, whatever it holds, would move it to now.
+    for (const key of entries) {
+      queryClient.setQueryData(key, queryClient.getQueryData(key), {
+        updatedAt: 1,
+      });
+    }
+    const before = entries.map((key) => queryClient.getQueryData(key));
+
+    applyConsoleChanges(queryClient, client, [
+      answered(randomUUID()),
+      {
+        session_id: first,
+        status: "needs_input",
+        open_request_ids: ["req-a", "req-b"],
+      },
+    ]);
+
+    expect(
+      entries.map((key) => queryClient.getQueryState(key)?.dataUpdatedAt),
+    ).toEqual(entries.map(() => 1));
+    entries.forEach((key, at) => {
+      expect(queryClient.getQueryData(key)).toBe(before[at]);
+    });
+  });
+
+  test("a session that stopped leaves the home screen's running list", () => {
+    const client = scoped();
+    const queryClient = new QueryClient();
+    const [id, other] = [randomUUID(), randomUUID()];
+    const key = [...queryKeysOf(client).sessions, "home", "running"];
+    queryClient.setQueryData(key, {
+      items: [
+        { id, status: "running" },
+        { id: other, status: "running" },
+      ],
+      next_cursor: null,
+    });
+    applyConsoleChanges(queryClient, client, [
+      { session_id: id, status: "stopped", open_request_ids: [] },
+    ]);
+    expect(
+      (queryClient.getQueryData(key) as { items: { id: string }[] }).items.map(
+        (item) => item.id,
+      ),
+    ).toEqual([other]);
+  });
 });
 
 describe("the reads that bring a drawn cache in line", () => {
@@ -242,6 +299,83 @@ describe("useConsoleStream", () => {
     } finally {
       unmount();
       intervals.mockRestore();
+    }
+  });
+
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const wrapperOf =
+    (client: ApiClient, queryClient: QueryClient) =>
+    ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <WerftProvider client={client} locale="en" renderLink={() => null}>
+          {children}
+        </WerftProvider>
+      </QueryClientProvider>
+    );
+
+  test("unmount aborts the connection and opens no other", async () => {
+    const signals: AbortSignal[] = [];
+    const client = scoped(async (request) => {
+      signals.push(request.signal);
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          request.signal.addEventListener("abort", () =>
+            controller.error(new DOMException("aborted", "AbortError")),
+          );
+        },
+      });
+      return new Response(body, {
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+      });
+    });
+    const active = () => signals.filter((signal) => !signal.aborted).length;
+    const { result, unmount } = renderHook(() => useConsoleStream(), {
+      wrapper: wrapperOf(client, new QueryClient()),
+    });
+    await waitFor(() => expect(result.current.live).toBe(true));
+    expect(active()).toBe(1);
+    unmount();
+    await waitFor(() => expect(active()).toBe(0));
+    // Longer than the first reconnect wait.
+    await wait(1_200);
+    expect(signals).toHaveLength(1);
+  });
+
+  test("a reconnect reads the session lists again (resync)", async () => {
+    let calls = 0;
+    const client = scoped(async (request) => {
+      calls += 1;
+      const first = calls === 1;
+      const body = new ReadableStream<Uint8Array>({
+        start(controller) {
+          if (first) controller.close();
+          request.signal.addEventListener("abort", () =>
+            controller.error(new DOMException("aborted", "AbortError")),
+          );
+        },
+      });
+      return new Response(body, {
+        status: 200,
+        headers: { "content-type": "text/event-stream" },
+      });
+    });
+    const queryClient = new QueryClient();
+    const waiting = queryKeysOf(client).waitingSessions;
+    queryClient.setQueryData(waiting, {
+      items: [{ id: randomUUID(), status: "needs_input" }],
+      next_cursor: null,
+    });
+    const { unmount } = renderHook(() => useConsoleStream(), {
+      wrapper: wrapperOf(client, queryClient),
+    });
+    try {
+      await waitFor(() => expect(calls).toBe(2), { timeout: 3_000 });
+      await waitFor(() =>
+        expect(queryClient.getQueryState(waiting)?.isInvalidated).toBe(true),
+      );
+    } finally {
+      unmount();
     }
   });
 });
