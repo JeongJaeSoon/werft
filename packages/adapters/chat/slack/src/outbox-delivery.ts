@@ -31,6 +31,7 @@ import {
 } from "./slack-config-api.ts";
 import { type SlackInboxLogger, slackInboundBackoffMs } from "./slack-inbox.ts";
 import {
+  agentSlackUrl,
   SLACK_OUTBOX_MESSAGES,
   type SlackTextGuard,
   sessionUrl,
@@ -481,7 +482,10 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
         claim.dedupeKey.startsWith(APPROVAL_WAIT_DEDUPE_PREFIX)) &&
       claim.sessionId !== null
         ? sessionUrl(deps.consoleOrigin, claim.sessionId)
-        : undefined;
+        : // A guest's pause, told to an admin, links where it is turned on.
+          claim.kind === "agent_account_notice" && /^[UW]/.test(claim.channelId)
+          ? agentSlackUrl(deps.consoleOrigin, claim.agentId)
+          : undefined;
     const body =
       modelLink === undefined
         ? claim.body

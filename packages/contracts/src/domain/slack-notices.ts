@@ -354,6 +354,16 @@ const SLACK_NOTICE_MESSAGES_KO = {
   routinePauseNoRight: "이 정해진 시간 실행을 멈출 권한이 없어요",
   routinePauseUnavailable:
     "지금은 정해진 시간 실행을 멈추지 못했어요. 잠시 뒤 다시 눌러 주세요",
+  // A guest paused the channel's agent account: the channel's line, then
+  // each admin's direct messages, which link the agent's Slack settings (a
+  // row with no session may not name another channel). Guests leaving do not
+  // end the pause; an admin turning it on does.
+  agentAccountGuestPaused:
+    "이 채널에 게스트가 있어 에이전트 계정으로 도구를 쓰는 것을 멈췄어요. 관리자가 다시 켤 때까지 멈춰 있어요",
+  agentAccountGuestPausedAdmin:
+    "채널에 게스트가 들어와 그 채널의 에이전트 계정 쓰기를 멈췄어요. 게스트가 나가도 저절로 다시 켜지지 않아요. 다시 켜려면 이 에이전트의 채널 설정에서 에이전트 계정을 켜세요",
+  agentAccountGuestsLeftAdmin:
+    "에이전트 계정 쓰기를 멈췄던 채널에서 게스트가 모두 나갔어요. 다시 켜려면 이 에이전트의 채널 설정에서 에이전트 계정을 켜세요",
 } as const;
 
 export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
@@ -605,6 +615,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routinePauseNoRight: "この定期実行を停止する権限がありません",
     routinePauseUnavailable:
       "今は定期実行を停止できませんでした。しばらくしてからもう一度押してください",
+    agentAccountGuestPaused:
+      "このチャンネルにゲストがいるため、エージェントのアカウントでツールを使うのを停止しました。管理者が再びオンにするまで停止したままです",
+    agentAccountGuestPausedAdmin:
+      "チャンネルにゲストが参加したため、そのチャンネルでのエージェントのアカウント利用を停止しました。ゲストが退出しても自動ではオンに戻りません。再開するには、このエージェントのチャンネル設定でエージェントのアカウントをオンにしてください",
+    agentAccountGuestsLeftAdmin:
+      "エージェントのアカウント利用を停止していたチャンネルから、ゲストが全員退出しました。再開するには、このエージェントのチャンネル設定でエージェントのアカウントをオンにしてください",
   },
   en: {
     connect: "Link your Slack account on the web",
@@ -848,6 +864,12 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "You don't have permission to pause this scheduled run",
     routinePauseUnavailable:
       "The scheduled run couldn't be paused right now. Press again in a moment",
+    agentAccountGuestPaused:
+      "A guest is in this channel, so tools here no longer use the agent's account. It stays paused until an admin turns it back on",
+    agentAccountGuestPausedAdmin:
+      "A guest joined a channel, so the agent's account is paused there. It doesn't turn back on when guests leave. To turn it back on, switch on the agent's account in this agent's channel settings",
+    agentAccountGuestsLeftAdmin:
+      "Every guest has left a channel where the agent's account was paused. To turn it back on, switch on the agent's account in this agent's channel settings",
   },
 };
 

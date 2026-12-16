@@ -40,7 +40,10 @@ function rowOf(kind: SurfaceOutboxKind, channelId: string): SurfaceOutboxClaim {
   };
 }
 
-async function deliver(row: SurfaceOutboxClaim) {
+async function deliver(
+  row: SurfaceOutboxClaim,
+  consoleOrigin: string | null = null,
+) {
   fakeSlack.messages.length = 0;
   const before = fakeSlack.calls.length;
   let begun = false;
@@ -51,7 +54,7 @@ async function deliver(row: SurfaceOutboxClaim) {
       tokenReads += 1;
       return TOKEN;
     },
-    consoleOrigin: null,
+    consoleOrigin,
   });
   const outcome = await delivery.direct({
     row,
@@ -67,6 +70,7 @@ async function deliver(row: SurfaceOutboxClaim) {
     tokenReads,
     calls: fakeSlack.calls.slice(before).map((call) => call.method),
     posted: fakeSlack.messages.map((message) => message.channelId),
+    texts: fakeSlack.messages.map((message) => message.text),
   };
 }
 
@@ -113,6 +117,34 @@ describe("an approval wait's direct message", () => {
       expect(sent.posted).toEqual([channelId]);
     });
   }
+});
+
+// A guest's pause, told to each admin of the agent, links where the account
+// is turned on again; its line in the channel links nothing.
+describe("a guest pause's line", () => {
+  const row = (channelId: string): SurfaceOutboxClaim => ({
+    ...rowOf("agent_account_notice", channelId),
+    threadTs: "",
+    body: { text: "The agent account is paused.", look: "notice" },
+  });
+
+  for (const channelId of ["U0ADMIN", "W0GRIDADMIN"]) {
+    test(`goes to the admin's Slack user id ${channelId} with the agent's Slack settings linked`, async () => {
+      const sent = await deliver(row(channelId), "https://console.example");
+      expect(sent.outcome.kind).toBe("sent");
+      expect(sent.posted).toEqual([channelId]);
+      expect(sent.texts[0]).toContain(
+        "<https://console.example/agents/agent-1?tab=slack|",
+      );
+    });
+  }
+
+  test("goes to the channel at its top with no link", async () => {
+    const sent = await deliver(row("C0GUEST"), "https://console.example");
+    expect(sent.outcome.kind).toBe("sent");
+    expect(sent.posted).toEqual(["C0GUEST"]);
+    expect(sent.texts[0]).not.toContain("console.example");
+  });
 });
 
 describe("an outbox row whose channel is a conversation", () => {

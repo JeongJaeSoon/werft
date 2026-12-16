@@ -1,6 +1,9 @@
 {
   "every-notice-copy": {
     "en": {
+      "agentAccountGuestPaused": "A guest is in this channel, so tools here no longer use the agent's account. It stays paused until an admin turns it back on",
+      "agentAccountGuestPausedAdmin": "A guest joined a channel, so the agent's account is paused there. It doesn't turn back on when guests leave. To turn it back on, switch on the agent's account in this agent's channel settings",
+      "agentAccountGuestsLeftAdmin": "Every guest has left a channel where the agent's account was paused. To turn it back on, switch on the agent's account in this agent's channel settings",
       "agentInactive": "This agent is stopped right now. Contact the agent's admin",
       "approvalWaitContinueThread": "writing in the same thread carries it on with the request declined.",
       "approvalWaitContinueWeb": "writing in its session on the web carries it on with the request declined.",
@@ -147,6 +150,9 @@
       "workspaceToolsUnconfirmed": "Slack could not confirm whether this channel is shared or who made this request, so tools connected to the workspace were not used"
     },
     "ja": {
+      "agentAccountGuestPaused": "このチャンネルにゲストがいるため、エージェントのアカウントでツールを使うのを停止しました。管理者が再びオンにするまで停止したままです",
+      "agentAccountGuestPausedAdmin": "チャンネルにゲストが参加したため、そのチャンネルでのエージェントのアカウント利用を停止しました。ゲストが退出しても自動ではオンに戻りません。再開するには、このエージェントのチャンネル設定でエージェントのアカウントをオンにしてください",
+      "agentAccountGuestsLeftAdmin": "エージェントのアカウント利用を停止していたチャンネルから、ゲストが全員退出しました。再開するには、このエージェントのチャンネル設定でエージェントのアカウントをオンにしてください",
       "agentInactive": "このエージェントは現在停止しています。エージェントの管理者にお問い合わせください",
       "approvalWaitContinueThread": "同じスレッドで続けて話すと、リクエストを拒否として扱って再開します。",
       "approvalWaitContinueWeb": "Webのセッションで続けて話すと、リクエストを拒否として扱って再開します。",
@@ -293,6 +299,9 @@
       "workspaceToolsUnconfirmed": "Slackでこのチャンネルの共有状況または依頼した人を確認できなかったため、ワークスペースに接続されたツールは使いませんでした"
     },
     "ko": {
+      "agentAccountGuestPaused": "이 채널에 게스트가 있어 에이전트 계정으로 도구를 쓰는 것을 멈췄어요. 관리자가 다시 켤 때까지 멈춰 있어요",
+      "agentAccountGuestPausedAdmin": "채널에 게스트가 들어와 그 채널의 에이전트 계정 쓰기를 멈췄어요. 게스트가 나가도 저절로 다시 켜지지 않아요. 다시 켜려면 이 에이전트의 채널 설정에서 에이전트 계정을 켜세요",
+      "agentAccountGuestsLeftAdmin": "에이전트 계정 쓰기를 멈췄던 채널에서 게스트가 모두 나갔어요. 다시 켜려면 이 에이전트의 채널 설정에서 에이전트 계정을 켜세요",
       "agentInactive": "이 에이전트는 지금 멈춰 있어요. 에이전트 관리자에게 문의하세요",
       "approvalWaitContinueThread": "같은 스레드에서 이어 말하면 요청을 거절로 보고 이어 가요.",
       "approvalWaitContinueWeb": "웹의 세션에서 이어 말하면 요청을 거절로 보고 이어 가요.",

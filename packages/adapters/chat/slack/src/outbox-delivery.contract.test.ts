@@ -55,6 +55,11 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
     locale: "en",
     routine_id: crypto.randomUUID(),
   },
+  agent_account_notice: {
+    text: "A guest is in this channel, so the agent account is paused",
+    locale: "en",
+    look: "notice",
+  },
 };
 
 function rowOf(kind: SurfaceOutboxKind): SurfaceOutboxClaim {

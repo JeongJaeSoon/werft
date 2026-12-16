@@ -5,11 +5,12 @@ import type {
 } from "@werft-ai/contracts";
 import type { Principal, SurfaceBindingRecord } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { surfaceBindings } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
+import { bindingModeRead } from "../surface/index.ts";
 
 /** The live binding of an install's channel, or its DM row (`null`). */
 export function channelOf(installationId: string, channelId: string | null) {
@@ -34,6 +35,41 @@ export function isLiveConflict(error: unknown): boolean {
   const constraint = findPgError(error, "23505")?.constraint;
   return typeof constraint === "string" && LIVE_UNIQUE_INDEXES.has(constraint);
 }
+
+/** A binding's columns as `recordOf` reads them. */
+export const bindingColumns = {
+  id: surfaceBindings.id,
+  workspaceId: surfaceBindings.workspaceId,
+  agentId: surfaceBindings.agentId,
+  installationId: surfaceBindings.installationId,
+  channelId: surfaceBindings.externalSurfaceId,
+  channelKind: surfaceBindings.surfaceKind,
+  mode: bindingModeRead(),
+  listen: surfaceBindings.listen,
+  m1JudgmentsPerHour: surfaceBindings.m1JudgmentsPerHour,
+  reportMode: surfaceBindings.reportMode,
+  ceilingActions: surfaceBindings.ceilingActions,
+  ceilingDisclosure: surfaceBindings.ceilingDisclosure,
+  home: surfaceBindings.home,
+  memoryWritePolicy: surfaceBindings.memoryWritePolicy,
+  agentAccount: surfaceBindings.agentAccount,
+  agentAccountGuestPausedAt: surfaceBindings.agentAccountGuestPausedAt,
+  status: surfaceBindings.status,
+  approvedAt: surfaceBindings.approvedAt,
+  membershipState: surfaceBindings.membership,
+  membershipError: surfaceBindings.membershipError,
+  muted: surfaceBindings.muted,
+  sharingObservedAt: surfaceBindings.externalSharedAt,
+  emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
+  emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
+  emergencyStopReason: surfaceBindings.emergencyStopReason,
+  emergencyStoppedByName: sql<string | null>`(
+    SELECT u.display_name FROM users u
+    WHERE u.id = ${surfaceBindings.emergencyStoppedBy})`,
+  revision: surfaceBindings.revision,
+  createdAt: surfaceBindings.createdAt,
+  revokedAt: surfaceBindings.revokedAt,
+};
 
 /**
  * The switch as a save writes it: unsent keeps the channel's (a new row takes

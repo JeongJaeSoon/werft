@@ -107,6 +107,11 @@ export type SurfaceBindingRecord = {
   memoryWritePolicy: MemoryWritePolicy;
   /** Whether the channel's MCP calls may use the agent's own account. */
   agentAccount: boolean;
+  /**
+   * When a guest in the channel paused `agentAccount`; null while not. Only
+   * an admin's turn-on ends it.
+   */
+  agentAccountGuestPausedAt: Date | null;
   status: SurfaceBindingStatus;
   approvedAt: Date | null;
   /** Null until Slack was asked; always null on the DM binding. */

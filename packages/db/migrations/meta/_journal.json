@@ -3130,6 +3130,13 @@
       "when": 1797445248047,
       "tag": "0541_slack_people_kinds",
       "breakpoints": true
+    },
+    {
+      "idx": 542,
+      "version": "7",
+      "when": 1797445711507,
+      "tag": "0542_agent_account_notice_kind",
+      "breakpoints": true
     }
   ]
 }

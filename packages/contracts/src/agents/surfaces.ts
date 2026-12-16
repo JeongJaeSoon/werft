@@ -247,6 +247,12 @@ export const surfaceBindingSchema = z
      * until an admin of the agent turns it on. Absent from an older server.
      */
     agent_account: z.boolean().optional(),
+    /**
+     * When a guest in the channel paused the agent's account; null while not.
+     * Guests leaving do not end it; turning `agent_account` on again does.
+     * Absent from an older server.
+     */
+    agent_account_guest_paused_at: timestampSchema.nullable().optional(),
     status: surfaceBindingStatusSchema,
     /**
      * When one of the agent's admins last approved the channel; null for a binding

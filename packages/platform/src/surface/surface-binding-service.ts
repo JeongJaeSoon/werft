@@ -99,6 +99,8 @@ export function surfaceBindingView(
     home: record.home,
     memory_write_policy: record.memoryWritePolicy,
     agent_account: record.agentAccount,
+    agent_account_guest_paused_at:
+      record.agentAccountGuestPausedAt?.toISOString() ?? null,
     status: record.status,
     ...(record.approvedAt === null
       ? {}

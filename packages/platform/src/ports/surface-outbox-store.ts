@@ -74,6 +74,11 @@ import type {
  * [Pause]; the others are grey lines with no button. A routine made in a
  * channel posts at the top of it (`threadTs` ""), one made in a thread
  * replies in that thread and never at the top.
+ * `agent_account_notice`: Werft's own line, with no AI line and no session,
+ * that a guest paused a channel's agent account: once in the channel, at the
+ * top (`threadTs` ""), and once in each admin's direct message with the agent
+ * (`channelId` their Slack user id), where a later line also says every guest
+ * has left. Once per pause each.
  */
 export const SURFACE_OUTBOX_KIND_VALUES = [
   "instruction",
@@ -93,6 +98,7 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "approval_dm",
   "task_proposal",
   "routine_notice",
+  "agent_account_notice",
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
 
@@ -125,6 +131,7 @@ export const SURFACE_OUTBOX_KIND_TABLE = {
   approval_dm: { send: "notify", aiLabelled: true, look: "notice" },
   task_proposal: { send: "direct", aiLabelled: true, look: "answer" },
   routine_notice: { send: "direct", aiLabelled: false, look: "notice" },
+  agent_account_notice: { send: "direct", aiLabelled: false, look: "notice" },
 } as const satisfies SurfaceOutboxKindTable;
 
 /** Every kind's row of the table; a kind missing any column does not compile. */

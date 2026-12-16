@@ -44,7 +44,9 @@ import {
   createPostgresSlackAppStore,
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
+  createPostgresSlackPeopleKindStore,
   createPostgresSurfaceBindingStore,
+  createPostgresSurfaceGuestPauseStore,
   createPostgresTeamStore,
   createPostgresTurnInterrupts,
   type Database,
@@ -129,6 +131,7 @@ import {
 } from "../wiring/installation-config.ts";
 import { releaseStartableIn } from "../wiring/release-startable.ts";
 import {
+  wireSlackChannelGuests,
   wireSlackChannelMembers,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
@@ -423,6 +426,22 @@ export function slackSessionHandler(deps: {
     members: createPostgresChannelMemberStore(db),
     // A member event reads that channel's list again, in this process.
     refill: (ref) => channelMembers.refill(ref),
+    guestPause: {
+      pauses: createPostgresSurfaceGuestPauseStore(db),
+      guests: wireSlackChannelGuests({
+        apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(environment),
+        ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
+        appStore: createPostgresSlackAppStore(db, secretKey),
+        secrets: () => secrets,
+        members: createPostgresChannelMemberStore(db),
+        fillMembers: (ref) => channelMembers.fill(ref),
+        people: createPostgresSlackPeopleKindStore(db),
+        logger,
+      }).guests,
+      // The refill a member event starts above, so the check reads the list
+      // with the joiner in it.
+      membersSettled: () => channelMembers.idle(),
+    },
     settings: {
       getSettings: (workspaceId, agentId) =>
         getSlackAppSettings(db, workspaceId, agentId),

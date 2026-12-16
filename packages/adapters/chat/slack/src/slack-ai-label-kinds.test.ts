@@ -45,6 +45,7 @@ const LINE: Partial<Record<SurfaceOutboxKind, boolean>> = {
   channel_notice: false,
   emergency_stop_notice: false,
   routine_notice: false,
+  agent_account_notice: false,
   // A person's own words under their name.
   instruction: false,
   input_mirror: false,

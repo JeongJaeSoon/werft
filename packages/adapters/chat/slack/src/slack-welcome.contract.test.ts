@@ -34,6 +34,7 @@ const home = (
   home: true,
   memoryWritePolicy: "deny",
   agentAccount: false,
+  agentAccountGuestPausedAt: null,
   status: "ready",
   approvedAt: null,
   membership: { state: "joined", error: null },

@@ -25,6 +25,7 @@ import type {
   SurfaceAppStore,
   SurfaceBindingStore,
   SurfaceInstallStore,
+  SurfacePeopleKindStore,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "../api/app.ts";
 import { registerTaskProposalStartRoutes } from "../api/routes/surface/task-proposal-start.ts";
@@ -35,6 +36,7 @@ import {
   createSlackAudience,
   createSlackAudienceCache,
   createSlackBotApi,
+  createSlackChannelGuests,
   createSlackChannelJoiner,
   createSlackChannelKinds,
   createSlackChannelMembers,
@@ -54,6 +56,7 @@ import {
   createSlackTokenRevoked,
   createSlackWelcome,
   type SlackChannelMembers,
+  type SlackChannelRef,
   slackBotToken,
   slackPublicUrlsOf,
 } from "./chat-slack.ts";
@@ -149,6 +152,39 @@ export function wireSlackChannelMembers(deps: {
         agentId,
       ),
     logger: deps.logger,
+  });
+}
+
+/**
+ * Whether a channel holds a guest or a person of another organization, from
+ * its cached member list and the install's people kinds; its own bot API.
+ */
+export function wireSlackChannelGuests(deps: {
+  apiUrl: string;
+  fetch?: typeof fetch;
+  appStore: SurfaceAppStore;
+  secrets: SecretStoreSource;
+  members: ChannelMemberStore;
+  fillMembers: (ref: SlackChannelRef) => void;
+  people: SurfacePeopleKindStore;
+  logger: StructuredLogger;
+  storageUnavailable?: (error: unknown) => boolean;
+}) {
+  return createSlackChannelGuests({
+    members: deps.members,
+    fillMembers: deps.fillMembers,
+    people: deps.people,
+    slack: createSlackBotApi(slackApiOptions(deps)),
+    botToken: (workspaceId, agentId) =>
+      agentSlackBotToken(
+        { apps: deps.appStore, secrets: deps.secrets() },
+        workspaceId,
+        agentId,
+      ),
+    logger: deps.logger,
+    ...(deps.storageUnavailable === undefined
+      ? {}
+      : { storageUnavailable: deps.storageUnavailable }),
   });
 }
 

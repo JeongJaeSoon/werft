@@ -228,6 +228,16 @@ export function sessionUrl(consoleOrigin: string | null, sessionId: string) {
     : new URL(`/sessions/${sessionId}`, consoleOrigin).toString();
 }
 
+/** The agent's Slack settings in the console, where a channel is set. */
+export function agentSlackUrl(consoleOrigin: string | null, agentId: string) {
+  return consoleOrigin === null
+    ? undefined
+    : new URL(
+        `/agents/${encodeURIComponent(agentId.toLowerCase())}?tab=slack`,
+        consoleOrigin,
+      ).toString();
+}
+
 /**
  * The line a row ends with. `read` is what the store read for it, absent
  * while the agent's rollout is not `on`; a conversation's answer, which only

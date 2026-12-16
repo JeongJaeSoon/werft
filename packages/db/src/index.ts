@@ -90,6 +90,7 @@ export * from "./access-control/login-sessions.ts";
 export * from "./access-control/login-settings.ts";
 export * from "./access-control/member-teams.ts";
 export * from "./access-control/session-shares.ts";
+export * from "./access-control/surface-binding-guest-pause.ts";
 export * from "./access-control/surface-bindings.ts";
 export * from "./access-control/view-marks.ts";
 export * from "./access-control/workspace-settings.ts";
