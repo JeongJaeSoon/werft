@@ -3370,7 +3370,6 @@ describe("authorizeEgress", () => {
     const gates = {
       privateUpstream: {
         deny: async () => OWN,
-        operatorListed: () => false,
       },
       publicUpstream: {
         judge: async (url: string) => {

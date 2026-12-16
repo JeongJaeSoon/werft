@@ -1,10 +1,6 @@
 import { DEFAULT_CREDENTIAL_PORT } from "./credential.ts";
 import { type ProxyLogLevel, resolveProxyLogLevel } from "./logger.ts";
-import {
-  type EgressDestination,
-  normalizeHost,
-  parseDestinations,
-} from "./policy.ts";
+import { type EgressDestination, normalizeHost } from "./policy.ts";
 import { DEFAULT_PROXY_PORT } from "./proxy.ts";
 import type { BodyRoom } from "./request-bodies.ts";
 
@@ -14,18 +10,15 @@ export type EgressProxyEnvironment = {
   EGRESS_AUTHORIZER_URL?: string | undefined;
   EGRESS_CREDENTIAL_PORT?: string | undefined;
   /**
-   * Upstreams only the credential routes may reach, never a worker directly:
-   * the object store above all, which the object store route signs for and
-   * which (LocalStack) may take any signature at all.
+   * Read no more, each only named, when set, as removed: the packages
+   * redirect hosts are the console's now, sent on each packages and
+   * repository grant; the two forward lists were carried into the
+   * workspaces' allowed addresses, which the forward proxy asks the API for;
+   * and a credential route's upstream is opened by the mark its grant
+   * carries, from the connection, repository or object store setting.
    */
   EGRESS_CREDENTIAL_ALLOWLIST?: string | undefined;
   EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST?: string | undefined;
-  /**
-   * Read no more, each only named, when set, as removed: the packages
-   * redirect hosts are the console's now, sent on each packages and
-   * repository grant, and the two forward lists were carried into the
-   * workspaces' allowed addresses, which the forward proxy asks the API for.
-   */
   EGRESS_PACKAGES_REDIRECT_ALLOWLIST?: string | undefined;
   EGRESS_ALLOWLIST?: string | undefined;
   EGRESS_PRIVATE_ALLOWLIST?: string | undefined;
@@ -71,9 +64,6 @@ export type EgressProxyConfig = {
 };
 
 type EgressCredentialConfig = {
-  /** Added to the forward allowlists for the credential routes' upstreams. */
-  allow: EgressDestination[];
-  allowPrivate: EgressDestination[];
   authorizerToken: string;
   authorizerUrl: string;
   port: number;
@@ -94,35 +84,14 @@ export function egressProxyConfigFromEnv(
     );
   }
   const ingestAt = httpUrl("TRACE_INGEST_URL", environment.TRACE_INGEST_URL);
-  const floor = [
-    { name: "WORKER_GATEWAY_URL", url: gatewayAt },
-    ...(ingestAt === null ? [] : [{ name: "TRACE_INGEST_URL", url: ingestAt }]),
-  ].map(({ name, url }) => ({
-    name,
-    destination: { host: normalizeHost(url.hostname), port: urlPort(url) },
-  }));
-  const credential = credentialConfig(environment);
-  // A credential route's upstream reached by the forward proxy too is a way
-  // round the route. Compared by name as written; one upstream under two
-  // names is not caught.
-  const credentialUpstreams = new Set(
-    [...(credential?.allow ?? []), ...(credential?.allowPrivate ?? [])].map(
-      ({ host, port }) => `${host}:${port}`,
-    ),
-  );
-  for (const { name, destination } of floor) {
-    const at = `${destination.host}:${destination.port}`;
-    if (credentialUpstreams.has(at)) {
-      throw new Error(
-        `${at} must not be a credential route's upstream: it is ${name}, which a worker reaches without its credential route`,
-      );
-    }
-  }
-  const allowPrivate = floor.map(({ destination }) => destination);
+  const allowPrivate = [
+    gatewayAt,
+    ...(ingestAt === null ? [] : [ingestAt]),
+  ].map((url) => ({ host: normalizeHost(url.hostname), port: urlPort(url) }));
   return {
     allowPrivate,
     bodyRoomMib: bodyRoomMib(environment),
-    credential,
+    credential: credentialConfig(environment),
     gateway: gatewayAt.protocol === "https:" ? null : (allowPrivate[0] ?? null),
     hostname: environment.EGRESS_PROXY_HOST ?? "0.0.0.0",
     logLevel: resolveProxyLogLevel(environment.LOG_LEVEL),
@@ -135,6 +104,14 @@ export function egressProxyConfigFromEnv(
       [
         ["EGRESS_ALLOWLIST", environment.EGRESS_ALLOWLIST],
         ["EGRESS_PRIVATE_ALLOWLIST", environment.EGRESS_PRIVATE_ALLOWLIST],
+        [
+          "EGRESS_CREDENTIAL_ALLOWLIST",
+          environment.EGRESS_CREDENTIAL_ALLOWLIST,
+        ],
+        [
+          "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST",
+          environment.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST,
+        ],
         [
           "EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
           environment.EGRESS_PACKAGES_REDIRECT_ALLOWLIST,
@@ -205,14 +182,6 @@ function credentialConfig(
     throw new Error("EGRESS_AUTHORIZER_TOKEN must be at least 32 characters");
   }
   return {
-    allow: parseDestinations(
-      environment.EGRESS_CREDENTIAL_ALLOWLIST ?? "",
-      "EGRESS_CREDENTIAL_ALLOWLIST",
-    ),
-    allowPrivate: parseDestinations(
-      environment.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST ?? "",
-      "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST",
-    ),
     authorizerToken: token,
     authorizerUrl: parsed.href,
     port: port(

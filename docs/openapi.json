@@ -151266,9 +151266,7 @@
                       ]
                     }
                   ],
-                  "credential_hosts": [
-                    "api.anthropic.com:443"
-                  ],
+                  "credential_hosts": null,
                   "endpoint_defaults": {
                     "anthropic": "https://api.anthropic.com"
                   }

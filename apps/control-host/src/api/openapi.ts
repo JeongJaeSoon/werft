@@ -11100,7 +11100,7 @@ export const API_ROUTE_DECLARATIONS = [
         "Every connection of a kind this build accepts, by id. A stored row of a removed kind is left out.",
       example: {
         items: [SETTINGS_CONNECTION_EXAMPLE],
-        credential_hosts: ["api.anthropic.com:443"],
+        credential_hosts: null,
         endpoint_defaults: { anthropic: "https://api.anthropic.com" },
       },
     },

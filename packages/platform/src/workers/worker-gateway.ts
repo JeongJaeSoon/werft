@@ -712,8 +712,6 @@ export function createWorkerGateway(deps: {
       workspaceId: string,
       serverId: string,
     ) => Promise<WorkspaceMcpCallCredential | null>;
-    /** Where the operator's credential allowlists put a server's URL. */
-    operatorListed?: (url: string) => "public" | "private" | null;
     /** A server registered as public, judged again on every exchange. */
     publicUpstream?: PublicUpstreamGate;
     /** Asks Slack again about a session's channels told so long ago. */

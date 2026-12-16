@@ -417,11 +417,10 @@ import {
 import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import {
+  carriedPrivateHostsFromEnv,
   connectionEndpointProblem,
-  connectionModelsOutbound,
+  credentialListNotes,
   publicConnectionOutbound,
-  workspaceMcpHostsFromEnv,
-  workspaceMcpListed,
   workspaceMcpOutbound,
   workspaceMcpPolicy,
   workspaceMcpRedirectUri,
@@ -1026,7 +1025,7 @@ const envVariableService = createEnvVariableService({
   authorization,
   store: createPostgresEnvVariableStore(db),
 });
-const workspaceMcpHosts = workspaceMcpHostsFromEnv(process.env);
+for (const note of credentialListNotes(process.env)) logger.warn(note);
 // The egress proxy's authorizer, on a port of its own that no worker
 // allowlist names. Read before anything listens, so a half-set pair stops the
 // process instead of starting an API whose workers cannot reach their provider.
@@ -1275,6 +1274,12 @@ setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
 // on: a component that reported just after the first ask is not called stuck.
 const hostsBeat = installationHostsBeat(hostsHealth, installationHosts);
 setInterval(() => void hostsBeat(), 5_000).unref();
+// Where the object store route sends, which no allowed address may name.
+const objectStoreUrl =
+  checkpointStorage === "disabled"
+    ? null
+    : (checkpointStorage.endpoint ??
+      `https://${checkpointObjectStoreHost(checkpointStorage)}`);
 // The object store's own grant: its host judged on the hosts' beat, and left
 // off the installation's hosts it denies.
 const objectStoreAt =
@@ -1326,12 +1331,9 @@ const workspaceMcp = createWorkspaceMcpService({
   store: workspaceMcpStore,
   secretStoreOn: secretKey !== null,
   remote: {
-    // A host on the operator's private list is held off the installation's
-    // own too: a private server's authorization server on another origin,
-    // and a server from before the network column, are sent to under this.
-    http: workspaceMcpOutbound(workspaceMcpHosts, undefined, installationOwn),
-    allowsUrl: (url) =>
-      endpointProblem(url, workspaceMcpPolicy(workspaceMcpHosts)) === null,
+    // A server from before the network column: public rules.
+    http: workspaceMcpOutbound(),
+    allowsUrl: (url) => endpointProblem(url, workspaceMcpPolicy()) === null,
   },
   serverUrlProblem: workspaceMcpServerUrlProblem,
   // The one judgment a model connection's endpoint has too.
@@ -1400,31 +1402,26 @@ const settingsConsole = createSettingsConsoleService({
   store: settingsDocumentStore,
   leftOut: () => catalogRegistry.settings?.left_out ?? [],
   secretStoreOn: true,
-  credentialHosts: workspaceMcpHosts?.credential ?? null,
   reread: rereadSettings,
   endpointNetwork: connectionNetwork,
   discovery: {
     connection: (id) => catalogRegistry.settings?.connections[id],
-    urlProblem: (url) => connectionEndpointProblem(workspaceMcpHosts, url),
-    // A connection from before its network was written down: its host on
-    // the operator's private list is held off the installation's own too.
-    http: connectionModelsOutbound(
-      workspaceMcpHosts,
-      undefined,
-      installationOwn,
-    ),
+    urlProblem: connectionEndpointProblem,
+    // A connection from before its network was written down is held as a
+    // public one.
+    http: publicConnectionOutbound(installationOwn),
     publicHttp: publicConnectionOutbound(installationOwn),
     privateHttp: privateConnectionOutbound(installationHosts),
     log: (fields) => logger.info("Connection model list read", fields),
     caughtUp: () => catalogRegistry.caughtUp(),
   },
 });
-// Not awaited: each name is resolved, and until a row is carried the proxy's
-// own lists hold it as they did. Both passes end on shutdown (wired below).
+// Not awaited: each name is resolved, and until a row is carried it is held
+// as a public one. Both passes end on shutdown (wired below).
 const carryStop = new AbortController();
 carryOperatorPrivateOnStart({
   logger,
-  privateHosts: workspaceMcpHosts?.private ?? [],
+  privateHosts: carriedPrivateHostsFromEnv(process.env),
   // Unlogged: the pass asks again until the hosts can be told.
   network: connectionNetworkJudged,
   stop: carryStop.signal,
@@ -1985,14 +1982,11 @@ const workers = createWorkerGateway({
   workspaceMcp: {
     store: createPostgresWorkspaceMcpEgressStore(db),
     credentialFor: workspaceMcp.credentialFor,
-    operatorListed: (url) => workspaceMcpListed(workspaceMcpHosts, url),
     publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
     observePlace: sessionPlace,
   },
   privateUpstream: {
     deny: installationHosts,
-    operatorListed: (url) =>
-      workspaceMcpListed(workspaceMcpHosts, url) === "private",
   },
   publicUpstream: {
     judge: publicUpstreamJudge(connectionNetwork),
@@ -2120,7 +2114,7 @@ const authorizerListener =
                 db,
                 logger,
                 installationHosts: () => installationHosts(),
-                listed: workspaceMcpHosts,
+                objectStoreUrl,
                 token: egressAuthorizer.token,
               },
               routeComponentAddresses(
@@ -2428,7 +2422,7 @@ const app = createApiApp({
       db,
       authorization,
       network: connectionNetwork,
-      listed: workspaceMcpHosts,
+      objectStoreUrl,
     })(router);
     if (skills !== undefined) registerSkillRoutes(router, skills);
     if (skillRepositories !== undefined) {

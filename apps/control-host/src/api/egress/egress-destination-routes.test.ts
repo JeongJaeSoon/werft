@@ -10,6 +10,7 @@ import {
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  catalogRepositories,
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
   createPostgresDecisionLog,
@@ -59,6 +60,8 @@ const NAMES: Record<string, string[]> = {
   "llm.example.com": ["93.184.216.40"],
   "mcp.example.com": ["93.184.216.41"],
   "registry.npmjs.org": ["104.16.0.35"],
+  "objects.example.com": ["93.184.216.42"],
+  "git.gone.example": ["93.184.216.43"],
 };
 
 /** A name from the table; an IP address answers itself, as the resolver does. */
@@ -214,12 +217,28 @@ beforeEach(async () => {
     credentialSource: "stored",
     origin: "import",
   });
+  // A repository's git host is a credential host; a removed one's is not.
+  for (const [url, removedAt] of [
+    ["https://github.com/acme/app.git", null],
+    ["https://git.gone.example/acme/old.git", new Date()],
+  ] as const) {
+    await db.insert(catalogRepositories).values({
+      id: `repo_${crypto.randomUUID().slice(0, 8)}`,
+      owner: "acme",
+      name: crypto.randomUUID().slice(0, 8),
+      url,
+      branch: "main",
+      source: "seed",
+      removedAt,
+    });
+  }
   store = createPostgresEgressDestinationStore(db);
   mcpServersOfA = ["https://mcp.example.com/v1/mcp"];
   redirectHosts = [];
   const sources = {
-    listed: { credential: ["github.com:443"], private: [] },
+    objectStoreUrl: "https://objects.example.com",
     connectionEndpoints: () => store.connectionEndpoints(),
+    repositoryUrls: () => store.repositoryUrls(),
     mcpServerUrls: async (workspaceId: string) =>
       workspaceId === ws.a ? mcpServersOfA : [],
   };
@@ -410,9 +429,12 @@ describe("what is never an allowed address", () => {
     }
   });
 
-  test("an address a credential is carried to", async () => {
+  // No operator's list names them: the repository's git host and the object
+  // store come from their settings, as the connection and the MCP server do.
+  test("[보안] an address a credential is carried to: a repository's git host, the object store, a model connection, an MCP server, a registry", async () => {
     for (const host of [
       "github.com",
+      "objects.example.com",
       "llm.example.com",
       "mcp.example.com",
       "registry.npmjs.org",
@@ -422,11 +444,49 @@ describe("what is never an allowed address", () => {
         { code: "BAD_REQUEST", reason: "credential_route_host" },
       ]);
     }
-    // Another port of the same name carries none.
+    expect(await rowCount()).toBe(0);
+    // Another port of the same name carries none, nor a removed repository.
     expect(
       (await service.add(admin(), { host: "github.com", port: 8443 }))
         .destination.port,
     ).toBe(8443);
+    expect(
+      (await service.add(admin(), { host: "git.gone.example" })).destination
+        .host,
+    ).toBe("git.gone.example");
+  });
+
+  // Lists left from an older release change nothing here: the check reads
+  // the settings alone.
+  test("[보안] the credential lists left set in this process open no credential host and close no other", async () => {
+    const saved = [
+      "EGRESS_CREDENTIAL_ALLOWLIST",
+      "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST",
+    ].map((name) => [name, process.env[name]] as const);
+    process.env.EGRESS_CREDENTIAL_ALLOWLIST = "api.example.com:443";
+    process.env.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST = "db.corp:5432";
+    try {
+      expect(
+        await refusal(service.add(admin(), { host: "github.com" })),
+      ).toEqual({ code: "BAD_REQUEST", reason: "credential_route_host" });
+      expect(
+        (await service.add(admin(), { host: "api.example.com" })).created,
+      ).toBe(true);
+      expect(
+        (
+          await service.add(admin(), {
+            host: "db.corp",
+            port: 5432,
+            acknowledge_private: true,
+          })
+        ).created,
+      ).toBe(true);
+    } finally {
+      for (const [name, value] of saved) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
   });
 
   test("the trace collector's host, on any port", async () => {
@@ -463,7 +523,7 @@ describe("what is never an allowed address", () => {
         db,
         authorization: deps.authorization,
         network: deps.network,
-        listed: null,
+        objectStoreUrl: null,
         redirectHosts: deps.redirectHosts,
       });
     } finally {
