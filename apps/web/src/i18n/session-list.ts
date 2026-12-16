@@ -41,6 +41,23 @@ export const sessionListKo = {
   "session.takeover.submit": "인계하기",
   "session.takeover.submitting": "인계하는 중…",
   "session.takeover.done": "세션을 인계했습니다. 이제 내가 요청자입니다.",
+  "sessionList.adminStop": "관리자 종료",
+  "sessionList.adminStop.label": "관리자 종료: {name}",
+  "session.adminStop.what":
+    "이 세션을 바로 멈춥니다. 도는 턴이 있으면 실패로 끝나고, 기다리던 승인과 질문은 취소됩니다. 바깥에 이미 한 일은 되돌리지 않습니다.",
+  "session.adminStop.undo":
+    "요청자는 멈춘 세션을 재개할 수 없고, 이어서 하려면 이 에이전트와 새 세션을 엽니다.",
+  "session.adminStop.reason": "이유",
+  "session.adminStop.reasonHint":
+    "감사 기록에 남고, 멈춘 이유로 요청자에게도 보입니다. {max}자까지.",
+  "session.adminStop.reasonRequired": "이유를 입력하세요.",
+  "session.adminStop.reasonTooLong": "이유는 {max}자까지 쓸 수 있습니다.",
+  "session.adminStop.cancel": "취소",
+  "session.adminStop.submitting": "멈추는 중…",
+  "session.adminStop.notice": "관리자가 이 세션을 멈췄습니다. 이유: {reason}",
+  "session.adminStop.meta": "관리자 종료 · {at}",
+  "session.adminStop.refused":
+    "관리자가 종료한 세션이라 이어 갈 수 없습니다. 새 세션을 시작하세요.",
 };
 
 export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
@@ -88,6 +105,24 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "session.takeover.submitting": "Taking over…",
   "session.takeover.done":
     "You took over the session and are now its requester.",
+  "sessionList.adminStop": "Admin stop",
+  "sessionList.adminStop.label": "Admin stop: {name}",
+  "session.adminStop.what":
+    "Stops this session at once. A running turn ends as failed, and pending approvals and questions are cancelled. What was already done outside is not undone.",
+  "session.adminStop.undo":
+    "The requester cannot resume it; to go on, they start a new session with this agent.",
+  "session.adminStop.reason": "Reason",
+  "session.adminStop.reasonHint":
+    "Kept in the audit log and shown to the requester as the stop reason. Up to {max} characters.",
+  "session.adminStop.reasonRequired": "Enter a reason.",
+  "session.adminStop.reasonTooLong":
+    "The reason can be at most {max} characters.",
+  "session.adminStop.cancel": "Cancel",
+  "session.adminStop.submitting": "Stopping…",
+  "session.adminStop.notice": "An admin stopped this session. Reason: {reason}",
+  "session.adminStop.meta": "Admin stop · {at}",
+  "session.adminStop.refused":
+    "An admin stopped this session, so it cannot go on. Start a new session.",
 };
 
 export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
@@ -134,4 +169,22 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "session.takeover.submitting": "引き継ぎ中…",
   "session.takeover.done":
     "セッションを引き継ぎました。あなたが依頼者になりました。",
+  "sessionList.adminStop": "管理者による終了",
+  "sessionList.adminStop.label": "管理者による終了: {name}",
+  "session.adminStop.what":
+    "このセッションをすぐに止めます。実行中のターンは失敗で終わり、待っていた承認と質問は取り消されます。外部で済んだことは元に戻りません。",
+  "session.adminStop.undo":
+    "依頼者は止めたセッションを再開できません。続けるには、このエージェントで新しいセッションを開きます。",
+  "session.adminStop.reason": "理由",
+  "session.adminStop.reasonHint":
+    "監査ログに残り、停止理由として依頼者にも表示されます。{max} 文字まで。",
+  "session.adminStop.reasonRequired": "理由を入力してください。",
+  "session.adminStop.reasonTooLong": "理由は{max}文字までです。",
+  "session.adminStop.cancel": "キャンセル",
+  "session.adminStop.submitting": "停止中…",
+  "session.adminStop.notice":
+    "管理者がこのセッションを停止しました。理由: {reason}",
+  "session.adminStop.meta": "管理者による終了 · {at}",
+  "session.adminStop.refused":
+    "管理者が終了したセッションのため、続けられません。新しいセッションを開始してください。",
 };

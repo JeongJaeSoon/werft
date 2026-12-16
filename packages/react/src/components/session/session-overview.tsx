@@ -177,6 +177,8 @@ export interface SessionOverviewRowProps {
    * tooltip trigger in it gets its own hover and focus.
    */
   readonly statusDetail?: ReactNode;
+  /** At the row's end, raised above its opener: a command on the session. */
+  readonly trailing?: ReactNode;
   readonly locale?: TimestampLocale | undefined;
   readonly className?: string | undefined;
 }
@@ -241,6 +243,7 @@ export function SessionOverviewRow({
   renderLink,
   messages,
   statusDetail,
+  trailing,
   locale = "ko",
   className,
 }: SessionOverviewRowProps): JSX.Element {
@@ -365,12 +368,16 @@ export function SessionOverviewRow({
           className="relative truncate focus-visible:-outline-offset-2!"
         />
       </GridTableCell>
-      <GridTableCell className="whitespace-nowrap">
+      <GridTableCell className="gap-2 whitespace-nowrap">
         <span
           className={cn("truncate", atWork ? "text-muted-foreground" : null)}
         >
           {duration}
         </span>
+        {/* Empty when the command is not the viewer's: no gap is left. */}
+        {trailing ? (
+          <span className="relative flex empty:hidden">{trailing}</span>
+        ) : null}
       </GridTableCell>
     </GridTableRow>
   );

@@ -12,6 +12,7 @@ import {
 import { formatElapsed } from "@werft-ai/ui";
 import { useEffect, useState } from "react";
 import { useI18n } from "../i18n/i18n.tsx";
+import { AdminStopButton } from "./session-admin-stop.tsx";
 
 const MINUTE_MS = 60_000;
 
@@ -95,7 +96,7 @@ function Row({
   readonly session: SessionSummary;
   readonly now: number;
 }) {
-  const { locale } = useI18n();
+  const { t, locale } = useI18n();
   const messages = useSessionOverviewRowMessages();
   // "답변 대기 · 12분" reads the oldest open request, the inbox's own read.
   const waiting = session.status === "needs_input";
@@ -109,8 +110,13 @@ function Row({
       session={session}
       locale={locale}
       statusDetail={
-        waiting && since ? formatElapsed(since, locale, now) : undefined
+        session.admin_termination
+          ? t("sessionList.adminStop")
+          : waiting && since
+            ? formatElapsed(since, locale, now)
+            : undefined
       }
+      trailing={<AdminStopButton session={session} />}
       messages={messages}
       renderLink={sessionLink(session.id)}
     />
