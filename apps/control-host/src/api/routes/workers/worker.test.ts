@@ -1481,4 +1481,24 @@ describe("/internal/worker bundles", () => {
       [],
     );
   });
+
+  test("a pending-control poll whose cursor is past int4 is a bad request under a token that holds, and logs no error", async () => {
+    const sink = new MemoryLogSink();
+    app = createApiApp({
+      logger: new StructuredLogger({ sinks: [sink] }),
+      registerInternalRoutes: (router) => registerWorkerRoutes(router, gateway),
+    });
+    const { binding } = await claimed((await seedSession()).session_id);
+    expect(
+      await errorOf(
+        await post("pending-control", binding.session_credential, {
+          ...scope(binding),
+          answers_after: INT4_MAX + 1,
+        }),
+      ),
+    ).toEqual({ status: 400, code: "BAD_REQUEST" });
+    expect(sink.records.filter((record) => record.level === "error")).toEqual(
+      [],
+    );
+  });
 });
