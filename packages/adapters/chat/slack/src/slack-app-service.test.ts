@@ -1587,7 +1587,7 @@ describe("Slack app service", () => {
     expect(deleted.slack_cleanup).toEqual({
       outcome: "failed",
       failed_steps: ["auth.revoke"],
-      message: expect.stringContaining("revoke it yourself"),
+      message: expect.stringContaining("the stored value is damaged"),
       bot_token_unreadable: true,
     });
     expect([...apps.deleteReceipts.values()]).toEqual([deleted.slack_cleanup]);

@@ -466,6 +466,71 @@ describe("finishDelete", () => {
     }
   });
 
+  // Only a value that does not open may be dropped unread; any other failure
+  // reading the bot token must refuse the delete, or a token the server could
+  // have revoked is lost without a word.
+  const readFailures: Array<[string, Error]> = [
+    ["a TypeError", new TypeError("cannot read properties of undefined")],
+    [
+      "a database-shaped error",
+      Object.assign(new Error("canceling statement due to statement timeout"), {
+        code: "57014",
+      }),
+    ],
+  ];
+  test.each(readFailures)(
+    "a bot token read that fails with %s is not a token that does not open: the delete is refused and nothing is dropped",
+    async (_name, failure) => {
+      for (const purpose of SLACK_APP_SECRET_PURPOSE_VALUES) {
+        await db.transaction((tx) =>
+          writeSecretInTx(
+            tx,
+            key,
+            {
+              workspaceId: WORKSPACE,
+              owner: { kind: "slack_app", id: seeded.slackAppId },
+              purpose,
+            },
+            `${purpose}-${randomUUID()}`,
+          ),
+        );
+      }
+      const input = {
+        workspaceId: WORKSPACE,
+        slackAppId: seeded.slackAppId,
+        actor: null,
+      };
+      expect(
+        (await createPostgresSlackAppStore(db, key).beginDelete(input)).outcome,
+      ).toBe("begun");
+      const before = await snapshot();
+      const receipts = await rows("SELECT id FROM receipts ORDER BY id");
+      // Same version as `key`, so the read gets as far as opening the bytes.
+      const failing = Object.assign(Object.create(key) as SecretKey, {
+        bytes() {
+          throw failure;
+        },
+      });
+      await expect(
+        createPostgresSlackAppStore(db, failing).finishDelete(input),
+      ).rejects.toBe(failure);
+      expect(
+        await rows("SELECT state FROM slack_apps WHERE id = $1", [
+          seeded.slackAppId,
+        ]),
+      ).toEqual([{ state: "deleting" }]);
+      expect(
+        await rows("SELECT 1 FROM secret_values WHERE owner_ref LIKE $1", [
+          `%${seeded.slackAppId}%`,
+        ]),
+      ).toHaveLength(SLACK_APP_SECRET_PURPOSE_VALUES.length);
+      expect(await rows("SELECT id FROM receipts ORDER BY id")).toEqual(
+        receipts,
+      );
+      expect(await snapshot()).toEqual(before);
+    },
+  );
+
   test("a failure partway leaves every row as it was", async () => {
     const store = createPostgresSlackAppStore(db, key);
     const before = await snapshot();

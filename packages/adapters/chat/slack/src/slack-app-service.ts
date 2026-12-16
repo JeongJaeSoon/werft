@@ -73,7 +73,7 @@ const SLACK_CLEANUP_FAILED_MESSAGE =
   "Werft closed the app, but Slack's side could not be cleaned up: delete the app in Slack's app management page (api.slack.com/apps)";
 
 const BOT_TOKEN_UNREADABLE_MESSAGE =
-  "Werft closed the app, but its bot token did not open under this server's master key, so it was not revoked in Slack: revoke it yourself in the app's settings (api.slack.com/apps, OAuth & Permissions), and delete the app there if it is still listed";
+  "Werft closed the app, but its bot token could not be opened on this server (the key differs, or the stored value is damaged), so it was not revoked in Slack: revoke it yourself in the app's settings (api.slack.com/apps, OAuth & Permissions), and delete the app there if it is still listed";
 
 const FORBIDDEN_WEB_ONLY = () =>
   new SessionServiceError(

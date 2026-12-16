@@ -3690,7 +3690,7 @@ describe("Slack management", () => {
     );
     expect(
       await screen.findByText(
-        "Werft에서는 Slack 앱을 삭제했지만 봇 토큰을 이 서버의 마스터 키로 열지 못해 Slack에서 철회하지 못했습니다. 앱 설정 화면(api.slack.com/apps의 OAuth & Permissions)에서 직접 철회하고, 앱이 아직 남아 있으면 지워 주세요.",
+        "Werft에서는 Slack 앱을 삭제했지만 봇 토큰을 이 서버에서 열지 못해(키가 다르거나 저장된 값이 망가짐) Slack에서 철회하지 못했습니다. 앱 설정 화면(api.slack.com/apps의 OAuth & Permissions)에서 직접 철회하고, 앱이 아직 남아 있으면 지워 주세요.",
       ),
     ).toBeDefined();
     expect(
