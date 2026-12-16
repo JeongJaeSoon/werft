@@ -90,6 +90,8 @@ const restrictedRelease: FakeObject = {
       "kubernetes.io/metadata.name": RELEASE,
       [`${POD_SECURITY}enforce`]: "restricted",
       [`${POD_SECURITY}enforce-version`]: "latest",
+      // Labels that are not Pod Security ones, one a look-alike of the prefix.
+      "pod-security.example.com/owner": "platform",
       team: "platform",
     },
     name: RELEASE,
@@ -404,12 +406,31 @@ export async function checkWorkerNamespace(
     out.includes(POD_SECURITY_UNREAD)
       ? "it says the release namespace was not read"
       : null;
+  // Only the pod-security.kubernetes.io/* labels move; the release
+  // namespace's other labels (kubernetes.io/metadata.name, an operator's own)
+  // are its own, and a worker Namespace is the chart's.
+  const ownLabelsOnly = (manifests: Rendered[]) => {
+    const strays = manifests
+      .filter((m) => m.kind === "Namespace")
+      .flatMap((m) => Object.keys(m.metadata.labels ?? {}))
+      .filter(
+        (key) =>
+          !key.startsWith(POD_SECURITY) &&
+          !key.startsWith("app.kubernetes.io/") &&
+          key !== "helm.sh/chart",
+      );
+    return strays.length > 0
+      ? `the worker Namespace carries labels that are neither the chart's nor Pod Security: ${strays}`
+      : null;
+  };
+  const restrictedChecks = (manifests: Rendered[], out: string) =>
+    toldUnread(manifests, out) ?? ownLabelsOnly(manifests);
   await scene(
     "a new install, the release namespace under restricted",
     [defaultAccount, restrictedRelease],
     [],
     { current: SEPARATE, podSecurity: [copied] },
-    toldUnread,
+    restrictedChecks,
   );
   await scene(
     "a new install, the release namespace under restricted, worker.namespace.podSecurity set",
@@ -424,7 +445,16 @@ export async function checkWorkerNamespace(
       current: SEPARATE,
       podSecurity: [{ ...copied, enforce: "baseline", warn: "restricted" }],
     },
-    toldUnread,
+    restrictedChecks,
+  );
+  // Set by values, the labels need no read of the release namespace, so
+  // neither the render nor NOTES asks to label by hand (NOTES is checked below).
+  await scene(
+    "a new install, the release namespace not read, worker.namespace.podSecurity set",
+    [defaultAccount],
+    ["--set", "worker.namespace.podSecurity.enforce=baseline"],
+    { current: SEPARATE, podSecurity: [{ enforce: "baseline" }] },
+    restrictedChecks,
   );
   // Where lookup reads nothing, nothing is copied: the render and NOTES say
   // to label the namespace. One the chart does not make, NOTES says the same.
@@ -458,6 +488,20 @@ export async function checkWorkerNamespace(
   ) {
     errors.push(
       `worker namespace, rendered without a cluster, a namespace named: pod-security labels ${JSON.stringify(unreadSide)}, or the render or NOTES do not say to label it`,
+    );
+  }
+  // The same render with the labels given by values: nothing is left to label,
+  // in the render's comment or in NOTES.
+  const labelled = notesOf(
+    separate,
+    "worker.namespace.podSecurity.enforce=baseline",
+  );
+  if (
+    !labelled.includes(`namespace ${SEPARATE}.`) ||
+    labelled.includes(POD_SECURITY_UNREAD)
+  ) {
+    errors.push(
+      `worker namespace, rendered without a cluster, a namespace named, worker.namespace.podSecurity set: NOTES is missing or still says the release namespace was not read`,
     );
   }
   // An isolation check left in the release namespace is no worker there.
