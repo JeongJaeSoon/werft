@@ -5,7 +5,7 @@ description: Start sessions with or without a repository, run previews, use Idem
 
 This guide shows SDK/HTTP API developers and web console users how to start a session with or without a repository, run preview sessions, and inspect session lists, share scopes, and errors.
 
-A session is a conversation that runs on an agent's active release. Creating a session queues the first message as turn 1 and lets the scheduler launch a worker container (required scope: `sessions:write`). The SDK examples below use the `werft` client from [Install the SDK](/getting-started/quickstart#create-a-client), and the HTTP API examples use the `API` and `KEY` shell variables along with `WERFT_AGENT_RELEASE_ID` ([Create and deploy an agent](/agents/create)).
+A session is a conversation that runs on an agent's active release. Creating a session queues the first message as turn 1 and lets the scheduler launch a worker container (required scope: `sessions:write`). The SDK examples below use the `werft` client from [Install the SDK](/getting-started/quickstart#create-a-client), and the HTTP API examples use the `API` and `KEY` shell variables along with `WERFT_AGENT_RELEASE_ID` ([Create and set up an agent](/agents/create)).
 
 <Callout>
 The `GATE-SPEC {…}` strings in the examples are scripts for the fake model on the [development server](/run-server/dev-server). On a server running a real model, send ordinary instructions instead.
@@ -15,7 +15,7 @@ The `GATE-SPEC {…}` strings in the examples are scripts for the fake model on 
 
 1. Open **Agents** in the left sidebar and open the agent you want to use.
 2. Click **New session with this agent** and send the first message.
-3. Conditions known upfront (no active release, paused agent, missing permission) disable the button and display the reason; runtime refusals such as a missing credential binding appear in the dialog.
+3. Conditions known upfront (not yet published, so no settings in use; paused agent; missing permission) disable the button and display the reason; runtime refusals such as a missing credential binding appear in the dialog.
 
 ## Create via API or SDK
 
@@ -130,7 +130,7 @@ Without a starting repository, no repository `CLAUDE.md` is read, and sending a 
 
 ## Preview
 
-An agent administrator can test a release privately before publishing by adding `"preview": true` ([Try it before you publish](/agents/create#try-it-before-you-publish)).
+An agent administrator can test a release privately before publishing by adding `"preview": true` ([Test before you publish](/agents/create#try-it-before-you-publish)).
 
 - **Pinned to the requested release**: Starts even on a release that has never been activated, and unlike regular sessions, does not follow active release updates across turn boundaries.
 - **Web-logged-in admins only**: Calling with an API key or from Slack returns `400 BAD_REQUEST` (`reason_code: preview_web_only`). Callers outside the agent receive `404`; read-only viewers receive `403 FORBIDDEN` (`reason_code: role`).

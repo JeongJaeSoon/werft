@@ -1,14 +1,22 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
+import type { SessionBudget } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import * as schema from "../schema.ts";
-import { turns } from "../schema.ts";
+import { agentReleases, agents, sessions, turns } from "../schema.ts";
+import { launchSession } from "../testing/launches.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
+import { fixtureRelease, makeFixtureRelease } from "../testing/spec-pins.ts";
+import { createPostgresUsageReader } from "../usage/usage-reader.ts";
 import { executionQueueFlow } from "./execution-queue.ts";
 
 const HOUR = 3600;
+const ANY_SPEND: SessionBudget = {
+  costUsd: Number.POSITIVE_INFINITY,
+  tokens: null,
+};
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -68,7 +76,7 @@ describe("the execution queue over the last hour", () => {
       ended: 7200,
     });
     await turn({ status: "cancelled", created: 600, ended: 300 });
-    const flow = await executionQueueFlow(db, HOUR);
+    const flow = await executionQueueFlow(db, HOUR, ANY_SPEND);
     expect(flow.endedTurns).toBe(0);
     expect(flow.claimWaitP95Ms).toBeNull();
     expect(flow.readAt).toBeInstanceOf(Date);
@@ -99,7 +107,7 @@ describe("the execution queue over the last hour", () => {
     await turn({ status: "cancelled", created: 200, ended: 100 });
     // Still running.
     await turn({ status: "running", created: 100, started: 50 });
-    expect((await executionQueueFlow(db, HOUR)).endedTurns).toBe(3);
+    expect((await executionQueueFlow(db, HOUR, ANY_SPEND)).endedTurns).toBe(3);
   });
 
   test("reads the 95th percentile wait of the turns a worker took in the window, ended or not", async () => {
@@ -127,7 +135,7 @@ describe("the execution queue over the last hour", () => {
     });
     // Still waiting: in neither figure.
     await turn({ status: "queued", created: 3000 });
-    const flow = await executionQueueFlow(db, HOUR);
+    const flow = await executionQueueFlow(db, HOUR, ANY_SPEND);
     // percentile_cont over 1000..20000: 19000 + 0.05 * 1000.
     expect(flow.claimWaitP95Ms).toBe(19_050);
     expect(flow.endedTurns).toBe(11);
@@ -135,14 +143,18 @@ describe("the execution queue over the last hour", () => {
 
   test("measures the wait from the turn's place in line, or from when it was created when none was kept", async () => {
     await turn({ status: "running", created: 105, inLine: null, started: 100 });
-    expect((await executionQueueFlow(db, HOUR)).claimWaitP95Ms).toBe(5000);
+    expect((await executionQueueFlow(db, HOUR, ANY_SPEND)).claimWaitP95Ms).toBe(
+      5000,
+    );
   });
 
   test("measures a carried turn from the place it took over, ahead of its own creation", async () => {
     // Joined the line where the input it runs ahead of stood, 40 s before
     // it was itself created.
     await turn({ status: "running", created: 110, inLine: 50, started: 100 });
-    expect((await executionQueueFlow(db, HOUR)).claimWaitP95Ms).toBe(50_000);
+    expect((await executionQueueFlow(db, HOUR, ANY_SPEND)).claimWaitP95Ms).toBe(
+      50_000,
+    );
   });
 
   test("reads both figures through the partial indexes, not a walk of every turn", async () => {
@@ -151,7 +163,7 @@ describe("the execution queue over the last hour", () => {
       schema,
       logger: { logQuery: (query, params) => captured.push({ query, params }) },
     });
-    await executionQueueFlow(traced, HOUR);
+    await executionQueueFlow(traced, HOUR, ANY_SPEND);
     const [statement] = captured;
     if (statement === undefined) throw new Error("no statement was sent");
     // Tables this small would be read whole; ask which index it would use.
@@ -167,5 +179,158 @@ describe("the execution queue over the last hour", () => {
     expect(plan).not.toContain("Seq Scan on turns");
     expect(plan).toContain("turns_ended_at_idx");
     expect(plan).toContain("turns_unsettled_status_idx");
+  });
+});
+
+describe("the agents waiting in the scheduler's line", () => {
+  /** A session of `release` whose first input joined the line `ago` s back. */
+  async function waitingFor(release: string | null, ago: number) {
+    const session = await newPartitionedSession(db, "queue-agents");
+    await db
+      .update(sessions)
+      .set({ agentReleaseId: release })
+      .where(eq(sessions.id, session.sessionId));
+    await db
+      .update(turns)
+      .set({
+        queueSince: sql`clock_timestamp() - make_interval(secs => ${ago})`,
+      })
+      .where(eq(turns.sessionId, session.sessionId));
+    return session.sessionId;
+  }
+
+  async function agentOf(release: string) {
+    const [row] = await db
+      .select({ id: agents.id, slug: agents.slug, name: agents.name })
+      .from(agentReleases)
+      .innerJoin(agents, eq(agents.id, agentReleases.agentId))
+      .where(eq(agentReleases.id, release));
+    if (row === undefined) throw new Error("no agent for the release");
+    return row;
+  }
+
+  test("counts each agent's waiting sessions, the longest wait first", async () => {
+    // The session beforeEach made waits too, for the fixture agent.
+    const first = await fixtureRelease(db);
+    await db
+      .update(turns)
+      .set({ queueSince: sql`clock_timestamp() - interval '30 seconds'` })
+      .where(eq(turns.sessionId, sessionId));
+    await waitingFor(first, 100);
+    const second = await makeFixtureRelease(db);
+    // Named so that its name sorts after the first's: the wait orders them.
+    for (const [release, slug] of [
+      [first, "a-first"],
+      [second, "z-second"],
+    ] as const) {
+      await db
+        .update(agents)
+        .set({ slug })
+        .where(eq(agents.id, (await agentOf(release)).id));
+    }
+    await waitingFor(second, 300);
+    // Running already: out of the line.
+    await launchSession(db, { sessionId: await waitingFor(second, 900) });
+    await waitingFor(null, 10);
+
+    const flow = await executionQueueFlow(db, HOUR, ANY_SPEND);
+
+    expect(flow.agents).toEqual([
+      {
+        agent: await agentOf(second),
+        seatLine: { waiting: 1, oldestWaitSec: 300 },
+        modelLine: null,
+      },
+      {
+        agent: await agentOf(first),
+        seatLine: { waiting: 2, oldestWaitSec: 100 },
+        modelLine: null,
+      },
+      {
+        agent: null,
+        seatLine: { waiting: 1, oldestWaitSec: 10 },
+        modelLine: null,
+      },
+    ]);
+    const usage =
+      await createPostgresUsageReader(db).installationUsage(ANY_SPEND);
+    expect(
+      flow.agents.reduce((sum, row) => sum + (row.seatLine?.waiting ?? 0), 0),
+    ).toBe(usage.sessionsInLine);
+  });
+
+  test("puts each agent's model calls in a provider's line beside its sessions, an agent with calls only too, the longest wait in either first", async () => {
+    const first = await fixtureRelease(db);
+    await db
+      .update(turns)
+      .set({ queueSince: sql`clock_timestamp() - interval '100 seconds'` })
+      .where(eq(turns.sessionId, sessionId));
+    const second = await makeFixtureRelease(db);
+    await waitingFor(second, 300);
+    // Running, so its calls alone stand for its agent.
+    const third = await makeFixtureRelease(db);
+    const running = await waitingFor(third, 900);
+    await launchSession(db, { sessionId: running });
+    const turnKey = async (session: string) => {
+      const [row] = await db
+        .select({ id: turns.id })
+        .from(turns)
+        .where(eq(turns.sessionId, session));
+      return `turn:${row?.id}`;
+    };
+    const call = async (key: string, waited: number, model = "model-a") => {
+      await db.execute(sql`
+        INSERT INTO provider_call_line (connection_id, model, line_key, grade,
+          waiting_since, last_asked_at)
+        VALUES ('connection-a', ${model}, ${key}, 'second',
+          clock_timestamp() - make_interval(secs => ${waited}),
+          clock_timestamp())`);
+    };
+    // One agent's calls on two models count together, since the earliest.
+    await call(await turnKey(sessionId), 500);
+    await call(await turnKey(sessionId), 20, "model-b");
+    await call(await turnKey(running), 50);
+    // Read back to no agent: beside the sessions no agent runs.
+    await call("call:conversation-key:m1", 5);
+
+    const flow = await createPostgresUsageReader(db).executionQueueFlow(
+      HOUR,
+      ANY_SPEND,
+    );
+
+    expect(flow.agents).toEqual([
+      {
+        agent: await agentOf(first),
+        seatLine: { waiting: 1, oldestWaitSec: 100 },
+        modelLine: { waiting: 2, oldestWaitSec: 500 },
+      },
+      {
+        agent: await agentOf(second),
+        seatLine: { waiting: 1, oldestWaitSec: 300 },
+        modelLine: null,
+      },
+      {
+        agent: await agentOf(third),
+        seatLine: null,
+        modelLine: { waiting: 1, oldestWaitSec: 50 },
+      },
+      {
+        agent: null,
+        seatLine: null,
+        modelLine: { waiting: 1, oldestWaitSec: 5 },
+      },
+    ]);
+  });
+
+  test("leaves out a session its budget keeps out of the line", async () => {
+    await db
+      .update(sessions)
+      .set({ costUsd: 5 })
+      .where(eq(sessions.id, sessionId));
+    const flow = await executionQueueFlow(db, HOUR, {
+      costUsd: 1,
+      tokens: null,
+    });
+    expect(flow.agents).toEqual([]);
   });
 });

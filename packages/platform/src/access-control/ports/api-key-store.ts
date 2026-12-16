@@ -39,6 +39,11 @@ export type IssueKeyInput = {
   agentId: string | null;
   createdByUserId: string;
   scopes: readonly SessionScope[];
+  /**
+   * The expiry asked for; null is a blank one. The store puts the key's
+   * expiry inside its kind's lifetime as it stands in the issue's
+   * transaction (contracts' apiKeyExpiry).
+   */
   expiresAt: Date | null;
   receiptId: string;
   /**
@@ -52,7 +57,9 @@ export type IssueKeyInput = {
 export type IssueKeyResult =
   | { outcome: "issued"; key: WorkspaceKey }
   | { outcome: "actor_inactive" | "agent_not_found" | "outranked" }
-  | { outcome: "scope_not_grantable"; beyond: SessionScope[] };
+  | { outcome: "scope_not_grantable"; beyond: SessionScope[] }
+  /** The expiry asked for is past the kind's `maxDays` from now. */
+  | { outcome: "expiry_beyond_lifetime"; maxDays: number };
 
 export type RevokeKeyResult =
   | { outcome: "revoked" | "already_revoked"; key: WorkspaceKey }

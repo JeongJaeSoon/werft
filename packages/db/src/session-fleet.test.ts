@@ -1,11 +1,20 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import {
+  afterAll,
+  beforeAll,
+  describe,
+  expect,
+  setSystemTime,
+  test,
+} from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import type { ConsoleSessionChange } from "@werft-ai/contracts";
 import type { SessionViewer } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import {
+  createPostgresConsoleChanges,
   createPostgresSessionFleet,
   createPostgresSessionReader,
 } from "./index.ts";
@@ -100,6 +109,9 @@ describe("the fleet reads the sessions the list shows", () => {
 
   beforeAll(async () => {
     client = await migratedPGlite();
+    // The cost window starts at UTC midnight; a real clock crossing it between
+    // the fixtures and a read moves the window under the test.
+    setSystemTime(new Date("2030-06-15T23:59:59.900Z"));
     db = drizzle(client, { schema }) as unknown as Database;
     await db
       .insert(workspaces)
@@ -242,7 +254,10 @@ describe("the fleet reads the sessions the list shows", () => {
       await openRequest(id);
   }, 60_000);
 
-  afterAll(() => client.close());
+  afterAll(async () => {
+    setSystemTime();
+    await client.close();
+  });
 
   const fleet = () => createPostgresSessionFleet(db);
   const requested = async (viewer: SessionViewer, agentIds?: string[]) =>
@@ -407,6 +422,77 @@ describe("the fleet reads the sessions the list shows", () => {
       );
       expect(Number(await fleet().costOf(ws, {}, viewer))).toBe(total);
     }
+  });
+
+  const consoleRead = () => createPostgresConsoleChanges(db);
+  const byId = (list: ConsoleSessionChange[] | undefined) =>
+    [...(list ?? [])].sort((a, b) => (a.session_id < b.session_id ? -1 : 1));
+
+  test("the console's changes tell each viewer only what its list shows", async () => {
+    const all: string[] = Object.values(ids);
+    const viewers = [
+      viewerOf(requester),
+      viewerOf(member, [privConv]),
+      viewerOf(member),
+      viewerOf(stranger),
+    ];
+    const told = await consoleRead().changesFor(ws, all, viewers);
+    const reader = createPostgresSessionReader(db);
+    for (const [index, viewer] of viewers.entries()) {
+      const shown = (
+        await reader.listSessions(ws, { limit: 100 }, viewer)
+      ).items
+        .map((item) => item.id)
+        .filter((id) => all.includes(id))
+        .sort();
+      expect(byId(told[index]).map((change) => change.session_id)).toEqual(
+        shown,
+      );
+    }
+    // Behind the creator's private share, behind a channel's door, outside
+    // the agents: none of it reaches those it is hidden from.
+    expect(byId(told[1]).map((change) => change.session_id)).not.toContain(
+      ids.mine,
+    );
+    expect(byId(told[0]).map((change) => change.session_id)).not.toContain(
+      ids.priv,
+    );
+    expect(told[3]).toEqual([]);
+  });
+
+  test("a console change carries the session's status and its open requests", async () => {
+    const [told] = await consoleRead().changesFor(
+      ws,
+      [ids.open, ids.other, ids.edgeIn, ids.open.toUpperCase(), "not-a-uuid"],
+      [viewerOf(requester)],
+    );
+    expect(byId(told)).toEqual(
+      byId([
+        {
+          session_id: ids.open,
+          status: "needs_input",
+          open_request_ids: [`req-${ids.open}`],
+        },
+        {
+          session_id: ids.other,
+          status: "needs_input",
+          open_request_ids: [`req-${ids.other}`],
+        },
+        { session_id: ids.edgeIn, status: "idle", open_request_ids: [] },
+      ]),
+    );
+  });
+
+  test("the console finds the owners of what changed", async () => {
+    expect(
+      await consoleRead().ownersOf([
+        ids.open,
+        ids.other,
+        randomUUID(),
+        "not-a-uuid",
+      ]),
+    ).toEqual([ws]);
+    expect(await consoleRead().ownersOf([randomUUID()])).toEqual([]);
   });
 
   test("the counts' filters narrow the fleet's reads as they narrow the list", async () => {

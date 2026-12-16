@@ -41,7 +41,7 @@ scripts/verify/keycloak-login.sh "$run"
 - 절차는 비밀번호 로그인이 열려 있는 설치를 전제한다(새 run은 그렇다). 도중에 닫으면 끄기가 `409`(`last_provider`)로 거절되고 ana의 세션이 남는다. 닫힌 설치에서 마지막 공급자는 끌 수 없다.
 - `localhost`와 `127.0.0.1`을 섞지 않는다. issuer는 `http://localhost:<port>`(Keycloak의 `--hostname`), 콘솔은 `http://127.0.0.1:<port>`(`CONSOLE_ORIGIN`)다. 콘솔을 `localhost`로 열면 cookie가 다른 host에 묶여 콜백이 `401`이다.
 - overlay는 값 셋(`KEYCLOAK_WERFT_CLIENT_SECRET`, `KEYCLOAK_WERFT_USER_PASSWORD`, `CONSOLE_ORIGIN`)이 없으면 compose 호출을 모두 거절한다. `keycloak-up.sh`가 `VERIFY_STATE_VARS`로 run의 상태에 적어 두므로 `lib.sh`·`down.sh`는 그대로 돈다. 상태 파일은 셸이 source하고 `.mjs` helper가 따로 읽으므로, `up.sh`는 따옴표가 필요 없는 값(글자·숫자와 `_.:/@%+=,-`)만 받는다. `up.sh infra/compose.keycloak.yml`을 직접 부르지 않는다.
-- Keycloak은 API의 네트워크 이름공간을 쓴다(`network_mode: "service:api"`). api 컨테이너를 다시 만들면(`ap_compose up -d api`) Keycloak도 다시 만들어야 하고, `start-dev`의 내장 DB는 volume이 없어 realm을 처음부터 다시 읽는다(사용자 id가 바뀌어 연결해 둔 계정은 다른 사람이 된다).
+- Keycloak은 API의 네트워크 이름공간을 쓴다(`network_mode: "service:api"`). api 컨테이너를 다시 만들면(`ap_compose up -d api`) Keycloak도 다시 만들어야 하고, `start-dev`의 내장 DB는 volume이 없어 realm을 처음부터 다시 읽는다(사용자 id가 바뀌어 연결해 둔 계정은 다른 사람이 된다). 또 `up.sh`와 다른 호출에서 다시 만든 api는 `scripts/local.sh`가 그 호출에만 넘긴 `EGRESS_AUTHORIZER_TOKEN`·`POSTGRES_APP_PASSWORD`를 받지 못하고 compose의 공개 기본값으로 떠서 DB에 붙지 못한다. 다시 만들어야 하면 run을 내리고 새로 띄운다.
 - 브라우저의 Keycloak 세션은 werft 로그아웃으로 끝나지 않는다. 스크립트는 사람을 바꿀 때 Keycloak의 로그아웃을 먼저 한다.
 - `click`이 Keycloak으로 넘어가면 출력에 인가 요청의 주소가 찍힌다. `state`는 가려지고, 함께 보이는 `nonce`·`code_challenge`는 공급자에게 공개하는 값이다.
 - 화면 문구로 버튼과 안내를 찾으므로 그 문구(`apps/web/src/i18n/`)가 바뀌면 스크립트도 바꾼다. 콘솔은 브라우저 언어를 따르므로, 스크립트는 Chrome을 띄우기 전에 run의 profile에 `intl.accept_languages`를 `ko`로 적고 `navigator.language`가 `ko`인지 본다(CI runner의 Chrome은 en-US다). CI workflow의 경로 필터가 그 파일을 바꾼 PR에서 스크립트를 돌린다.

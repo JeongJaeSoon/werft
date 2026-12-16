@@ -518,6 +518,7 @@ export const RELEASE_UNAPPLIED_REASONS = [
   "credential_unbound",
   "caller_limited",
   "spec_unverified",
+  "skills_unresolved",
 ] as const;
 export type ReleaseUnappliedReason = (typeof RELEASE_UNAPPLIED_REASONS)[number];
 
@@ -559,7 +560,7 @@ export const sessionSummarySchema = z.object({
     .default(null)
     .meta({
       description:
-        "The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session not started as a preview is pinned to the active release at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active release, so it keeps the release it holds (null when nothing held it back), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.",
+        "The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session not started as a preview is pinned to the active release at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active release and its skills, so it keeps the release and skills it holds (null when nothing held it back; `skills_unresolved` may come while `release_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.",
     }),
   preview: z.boolean().default(false).meta({
     description:
@@ -645,8 +646,17 @@ export const sessionSummarySchema = z.object({
   }),
   last_turn_cut_off: z.boolean().default(false).meta({
     description:
-      "True when the session's last turn was cut off partway: its worker lost the session (`terminal_reason: worker_ownership_lost`) or went away with no stop asked of it (`worker_gone`), or an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`). No turn follows it yet. The session goes on from its last checkpoint with its next input or `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
+      "True when the session's last turn was cut off partway: its worker lost the session (`terminal_reason: worker_ownership_lost`), went away with no stop asked of it (`worker_gone`) or could not reach the object store (`storage_unavailable`), or an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`). No turn follows it yet, the platform's own run of it again included. The session goes on from its last checkpoint with its next input or `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
   }),
+  admin_termination: z
+    .object({ at: timestampSchema, reason: z.string().min(1) })
+    .strict()
+    .nullable()
+    .optional()
+    .meta({
+      description:
+        "When an admin stopped the session through `POST /v1/admin/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `admin_terminated`): its requester goes on in a new session. Null otherwise, and for a session an admin stopped before the field. Absent from a server older than the field.",
+    }),
   parent_conversation_id: conversationIdSchema.nullable().optional().meta({
     description:
       "The conversation whose turn opened the session as a task, or null. Absent from a server older than the field.",
@@ -752,6 +762,10 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   emergency_stop_binding_id: surfaceBindingIdSchema.nullable().optional().meta({
     description:
       "The Slack binding whose emergency stop holds the session's channel, for POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable. Null when none does.",
+  }),
+  emergency_stopped: z.boolean().optional().meta({
+    description:
+      "True while an emergency stop holds the session, of its agent or of its agent in a Slack channel it works in, whatever its `admission_state`: it then takes no message, resume, `start_fresh` or `retry_restore` (403), and `start_fresh_available` is false. Absent from a server older than the field.",
   }),
   wait_position: sessionWaitPositionSchema.nullable().optional().meta({
     description:
@@ -912,6 +926,11 @@ export const listSessionsResponseSchema = pageSchema(
 export const countSessionsQuerySchema = sessionFilterQuerySchema;
 /** The days back, from 00:00 UTC, an agent's or a count's `cost_usd` sums. */
 export const FLEET_COST_DAYS = 30;
+/**
+ * Sessions that pile up (idle, cut off, failed, stopped) are counted one
+ * past this and no further: a figure above it reads "more than this".
+ */
+export const SESSION_COUNT_EXACT_UP_TO = 1_000;
 const sessionCountSchema = z.number().int().nonnegative();
 export const countSessionsResponseSchema = z.object({
   counts: z
@@ -929,21 +948,23 @@ export const countSessionsResponseSchema = z.object({
       }),
     } satisfies Record<SessionStatus | "cut_off", z.ZodType>)
     .meta({
-      description:
-        "For each status, how many items GET /v1/sessions would list with that `status` and the same `relation` and `q`, read to the last page.",
+      description: `For each status, how many items GET /v1/sessions would list with that \`status\` and the same \`relation\` and \`q\`, read to the last page. \`queued\`, \`running\` and \`needs_input\` are counted to the end. \`failed\`, \`stopped\`, \`cut_off\` and the rest of \`idle\` are each counted up to ${SESSION_COUNT_EXACT_UP_TO + 1}: one above ${SESSION_COUNT_EXACT_UP_TO} means more than ${SESSION_COUNT_EXACT_UP_TO}, and so does an \`idle\` above it.`,
     }),
-  total: sessionCountSchema,
+  total: sessionCountSchema.meta({
+    description: `The counts added up, \`cut_off\` once: above ${SESSION_COUNT_EXACT_UP_TO} it means more than ${SESSION_COUNT_EXACT_UP_TO}.`,
+  }),
   cost_usd: costUsdSchema.optional().meta({
     description: `What the counted sessions created since 00:00 UTC ${FLEET_COST_DAYS} days ago cost. Absent from a server older than the field.`,
   }),
   awaiting_me: sessionCountSchema.optional().meta({
-    description: `The open question and permission requests of the counted sessions the caller may answer, judged over the oldest ${ANSWERABLE_PENDING_REQUESTS_MAX}. Absent from a server older than the field.`,
+    description:
+      "The open question and permission requests of the counted sessions the caller may answer. Absent from a server older than the field.",
   }),
   awaiting_me_more: z
     .boolean()
     .optional()
     .meta({
-      description: `True when more than ${ANSWERABLE_PENDING_REQUESTS_MAX} were open, so \`awaiting_me\` counts only the oldest.`,
+      description: `True when more than ${ANSWERABLE_PENDING_REQUESTS_MAX} were open and judged one at a time, so \`awaiting_me\` counts only the oldest.`,
     }),
   private_channels_pending: privateChannelsPendingSchema,
 });

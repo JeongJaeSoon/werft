@@ -2,8 +2,16 @@ import {
   CONVERSATION_TURN_PRIORITY_CLASS_VALUES,
   type ConversationTurnPriorityClass,
   ENDED_ADMISSION_STATES,
+  TOOL_AUDIT_BASIS_VALUES,
+  TOOL_AUDIT_BASIS_VERDICT,
+  type ToolAuditBasis,
 } from "@werft-ai/contracts";
-import type { PricedBy, SessionBudget } from "@werft-ai/platform";
+import {
+  PROVIDER_LINE_OUTS_KEPT_MS,
+  type PricedBy,
+  type ProviderCallGrade,
+  type SessionBudget,
+} from "@werft-ai/platform";
 import {
   type AnyColumn,
   and,
@@ -16,24 +24,35 @@ import {
 } from "drizzle-orm";
 import {
   type ProviderThrottleRow,
+  providerLineAsking,
   readProviderThrottles,
 } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import { awaitingLaunch } from "../scheduler/index.ts";
 import {
+  agentReleases,
+  agents,
+  attempts,
+  conversationInputs,
   conversationTurnQueue,
+  egressDenials,
   executions,
   judgmentChannelTallies,
+  providerCallLine,
+  providerLineOuts,
   providerUsageTotals,
   queueMessages,
   sessions,
   storageUsage,
+  toolCallAudits,
   turns,
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
 import {
   actionableOfSession,
+  readSchedulerPassTotals,
+  type SchedulerPassTotals,
   SETTLED_TURN_STATUSES,
 } from "../sessions/index.ts";
 import { INSTALLATION_STORAGE_SCOPE } from "../sessions/input-limits.ts";
@@ -50,6 +69,41 @@ async function readOverheardUnlistenedDropped(db: Database) {
     })
     .from(judgmentChannelTallies);
   return row?.count ?? 0;
+}
+
+const withinRecentRefusals = (column: AnyColumn) =>
+  sql`${column} > clock_timestamp() - ${RECENT_REFUSALS_SECONDS}::int * interval '1 second'`;
+
+// By session, never labelled by one: which session it was is read off
+// egress_denials itself.
+async function readRecentEgressDenials(db: Database) {
+  const [row] = rowsOf<{ total: number | string; top: number | string }>(
+    await db.execute(sql`
+    SELECT coalesce(sum(n), 0)::int AS total, coalesce(max(n), 0)::int AS top
+    FROM (
+      SELECT count(*) AS n FROM ${egressDenials}
+      WHERE ${withinRecentRefusals(egressDenials.createdAt)}
+      GROUP BY ${egressDenials.sessionId}
+    ) s`),
+  );
+  return { total: Number(row?.total ?? 0), topSession: Number(row?.top ?? 0) };
+}
+
+// A basis decides the verdict, so the denying bases pick the refused calls.
+// (The report's superRefine in contracts' worker-protocol/tool-call-audit.ts.)
+async function readRecentToolDenials(db: Database) {
+  const rows = await db
+    .select({
+      basis: toolCallAudits.basis,
+      count: sql<number>`count(*)`.mapWith(Number),
+    })
+    .from(toolCallAudits)
+    .where(withinRecentRefusals(toolCallAudits.at))
+    .groupBy(toolCallAudits.basis);
+  return TOOL_DENIAL_BASES.map((basis) => ({
+    basis,
+    count: rows.find((row) => row.basis === basis)?.count ?? 0,
+  }));
 }
 
 // Counted by the endings a turn keeps: outcome_unknown is rewritten by an
@@ -69,7 +123,53 @@ export type ConversationTurnClassRow = {
   running: number;
 };
 
+/**
+ * The agent label of a line row whose session has no agent, and of one whose
+ * agent is not read back. Neither can be an agent's slug (agentSlugSchema).
+ */
+export const NO_AGENT = "_none";
+export const UNKNOWN_AGENT = "_unknown";
+
+/** Model calls standing in a provider's line and still asking, one agent's. */
+export type ProviderLineWaitRow = {
+  connectionId: string;
+  model: string;
+  grade: ProviderCallGrade;
+  /** The agent's slug, NO_AGENT or UNKNOWN_AGENT. */
+  agent: string;
+  waiting: number;
+  /** Since the earliest first ask of `waiting`. */
+  oldestWaitSeconds: number;
+};
+
+/** Second-grade calls a standing line let out in the last minute, one agent's. */
+export type ProviderLineOutRow = {
+  connectionId: string;
+  model: string;
+  /** The agent's slug, or UNKNOWN_AGENT for an id no agent row has. */
+  agent: string;
+  sent: number;
+};
+
+/**
+ * The window the refusal figures are read over. Their rows go at audit
+ * retention, so a count of all of them would fall and read as a reset.
+ */
+export const RECENT_REFUSALS_SECONDS = 600;
+
+/** The tool-call audit bases that refuse a call, in their list's order. */
+export const TOOL_DENIAL_BASES = TOOL_AUDIT_BASIS_VALUES.filter(
+  (basis) => TOOL_AUDIT_BASIS_VERDICT[basis] === "deny",
+);
+
 export type PlatformMetricsSnapshot = {
+  /**
+   * Destinations the forward proxy refused that were recorded within the
+   * window: all sessions' together, and the most one session recorded.
+   */
+  recentEgressDenials: { total: number; topSession: number };
+  /** Tool calls refused within the window, every denying basis, 0 for none. */
+  recentToolDenials: { basis: ToolAuditBasis; count: number }[];
   /** Stored status and admission, with what an actionable request makes of them. */
   sessions: {
     status: string;
@@ -139,6 +239,12 @@ export type PlatformMetricsSnapshot = {
   inputStorage: { usedBytes: number; limitBytes: number | null };
   /** Each connection and model a provider answered 429 with a retry-after. */
   providerThrottles: ProviderThrottleRow[];
+  /** Only agents with a call in a line; none at all while no line stands. */
+  providerLineWaits: ProviderLineWaitRow[];
+  /** Only agents a standing line let a call out for in the last minute. */
+  providerLineOuts: ProviderLineOutRow[];
+  /** Null before any scheduler pass added itself, as under an older scheduler. */
+  schedulerPasses: SchedulerPassTotals | null;
 };
 
 export type PlatformMetricsOptions = {
@@ -177,6 +283,11 @@ export async function readPlatformMetrics(
     sessionWorkerImages,
     storageUsedBytes,
     providerThrottles,
+    providerLineWaits,
+    providerLineOuts,
+    schedulerPasses,
+    recentEgressDenials,
+    recentToolDenials,
   ] = await Promise.all([
     readSessions(db),
     readSettledTurns(db, options.buckets),
@@ -192,8 +303,15 @@ export async function readPlatformMetrics(
     readSessionWorkerImages(db),
     readStorageUsed(db),
     readProviderThrottles(db),
+    readProviderLineWaits(db),
+    readProviderLineOuts(db),
+    readSchedulerPassTotals(db),
+    readRecentEgressDenials(db),
+    readRecentToolDenials(db),
   ]);
   return {
+    recentEgressDenials,
+    recentToolDenials,
     sessions: sessionRows,
     settledTurns,
     outcomeUnknownTurns,
@@ -211,7 +329,125 @@ export async function readPlatformMetrics(
       limitBytes: options.storageLimitBytes,
     },
     providerThrottles,
+    providerLineWaits,
+    providerLineOuts,
+    schedulerPasses,
   };
+}
+
+/**
+ * Only an agent's own work is labelled: an owner key of a person, a key or a
+ * session is left out, so no person's id reaches a label.
+ */
+async function readProviderLineOuts(
+  db: Database,
+): Promise<ProviderLineOutRow[]> {
+  const rows = rowsOf<{
+    connection_id: string;
+    model: string;
+    agent: string;
+    sent: number | string;
+  }>(
+    await db.execute(sql`
+    SELECT o.connection_id, o.model,
+      coalesce(CASE
+        WHEN o.owner_key ~ '^agent:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+          THEN (SELECT a.slug FROM ${agents} a
+            WHERE a.id = substr(o.owner_key, 7)::uuid)
+      END, ${UNKNOWN_AGENT}) AS agent,
+      count(*)::int AS sent
+    FROM ${providerLineOuts} o
+    WHERE o.owner_key LIKE 'agent:%'
+      AND o.out_at > clock_timestamp() - ${PROVIDER_LINE_OUTS_KEPT_MS}::int * interval '1 millisecond'
+    GROUP BY 1, 2, 3`),
+  );
+  return rows.map((row) => ({
+    connectionId: row.connection_id,
+    model: row.model,
+    agent: row.agent,
+    sent: Number(row.sent),
+  }));
+}
+
+/**
+ * A line row's key names only its caller's turn, attempt or input
+ * (askProviderLineFor); the agent is read back through it. A conversation
+ * call's key is not: conversation_calls has no index on the key alone, and
+ * every scrape would read that whole table.
+ */
+async function readProviderLineWaits(
+  db: Database,
+): Promise<ProviderLineWaitRow[]> {
+  return (await readProviderLineAgentWaits(db)).map(
+    ({ agentRow: _, ...row }) => row,
+  );
+}
+
+/** A `ProviderLineWaitRow` with the agent's row, null with none read back. */
+export type ProviderLineAgentWaitRow = ProviderLineWaitRow & {
+  agentRow: { id: string; slug: string; name: string } | null;
+};
+
+/** As the metrics read the line, for a screen that names each agent. */
+export async function readProviderLineAgentWaits(
+  db: Database,
+): Promise<ProviderLineAgentWaitRow[]> {
+  // An agent's id as text, or NO_AGENT for a session no agent runs.
+  const ofSession = sql`coalesce(r.agent_id::text, ${NO_AGENT})
+    FROM ${sessions} s
+    LEFT JOIN ${agentReleases} r ON r.id = s.agent_release_id`;
+  const rows = rowsOf<{
+    connection_id: string;
+    model: string;
+    grade: ProviderCallGrade;
+    agent: string;
+    agent_id: string | null;
+    agent_name: string | null;
+    waiting: number | string;
+    oldest: number | string;
+  }>(
+    await db.execute(sql`
+    SELECT w.connection_id, w.model, w.grade,
+      coalesce(a.slug, CASE WHEN w.agent_ref = ${NO_AGENT}
+        THEN ${NO_AGENT} ELSE ${UNKNOWN_AGENT} END) AS agent,
+      a.id AS agent_id, a.name AS agent_name, count(*)::int AS waiting,
+      extract(epoch FROM clock_timestamp() - min(w.waiting_since))::float8 AS oldest
+    FROM (
+      SELECT l.connection_id, l.model, l.grade, l.waiting_since,
+        CASE
+          WHEN l.line_key ~ '^turn:[0-9]{1,18}$' THEN (SELECT ${ofSession}
+            JOIN ${turns} t ON t.session_id = s.id
+            WHERE t.id = substr(l.line_key, 6)::bigint)
+          WHEN l.line_key LIKE 'attempt:%' THEN (SELECT ${ofSession}
+            JOIN ${attempts} t ON t.session_id = s.id
+            WHERE t.id = substr(l.line_key, 9))
+          WHEN l.line_key ~ '^input:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+            THEN (SELECT i.agent_id::text FROM ${conversationInputs} i
+              WHERE i.id = substr(l.line_key, 7)::uuid)
+        END AS agent_ref
+      FROM ${providerCallLine} l
+      WHERE ${providerLineAsking(sql`l`)}
+    ) w
+    LEFT JOIN ${agents} a ON a.id = CASE WHEN left(w.agent_ref, 1) = '_'
+      THEN NULL ELSE w.agent_ref::uuid END
+    GROUP BY 1, 2, 3, 4, 5, 6`),
+  );
+  return rows.map((row) => ({
+    connectionId: row.connection_id,
+    model: row.model,
+    grade: row.grade,
+    agent: row.agent,
+    agentRow:
+      row.agent_id === null
+        ? null
+        : {
+            id: row.agent_id,
+            slug: row.agent,
+            name: String(row.agent_name),
+          },
+    waiting: Number(row.waiting),
+    oldestWaitSeconds: Math.max(Number(row.oldest), 0),
+  }));
 }
 
 async function readStorageUsed(db: Database) {

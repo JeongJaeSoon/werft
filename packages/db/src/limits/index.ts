@@ -34,7 +34,11 @@ export {
   PROVIDER_EXCHANGE_KEEP_DAYS,
   PROVIDER_EXCHANGE_LEASE_MS,
 } from "./provider-exchanges.ts";
-export { askProviderLine, providerCallAnswered } from "./provider-line.ts";
+export {
+  askProviderLine,
+  providerCallAnswered,
+  providerLineAsking,
+} from "./provider-line.ts";
 export {
   type ProviderThrottleReport,
   type ProviderThrottleRow,

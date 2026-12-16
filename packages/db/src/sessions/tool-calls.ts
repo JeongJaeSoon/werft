@@ -28,8 +28,10 @@ export type ToolCallProjection = {
   /** Batches cut by the statement timeout and retried smaller. */
   timedOut: number;
   /**
-   * Seconds since the neutral field fill last moved, when the last batch's
-   * cursor stopped at it with events ready beyond; null otherwise.
+   * When the last batch's cursor stopped at the neutral field fill with
+   * events ready beyond, the seconds it has been held there: since the fill
+   * last moved, and past the history no longer than since the event after
+   * the fill left the margin. Null otherwise.
    */
   heldByFillSeconds: number | null;
 };
@@ -291,11 +293,15 @@ function projectBatch(
       filled_through: string;
       history_through: string;
       idle_seconds: number;
+      next_age_seconds: number | null;
     }>(
       await tx.execute(
-        sql`SELECT filled_through, history_through,
-          extract(epoch FROM now() - updated_at)::float8 AS idle_seconds
-        FROM neutral_field_progress WHERE id = 1`,
+        sql`SELECT p.filled_through, p.history_through,
+          extract(epoch FROM now() - p.updated_at)::float8 AS idle_seconds,
+          extract(epoch FROM now() - (
+            SELECT e.created_at FROM events e WHERE e.id > p.filled_through ORDER BY e.id LIMIT 1
+          ))::float8 AS next_age_seconds
+        FROM neutral_field_progress p WHERE p.id = 1`,
       ),
     );
     const ceiling =
@@ -345,9 +351,16 @@ function projectBatch(
       ? Number(fill.filled_through)
       : Number.POSITIVE_INFINITY;
     const next = heldBefore ? cursor : Math.max(cursor, Math.min(safe, filled));
+    // Past the history the fill has nothing to do until an event leaves the
+    // margin, so its idle time includes any quiet spell before that event; the
+    // hold began only when the event after filled_through left the margin.
+    const waited =
+      ceiling === null && fill?.next_age_seconds != null
+        ? Math.max(0, Number(fill.next_age_seconds) - margin)
+        : Number.POSITIVE_INFINITY;
     const heldByFillSeconds =
       fill && (ceiling !== null || safe > filled)
-        ? Number(fill.idle_seconds)
+        ? Math.min(Number(fill.idle_seconds), waited)
         : null;
     if (next !== cursor) {
       await tx.execute(

@@ -653,6 +653,45 @@ describe("sessions list", () => {
     expect(listReads(api.calls)).toHaveLength(2);
   });
 
+  test("a piled-up count past 1,000 reads 1,000+ and gives the pages no total; 1,000 and a live count stay exact", async () => {
+    renderAt("/sessions", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/sessions": sessionPages(20),
+      "GET /v1/sessions/counts": () =>
+        json(200, {
+          counts: {
+            queued: 0,
+            running: 1_005,
+            needs_input: 0,
+            // 1,000 not cut off and 3 cut off.
+            idle: 1_003,
+            failed: 0,
+            stopped: 1_001,
+            cut_off: 3,
+          },
+          total: 3_009,
+        }),
+    });
+    const tabs = await screen.findByRole("group", { name: "상태로 보기" });
+    await waitFor(() =>
+      expect(
+        within(tabs)
+          .getAllByRole("button")
+          .map((tab) => tab.textContent),
+      ).toEqual([
+        "전체 1,000+",
+        "답변 대기 0",
+        "작업 중 1005",
+        "쉬는 중 1000",
+        "중단됨 3",
+        "멈춤 1,000+",
+        "실패 0",
+      ]),
+    );
+    expect(screen.getByText("1–15")).toBeTruthy();
+    expect(screen.queryByText(/\/ 3009$/)).toBeNull();
+  });
+
   test("a list that fits on one page shows no page links", async () => {
     const { api } = renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -4154,6 +4193,12 @@ describe("a session waiting on a recovery decision", () => {
 });
 
 describe("session runtime", () => {
+  // A card whose answer is on its way stays in the page, hidden.
+  const shownText = (text: string) => {
+    const node = screen.queryByText(text);
+    return node !== null && node.closest("[hidden]") === null;
+  };
+
   test("allows a permission request from the keyboard; the answered request leaves", async () => {
     const user = await setupUser();
     let open = [{ ...pending.items[0], expires_at: LATER }];
@@ -4415,7 +4460,7 @@ describe("session runtime", () => {
     // waitFor's polling starves the refetch while the answer is held, so the
     // test waits on the clock instead.
     await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(screen.queryByText("권한 요청: Bash")).toBeNull();
+    expect(shownText("권한 요청: Bash")).toBe(false);
     expect(document.activeElement?.closest("article")?.textContent).toContain(
       "권한 요청: Write",
     );
@@ -4453,7 +4498,7 @@ describe("session runtime", () => {
     act(() => stream.emit("ev_1", "status", { phase: "running" }));
     // As above, the clock instead of waitFor while the answer is held.
     await new Promise((resolve) => setTimeout(resolve, 500));
-    expect(screen.queryByText("권한 요청: Bash")).toBeNull();
+    expect(shownText("권한 요청: Bash")).toBe(false);
     await act(async () =>
       release(apiError(409, "REQUEST_EXPIRED", "request expired")),
     );
@@ -6422,8 +6467,8 @@ describe("세션의 릴리스", () => {
     [{ release_label: null }, "버전 3", "버전 3"],
     [
       { release_is_active: false },
-      "2026-10-30_14:30:28-2 · 활성 릴리스 아님",
-      "2026-10-30_14:30:28-2 활성 릴리스 아님",
+      "2026-10-30_14:30:28-2 · 지금 설정 아님",
+      "2026-10-30_14:30:28-2 지금 설정 아님",
     ],
     [
       { release_is_active: null },
@@ -6439,11 +6484,11 @@ describe("세션의 릴리스", () => {
       );
       const { piece, link } = await agentPiece();
       expect(piece.textContent).toBe(
-        `에이전트: Release helper· 이 세션이 쓰는 릴리스: ${text}`,
+        `에이전트: Release helper· 이 세션이 쓰는 설정: ${text}`,
       );
       // Hiding the dots keeps the spaces between the words they part.
       expect(spoken(piece)).toBe(
-        `에이전트: Release helper 이 세션이 쓰는 릴리스: ${said}`,
+        `에이전트: Release helper 이 세션이 쓰는 설정: ${said}`,
       );
       // The release sits outside the link, whose name stays the agent's.
       expect(link.textContent).toBe("Release helper");
@@ -6460,9 +6505,10 @@ describe("세션의 릴리스", () => {
     ["credential_unbound", "자격 증명이 에이전트에 연결되지 않음"],
     [
       "caller_limited",
-      "기다리는 메시지를 보낸 사람이 새 설정을 쓸 수 없게 제한됨",
+      "세션을 시작한 사람이나 기다리는 메시지를 보낸 사람의 호출자 제한이 새 설정을 막음",
     ],
     ["spec_unverified", "설정을 확인하지 못함"],
+    ["skills_unresolved", "스킬을 실을 수 없음"],
   ])(
     "새 설정을 적용하지 못한 이유 %s는 그 이유를 적는다",
     async (reason, why) => {
@@ -6478,12 +6524,52 @@ describe("세션의 릴리스", () => {
       );
       const { piece } = await agentPiece();
       expect(piece.textContent).toBe(
-        `에이전트: Release helper· 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 · 새 설정을 적용하지 못함: ${why}`,
+        `에이전트: Release helper· 이 세션이 쓰는 설정: 2026-10-30_14:30:28-2 · 새 설정을 적용하지 못함: ${why}`,
       );
     },
   );
 
-  test("이 판이 모르는 이유가 오면 meta 줄이 깨지지 않고 활성 릴리스가 아니라고만 적는다", async () => {
+  test("활성 릴리스를 쓰는 세션도 그 스킬을 싣지 못했으면 그 이유를 적는다", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      withSession({
+        agent: {
+          ...AGENT,
+          release_is_active: true,
+          release_unapplied_reason: "skills_unresolved",
+        },
+      }),
+    );
+    const { piece } = await agentPiece();
+    expect(piece.textContent).toBe(
+      "에이전트: Release helper· 이 세션이 쓰는 설정: 2026-10-30_14:30:28-2 · 새 설정을 적용하지 못함: 스킬을 실을 수 없음",
+    );
+  });
+
+  // "toString" is a name every object inherits: only an own key is a reason.
+  test.each(["vl_newer_reason", "toString"])(
+    "활성 릴리스에 이 판이 모르는 이유(%s)가 오면 아무것도 덧붙이지 않는다",
+    async (reason) => {
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        withSession({
+          agent: {
+            ...AGENT,
+            release_is_active: true,
+            release_unapplied_reason: reason,
+          },
+        }),
+        "ko",
+        "warn",
+      );
+      const { piece } = await agentPiece();
+      expect(piece.textContent).toBe(
+        "에이전트: Release helper· 이 세션이 쓰는 설정: 2026-10-30_14:30:28-2",
+      );
+    },
+  );
+
+  test("이 판이 모르는 이유가 오면 meta 줄이 깨지지 않고 지금 설정이 아니라고만 적는다", async () => {
     renderAt(
       `/sessions/${SESSION_ID}`,
       withSession({
@@ -6498,7 +6584,7 @@ describe("세션의 릴리스", () => {
     );
     const { piece } = await agentPiece();
     expect(piece.textContent).toBe(
-      "에이전트: Release helper· 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 · 활성 릴리스 아님",
+      "에이전트: Release helper· 이 세션이 쓰는 설정: 2026-10-30_14:30:28-2 · 지금 설정 아님",
     );
   });
 
@@ -6520,10 +6606,10 @@ describe("세션의 릴리스", () => {
     // The name is plain text, so its own element is the agent piece.
     const piece = within(meta).getByText("Release helper");
     expect(piece.textContent).toBe(
-      "에이전트: Release helper· 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 · 활성 릴리스 아님",
+      "에이전트: Release helper· 이 세션이 쓰는 설정: 2026-10-30_14:30:28-2 · 지금 설정 아님",
     );
     expect(spoken(piece)).toBe(
-      "에이전트: Release helper 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 활성 릴리스 아님",
+      "에이전트: Release helper 이 세션이 쓰는 설정: 2026-10-30_14:30:28-2 지금 설정 아님",
     );
     expectMetaParts(piece);
   });
