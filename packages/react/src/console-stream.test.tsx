@@ -234,11 +234,39 @@ describe("the console stream's frames draw into the cache", () => {
     expect(queryClient.getQueryCache().find({ queryKey: frame })?.gcTime).toBe(
       Infinity,
     );
+    const sessions = queryKeysOf(client).sessions;
+    queryClient.setQueryData(sessions, { items: [] });
+    expect(
+      queryClient.getQueryCache().find({ queryKey: sessions })?.gcTime,
+    ).toBe(5 * 60 * 1000);
     queryClient.removeQueries(queryScopeFilter(SCOPE));
     expect(queryClient.getQueryData(frame)).toBeUndefined();
     expect(
       queryClient.getQueryData(queryKeysOf(other).consoleFrame(id)),
     ).toEqual({ change: answered(id), seq: expect.any(Number) });
+  });
+
+  test("an ended session's frame goes when no answer is on its way; a running or waiting one stays", () => {
+    const client = scoped();
+    const queryClient = new QueryClient();
+    const [ended, running, waiting] = [
+      randomUUID(),
+      randomUUID(),
+      randomUUID(),
+    ];
+    applyConsoleChanges(queryClient, client, [
+      { session_id: ended, status: "stopped", open_request_ids: [] },
+      answered(running),
+      { session_id: waiting, status: "idle", open_request_ids: ["req-a"] },
+    ]);
+    const frame = (id: string) =>
+      queryClient.getQueryCache().find({
+        queryKey: queryKeysOf(client).consoleFrame(id),
+        exact: true,
+      });
+    expect(frame(ended)).toBeUndefined();
+    expect(frame(running)).toBeDefined();
+    expect(frame(waiting)).toBeDefined();
   });
 
   test("a session that stopped leaves the home screen's running list", () => {

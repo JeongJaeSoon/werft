@@ -52,7 +52,11 @@ import {
   waitingSessionsQuery,
 } from "@werft-ai/core";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { lastConsoleFrame } from "./console-stream.ts";
+import {
+  answerKey,
+  dropEndedFrame,
+  lastConsoleFrame,
+} from "./console-stream.ts";
 import { useWerft } from "./provider.tsx";
 
 /*
@@ -334,9 +338,6 @@ async function takeAnswered(
  */
 export const ANSWER_WAIT_MS = 30_000;
 
-const answerKey = (client: ApiClient, id: string) =>
-  scopedKey(client, "answer", id);
-
 /** The sessions an answer from this page is still on its way for. */
 export function useAnswering(): ReadonlySet<string> {
   const { client } = useWerft();
@@ -442,6 +443,8 @@ export function useAnswer(id: string) {
     // Someone else may have answered first, or the request lapsed.
     onSettled: () => {
       refreshSession(queryClient, client, id, ["detail", "pending"]);
+      // This answer still counts as pending until its callbacks are done.
+      dropEndedFrame(queryClient, client, id, 1);
       // A read of the shared lists would bring back what another answer still
       // on its way took out; the last answer to settle reads them.
       const answers = { mutationKey: scopedKey(client, "answer") };

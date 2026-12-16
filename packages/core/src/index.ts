@@ -21,6 +21,7 @@ export {
   answerListKeys,
   apiKeysQuery,
   connectionsQuery,
+  consoleFrameFilter,
   consoleFrameKey,
   consoleFramesKey,
   firstMembersQuery,

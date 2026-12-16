@@ -1167,3 +1167,8 @@ export function consoleFramesKey(client: ApiClient) {
 export function consoleFrameKey(client: ApiClient, sessionId: string) {
   return queryKeysOf(client).consoleFrame(sessionId);
 }
+
+/** Matches the console's last frame about a session, and nothing else. */
+export function consoleFrameFilter(client: ApiClient, sessionId: string) {
+  return { queryKey: consoleFrameKey(client, sessionId), exact: true } as const;
+}

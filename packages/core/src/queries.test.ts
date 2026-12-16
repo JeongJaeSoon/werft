@@ -72,6 +72,10 @@ test("an answer's lists and the console frame are keyed as the reads that fill t
     keys.consoleFrame("id-1"),
   );
   expect(queries.consoleFramesKey(client)).toEqual(keys.consoleFrames);
+  expect(queries.consoleFrameFilter(client, "id-1")).toEqual({
+    queryKey: keys.consoleFrame("id-1"),
+    exact: true,
+  });
 });
 
 test("a query outside the sign-in check refuses a client with no scope", () => {

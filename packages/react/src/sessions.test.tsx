@@ -1,6 +1,10 @@
 /// <reference lib="dom" />
 import { describe, expect, spyOn, test } from "bun:test";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import {
+  QueryClient,
+  QueryClientProvider,
+  useQuery,
+} from "@tanstack/react-query";
 import {
   type ApiClient,
   type ApiClientOptions,
@@ -22,7 +26,7 @@ import {
 } from "@werft-ai/core";
 import { setupDom } from "@werft-ai/ui/test-support/dom";
 import type { ReactNode } from "react";
-import { applyConsoleChanges } from "./console-stream.ts";
+import { applyConsoleChanges, lastConsoleFrame } from "./console-stream.ts";
 import {
   type SessionControl,
   useAnswer,
@@ -1141,6 +1145,95 @@ describe("useAnswer", () => {
     expect(s.pending()).toEqual(s.before.pending);
     expect(s.answerable()).toEqual(s.before.answerable);
     expect(s.waiting()).toEqual(s.before.waiting);
+  });
+
+  test("답이 가는 사이에는 끝난 세션의 프레임도 남아 거절 뒤 닫힌 요청이 되살아나지 않고, 답이 끝나면 그 프레임이 지워진다", async () => {
+    const s = seeded(["req_1"]);
+    act(() => s.result.current.mutate(allow));
+    await waitFor(() => expect(s.waiting()?.items).toHaveLength(4));
+    act(() =>
+      applyConsoleChanges(s.h.queryClient, s.h.client, [
+        { session_id: SESSION_ID, status: "stopped", open_request_ids: [] },
+      ]),
+    );
+    expect(
+      lastConsoleFrame(s.h.queryClient, s.h.client, SESSION_ID),
+    ).toBeDefined();
+    s.release(serverError());
+    await waitFor(() => expect(s.result.current.isError).toBe(true));
+    expect(s.pending()?.items).toEqual([]);
+    expect(s.answerable()?.items).toEqual([]);
+    expect(
+      s.waiting()?.items.map((item) => (item as { id: string }).id),
+    ).toEqual([2, 3, 4, 5].map((n) => `session-${n}`));
+    expect(
+      lastConsoleFrame(s.h.queryClient, s.h.client, SESSION_ID),
+    ).toBeUndefined();
+  });
+
+  test("끝난 세션의 프레임이 지워진 뒤 시작한 답은 프레임 없이 가고, 그 뒤 요청을 닫은 프레임이 거절 뒤 되살아남을 막는다", async () => {
+    const s = seeded(["req_1"]);
+    // The session ended with nothing open; a read since brought req_1.
+    act(() => {
+      applyConsoleChanges(s.h.queryClient, s.h.client, [
+        { session_id: SESSION_ID, status: "idle", open_request_ids: [] },
+      ]);
+      s.h.queryClient.setQueryData(s.h.keys.waiting, s.before.waiting as never);
+      s.h.queryClient.setQueryData(s.h.keys.pending, s.before.pending as never);
+      s.h.queryClient.setQueryData(
+        s.answerableKey,
+        s.before.answerable as never,
+      );
+    });
+    expect(
+      lastConsoleFrame(s.h.queryClient, s.h.client, SESSION_ID),
+    ).toBeUndefined();
+    act(() => s.result.current.mutate(allow));
+    await waitFor(() => expect(s.waiting()?.items).toHaveLength(4));
+    const [answer] = s.h.queryClient.getMutationCache().getAll();
+    await waitFor(() => expect(answer?.state.context).toBeDefined());
+    expect(
+      (answer?.state.context as { frameSeq: number | undefined }).frameSeq,
+    ).toBeUndefined();
+    act(() =>
+      applyConsoleChanges(s.h.queryClient, s.h.client, [
+        { session_id: SESSION_ID, status: "running", open_request_ids: [] },
+      ]),
+    );
+    s.release(serverError());
+    await waitFor(() => expect(s.result.current.isError).toBe(true));
+    expect(s.pending()?.items).toEqual([]);
+    expect(s.answerable()?.items).toEqual([]);
+    expect(
+      s.waiting()?.items.map((item) => (item as { id: string }).id),
+    ).toEqual([2, 3, 4, 5].map((n) => `session-${n}`));
+  });
+
+  test("세션 화면이 자기 pending 목록을 읽고 있으면, Home 목록에 그 세션의 다른 요청이 없어도 자기 목록에 남은 요청이 세션을 배지에 둔다", async () => {
+    const s = seeded(["req_1", "req_2"]);
+    // The workspace's list was read before req_2 came.
+    act(() => {
+      s.h.queryClient.setQueryData(s.answerableKey, {
+        ...s.before.answerable,
+        items: s.before.answerable.items.slice(0, 1),
+      } as never);
+    });
+    const reader = renderHook(
+      () =>
+        useQuery({
+          ...pendingRequestsQuery(s.h.client, SESSION_ID),
+          staleTime: Infinity,
+          refetchInterval: false,
+        }),
+      { wrapper: s.h.wrapper },
+    );
+    act(() => s.result.current.mutate(allow));
+    await waitFor(() => expect(s.pending()?.items).toHaveLength(1));
+    expect(s.answerable()?.items).toEqual([]);
+    expect(s.waiting()).toEqual(s.before.waiting);
+    reader.unmount();
+    s.release(receipt());
+    await waitFor(() => expect(s.result.current.isSuccess).toBe(true));
   });
 });
 

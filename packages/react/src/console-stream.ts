@@ -8,9 +8,11 @@ import {
 import type { ConsoleSessionChange } from "@werft-ai/contracts";
 import {
   answerablePendingRequestsQuery,
+  consoleFrameFilter,
   consoleFrameKey,
   consoleFramesKey,
   pendingRequestsQuery,
+  scopedKey,
   sessionListStatusOf,
   sessionListsFilter,
   sessionQuery,
@@ -67,6 +69,35 @@ export function lastConsoleFrame(
   );
 }
 
+/** The mutations of the answers to a session's requests. */
+export const answerKey = (client: ApiClient, id: string) =>
+  scopedKey(client, "answer", id);
+
+/**
+ * Lets go of the session's last frame once no answer can read it: the
+ * session is out of running with no request open, and no answer to it is on
+ * its way beyond the `settling` ones still counted as pending. An answer that
+ * starts after reads no frame, so every frame it then sees came after it.
+ */
+export function dropEndedFrame(
+  queryClient: QueryClient,
+  client: ApiClient,
+  sessionId: string,
+  settling = 0,
+): void {
+  const frame = lastConsoleFrame(queryClient, client, sessionId)?.change;
+  if (
+    frame === undefined ||
+    frame.status === "running" ||
+    frame.open_request_ids.length > 0 ||
+    queryClient.isMutating({ mutationKey: answerKey(client, sessionId) }) >
+      settling
+  ) {
+    return;
+  }
+  queryClient.removeQueries(consoleFrameFilter(client, sessionId));
+}
+
 /**
  * Draws `changes` into what the cache holds before any read: each session
  * listed or opened takes its new status, a list filtered on a status drops
@@ -117,7 +148,8 @@ export function applyConsoleChanges(
   });
   // Nothing observes a frame, and a later frame's write does not restart the
   // cache's drop timer from the first, so a frame would vanish while an
-  // answer still reads it. Dropping the scope drops them.
+  // answer still reads it. An ended session's frame goes once no answer
+  // reads it; dropping the scope drops the rest.
   queryClient.setQueryDefaults(consoleFramesKey(client), {
     gcTime: Infinity,
   });
@@ -128,6 +160,7 @@ export function applyConsoleChanges(
       consoleFrameKey(client, change.session_id),
       { change, seq: ++framesDrawn },
     );
+    dropEndedFrame(queryClient, client, change.session_id);
     const open = new Set(change.open_request_ids);
     draw(
       { ...sessionQuery(client, change.session_id), exact: true },
