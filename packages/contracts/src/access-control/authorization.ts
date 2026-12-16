@@ -353,6 +353,8 @@ export const AUTHORIZATION_ACTION_VALUES = [
   // GitHub, Slack) read without changing them.
   "agent.settings_read",
   "agent.manage",
+  // Stopping all of an agent's work at once, and turning it on again.
+  "agent.emergency_stop",
   "agent.restore",
   "agent.admin.manage",
   // The workspace's agents no one administers, and naming an admin of one:
@@ -457,6 +459,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "agent.read": new Set(["workspace", "agent"]),
   "agent.settings_read": new Set(["agent"]),
   "agent.manage": new Set(["workspace", "agent"]),
+  "agent.emergency_stop": new Set(["agent"]),
   "agent.restore": new Set(["agent"]),
   "agent.admin.manage": new Set(["agent"]),
   "agent.ownerless.manage": new Set(["workspace"]),

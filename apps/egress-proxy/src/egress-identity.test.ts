@@ -95,7 +95,7 @@ beforeAll(async () => {
     port: 0,
     async fetch(request) {
       const body = (await request.json()) as Asked & { mark?: true };
-      // A listed destination's turn is marked before it opens; these tests
+      // A listed destination is asked about before it opens; these tests
       // are of the line written once it stands (listed-mark.test.ts).
       if (body.mark === true) return Response.json({ decision: "allow" });
       authority.asked.push(body);

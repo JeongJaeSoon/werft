@@ -55,6 +55,7 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "agent.read": { judged: "agent_read" },
   "agent.settings_read": { judged: "agent_read" },
   "agent.manage": { roles: MANAGERS, agentAdmin: true },
+  "agent.emergency_stop": { roles: MANAGERS, agentAdmin: true },
   "agent.restore": { roles: MANAGERS },
   "agent.admin.manage": { roles: MANAGERS, agentAdmin: true },
   "agent.ownerless.manage": { roles: MANAGERS },

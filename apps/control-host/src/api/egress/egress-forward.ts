@@ -36,8 +36,9 @@ import { createEgressLeafHandler, EGRESS_LEAF_PATH } from "./egress-leaf.ts";
  * Where the egress proxy asks about a destination off its lists: does the
  * workspace of the attempt whose `egress_report` token it read allow it; and
  * where it sends on a worker's bind of that token to the address it saw;
- * where the turn is marked before it dials a destination on its own lists,
- * found by the token or, for a request without one, by the peer's address;
+ * where it asks whose request a destination on its own lists is before it
+ * dials it, marking no turn, found by the token or, for a request without
+ * one, by the peer's address;
  * and whose attempt a token it let a connection through on is. On
  * the authorizer's listener, behind the proxy's bearer, beside the denial
  * reports.
@@ -81,16 +82,16 @@ const startSchema = z
   .object({ token: tokenSchema, client: clientSchema, start: z.literal(true) })
   .strict();
 
-// A destination on the proxy's own lists, marked on the attempt's open turn
-// before the proxy dials it. Answered `{ decision }`, as a question is, an
-// allow with who it was marked by (`marked`).
+// A destination on the proxy's own lists, asked about before the proxy dials
+// it; no turn is marked. Answered `{ decision }`, as a question is, an allow
+// with whose request it was seen as (`marked`), for the audit line.
 const markSchema = questionSchema
   .omit({ features: true })
   .extend({ mark: z.literal(true) });
 
 // The same for a request that carried no token: every attempt bound to the
-// address it came from is marked. When more than one is bound there, none is
-// marked and it is refused as `shared_address`.
+// address it came from is seen as asking; nothing is marked. When more than
+// one is bound there, it is refused as `shared_address`.
 const addressMarkSchema = markSchema.omit({ token: true });
 
 // Whose attempt a connection the proxy let through is, for its log line.
@@ -227,7 +228,7 @@ export function createEgressForwardHandler(deps: {
         });
         return Response.json({ decision: "deny", reason: marked });
       }
-      // Who it was marked by, for the proxy's "Egress allowed" line.
+      // Whose request it was seen as, for the proxy's "Egress allowed" line.
       return Response.json({ decision: "allow", marked });
     } catch (error) {
       deps.logger.warn("Forward mark not written", {

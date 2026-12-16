@@ -39,6 +39,7 @@ import {
 import { commandsOn, debianPackages } from "../scripts/image-packages.ts";
 import {
   GH_VERSION,
+  GH_X_NET,
   GIT_LFS_COMPRESS,
   GIT_LFS_GO,
   GIT_LFS_VERSION,
@@ -105,11 +106,11 @@ describe("app Dockerfiles", () => {
     // Every FROM goes through the ARG; a literal tag would silently float.
     const froms = source.match(/^FROM .*$/gm) ?? [];
     expect(froms.length).toBeGreaterThan(0);
-    // The stages derived from one of ours (pruned, local, release) inherit
-    // its base.
+    // The stages derived from one of ours (pruned, local, release, gh)
+    // inherit its base.
     for (const line of froms)
       expect(line).toMatch(
-        /^FROM ((--platform=\$BUILDPLATFORM )?\$\{BUN_IMAGE\}|(deps|runtime) AS (pruned|local|release)$)/,
+        /^FROM ((--platform=\$BUILDPLATFORM )?\$\{BUN_IMAGE\}|(deps|runtime) AS (pruned|local|release)$|git-lfs AS gh$)/,
       );
   });
 
@@ -399,30 +400,40 @@ describe("app Dockerfiles", () => {
     );
   });
 
-  test("the worker carries gh from the pinned release", () => {
+  // Built from upstream's pinned tag source with a patched x/net, on the
+  // git-lfs stage's pinned Go; the image smoke runs it for its version.
+  test("the worker builds gh from the pinned source", () => {
     const source = basePins.worker.source;
     expect(source).toContain(`ARG GH_VERSION=${GH_VERSION}\n`);
-    for (const [arch, asset] of [
-      ["amd64", "679195621"],
-      ["arm64", "679195636"],
-    ]) {
-      const lines = source.split("\n");
-      const url = `https://github.com/cli/cli/releases/download/v\${GH_VERSION}/gh_\${GH_VERSION}_linux_${arch}.tar.gz`;
-      const input = lines.findIndex((line) => line.trim() === `${url} \\`);
-      expect(input).toBeGreaterThan(-1);
-      expect(lines[input - 1]?.trim()).toBe("bun /tmp/fetch-pinned.ts \\");
-      expect(lines[input + 1]?.trim()).toMatch(/^[0-9a-f]{64} \\$/);
-      expect(lines[input + 2]?.trim()).toBe(`/tmp/gh-${arch}.tar.gz \\`);
-      expect(lines[input + 3]?.trim()).toBe(
-        `https://api.github.com/repos/cli/cli/releases/assets/${asset}`,
+    expect(source).toContain(`ARG GH_X_NET=${GH_X_NET}\n`);
+    expect(source).toMatch(
+      /bun \/tmp\/fetch-pinned\.ts \\\n {2}https:\/\/github\.com\/cli\/cli\/archive\/refs\/tags\/v\$\{GH_VERSION\}\.tar\.gz \\\n {2}[0-9a-f]{64} \\\n {2}\/tmp\/gh-src\.tar\.gz \\\n {2}https:\/\/codeload\.github\.com\/cli\/cli\/tar\.gz\/refs\/tags\/v\$\{GH_VERSION\}$/m,
+    );
+    const start = source.indexOf("\nFROM git-lfs AS gh\n");
+    const end = source.indexOf(" AS runtime\n");
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const stage = source.slice(start, end);
+    expect(stage).not.toContain("apt-get");
+    expect(stage).toContain('go get "golang.org/x/net@v${GH_X_NET}" \\\n');
+    for (const file of ["go.mod", "go.sum"])
+      expect(stage).toMatch(
+        new RegExp(
+          `echo "[0-9a-f]{64} {2}${file.replace(".", "\\.")}" \\| sha256sum -c -`,
+        ),
       );
-    }
+    expect(stage).toContain(
+      "-X github.com/cli/cli/v2/internal/build.Version=${GH_VERSION}",
+    );
     expect(source).not.toMatch(/ADD --checksum[^\n]*\n[^\n]*github\.com/);
-    expect(source.match(/bun \/tmp\/fetch-pinned\.ts/g)).toHaveLength(4);
+    expect(source.match(/bun \/tmp\/fetch-pinned\.ts/g)).toHaveLength(3);
     expect(source.match(/^COPY --from=gh .*$/gm)).toEqual([
       "COPY --from=gh /tmp/gh/bin/gh /usr/local/bin/gh",
       "COPY --from=gh /tmp/gh/LICENSE /usr/local/share/doc/gh/LICENSE",
     ]);
+    expect(read(".github/scripts/image-smoke.sh")).toContain(
+      `[ "\${gh_version%%$'\\n'*}" = "gh version ${GH_VERSION}" ]`,
+    );
   });
 
   // The skill gate's secret check (apps/control-host/src/wiring/gitleaks.ts)
