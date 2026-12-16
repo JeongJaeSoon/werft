@@ -11,7 +11,9 @@ export const PARTS = [
   "packages-db-sessions",
   "worker-web",
   "control-slack",
+  "control-api",
   "rest",
+  "tests-slow",
   "tests",
 ] as const;
 export type Part = (typeof PARTS)[number];
@@ -21,6 +23,9 @@ export type Part = (typeof PARTS)[number];
 const DB_SESSIONS = ["sessions/", "conversations/", "scheduler/"].map(
   (dir) => `packages/db/src/${dir}`,
 );
+
+// The slowest repository tests, about half of tests/ by time.
+const SLOW_TESTS = ["tests/module-load.", "tests/ci-", "tests/test-ops"];
 
 export function partOf(path: string): Part {
   if (DB_SESSIONS.some((dir) => path.startsWith(dir))) {
@@ -32,8 +37,10 @@ export function partOf(path: string): Part {
     return "worker-web";
   }
   if (path.startsWith("apps/control-host/src/slack/")) return "control-slack";
-  // The repository tests and the remaining apps took about 8 minutes each of
-  // the 16 the two took as one part.
+  // The control API tests, the remaining apps and the repository tests each
+  // took over 5 minutes of the 22 the two parts took after the first split.
+  if (path.startsWith("apps/control-host/src/api/")) return "control-api";
+  if (SLOW_TESTS.some((prefix) => path.startsWith(prefix))) return "tests-slow";
   if (path.startsWith("tests/")) return "tests";
   return "rest";
 }
@@ -52,7 +59,9 @@ export const LABELS: Record<Part, string> = {
   "packages-db-sessions": "unit: db sessions, conversations, scheduler",
   "worker-web": "unit: worker, web",
   "control-slack": "unit: control Slack",
+  "control-api": "unit: control API",
   rest: "unit: other apps",
+  "tests-slow": "unit: slow tests",
   tests: "unit: tests",
 };
 
