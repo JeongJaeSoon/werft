@@ -275,7 +275,7 @@ curl -sS "$API/v1/agents/$AID/credential-bindings" "${WEB[@]}" | jq -c '[.items[
 | 외부 조직과 공유된 Slack 채널, 또는 Slack 게스트가 요청한 턴 | `mcp_place_external` |
 | 외부 공유 여부나 요청자를 Slack에서 아직 확인하지 못한 자리 | `mcp_place_unconfirmed` |
 
-서버 자체가 연결된 자격을 401로 받지 않으면(만료, 철회 등) 이 거절과 달리 도구 목록이 빈 목록이 아니라 오류로 보이고, 도구 결과에 `mcp_server_unauthorized`가 나온다. 서버가 401에 담은 본문과 헤더는 세션에 전달하지 않는다. 워크스페이스 admin이 서버 연결을 다시 하면 풀린다.
+워크스페이스에 등록한 서버 자체가 연결된 자격을 401로 받지 않으면(만료, 철회 등) egress proxy는 서버가 보낸 본문과 헤더를 세션에 전달하지 않고 `401 mcp_server_unauthorized`만 돌려준다. Claude 엔진에는 위 거절과 같이 그 서버의 도구를 찾을 수 없다고 나온다. 워크스페이스 admin이 서버 연결을 다시 하면 풀린다. 내장 서버(`werft`, `github`)는 이 안내에 해당하지 않는다.
 
 ### 내장 `werft` MCP 서버
 
