@@ -718,6 +718,71 @@ describe("the line in front of the pool", () => {
     expect(goesFirstInLine(at("person", 5), at("person", 5))).toBe(false);
   });
 
+  test("one of the rest behind people who keep the line moving goes ahead of them once it has waited past 5 seconds, and not a millisecond sooner", async () => {
+    const { pool, close } = await fakePostgres(1);
+    let current = await pool.connect();
+    jest.useFakeTimers();
+    try {
+      const other = watched(runWithLineRank("other", () => pool.connect()));
+      // A person lines up each second and is let in ahead of it, through 5 s.
+      for (let second = 1; second <= 5; second++) {
+        const person = settled(runWithLineRank("person", () => pool.connect()));
+        jest.advanceTimersByTime(1_000);
+        current.release();
+        const admitted = await person;
+        expect(admitted.error).toBeNull();
+        current = admitted.client as PoolClient;
+        await drain();
+        expect(other.done).toBe(false);
+      }
+      const person = watched(runWithLineRank("person", () => pool.connect()));
+      jest.advanceTimersByTime(1);
+      current.release();
+      const aged = await other.result;
+      expect(aged.error).toBeNull();
+      await drain();
+      expect(person.done).toBe(false);
+      aged.client?.release();
+      const last = await person.result;
+      expect(last.error).toBeNull();
+      last.client?.release();
+    } finally {
+      jest.useRealTimers();
+      close();
+    }
+  });
+
+  test("one of the rest moved up stands among people by when it arrived: behind the person before it, ahead of the one after", async () => {
+    const { pool, close } = await fakePostgres(1);
+    let current = await pool.connect();
+    jest.useFakeTimers();
+    try {
+      const order: string[] = [];
+      const passThrough = (rank: LineRank, name: string) =>
+        runWithLineRank(rank, () => pool.connect()).then((client) => {
+          order.push(name);
+          client.release();
+        });
+      const before = passThrough("person", "person-before");
+      jest.advanceTimersByTime(1);
+      const other = passThrough("other", "other");
+      // Work that finishes what is running keeps the line moving past 5 s.
+      for (let second = 1; second <= 6; second++) {
+        const finishing = runWithLineRank("finishing", () => pool.connect());
+        jest.advanceTimersByTime(1_000);
+        current.release();
+        current = await finishing;
+      }
+      const after = passThrough("person", "person-after");
+      current.release();
+      await Promise.all([before, other, after]);
+      expect(order).toEqual(["person-before", "other", "person-after"]);
+    } finally {
+      jest.useRealTimers();
+      close();
+    }
+  });
+
   test("a checkout outside any request lines up with the rest", async () => {
     const { pool, close } = await fakePostgres(1);
     try {
