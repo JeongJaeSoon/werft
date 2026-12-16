@@ -70,7 +70,8 @@ export type ReconcilerLogger = {
 export const TASK_TIME_CLOSES_PER_PASS = 50;
 
 // The fill (packages/db sessions/neutral-fields.ts) passes rows once 60 seconds old
-// and runs every 15 seconds; held this long, it has stopped.
+// and runs every 15 seconds; holding the cursor this long past a row it could
+// pass, it has stopped.
 const FILL_HOLD_WARN_SECONDS = 300;
 
 export type ReconcilerEnvironment = {
