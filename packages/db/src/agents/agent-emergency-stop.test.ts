@@ -842,7 +842,7 @@ const answerReceiptsOf = (requestId: string) =>
     );
 
 describe("the approvals and questions it waits on", () => {
-  test("an approval and a question waiting from before the stop are cancelled with it and say why, and no answer is taken, also once it is on again; another agent's approval stays open", async () => {
+  test("an approval and a question waiting from before the stop are cancelled with it and say why, and no answer is taken, also once it is on again; another agent's approval and parked question stay open", async () => {
     const s = await stage();
     const approval = await waitingRequest(s.worker.sessionId, {
       kind: "permission",
@@ -882,6 +882,12 @@ describe("the approvals and questions it waits on", () => {
     const untouched = await waitingRequest(other.sessionId, {
       kind: "permission",
     });
+    // Parked, it reads as waiting whatever the stop's time: only its session
+    // being another agent's keeps it out of the cancel.
+    const untouchedParked = await waitingRequest(
+      await anotherSession({ ...s, releaseId: release }),
+      { kind: "question", parked: true },
+    );
 
     const stopped = await stop(s, s.agentAdmin);
     if (stopped.outcome !== "stopped") throw new Error(stopped.outcome);
@@ -939,13 +945,15 @@ describe("the approvals and questions it waits on", () => {
       expect(await answerReceiptsOf(requestId)).toHaveLength(1);
     }
 
-    expect(await requestRow(untouched)).toEqual({
-      resolved: false,
-      answered: false,
-      settledOutcome: null,
-      settledReason: null,
-    });
-    expect(await answerReceiptsOf(untouched)).toEqual([]);
+    for (const requestId of [untouched, untouchedParked]) {
+      expect(await requestRow(requestId)).toEqual({
+        resolved: false,
+        answered: false,
+        settledOutcome: null,
+        settledReason: null,
+      });
+      expect(await answerReceiptsOf(requestId)).toEqual([]);
+    }
   });
 });
 

@@ -16,6 +16,7 @@ import type { SurfacePromptCard, ToolSummaryContext } from "@werft-ai/platform";
 import type { SlackTextGuard } from "./slack-outbox-render.ts";
 import { isSafeLink } from "./slack-presentation.ts";
 import { summarizeToolRequest } from "./slack-prompt-summary.ts";
+import { slackSettledResult } from "./slack-settled-result.ts";
 
 /** A request a session waits on that a person can settle in its thread. */
 export type SlackPrompt =
@@ -1140,23 +1141,6 @@ const SETTLED_MARK: Record<SlackPromptResult, string> = {
   closed: ":white_circle:",
   stopped: ":octagonal_sign:",
 };
-
-/** How a request ended, or null while a person can still settle it. */
-export function slackSettledResult(
-  display: SurfacePromptCard["display"],
-): SlackPromptResult | null {
-  if (display.kind === "push") {
-    if (display.state === "requested") return null;
-    return display.state === "rejected" ? "rejected" : "approved";
-  }
-  if (display.state === "open") return null;
-  if (display.closedReason === "agent_emergency_stopped") return "stopped";
-  if (display.closedReason === "expired") return "expired";
-  if (display.state === "closed") return "closed";
-  if (display.kind === "question") return "answered";
-  if (display.decision !== "allow") return "denied";
-  return display.remember === "session" ? "allowedSession" : "allowed";
-}
 
 /** A permission or push in one line, as a settled card keeps it. */
 function settledSummary(
