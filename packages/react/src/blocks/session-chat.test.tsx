@@ -319,9 +319,30 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
       ownershipLost: "1",
       workerGone: false,
       emergencyStopped: false,
-      storageUnavailable: true,
     });
-    expect(marks("worker_gone")).toMatchObject({ storageUnavailable: false });
+  });
+
+  test("a reason with words of its own reads in them; a lost lease has none", () => {
+    const words = (terminal_reason: string) => {
+      const [, cut] = chatItems(
+        [],
+        [
+          {
+            ...turn("1", "Run the ten steps", null),
+            status: "failed",
+            terminal_reason,
+            ended_at: "2026-11-23T01:01:30.000Z",
+          },
+        ],
+        () => "",
+      );
+      return cut?.kind === "reply" ? cut.cutOffWords : null;
+    };
+    expect(words("storage_unavailable")).toBe(
+      "session.event.storageUnavailable",
+    );
+    expect(words("worker_gone")).toBe("session.event.workerGone");
+    expect(words("worker_ownership_lost")).toBeUndefined();
   });
 
   test("a storage outage's notice reads in each language as the product says it", async () => {

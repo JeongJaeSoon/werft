@@ -1,7 +1,6 @@
 import {
   type PendingRequest,
   type SessionDetail as SessionDetailData,
-  TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_WORKER_GONE_REASON,
 } from "@werft-ai/contracts";
 import { Badge, Button, cn, formatDuration, Text } from "@werft-ai/ui";
@@ -11,6 +10,7 @@ import type { ModuleMessageKey } from "../messages/index.ts";
 import { useWerft } from "../provider.tsx";
 import { useAgentOpenable } from "../sessions.ts";
 import {
+  cutOffReasonWords,
   type SessionStep,
   type SessionStepState,
   type SessionSteps,
@@ -564,11 +564,8 @@ function StepRow({
           <div className="flex min-w-0 flex-col items-start gap-[var(--werft-space-1)]">
             <Text variant="meta" className="m-0 text-destructive">
               {t(
-                workerGone
-                  ? "session.event.workerGone"
-                  : turn.terminal_reason === TURN_STORAGE_UNAVAILABLE_REASON
-                    ? "session.event.storageUnavailable"
-                    : "session.steps.cutOff",
+                cutOffReasonWords(turn.terminal_reason) ??
+                  "session.steps.cutOff",
               )}
             </Text>
             {cutOffAction?.(step)}

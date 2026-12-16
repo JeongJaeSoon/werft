@@ -8,7 +8,6 @@ import {
   type SessionEgressDenial,
   stoppedBackgroundCommands,
   TURN_EMERGENCY_STOPPED_REASON,
-  TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_WORKER_GONE_REASON,
   TURN_WORKSPACE_QUOTA_EXCEEDED_REASON,
   type TurnSummary,
@@ -37,6 +36,7 @@ import type {
   EventStreamState,
   SessionEventFrame,
 } from "../sessions.ts";
+import { cutOffReasonWords } from "./session-steps.ts";
 import { SlackMessageLink } from "./slack-message-link.tsx";
 import { useBlockText } from "./text.ts";
 
@@ -67,8 +67,8 @@ export type ChatItem =
       readonly emergencyStopped?: boolean;
       /** Its worker went away with no word: the notice gives no cause. */
       readonly workerGone?: boolean;
-      /** Its worker ended it for an object store it could not reach. */
-      readonly storageUnavailable?: boolean;
+      /** The notice's words when the reason has its own (`cutOffReasonWords`). */
+      readonly cutOffWords?: ReturnType<typeof cutOffReasonWords>;
     }
   | {
       readonly kind: "tool";
@@ -370,8 +370,7 @@ export function chatItems(
         emergencyStopped:
           turn.terminal_reason === TURN_EMERGENCY_STOPPED_REASON,
         workerGone: turn.terminal_reason === TURN_WORKER_GONE_REASON,
-        storageUnavailable:
-          turn.terminal_reason === TURN_STORAGE_UNAVAILABLE_REASON,
+        cutOffWords: cutOffReasonWords(turn.terminal_reason),
       });
     }
   }
@@ -726,11 +725,8 @@ export function SessionChat({
                         {t(
                           item.emergencyStopped
                             ? "session.event.emergencyStopped"
-                            : item.workerGone
-                              ? "session.event.workerGone"
-                              : item.storageUnavailable
-                                ? "session.event.storageUnavailable"
-                                : "session.event.workerOwnershipLost",
+                            : (item.cutOffWords ??
+                                "session.event.workerOwnershipLost"),
                         )}
                       </span>
                       {lostTurnAction?.(item.ownershipLost)}
