@@ -53,9 +53,6 @@ import { shownVersion } from "./versions.tsx";
 // KeyValueList's dd does not break a long unspaced value; this does.
 const VALUE = "min-w-0 [overflow-wrap:anywhere]";
 
-const releasedVersion = (detail: AgentDetail, version: { id: string }) =>
-  detail.releases.some((release) => release.version_id === version.id);
-
 /** A figure, nothing yet while it loads, or why there is none. */
 type Reading = string | { readonly missing: string } | undefined;
 
@@ -452,7 +449,6 @@ function RecentSessionRow({
         admission: (state) => t(`sessions.admission.${state}`),
         admissionAxis: t("sessions.column.admission"),
         release: t("agent.sessions.release"),
-        version: (version) => t("agent.versionLabel", { version }),
         none: t("agent.panel.none"),
         lastEvent: t("sessions.column.lastEvent"),
         created: t("sessions.column.created"),
@@ -502,9 +498,7 @@ export function CardSummary({
               {!version
                 ? t("agent.noActive")
                 : !live
-                  ? releasedVersion(detail, version)
-                    ? t("agent.card.subReleased")
-                    : t("agent.card.subDraft")
+                  ? t("agent.card.subUnused")
                   : detail.agent.status === "active"
                     ? t("agent.card.subActive")
                     : detail.agent.status !== "archived" &&
@@ -515,14 +509,7 @@ export function CardSummary({
                         })}
             </Text>
           </div>
-          <div className="flex flex-none items-center gap-2">
-            {version ? (
-              <Badge variant="gray" className="font-mono font-normal">
-                {t("agent.versionShort", { version: version.version_no })}
-              </Badge>
-            ) : null}
-            {edit}
-          </div>
+          <div className="flex flex-none items-center gap-2">{edit}</div>
         </div>
         <KeyValueList
           variant="grid"

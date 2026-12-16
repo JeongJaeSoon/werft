@@ -25,7 +25,6 @@ import {
   REPOSITORY_INSTRUCTIONS_WARN_LENGTH,
 } from "../../auth/limits.ts";
 import { useManagesAgent } from "../../components/agent-access.tsx";
-import { PreviewDialog } from "../../components/agent-preview.tsx";
 import { PrivateChannelsPending } from "../../components/private-channels-pending.tsx";
 import { releaseLine } from "../../components/release-id.tsx";
 import { SECTION_BODY } from "../../components/section-body.ts";
@@ -38,13 +37,9 @@ import {
 } from "./github-activity.ts";
 import { previousRelease, releaseChanges } from "./release-changes.ts";
 import { ReleaseChangesSummary } from "./release-changes-view.tsx";
-import {
-  movesForward,
-  type RollbackPreview,
-  rollbackPreview,
-} from "./rollback-preview.ts";
+import { type RollbackPreview, rollbackPreview } from "./rollback-preview.ts";
 
-// The version, whose description runs longest, takes the leftover; the author
+// The saved time, whose changes run longest, takes the leftover; the author
 // is cut at 8rem; the state, the time range and the actions are as wide as
 // their widest cell.
 const COLUMNS = [
@@ -60,13 +55,17 @@ export function releasedConnection(detail: AgentDetail): string | undefined {
   return (active ?? detail.releases.at(-1))?.connection_id;
 }
 
-function turnsOn(detail: AgentDetail, release: AgentRelease): boolean {
-  return movesForward(
-    detail.releases,
-    detail.agent.active_release_id,
-    release.id,
+/**
+ * The settings the agent has run on. One saved but never the current
+ * settings is left out; the active one stays even from an API from before
+ * `activated_at`.
+ */
+const everUsed = (detail: AgentDetail) =>
+  detail.releases.filter(
+    (release) =>
+      release.activated_at != null ||
+      release.id === detail.agent.active_release_id,
   );
-}
 
 type Receipt = components["schemas"]["Receipt"];
 
@@ -129,14 +128,12 @@ type Entry =
 
 export function Releases({
   detail,
-  versionNo,
   result,
   activating,
   onActivate,
   shown,
 }: {
   readonly detail: AgentDetail;
-  readonly versionNo: (versionId: string) => number | undefined;
   readonly result: ReactNode;
   readonly activating: string | undefined;
   readonly onActivate: (release: AgentRelease) => void;
@@ -147,16 +144,14 @@ export function Releases({
   const { client } = useWerft();
   const manages = useManagesAgent();
   const [confirming, setConfirming] = useState<AgentRelease | null>(null);
-  const [previewing, setPreviewing] = useState<AgentRelease | null>(null);
+  const used = everUsed(detail);
   // Only roles that list members get names; anyone else reads "a member".
   // Read when the tab opens, not with every visit to the agent, and only
-  // for the people who made a release.
+  // for the people who made a listed release.
   const listsMembers = useHasPermission("member.manage");
   const authors = [
     ...new Set(
-      detail.releases.flatMap((item) =>
-        item.created_by ? [item.created_by] : [],
-      ),
+      used.flatMap((item) => (item.created_by ? [item.created_by] : [])),
     ),
   ];
   const members = useQuery({
@@ -168,7 +163,7 @@ export function Releases({
   );
   const activity = useAgentGitHubActivity(detail.agent.id, shown);
   const entries: Entry[] = [
-    ...detail.releases.map(
+    ...used.map(
       (item): Entry => ({ kind: "release", at: item.created_at, item }),
     ),
     ...(activity.data?.items ?? [])
@@ -230,7 +225,7 @@ export function Releases({
           >
             <GridTableHeader>
               <GridTableColumnHeader>
-                {t("agent.releases.colVersion")}
+                {t("agent.releases.colSavedAt")}
               </GridTableColumnHeader>
               <GridTableColumnHeader hideNarrow>
                 {t("agent.releases.colStatus")}
@@ -281,11 +276,8 @@ export function Releases({
               }
               const item = entry.item;
               const active = item.id === detail.agent.active_release_id;
-              const name =
-                item.label ??
-                t("agent.versionLabel", {
-                  version: versionNo(item.version_id) ?? "?",
-                });
+              // `??`: an API from before the label omits it mid-rollout.
+              const name = item.label ?? item.created_at;
               const label = t("agent.releaseLabel", {
                 release: name,
                 connection: item.connection_id,
@@ -316,7 +308,8 @@ export function Releases({
               const by =
                 (item.created_by ? names.get(item.created_by) : undefined) ??
                 t("agent.releases.byMember");
-              const previous = previousRelease(detail.releases, item);
+              // Against the settings listed before it, not a hidden save.
+              const previous = previousRelease(used, item);
               const changes = (
                 <ReleaseChangesSummary
                   release={item}
@@ -333,9 +326,7 @@ export function Releases({
                 <Badge variant={active ? "green" : "gray"}>
                   {active
                     ? t("agent.releases.active")
-                    : item.activated_at
-                      ? t("agent.releases.previous")
-                      : t("agent.releases.never")}
+                    : t("agent.releases.previous")}
                 </Badge>
               );
               return (
@@ -347,12 +338,7 @@ export function Releases({
                         weight="medium"
                         className="tabular-nums wrap-anywhere"
                       >
-                        {name}{" "}
-                        <span className="text-muted-foreground">
-                          {t("agent.versionShort", {
-                            version: versionNo(item.version_id) ?? "?",
-                          })}
-                        </span>
+                        {name}
                       </Text>
                       {changes}
                       <InstructionsNote release={item} />
@@ -389,34 +375,17 @@ export function Releases({
                   </GridTableCell>
                   <GridTableCell className="flex-wrap justify-end gap-2">
                     {active || !manages ? null : (
-                      <>
-                        <RowAction
-                          aria-label={t("agent.releases.previewFor", {
-                            release: label,
-                          })}
-                          onClick={() => setPreviewing(item)}
-                        >
-                          {t("agent.releases.preview")}
-                        </RowAction>
-                        <RowAction
-                          disabled={activating !== undefined}
-                          aria-label={t(
-                            turnsOn(detail, item)
-                              ? "agent.releases.turnOnFor"
-                              : "agent.releases.rollbackFor",
-                            { release: label },
-                          )}
-                          onClick={() => setConfirming(item)}
-                        >
-                          {turnsOn(detail, item)
-                            ? activating === item.id
-                              ? t("agent.releases.turningOn")
-                              : t("agent.releases.turnOn")
-                            : activating === item.id
-                              ? t("agent.releases.rollingBack")
-                              : t("agent.releases.rollback")}
-                        </RowAction>
-                      </>
+                      <RowAction
+                        disabled={activating !== undefined}
+                        aria-label={t("agent.releases.rollbackFor", {
+                          release: label,
+                        })}
+                        onClick={() => setConfirming(item)}
+                      >
+                        {activating === item.id
+                          ? t("agent.releases.rollingBack")
+                          : t("agent.releases.rollback")}
+                      </RowAction>
                     )}
                   </GridTableCell>
                 </GridTableRow>
@@ -425,56 +394,40 @@ export function Releases({
           </GridTable>
         )}
       </div>
-      <ActivateConfirm
-        detail={detail}
+      <RollbackConfirm
         release={confirming}
         onClose={() => setConfirming(null)}
         onActivate={onActivate}
-      />
-      <PreviewDialog
-        release={previewing}
-        agentName={detail.agent.name}
-        onClose={() => setPreviewing(null)}
       />
     </Section>
   );
 }
 
-/**
- * The question every switch of the current settings asks first, from the
- * change history or the overview. Null `release` keeps it closed.
- */
-export function ActivateConfirm({
-  detail,
+/** The question a rollback asks first. Null `release` keeps it closed. */
+function RollbackConfirm({
   release,
   onClose,
   onActivate,
 }: {
-  readonly detail: AgentDetail;
   readonly release: AgentRelease | null;
   readonly onClose: () => void;
   readonly onActivate: (release: AgentRelease) => void;
 }) {
   const { t } = useI18n();
-  const forward = release !== null && turnsOn(detail, release);
   return (
     <ConfirmDialog
       open={release !== null}
       onOpenChange={(open) => {
         if (!open) onClose();
       }}
-      title={t(forward ? "agent.turnOn.title" : "agent.rollback.title", {
-        release: release?.label ?? "",
-      })}
+      title={t("agent.rollback.title", { release: release?.label ?? "" })}
       consequence={
         <RollbackConsequence
           t={t}
           preview={release ? rollbackPreview(release) : null}
         />
       }
-      confirmLabel={
-        forward ? t("agent.releases.turnOn") : t("agent.releases.rollback")
-      }
+      confirmLabel={t("agent.releases.rollback")}
       cancelLabel={t("common.cancel")}
       onConfirm={() => {
         if (release) onActivate(release);

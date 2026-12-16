@@ -267,7 +267,6 @@ function AgentView({
           manages={manages}
           placed={placed}
           onOutcome={outcomeAt("card")}
-          toRelease={toRelease}
         />
       </TabsContent>
       <TabsContent {...tabPanel("release")}>

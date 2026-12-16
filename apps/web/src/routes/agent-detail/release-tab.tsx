@@ -230,8 +230,6 @@ export function ReleaseTab({
   const { t } = useI18n();
   const { agent } = detail;
   const { conflict, unbound, releaseLabel } = activation;
-  const versionNo = (versionId: string) =>
-    detail.versions.find((version) => version.id === versionId)?.version_no;
   const seenRelease = detail.releases.find(
     (release) => release.id === conflict?.seenActiveReleaseId,
   );
@@ -241,7 +239,6 @@ export function ReleaseTab({
     <Releases
       detail={detail}
       shown={shown}
-      versionNo={versionNo}
       result={
         <>
           {/* A refused save says so where it was made; this is one waiting. */}

@@ -192,7 +192,9 @@ export function EffectiveBehavior({
             ) : null}
             {outcome ? <output>{outcome}</output> : null}
           </div>
-          {manages ? (
+          {/* An unpublished agent's save waits for its publishing; saving it
+              again would change nothing. */}
+          {manages && (waiting.failure || !unpublished) ? (
             <AlertActions>
               <Button
                 type="button"
