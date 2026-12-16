@@ -7178,6 +7178,8 @@ export interface components {
             since: string;
             until?: string;
             /** Format: uuid */
+            team_id?: string;
+            /** Format: uuid */
             agent_id?: string;
             /** @enum {string} */
             group_by?: "agent" | "user";
@@ -7187,6 +7189,8 @@ export interface components {
             scope: "installation" | "me" | "agent";
             since: string;
             until?: string;
+            /** Format: uuid */
+            team_id?: string;
             /** Format: uuid */
             agent_id?: string;
             /** @enum {string} */
@@ -7209,6 +7213,10 @@ export interface components {
             scope: "installation" | "me";
             since: string;
             until?: string;
+            /** Format: uuid */
+            team_id?: string;
+            /** Format: uuid */
+            agent_id?: string;
             /**
              * @default day
              * @enum {string}
@@ -7220,12 +7228,18 @@ export interface components {
             scope: "installation" | "me";
             since: string;
             until?: string;
+            /** Format: uuid */
+            team_id?: string;
+            /** Format: uuid */
+            agent_id?: string;
             /** @enum {string} */
             by: "model" | "agent";
         };
         UsagePeopleQuery: {
             since: string;
             until?: string;
+            /** Format: uuid */
+            team_id?: string;
             /** Format: uuid */
             agent_id?: string;
         };
@@ -66964,6 +66978,7 @@ export interface operations {
                 since: string;
                 /** @description End of the period, exclusive, in the same forms as `since`. Without it the period ends when the figures are read. */
                 until?: string;
+                team_id?: string;
                 /** @description With `scope=agent`, the agent whose sessions to count; refused with any other scope. */
                 agent_id?: string;
                 /** @description Adds `groups`: the same sessions under their agent or the user holding them. */
@@ -67097,6 +67112,7 @@ export interface operations {
                 since: string;
                 /** @description End of the period, exclusive, in the same forms as `since`. Without it the period ends when the figures are read. */
                 until?: string;
+                team_id?: string;
                 /** @description With `scope=agent`, the agent whose sessions to count; refused with any other scope. */
                 agent_id?: string;
                 /** @description `agent` adds `groups`, the same figures per agent. */
@@ -67453,6 +67469,9 @@ export interface operations {
                 since: string;
                 /** @description End of the period, exclusive, in the same forms as `since`. Without it the period ends when the figures are read. */
                 until?: string;
+                team_id?: string;
+                /** @description Counts only the sessions of this agent, any of its releases. */
+                agent_id?: string;
                 /** @description The size of one bucket; `day` is the only one. */
                 bucket?: "day";
             };
@@ -67590,6 +67609,9 @@ export interface operations {
                 since: string;
                 /** @description End of the period, exclusive, in the same forms as `since`. Without it the period ends when the figures are read. */
                 until?: string;
+                team_id?: string;
+                /** @description Counts only the sessions of this agent, any of its releases. */
+                agent_id?: string;
                 /** @description Groups by the model the metered calls named, or by agent. */
                 by: "model" | "agent";
             };
@@ -67717,6 +67739,7 @@ export interface operations {
                 since: string;
                 /** @description End of the period, exclusive, in the same forms as `since`. Without it the period ends when the figures are read. */
                 until?: string;
+                team_id?: string;
                 /** @description Counts only the sessions of this agent, any of its releases. */
                 agent_id?: string;
             };
