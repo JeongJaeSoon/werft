@@ -480,9 +480,23 @@ pause_session() {
 pause_session "$s1"
 pause_session "$s2"
 checkpoint_list="$(get "/v1/sessions/${s2}" | jq '.durability.checkpoint_revision')"
+# A permission nobody answers for pending_request_park_after_sec (300 s by
+# default) parks its turn and frees its worker. S3 waits through four helm
+# upgrades, three of them running the isolation-check hook (about 37 s
+# each): past 300 s. Its
+# worker is to stay on A, so its wait parks later; no later scene relies on
+# the default.
+sed -n 's/^Cookie: //p' "${auth}.approve" |
+  bun run "$root/scripts/lib/execution-settings.ts" "http://127.0.0.1:${API_PORT}" '{"pending_request_park_after_sec":1800}' >/dev/null ||
+  fail "pending_request_park_after_sec was not saved"
+# Another api replica reads a save within 10 s (CATALOG_REFRESH_MS).
+sleep 11
 s3="$(new_session '{"id":"list-wait","final":"list turn done","steps":[{"tool":"Write","input":{"file_path":".claude/list.txt","content":"list\n"}}]}')"
 wait_session "waiting for input" '.status == "needs_input"' "$s3"
 request_s3="$(get "/v1/sessions/${s3}/pending-requests" | jq -r '.items[0].request_id')"
+get "/v1/sessions/${s3}/pending-requests" |
+  jq -e '.items[0].park_at | . == null or ((sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) - now > 1200)' >/dev/null ||
+  fail "S3's request parks before the upgrades are done"
 worker_s3="$(worker_pods "$s3")"
 [ "$(echo "$worker_s3" | grep -c .)" = 1 ] || fail "S3 does not have exactly one worker Pod: ${worker_s3}"
 echo "S2 paused at checkpoint revision ${checkpoint_list}; S3 ${s3} waits on ${request_s3} in ${worker_s3}"

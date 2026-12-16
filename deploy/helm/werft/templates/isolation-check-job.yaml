@@ -4,8 +4,10 @@ After an install or an upgrade, a Pod with the worker labels tries the api
 and the cluster DNS: with the worker NetworkPolicy enforced it reaches
 neither, only the egress proxy. Nothing checks this otherwise, and a CNI that
 ignores NetworkPolicy, or networkPolicy.enabled: false, leaves workers open
-without a word. The verdict is the last line of its log. It only reports:
-the Job always succeeds, since a failed hook would fail the release.
+without a word. The verdict is the last line of its log. Its script always
+exits 0, whatever the verdict, since a failed hook fails the release; a Pod
+that does not finish inside activeDeadlineSeconds (a slow pull, Pending, a
+quota) still fails it.
 */}}
 {{- $installation := include "ap.installationId" . -}}
 {{- /* By the Service variables the kubelet sets: with the policy held, the Pod cannot look a name up. */ -}}
@@ -49,6 +51,18 @@ spec:
       securityContext:
         {{- include "ap.podSecurityContext" . | nindent 8 }}
       {{- include "ap.imagePullSecrets" . | nindent 6 }}
+      # On the nodes and runtime worker Pods get, where their policy applies.
+      {{- with .Values.worker.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.runtimeClassName }}
+      runtimeClassName: {{ . | quote }}
+      {{- end }}
       containers:
         - name: isolation-check
           image: {{ include "ap.image" (dict "root" . "name" "controlHost") }}

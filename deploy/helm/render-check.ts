@@ -281,7 +281,9 @@ function check(
       !selector["werft.installation"] ||
       JSON.stringify(Object.entries(selector).sort()) !==
         JSON.stringify(Object.entries(want).sort()) ||
-      budget.spec.selector.matchExpressions !== undefined
+      // Launches only: the isolation check's Pod has the labels above.
+      JSON.stringify(budget.spec.selector.matchExpressions) !==
+        '[{"key":"werft.session-execution-id","operator":"Exists"}]'
     ) {
       fail(budget, `selector ${JSON.stringify(budget.spec.selector)}`);
     }
@@ -4321,10 +4323,13 @@ function checkWorkerPrePull(): string[] {
 }
 errors.push(...checkWorkerPrePull());
 
+const ISOLATION_CHECK = "ap-werft-isolation-check";
+
 /**
  * worker.runtimeClassName reaches the scheduler, which names it on the
- * worker Pods it makes, and nothing else: no Pod the chart renders runs
- * under it. Unset, the render is what it was before the value existed.
+ * worker Pods it makes, and the isolation check's Pod, which stands in for
+ * one; no other Pod the chart renders runs under it. Unset, the render is
+ * what it was before the value existed.
  */
 function checkWorkerRuntimeClass(): string[] {
   const found: string[] = [];
@@ -4373,10 +4378,11 @@ function checkWorkerRuntimeClass(): string[] {
       ]),
   );
   if (
-    JSON.stringify(carriers) !== '["Deployment/ap-werft-scheduler/scheduler"]'
+    JSON.stringify(carriers.sort()) !==
+    `["Deployment/ap-werft-scheduler/scheduler","Job/${ISOLATION_CHECK}"]`
   ) {
     fail(
-      `set, it reaches ${JSON.stringify(carriers)}, not the scheduler alone`,
+      `set, it reaches ${JSON.stringify(carriers)}, not the scheduler and the isolation check alone`,
     );
   }
   const scheduler = manifests.find(
@@ -4386,16 +4392,22 @@ function checkWorkerRuntimeClass(): string[] {
     scheduler ? (podSpecOf(scheduler).containers[0].env as EnvVar[]) : []
   ).find((e) => e.name === NAME)?.value;
   if (value !== "gvisor") fail(`the scheduler is told ${value}, not gvisor`);
-  // The one env entry is the whole difference.
+  // The one env entry and the isolation check's one field are the whole
+  // difference.
   const entry = `\n            - name: ${NAME}\n              value: "gvisor"`;
-  if (!on.includes(entry) || on.replace(entry, "") !== off) {
-    fail("set, the render differs by more than the scheduler's one entry");
+  const field = `\n      runtimeClassName: "gvisor"`;
+  if (
+    !on.includes(entry) ||
+    !on.includes(field) ||
+    on.replace(entry, "").replace(field, "") !== off
+  ) {
+    fail(
+      "set, the render differs by more than the scheduler's one entry and the isolation check's one field",
+    );
   }
   return found;
 }
 errors.push(...checkWorkerRuntimeClass());
-
-const ISOLATION_CHECK = "ap-werft-isolation-check";
 
 /**
  * The isolation check hook: a Pod the worker NetworkPolicy selects, after
@@ -4416,6 +4428,12 @@ async function checkIsolationCheck(): Promise<string[]> {
   const hook = job.metadata.annotations ?? {};
   if (hook["helm.sh/hook"] !== "post-install,post-upgrade") {
     fail(`hook is ${hook["helm.sh/hook"]}, not post-install,post-upgrade`);
+  }
+  // Deleted only when the next one is made: the verdict stays readable.
+  if (hook["helm.sh/hook-delete-policy"] !== "before-hook-creation") {
+    fail(
+      `hook-delete-policy is ${hook["helm.sh/hook-delete-policy"]}, not before-hook-creation alone`,
+    );
   }
   const cutTurn = manifests.find(
     (m) => m.kind === "Job" && m.metadata.name.endsWith(CUT_TURN_RETRY_SINCE),
@@ -4499,6 +4517,57 @@ async function checkIsolationCheck(): Promise<string[]> {
   }
   if (!notesOf([]).includes(`logs job/${ISOLATION_CHECK}`)) {
     fail("NOTES do not say where its verdict is");
+  }
+  // On the worker's nodes and runtime, and outside the worker's
+  // disruption budget, which only waits on launches.
+  const placed = render([
+    "-f",
+    ciDigests,
+    "--set",
+    "worker.nodeSelector.pool=workers",
+    "--set",
+    "worker.tolerations[0].key=workers",
+    "--set",
+    "worker.tolerations[0].operator=Exists",
+    "--set",
+    "worker.runtimeClassName=gvisor",
+    "--set",
+    "scheduler.workerDisruptionBudget.enabled=true",
+  ]);
+  const placedSpec = podSpecOf(
+    placed.find((m) => m.metadata.name === ISOLATION_CHECK) ?? job,
+  );
+  if (
+    JSON.stringify([
+      placedSpec.nodeSelector,
+      placedSpec.tolerations,
+      placedSpec.runtimeClassName,
+    ]) !==
+    '[{"pool":"workers"},[{"key":"workers","operator":"Exists"}],"gvisor"]'
+  ) {
+    fail(
+      `its Pod is not placed as a worker: ${JSON.stringify([placedSpec.nodeSelector, placedSpec.tolerations, placedSpec.runtimeClassName])}`,
+    );
+  }
+  const budget = placed.find(
+    (m) =>
+      m.kind === "PodDisruptionBudget" &&
+      m.spec.selector?.matchLabels?.["app.kubernetes.io/component"] ===
+        "worker",
+  );
+  const selects = (selector: {
+    matchLabels?: Record<string, string>;
+    matchExpressions?: { key: string; operator: string }[];
+  }) =>
+    Object.entries(selector.matchLabels ?? {}).every(
+      ([key, value]) => labels[key] === value,
+    ) &&
+    // An operator this does not read counts as selecting it.
+    (selector.matchExpressions ?? []).every(({ key, operator }) =>
+      operator === "Exists" ? key in labels : true,
+    );
+  if (budget === undefined || selects(budget.spec.selector)) {
+    fail("the worker disruption budget selects its Pod");
   }
 
   const [, , script] = container.args as string[];
@@ -5207,5 +5276,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler alone), worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the isolation check hook (worker labels, after cut-turn-retry-since, only with the scheduler, in NOTES) and five runs of its script`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler and isolation check alone), worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES) and five runs of its script`,
 );

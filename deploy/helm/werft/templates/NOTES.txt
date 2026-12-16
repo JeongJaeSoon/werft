@@ -29,7 +29,9 @@ Worker memory
 Worker isolation
   A Pod with the worker labels just tried the api and the cluster DNS. Its last log line
   is the verdict: isolated, reachable (workers are not isolated: the CNI does not enforce
-  NetworkPolicy, or networkPolicy.enabled is false) or unproven. It never fails the install.
+  NetworkPolicy, or networkPolicy.enabled is false) or unproven. No verdict fails the
+  release, but a Pod that does not finish within 240 seconds (a slow image pull, Pending,
+  a quota) fails the hook, and the release with it.
 
     kubectl -n {{ .Release.Namespace }} logs job/{{ include "ap.fullname" . }}-isolation-check
 {{- end }}
