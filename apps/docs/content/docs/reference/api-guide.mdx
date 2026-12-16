@@ -323,7 +323,7 @@ receipt의 `result.resumable`이 `true`면 `resume`으로 이어 갈 수 있다.
 
 OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`getUsageSummary`](/reference/http-api/limits-and-receipts/getUsageSummary), [`getInstallationLimits`](/reference/http-api/limits-and-receipts/getInstallationLimits)
 
-세션별 `/usage`, 기간 합계 `/v1/usage/summary`(`scope=me`, `scope=agent&agent_id=…`, `scope=installation`; summary·outcomes·series·breakdown·people은 `team_id`·`agent_id`로 그 workspace 에이전트의 세션과 대화 호출만 좁히고, 없는 id는 빈 답), 사람별 대화 비용 `GET /v1/usage/people`(admin 전체 또는 `agent_id`, 에이전트 관리자는 본인 `agent_id`만, 메타데이터만 반환하며 `resolved` 미보고 호출은 0과 `cost_complete: false` 후 추후 보고 시 조정), 설치 설정 `/v1/limits`(로그인한 workspace admin 전용, API 키 `403`, `usage.outputs.used_bytes`·`outputs.complete`·`session_token_limit` 포함; `GET /v1/limits?scope=me`는 로그인 구성원용 세션 값)를 읽는다.
+세션별 `/usage`, 기간 합계 `/v1/usage/summary`(`scope=me`, `scope=agent&agent_id=…`, `scope=installation`; summary·outcomes·series·breakdown·people은 `team_id`·`agent_id`로 그 workspace 에이전트의 세션과 대화 호출만 좁히고, 없는 id는 빈 답이지만 `scope=agent`와 people의 `agent_id`는 없는 에이전트에 `404`), 사람별 대화 비용 `GET /v1/usage/people`(admin 전체 또는 `agent_id`, 에이전트 관리자는 본인 `agent_id`만, 메타데이터만 반환하며 `resolved` 미보고 호출은 0과 `cost_complete: false` 후 추후 보고 시 조정), 설치 설정 `/v1/limits`(로그인한 workspace admin 전용, API 키 `403`, `usage.outputs.used_bytes`·`outputs.complete`·`session_token_limit` 포함; `GET /v1/limits?scope=me`는 로그인 구성원용 세션 값)를 읽는다.
 
 ```bash
 usage=$(curl -sS "$API/v1/sessions/$SID/usage" "${AUTH[@]}")

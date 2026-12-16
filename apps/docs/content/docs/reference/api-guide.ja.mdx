@@ -323,7 +323,7 @@ receipt の `result.resumable` が `true` なら `resume` で再開できます�
 
 OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`getUsageSummary`](/reference/http-api/limits-and-receipts/getUsageSummary), [`getInstallationLimits`](/reference/http-api/limits-and-receipts/getInstallationLimits)
 
-セッション単位の `/usage`、期間合計の `/v1/usage/summary`（`scope=me`、`scope=agent&agent_id=…`、`scope=installation`。summary・outcomes・series・breakdown・people は `team_id`・`agent_id` でその workspace のエージェントのセッションと会話呼び出しに絞り込み、存在しない id は空の結果）、人別会話費用の `GET /v1/usage/people`（workspace admin または担当エージェントの `agent_id` を指定したエージェント管理者のみ、メタデータのみで未報告の `resolved` 呼び出しは 0・`cost_complete: false` とし後日報告時に調整）、インストール設定 `/v1/limits`（ログイン済み workspace admin 専用、API キーは `403`、`usage.outputs.used_bytes`・`outputs.complete`・`session_token_limit` を含む。`GET /v1/limits?scope=me` はログインメンバー向け）を取得します。
+セッション単位の `/usage`、期間合計の `/v1/usage/summary`（`scope=me`、`scope=agent&agent_id=…`、`scope=installation`。summary・outcomes・series・breakdown・people は `team_id`・`agent_id` でその workspace のエージェントのセッションと会話呼び出しに絞り込み、存在しない id は空の結果。ただし `scope=agent` と people の `agent_id` は存在しないエージェントに `404`）、人別会話費用の `GET /v1/usage/people`（workspace admin または担当エージェントの `agent_id` を指定したエージェント管理者のみ、メタデータのみで未報告の `resolved` 呼び出しは 0・`cost_complete: false` とし後日報告時に調整）、インストール設定 `/v1/limits`（ログイン済み workspace admin 専用、API キーは `403`、`usage.outputs.used_bytes`・`outputs.complete`・`session_token_limit` を含む。`GET /v1/limits?scope=me` はログインメンバー向け）を取得します。
 
 ```bash
 usage=$(curl -sS "$API/v1/sessions/$SID/usage" "${AUTH[@]}")

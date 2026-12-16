@@ -7,7 +7,12 @@ import { sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { agentReleases, sessionModelUsage, sessions } from "../schema.ts";
+import {
+  agentReleases,
+  providerUsage,
+  sessionModelUsage,
+  sessions,
+} from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import {
   releaseSpecColumns,
@@ -32,6 +37,9 @@ describe("usage reads narrowed to a team or an agent", () => {
   const a2 = randomUUID();
   const a3 = randomUUID();
   const c1 = randomUUID();
+  let inTeam: string;
+  let outOfTeam: string;
+  let elsewhereSession: string;
   const period = {
     since: new Date("2026-10-20T00:00:00.000Z"),
     until: new Date("2026-10-22T00:00:00.000Z"),
@@ -84,6 +92,31 @@ describe("usage reads narrowed to a team or an agent", () => {
       cacheCreationInputTokens: 0,
       costUsd: c.cost,
     });
+    return id;
+  }
+
+  // A provider call of a session, marked as of unknown price or set to
+  // nothing by the operator.
+  async function marked(
+    sessionId: string,
+    mark: "priceUnknown" | "adminZeroed",
+    tokens: number,
+  ) {
+    await db.insert(providerUsage).values({
+      exchangeId: randomUUID(),
+      sessionId,
+      attemptId: `att-${randomUUID()}`,
+      model: "claude-sonnet-5",
+      inputTokens: tokens,
+      outputTokens: 0,
+      cacheCreationInputTokens: 0,
+      cacheCreation1hInputTokens: 0,
+      cacheReadInputTokens: 0,
+      estimated: false,
+      costUsd: 0,
+      pricedBy: mark === "priceUnknown" ? "unknown" : "table",
+      [mark]: true,
+    });
   }
 
   // A settled call a person asked for, from an image before the class was
@@ -121,11 +154,16 @@ describe("usage reads narrowed to a team or an agent", () => {
         name: `agent ${id.slice(0, 8)}`,
       });
     }
-    await session({ agentId: a1, owner: ws, by: me, cost: 1 });
+    inTeam = await session({ agentId: a1, owner: ws, by: me, cost: 1 });
     await session({ agentId: a1, owner: ws, by: other, cost: 2 });
     await session({ agentId: a2, owner: ws, by: me, cost: 4 });
-    await session({ agentId: a3, owner: ws, by: me, cost: 8 });
-    await session({ agentId: c1, owner: elsewhere, by: me, cost: 16 });
+    outOfTeam = await session({ agentId: a3, owner: ws, by: me, cost: 8 });
+    elsewhereSession = await session({
+      agentId: c1,
+      owner: elsewhere,
+      by: me,
+      cost: 16,
+    });
     await call({ agentId: a1, workspace: ws, cost: 0.1 });
     await call({ agentId: a2, workspace: ws, cost: 0.2 });
     await call({ agentId: a3, workspace: ws, cost: 0.4 });
@@ -224,6 +262,33 @@ describe("usage reads narrowed to a team or an agent", () => {
         0,
       ),
     ).toBe(100_000);
+  });
+
+  // The marked calls of a session outside the team, or of another workspace,
+  // add nothing to the team's figures, though the installation's count them.
+  test("a narrowed summary's unknown-price and admin-zeroed calls are its own sessions'", async () => {
+    for (const [sessionId, tokens] of [
+      [inTeam, 1],
+      [outOfTeam, 10],
+      [elsewhereSession, 100],
+    ] as const) {
+      await marked(sessionId, "priceUnknown", tokens);
+      await marked(sessionId, "adminZeroed", tokens * 1000);
+    }
+    const read = async (filter: UsageSummaryFilter) => {
+      const of = { filter, period };
+      const unknown = await reader().unknownPriceUsage(of);
+      const zeroed = await reader().adminZeroedUsage(of);
+      return [
+        unknown.callCount,
+        unknown.tokens,
+        zeroed.callCount,
+        zeroed.tokens,
+      ];
+    };
+    expect(await read(installation)).toEqual([3, 111, 3, 111_000]);
+    expect(await read(narrowed({ teamId: teamX }))).toEqual([1, 1, 1, 1000]);
+    expect(await read(narrowed({ agentId: a3 }))).toEqual([1, 10, 1, 10_000]);
   });
 
   async function expectNothing(filter: UsageSummaryFilter, reach: UsageNarrow) {

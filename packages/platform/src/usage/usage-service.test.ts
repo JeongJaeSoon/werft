@@ -9,6 +9,7 @@ import {
   usageAchievementsResponseSchema,
   usageBreakdownQuerySchema,
   usageBreakdownResponseSchema,
+  usageOutcomesQuerySchema,
   usagePeopleQuerySchema,
   usagePeopleResponseSchema,
   usageSeriesQuerySchema,
@@ -376,8 +377,35 @@ function service(
         };
       },
       usageToolDays: async () => [{ date: "2026-10-01", calls: 1 }],
-      usageOutcomes: async () => {
-        throw new Error("not read");
+      usageOutcomes: async (filter, period) => {
+        asked.push(filter);
+        const figures = {
+          sessionCount: 0,
+          costUsd: "0.000000",
+          providerTokens: 0,
+          incompleteTurnCount: 0,
+          sessionsWithPr: 0,
+          sessionsWithMergedPr: 0,
+          prCount: 0,
+          mergedPrCount: 0,
+          closedPrCount: 0,
+          costOfMergedSessionsUsd: "0.000000",
+          mergedPrFileChanges: {
+            added: 0,
+            modified: 0,
+            removed: 0,
+            recordedPrCount: 0,
+          },
+          costPerMergedPrUsd: null,
+          conversationCostUsd: "0.000000",
+          conversationIncompleteCallCount: 0,
+        };
+        return {
+          ...figures,
+          readAt,
+          until: period.until ?? readAt,
+          groups: [],
+        };
       },
       usageAchievements: async () => {
         throw new Error("not read");
@@ -892,6 +920,10 @@ describe("usage service", () => {
         since,
       }),
     );
+    await service().getUsageOutcomes(
+      user("member"),
+      usageOutcomesQuerySchema.parse({ scope: "me", team_id: team, since }),
+    );
     expect(asked).toEqual([
       { kind: "user", ownerId: WORKSPACE, userId: USER, narrow },
       {
@@ -909,6 +941,12 @@ describe("usage service", () => {
         kind: "agent",
         ownerId: WORKSPACE,
         agentId: AGENT,
+        narrow: { ownerId: WORKSPACE, teamId: team },
+      },
+      {
+        kind: "user",
+        ownerId: WORKSPACE,
+        userId: USER,
         narrow: { ownerId: WORKSPACE, teamId: team },
       },
     ]);
