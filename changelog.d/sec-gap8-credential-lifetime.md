@@ -10,5 +10,5 @@
 - **만료 없이 발급하던 key는 이제 90일 뒤에 만료된다.**(JeongJaeSoon/werft#3526) API(`POST /v1/api-keys`), 콘솔, `keys create` 모두 같다. 만료가 없기를 기대하고 key를 발급하는 스크립트는 최대 수명(기본 365일) 안의 `expires_at`이나 `keys create --expires-in-days <days>`를 넣는다. 365일보다 뒤의 `expires_at`을 보내던 호출은 `400`을 받는다. 어떤 종류를 전처럼 두려면 그 종류의 값에 `null`을 저장한다.
   - `keys create`는 stderr에 `key_id` 줄 다음으로 `expires_at <시각|never>` 줄을 하나 더 적는다. stdout의 평문 한 줄은 그대로다.
 - **이미 있는 key는 올려도, 최대 수명을 바꿔도 달라지지 않는다.**(JeongJaeSoon/werft#3526) 만료가 없는 key는 계속 만료가 없다.
-- **되돌려도 따로 할 일은 없다.**(JeongJaeSoon/werft#3526) migration `0536_credential_lifetimes`가 `login_settings` 한 줄에 열 다섯을 더하고, 앞선 릴리스는 이 열을 읽지 않는다. 되돌리면 로그인은 전처럼 밀리고 key는 요청한 만료로 발급되며, 그사이 발급한 key의 만료는 남는다.
+- **되돌려도 따로 할 일은 없다.**(JeongJaeSoon/werft#3526) migration `0537_credential_lifetimes`가 `login_settings` 한 줄에 열 다섯을 더하고, 앞선 릴리스는 이 열을 읽지 않는다. 되돌리면 로그인은 전처럼 밀리고 key는 요청한 만료로 발급되며, 그사이 발급한 key의 만료는 남는다.
   - 새 web의 key 발급 화면은 "비우면 90일 뒤 만료"라고 안내한다. 앞선 api가 섞여 도는 동안에는 비운 key가 만료 없이 발급되므로, api와 web을 함께 올리거나 api를 먼저 올린다.
