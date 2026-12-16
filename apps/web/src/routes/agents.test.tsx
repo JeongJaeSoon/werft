@@ -2544,6 +2544,44 @@ describe("게시 전 에이전트", () => {
     );
   });
 
+  test.each(["ko", "en", "ja"] as const)(
+    "알림의 버리기에 서버가 바뀐 것 없음(unchanged)으로 답하면 지금 설정을 쓴다고 말한다 (%s)",
+    async (locale) => {
+      const server = agentServer();
+      await seedRelease(server);
+      await saveOnly(server, { ...CARD, language: "en" });
+      const answers: string[] = [];
+      const patch = server.routes[`PATCH /v1/agents/${AGENT_ID}`];
+      renderAt(
+        CARD_TAB,
+        {
+          ...meOk,
+          ...server.routes,
+          [`PATCH /v1/agents/${AGENT_ID}`]: async (request: Request) => {
+            const answered = await patch(request);
+            const body = (await answered.clone().json()) as {
+              release: { status: string };
+            };
+            answers.push(body.release.status);
+            return answered;
+          },
+        },
+        locale,
+      );
+      const user = await setupUser();
+      await user.click(
+        await screen.findByRole("button", {
+          name: translate(locale, "agent.draft.discard"),
+        }),
+      );
+      expect(
+        await screen.findByText(translate(locale, "agent.draft.done")),
+      ).toBeDefined();
+      // The server answers a discard as it does in production.
+      expect(answers).toEqual(["unchanged"]);
+    },
+  );
+
   test("알림에서 다시 저장하는 동안에는 지금 설정을 쓴다는 말을 하지 않고, 답이 와야 말한다", async () => {
     const server = agentServer();
     await seedRelease(server);
