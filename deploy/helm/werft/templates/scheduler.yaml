@@ -33,7 +33,7 @@ spec:
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           args: ["bun", "run", "apps/control-host/src/main.ts", "scheduler"]
           env:
-            {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 12 }}
+            {{- include "ap.appDatabaseEnv" . | nindent 12 }}
             - name: EXECUTION_BACKEND
               value: kubernetes
             - name: EXECUTION_K8S_WORKER_SERVICE_ACCOUNT
@@ -187,6 +187,11 @@ spec:
       app.kubernetes.io/part-of: werft
       app.kubernetes.io/component: worker
       werft.installation: {{ include "ap.installationId" . | quote }}
+    # The isolation check's Pod carries the worker labels above, not a
+    # launch's: a drain does not wait on it.
+    matchExpressions:
+      - key: werft.session-execution-id
+        operator: Exists
 {{- end }}
 {{- if .Values.scheduler.nodeCapacityCheck.enabled }}
 {{- /* Cluster-scoped: named for the namespace and fullname both, hashed apart so "team"+"prod-werft" and "team-prod"+"werft" do not meet. */}}

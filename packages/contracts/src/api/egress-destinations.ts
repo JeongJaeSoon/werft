@@ -79,9 +79,11 @@ export const createEgressDestinationRequestSchema = z
     /** Left out or null: the whole workspace. */
     agent_id: z.uuid().nullable().optional(),
     /**
-     * True once the owner or admin checked that an address on the internal
-     * network is one the agents should reach. Such an address is not added
-     * without it (`private_address_unacknowledged`).
+     * True once the owner or admin checked that an IP address on the
+     * internal network is one the agents should reach. Such an address is
+     * not added without it (`private_address_unacknowledged`). It applies to
+     * IP addresses alone: a name that resolves to a private address is
+     * refused whatever it says (`resolves_to_private`).
      */
     acknowledge_private: z.boolean().optional(),
   })

@@ -129,8 +129,8 @@ To write the env file manually instead, copy `infra/test-ops.env.example` to `/e
 | Variable | Value |
 | --- | --- |
 | `POSTGRES_PASSWORD` | Random value using only letters, digits, `.`, `_`, `~`, `-` |
-| `POSTGRES_APP_PASSWORD` | Different random value with the same character set (for role `werft_app`) |
-| `EGRESS_AUTHORIZER_TOKEN` | Random value of at least 32 characters |
+| `POSTGRES_APP_PASSWORD` | From `openssl rand -hex 16`, different from `POSTGRES_PASSWORD` (for role `werft_app`) |
+| `EGRESS_AUTHORIZER_TOKEN` | 48-char hex from `openssl rand -hex 24` (at least 32 characters) |
 | `PLATFORM_SECRET_KEY` | 64-char hex from `openssl rand -hex 32` |
 | `CONSOLE_ORIGIN` | Same as `--console-origin` (not in the example file; add manually) |
 | `EXECUTION_INSTALLATION_ID` | Unique id on this Docker host (immutable after deploy) |
@@ -140,6 +140,8 @@ To write the env file manually instead, copy `infra/test-ops.env.example` to `/e
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | Least-privilege API credentials for the bucket |
 | `EGRESS_CREDENTIAL_ALLOWLIST` | Provider, Git host, and S3 host (`<bucket>.s3.<region>.amazonaws.com:443`, or `s3.<region>.amazonaws.com:443` if bucket name has dots) |
 | `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | Empty (remove `localstack:4566`) |
+
+If `EGRESS_AUTHORIZER_TOKEN` or `POSTGRES_APP_PASSWORD` is the local-stack default written in `infra/compose.core.yml`, the api refuses to start and logs which variable to change and the command that makes a value (never the value). Only a test stack with `INSTALLATION_PROFILE=test` is exempt.
 
 Back up `PLATFORM_SECRET_KEY` safely: losing it makes stored credentials unreadable. Because this installation reads the key from `PLATFORM_SECRET_KEY`, do not also set `PLATFORM_SECRET_KEY_FILE` (having both with different values prevents api and slack from starting). Leave `ANTHROPIC_API_KEY` empty because model keys are added in the console's model connections after installation.
 

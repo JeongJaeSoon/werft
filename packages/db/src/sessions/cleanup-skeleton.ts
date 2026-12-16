@@ -182,8 +182,9 @@ export const SESSION_SKELETON = {
   input_announced: "keep",
   execution_revoked_at: "keep",
   // Set with its time (sessions_execution_revoked_check), and always an
-  // operator's own words.
+  // operator's or an admin's own words.
   execution_revoked_reason: { emptied: "''", unless: [] },
+  execution_revoked_by: "keep",
   // An admin's words with the time of their stop; a purged session is closed,
   // so nothing is left for it to refuse.
   admin_stop: NULLED,

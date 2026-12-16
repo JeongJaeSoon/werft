@@ -108,19 +108,29 @@ function OutcomeLine({
   );
 }
 
-/** Whether focus fell back to the page, as when its element was removed. */
+/**
+ * Whether focus fell back to the page, as when its element was removed, or
+ * sits where nobody sees it, as in a card hidden while its answer goes.
+ */
 export function focusLost(node: Element | null): boolean {
   const page = node?.ownerDocument;
-  return page !== undefined && page.activeElement === page.body;
+  return (
+    page !== undefined &&
+    (page.activeElement === page.body ||
+      page.activeElement?.closest("[hidden]") != null)
+  );
 }
 
 // While another answer is on its way the buttons are off; the next card's
 // folded input still takes focus.
 function nextRequest(root: HTMLElement | null) {
+  const shown = (selector: string) =>
+    Array.from(root?.querySelectorAll<HTMLElement>(selector) ?? []).find(
+      (node) => node.closest("[hidden]") === null,
+    );
   return (
-    root?.querySelector<HTMLElement>(
-      "li button:not(:disabled), li input:not(:disabled)",
-    ) ?? root?.querySelector<HTMLElement>("li summary")
+    shown("li button:not(:disabled), li input:not(:disabled)") ??
+    shown("li summary")
   );
 }
 
@@ -661,6 +671,28 @@ export function PendingAnswers({
   const noticeRef = useRef<HTMLOutputElement>(null);
   // The request just answered, whose card may still hold the keyboard.
   const answered = useRef<string | null>(null);
+  // The answered request leaves the list as its answer goes. Its card stays,
+  // hidden, until the answer settles: a refused one comes back as it was
+  // left, its typed reason and the refusal on it.
+  const sentRequest = useRef<PendingRequest | null>(null);
+  const goingId = sentRequest.current?.request_id;
+  const going =
+    goingId !== undefined &&
+    answer.variables?.request_id === goingId &&
+    // Refused, it stays for one render more: the list that brings it back
+    // may come a render after the refusal does.
+    (answer.isPending || answer.isError) &&
+    !items.some((request) => request.request_id === goingId)
+      ? sentRequest.current
+      : null;
+  useLayoutEffect(() => {
+    if (answer.isError) sentRequest.current = null;
+  }, [answer.isError]);
+  // First, where a list's dividers do not reach it.
+  const drawnItems = going === null ? items : [going, ...items];
+  // The request whose refused answer brought its card back, and the control
+  // the answer was sent from.
+  const returned = useRef<{ id: string; from: Element | null } | null>(null);
 
   // An answered card leaves with the next read and takes focus with it:
   // hand the keyboard to the next request, or to the notice when none is left.
@@ -669,9 +701,15 @@ export function PendingAnswers({
     if (id === null || items.some((request) => request.request_id === id)) {
       return;
     }
-    answered.current = null;
-    if (!focusLost(listRef.current)) return;
+    if (!focusLost(listRef.current)) {
+      answered.current = null;
+      return;
+    }
     const root = listRef.current;
+    // The other cards' buttons are off until the answer settles; the
+    // keyboard goes on to them then.
+    if (busyId !== undefined && items.length > 0 && !nextRequest(root)) return;
+    answered.current = null;
     const next =
       nextRequest(root) ??
       (announceSent
@@ -683,7 +721,32 @@ export function PendingAnswers({
             root?.querySelectorAll<HTMLElement>("li [tabindex='-1']") ?? [],
           ).find((notice) => notice.closest("[hidden]") === null));
     next?.focus();
-  }, [items, announceSent]);
+  }, [items, announceSent, busyId]);
+
+  // The keyboard goes back to a refused answer's card, where its refusal is.
+  useLayoutEffect(() => {
+    const back = returned.current;
+    const root = listRef.current;
+    if (back === null || root === null) return;
+    const card = Array.from(
+      root.querySelectorAll<HTMLElement>("li[data-request]"),
+    ).find((line) => line.dataset.request === back.id);
+    if (card === undefined || card.hidden) return;
+    returned.current = null;
+    const active = root.ownerDocument.activeElement;
+    if (active !== null && card.contains(active)) return;
+    // Not when the keyboard has gone on to a control outside the list; a
+    // heading or notice it was handed to while the card was away is fine.
+    const handed =
+      active !== null &&
+      (root.contains(active) || active.getAttribute("tabindex") === "-1");
+    if (!focusLost(root) && !handed) return;
+    const from =
+      back.from instanceof HTMLElement && card.contains(back.from)
+        ? back.from
+        : nextRequest(card);
+    from?.focus();
+  });
 
   // The sent notice holds until the run it started ends or a new request
   // comes; an error stays on its card.
@@ -711,6 +774,10 @@ export function PendingAnswers({
     // Marked before the request: an event can take the card away before
     // the answer's receipt comes back.
     answered.current = body.request_id;
+    returned.current = null;
+    sentRequest.current =
+      items.find((request) => request.request_id === body.request_id) ?? null;
+    const from = listRef.current?.ownerDocument.activeElement ?? null;
     const listed = new Set(items.map((request) => request.request_id));
     answer.mutate(body, {
       onSuccess: (response) => {
@@ -734,6 +801,7 @@ export function PendingAnswers({
       },
       onError: (error) => {
         answered.current = null;
+        returned.current = { id: body.request_id, from };
         setOutcome({
           kind: "error",
           requestId: body.request_id,
@@ -743,8 +811,11 @@ export function PendingAnswers({
       },
     });
   };
+  // A hidden card says nothing; the notice line does while it is away.
   const errorFor = (request: PendingRequest) =>
-    outcome?.kind === "error" && outcome.requestId === request.request_id
+    outcome?.kind === "error" &&
+    outcome.requestId === request.request_id &&
+    request !== going
       ? outcome.text
       : undefined;
   // One that lapsed while its session stays paused on it still takes an
@@ -843,21 +914,24 @@ export function PendingAnswers({
           }
         />
       )}
-      {items.length === 0 ? (
-        showEmpty ? (
-          <p className="m-0 text-muted-foreground text-body">
-            {t("session.pending.empty")}
-          </p>
-        ) : null
-      ) : (
+      {items.length === 0 && showEmpty ? (
+        <p className="m-0 text-muted-foreground text-body">
+          {t("session.pending.empty")}
+        </p>
+      ) : null}
+      {drawnItems.length === 0 ? null : (
         <ul
           className={cn(
             "m-0 flex list-none flex-col p-0",
             summary ? "divide-y" : "gap-2",
           )}
         >
-          {items.map((request) => (
-            <li key={request.request_id}>
+          {drawnItems.map((request) => (
+            <li
+              key={request.request_id}
+              data-request={request.request_id}
+              hidden={request === going}
+            >
               {reason !== undefined ||
               summary ||
               reasonFor(request) === undefined ? null : (

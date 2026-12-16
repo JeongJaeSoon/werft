@@ -1,7 +1,8 @@
-import type { SessionReader } from "@werft-ai/platform";
+import type { SecretKey, SessionReader } from "@werft-ai/platform";
 import { createPostgresMemberStore as createMemberStoreWith } from "./access-control/members.ts";
 import { createPullRequestDrainWith } from "./action/pull-request-drain.ts";
 import { conversationTurnEnded } from "./conversations/conversation-turns.ts";
+import { rewrapInstallationMasterKeyWith } from "./conversations/master-key-rewrap.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
 import {
   conversationIsDm,
@@ -27,6 +28,7 @@ import { createPostgresSessionPurge as createSessionPurgeWith } from "./sessions
 import { createPostgresSessionCleanup as createSessionCleanupWith } from "./sessions/cleanup-sweep.ts";
 import { createPostgresConsoleChanges as createConsoleChangesWith } from "./sessions/console-changes.ts";
 import { createPostgresSessionControl as createSessionControlWith } from "./sessions/control-unit-of-work.ts";
+import { egressCaKeyRewrap } from "./sessions/egress-ca.ts";
 import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
@@ -187,6 +189,7 @@ export { createPostgresRoutineStore } from "./routines/index.ts";
 export * from "./scheduler/pass-lock.ts";
 export * from "./scheduler/scheduler-store.ts";
 export * from "./schema.ts";
+export type { MasterKeyRewrap } from "./secrets/master-key-rewrap.ts";
 export { createPostgresSecretStore } from "./secrets/secret-values.ts";
 export * from "./sessions/achievement-judgments.ts";
 export * from "./sessions/achievement-rules.ts";
@@ -369,6 +372,22 @@ export const createPostgresMemberStore = (db: Database) =>
   createMemberStoreWith(db, disconnectWorkspaceMcpOf);
 
 /**
+ * Every table the master key seals in, the authorities' keys opened and
+ * sealed in their store alone. Put together here: the sessions index does
+ * not load the store, which access-control loads it through.
+ */
+export const rewrapInstallationMasterKey = (
+  db: Database,
+  oldKey: SecretKey,
+  newKey: SecretKey,
+) =>
+  rewrapInstallationMasterKeyWith(db, oldKey, newKey, {
+    table: "egress_cas",
+    skipsUnopenable: false,
+    ...egressCaKeyRewrap,
+  });
+
+/**
  * The owner's controls: a resume or recovery waits on a channel's stop, and
  * a resumed parked turn carries its sources on.
  */
@@ -495,6 +514,7 @@ export const settleDeadUnknownBudget = (
   input: Parameters<typeof settleDeadUnknownBudgetWith>[2],
 ) => settleDeadUnknownBudgetWith(db, { conversationTurnEnded }, input);
 
+export * from "./agents/agent-emergency-stop.ts";
 export * from "./agents/dm-enabled.ts";
 export * from "./sessions/image-packages.ts";
 export * from "./sessions/repository-attachments.ts";

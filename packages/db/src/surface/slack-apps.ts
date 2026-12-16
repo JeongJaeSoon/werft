@@ -5,6 +5,7 @@ import {
   type SlackAppSettings,
 } from "@werft-ai/contracts";
 import {
+  SecretDecryptError,
   type SecretKey,
   type SecretOwner,
   type SecretSlot,
@@ -1176,12 +1177,21 @@ export function createPostgresSlackAppStore(
           agentId: row.agentId,
           closedBy,
         });
-        // Read before it goes: the revoke after commit needs it.
-        const botToken = await readSecretInTx(
-          tx,
-          key,
-          secretSlot(row, "slack_bot_token"),
-        );
+        // Read before it goes: the revoke after commit needs it. One sealed
+        // under another key is dropped all the same, or the app would stay
+        // `deleting` with no way out; the receipt and the answer say so.
+        let botToken: string | null = null;
+        let botTokenUnreadable = false;
+        try {
+          botToken = await readSecretInTx(
+            tx,
+            key,
+            secretSlot(row, "slack_bot_token"),
+          );
+        } catch (error) {
+          if (!(error instanceof SecretDecryptError)) throw error;
+          botTokenUnreadable = true;
+        }
         for (const purpose of SLACK_APP_SECRET_PURPOSE_VALUES) {
           await deleteSecretInTx(tx, secretSlot(row, purpose));
         }
@@ -1220,6 +1230,7 @@ export function createPostgresSlackAppStore(
             kind: row.kind,
             agent_id: row.agentId,
             closed,
+            bot_token_unreadable: botTokenUnreadable,
             slack_cleanup: null,
           },
           ...(closedBy === null
@@ -1237,6 +1248,7 @@ export function createPostgresSlackAppStore(
           app: await recordOf(tx, updated),
           closed,
           botToken,
+          botTokenUnreadable,
           receiptId,
         };
       });

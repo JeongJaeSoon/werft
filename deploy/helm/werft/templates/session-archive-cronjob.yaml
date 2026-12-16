@@ -36,7 +36,7 @@ spec:
               imagePullPolicy: {{ .Values.images.pullPolicy }}
               args: ["bun", "run", "apps/control-host/src/cli/session-archive.ts"]
               env:
-                {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 16 }}
+                {{- include "ap.appDatabaseEnv" . | nindent 16 }}
                 - name: LOG_LEVEL
                   value: {{ .Values.config.logLevel | quote }}
                 {{- include "ap.checkpointEnv" . | nindent 16 }}

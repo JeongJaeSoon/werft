@@ -41,14 +41,15 @@ API で操作する場合は次のエンドポイントを使います。登録�
 | エージェント適用一覧 | `GET /v1/agents/{id}/egress-destinations` | ワークスペース全体とそのエージェント分のみ返す |
 | アドレス削除 | `DELETE /v1/workspace/egress-destinations/{id}` | `remove_egress_destination` receipt、他ワークスペースは `404` |
 
-`POST /v1/workspace/egress-destinations` で `port` を省略すると `443`、`agent_id` を省略または `null` にするとワークスペース全体に適用されます。解決されたアドレスがすべてプライベートの場合は `"acknowledge_private": true` を添えたときのみ `private` として登録されます。内部ネットワークのアドレスにはエージェントのコードが認証情報やリクエスト検査なしで届くため、安全性を確認してから登録してください。
+`POST /v1/workspace/egress-destinations` で `port` を省略すると `443`、`agent_id` を省略または `null` にするとワークスペース全体に適用されます。プライベートアドレスは IP アドレスで入力し、`"acknowledge_private": true` を添えたときのみ `private` として登録されます。`acknowledge_private` は IP アドレスにだけ使われます。プライベートアドレスに解決される名前は、`acknowledge_private` に関係なく `resolves_to_private` で拒否されます。名前が指すアドレスは保存後にも変わることがあるためです。内部ネットワークのアドレスにはエージェントのコードが認証情報やリクエスト検査なしで届くため、安全性を確認してから登録してください。
 
 ### アドレス追加時のエラーコード
 
 | ステータス・コード | 原因 |
 | --- | --- |
 | `400 host_invalid` | `host` にワイルドカード、scheme、パス、ポート、zone id が含まれている |
-| `400 credential_route_host` | モデル endpoint・MCP サーバー・パッケージレジストリなど認証情報経路の `host:port` |
+| `400 credential_route_host` | モデル endpoint・MCP サーバー・パッケージレジストリなど認証情報経路の `host:port`、またはそのホストの public でないアドレスに解決される別の名前 |
+| `400 resolves_to_private` | プライベートアドレスに解決される名前（`acknowledge_private` に関係なく。プライベートな宛先は IP アドレスで入力） |
 | `400 packages_redirect_host` | 実行設定「パッケージのダウンロード先」にある `host:port`(大文字小文字・末尾のドット・IPv6 の括弧は問わない) |
 | `400 address_not_allowed` | メタデータ・loopback・link-local・multicast・予約済み・未指定・設置自身のホスト、または公開とプライベートの混在 |
 | `400 private_address_unacknowledged` | プライベートアドレスを `"acknowledge_private": true` なしで送信した |

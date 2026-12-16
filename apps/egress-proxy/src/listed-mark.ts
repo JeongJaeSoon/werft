@@ -1,7 +1,11 @@
 import { isIP } from "node:net";
 import { withDeadline } from "./deadline.ts";
 import { reportTokenOf } from "./denial-report.ts";
-import type { ForwardAllow, ForwardMarked } from "./forward-allow.ts";
+import type {
+  ForwardAllow,
+  ForwardMarked,
+  ForwardMarkedBy,
+} from "./forward-allow.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { type EgressDecision, NOT_ALLOWLISTED } from "./policy.ts";
 import { describe, loggedHost } from "./proxy-words.ts";
@@ -18,7 +22,10 @@ import {
  * be. The answer marks no turn: these are the installation's own
  * destinations, so a call there reached nothing outside, and only a call out
  * to an address the workspace allows marks its turn. Only the worker gateway
- * is not asked about, and a request without a token names no attempt. A
+ * is not asked about. A request without a token is asked about by its peer,
+ * seen as the request of the one attempt bound there: a browser drops the
+ * token from the proxy's address and still goes out. A peer more than one
+ * attempt is bound to is refused, as whose request it is cannot be told. A
  * question not answered opens nothing, an older API's refusal of it among
  * them.
  */
@@ -27,7 +34,15 @@ export type ListedMark = (
   decision: EgressDecision,
   client: string,
   left: () => number,
-) => Promise<UnlistedReply | null>;
+) => Promise<UnlistedReply | ListedOpen>;
+
+/**
+ * Let through, with whose request the API saw it as for the "Egress allowed"
+ * line, which marks nothing: `none` when
+ * no one was asked (the worker gateway, a proxy with no authorizer), left out
+ * when the API did not say.
+ */
+export type ListedOpen = { kind: "open"; mark?: ForwardMarkedBy };
 
 export function createListedMark(options: {
   logger: ProxyLogger;
@@ -37,34 +52,43 @@ export function createListedMark(options: {
 }): ListedMark {
   const { logger, forwardAllow, gateway } = options;
   return async (request, decision, client, left) => {
-    if (!decision.allowed || forwardAllow === undefined) return null;
+    if (!decision.allowed) return { kind: "open" };
     const control =
       gateway !== undefined &&
       request.kind === "forward" &&
       request.host === gateway.host &&
       request.port === gateway.port;
+    if (control || forwardAllow === undefined) {
+      return { kind: "open", mark: "none" };
+    }
     const token = reportTokenOf(request.proxyAuthorization());
-    if (control || token === undefined) return null;
     const destination = { host: request.host, port: request.port };
     let marked: ForwardMarked = "unread";
-    // With no peer the token is held to no one, and no turn is marked.
+    // With no peer neither a token nor an address names anyone.
     if (isIP(client) !== 0) {
       marked = await withDeadline(
-        forwardAllow.mark({ token, ...destination, client }),
+        token === undefined
+          ? forwardAllow.markAt({ ...destination, client })
+          : forwardAllow.mark({ token, ...destination, client }),
         left(),
         "marking timed out",
       ).catch(() => "unread" as const);
     }
-    if (marked === "open") return null;
+    if (marked === "open") return { kind: "open" };
+    if (marked === "token" || marked === "address" || marked === "none") {
+      return { kind: "open", mark: marked };
+    }
+    // Any other value is no answer that can be acted on.
+    const refused = marked === "stale" || marked === "shared_address";
     logger.warn("Egress denied", {
       ...loggedHost(request.host, {
-        reason: marked === "stale" ? "stale" : "the turn could not be marked",
+        reason: refused ? marked : "the turn could not be marked",
       }),
       method: request.kind,
       port: request.port,
       list: "proxy",
     });
-    return marked === "stale"
+    return refused
       ? {
           kind: "reply",
           status: 403,
