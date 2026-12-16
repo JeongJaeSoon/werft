@@ -10,11 +10,13 @@ export {
 } from "./channel-scope.ts";
 export {
   type ChannelWorkPlace,
+  cancelAgentPosts,
   cancelChannelPosts,
   endChannelStop,
   enqueueEmergencyStopNotice,
   lockStopScope,
   type StopScopeBinding,
+  stopAgentSessions,
   stopChannelWork,
 } from "./channel-stop.ts";
 export { conversationReplyDedupeKey } from "./conversation-replies.ts";
