@@ -1,0 +1,150 @@
+---
+title: "セキュリティ事故への対応（疑わしいセッションを切る）"
+description: "疑わしいセッションを止め、権限と接続を取り上げ、記録を集めたあと閉じて新しいセッションに移る"
+pageId: "P41"
+docType: "作業"
+audience: "セキュリティ事故対応運用者"
+outcome: "疑わしいセッションを切り、記録を集めて閉じ、新しいセッションに移る"
+---
+
+## 作業内容 [#무엇을-하게-되나]
+
+エージェントのセッションが不審な動きをしたとき（知らないアドレスへ出ようとする、頼んでいないツール呼び出し、キーが漏れたという報告）、運用者は次の順でセッションを切ります。セッションの終了、実行権限の取り消し、許可アドレス・MCP・キーの切断、記録の収集、セッションを閉じて新しいセッションへ、の順です。止まったセッションを戻す作業は[障害復旧](/run-server/self-hosting/recover)で扱い、事故が起きたセッションにはその道を使いません。
+
+## 準備 [#준비물]
+
+- **セッション id**: セッション画面のアドレスから読むか、worker コンテナ・Pod の `werft.session-id` label から探します（[API key なしでセッションを閉じる](/run-server/self-hosting/recover#api-key-없이-세션-내리기)）。
+- **終了**: そのセッションを操作できる人のログイン、または `sessions:read` と `sessions:control` スコープの API key。共有範囲外のセッションはワークスペース admin のログインセッション。
+- **権限の取り消し**: この設置の API コンテナ（または api Pod）でコマンドを実行できる運用者。
+- **切断と記録**: ワークスペース admin のログインセッションと、egress proxy のログを読めるホスト・クラスタの権限。
+
+## 手順 [#단계]
+
+### 1. 疑わしいセッションの終了 [#1-의심-세션-종료]
+
+まずセッションを止めます。セッション画面の **セッションを終了** ボタンか、下の API を使います。終了を保存するトランザクションでセッションの lease epoch が上がるため、その瞬間からその worker の書き込みと外向き接続の判定はサーバーで拒否されます。待っていた入力は取り消され、開いていた質問は閉じ、実行は落とされます。動いていた turn は `outcome_unknown` になることがあり、その場合セッションは `recovery_required` で止まります。すでに外で行ったこと（commit、push、API 呼び出し）は戻しません（`external_effects_reverted: false`）。
+
+```sh
+# KEY: an API key with the sessions:read and sessions:control scopes
+REV=$(curl -sS "$API/v1/sessions/$SESSION" -H "Authorization: Bearer $KEY" | jq .revision)
+curl -sS -X POST "$API/v1/sessions/$SESSION/terminate" \
+  -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
+  -H 'Content-Type: application/json' \
+  -d "$(jq -nc --argjson r "$REV" '{expected_revision: $r, reason: "suspected compromise"}')"
+```
+
+共有範囲外のセッションは、admin がログインセッションで `POST /v1/admin/sessions/{id}/terminate`（`{"expected_revision": …, "justification": "…"}`）を呼びます。コンソールにはこのボタンがなく、API key は拒否されます。revision は `POST /v1/sessions/{id}/audit-read` が返すセッション詳細から読みます（[共有範囲外のセッション](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)）。
+
+### 2. 実行権限の取り消し [#2-실행-권한-회수]
+
+終了だけでは、セッションの持ち主が続きを再開できます。運用者が API コンテナで実行権限を取り消します（`--reason` 必須）。
+
+```bash
+API_CONTAINER='<api-container-id-from-this-installation>'
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/grants.ts revoke <session_id> --reason <text>
+
+kubectl -n werft exec deploy/werft-api -c api -- \
+  bun run apps/control-host/src/cli/grants.ts revoke <session_id> --reason <text>
+```
+
+1 つのトランザクションで終了と同じことをすべて行い、そのセッションのすべての worker トークンを取り消し（次のリクエストは `401`）、運用者が戻すまでセッションを再び起動しません。その間、再開と `start_fresh` は拒否されます。セッションの持ち主やほかのセッションには触れません。出力の最初の語が `revoked` か `already_revoked` なら終了コード 0 で、セッション記録に `execution_revoked` イベントと receipt が残ります。閉じたセッションは取り消せないため（`session <id> is closed`、終了コード 1）、この手順は手順 5 の close より先に行います。
+
+### 3. 許可アドレス、MCP、キーを切る [#3-허용-주소-mcp-키-끊기]
+
+セッションが使った接続と資格を取り上げます。以下はすべて人のログインセッションで行い、API key ではできません。許可アドレスはワークスペースの owner と admin、MCP サーバーとメンバーは admin、キーの取り消しはその種類のキーを発行できる人が行います。コンソールの場所は **設定** の下です。
+
+| 切るもの | コンソール | API | 効果 |
+| --- | --- | --- | --- |
+| 許可アドレス | エージェント接続 › **許可するアドレス** (`/settings/workspace/network-access`) | `DELETE /v1/workspace/egress-destinations/{id}` | 次の新しい接続から拒否（長くても 5 秒後）。すでに開いている接続は 30 秒ごとに問い直されて切れる |
+| ワークスペース MCP サーバーの資格 | エージェント接続 › **MCP サーバー** (`/settings/workspace/mcp-servers`) | `POST /v1/workspace/mcp-servers/{id}/disconnect` | 保存したトークンを消し、認可サーバーに取り消しを依頼。エージェントの次の呼び出しから拒否 |
+| MCP ツール 1 つ | 同じ画面 | `PUT /v1/workspace/mcp-servers/{id}/tools` | ブロックしたツールは動いているセッションでも次の `tools/call` から拒否（`tool_not_allowed`） |
+| API key | **API キー** または **組織管理キー** 画面の **取り消し** | `DELETE /v1/api-keys/{id}` | そのキーの次のリクエストから拒否。動いていたセッションは止まらないので手順 1・2 が先 |
+| 人 | **メンバー** 画面 | `POST /v1/members/{user_id}/disable` | その人のログイン、個人キー、Slack 連携を一度に取り上げる |
+
+セッションを始めたキーは、管理一覧 `GET /v1/admin/sessions` の `created_by_api_key_id` で探します。運用者は checkout から `scripts/test-ops.sh key revoke <key_id>` でも取り消せます（[取り消しの連絡と実行権限](/run-server/self-hosting/users-and-keys#3-폐기-연락과-실행-권한)）。許可アドレスと MCP ツールの詳しい規則は [許可アドレス](/agents/network-access) と [ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers) を見ます。
+
+### 4. 記録を集める [#4-기록-모으기]
+
+セッションを閉じる前に、そのセッションがどこへ出ようとし、何を呼んだかを集めます。セッションを閉じても以下の記録は消えません。
+
+| 記録 | どこで | 残るもの |
+| --- | --- | --- |
+| 拒否された接続 | `GET /v1/sessions/{id}/egress-denials`、許可するアドレスの **拒否されたアドレス** タブ | proxy が拒否した host と port、turn。パスは残らない。admin かそのエージェントの管理者がログインセッションで読み、API key は拒否される |
+| ツール呼び出し | `GET /v1/sessions/{id}/turns`、`GET /v1/sessions/{id}/turns/{turn_id}/tool-calls` | turn ごとのツール名、種類、対象、失敗かどうか。`run` の対象はコマンド名だけ |
+| 許可された接続 | egress proxy ログの `Egress allowed` 行 | host、port、接続したアドレスと `session_id`・`attempt_id` |
+| ログ上の拒否された接続 | egress proxy ログの `Egress denied` 行 | host、port、拒否の理由。セッション id はないので時刻と host で合わせる |
+| 権限の判定 | **監査ログ** 画面、`GET /v1/audit/events` | 拒否された判定と、許可された管理操作・承認。NDJSON で書き出す |
+
+```sh
+# KEY: an API key with the sessions:read scope
+curl -sS "$API/v1/sessions/$SESSION/turns" -H "Authorization: Bearer $KEY" > turns.json
+curl -sS "$API/v1/sessions/$SESSION/turns/<turn_id>/tool-calls" -H "Authorization: Bearer $KEY" > tool-calls-<turn_id>.json
+```
+
+egress proxy のログはプロセスの stdout にしかありません。ログが流れてしまう前にファイルに取り、セッション id で絞り込みます。
+
+```bash
+SESSION='<suspect-session-id>'
+PROXY_CONTAINER='<egress-proxy-container-id-from-this-installation>'
+docker logs --since 24h "$PROXY_CONTAINER" > egress-proxy.log 2>&1
+grep "\"session_id\":\"$SESSION\"" egress-proxy.log > egress-allowed-session.log
+grep '"Egress denied"' egress-proxy.log > egress-denied.log
+```
+
+```bash
+kubectl -n werft logs -l app.kubernetes.io/component=egress-proxy --prefix --tail=-1 --since=24h > egress-proxy.log
+```
+
+worker コンテナと Pod は終了後に scheduler が消すため、worker のログはログ収集器に送っておいた分しか残りません（[可観測性・ログ・トレース](/run-server/self-hosting/observability)）。監査ログはワークスペースの保持期間を過ぎると消えるので書き出しておきます（[監査ログと保持期間](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간)）。
+
+### 5. セッションを閉じて新しいセッションへ [#5-세션을-닫고-새-세션으로]
+
+事故が起きたセッションは続けません。再開は最後の保存点（checkpoint の git bundle と追跡されていないファイル）で作業フォルダーを消して復元するため、セッションが作業フォルダーに仕込んだファイルも一緒に戻ります。復旧決定 `start_fresh` は保存点を復元しませんが、そのセッションの作業ボリュームがまだ残っていれば、新しい worker はそのボリュームをそのまま付けます。同じリポジトリの健全な checkout なら取得した branch を checkout するだけなので、変更したファイルと追跡されていないファイルは残ります。そのためどちらの道も使わず、セッションを閉じます。閉じたセッションは何をしても再び開きません。
+
+```sh
+# KEY: an API key with the sessions:read and sessions:control scopes
+REV=$(curl -sS "$API/v1/sessions/$SESSION" -H "Authorization: Bearer $KEY" | jq .revision)
+curl -sS -X POST "$API/v1/sessions/$SESSION/close" \
+  -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
+  -H 'Content-Type: application/json' \
+  -d "$(jq -nc --argjson r "$REV" '{expected_revision: $r, reason: "suspected compromise"}')"
+
+# KEY: an API key with the sessions:recover scope, when close answers 409 RECOVERY_REQUIRED
+curl -sS -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
+  -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)" \
+  -H 'Content-Type: application/json' \
+  -d "$(jq -nc --argjson r "$REV" '{decision: "close", expected_revision: $r, reason: "suspected compromise"}')"
+```
+
+終了後に `stopped` で保存点から再開できるセッションは `close` ですぐ閉じます。動いていた turn が `outcome_unknown` になって `recovery_required` のセッションや、再開できない `stopped` セッションは `409 RECOVERY_REQUIRED` を受けるので、復旧決定 `close` を送ります。共有範囲外のセッションは admin が `POST /v1/admin/sessions/{id}/recovery-decisions` で同じ決定を送ります。API key がなければ、運用者が [API key なしでセッションを閉じる](/run-server/self-hosting/recover#api-key-없이-세션-내리기) の `admin close-session` を使います。
+
+そのあと同じ作業を新しいセッションで始めます。新しいセッションは新しい作業ボリュームで始まり、リポジトリを最初から clone します。終了と取り消しはすでに行った push を戻さないため、新しいセッションを始める前にその branch に入った commit をリポジトリで確かめます。
+
+## 確認 [#확인]
+
+- セッション詳細の `admission_state` が `closed` で、close の receipt が `succeeded` です。
+- セッション記録に `execution_revoked` イベントがあります。
+- 許可アドレス一覧に切った行がなく、MCP サーバーは接続が切れた状態で、API key 一覧でそのキーが取り消し済みと表示されます。
+- 手順 4 のファイル（turn とツール呼び出し、proxy ログ、監査ログの書き出し）と拒否されたアドレスの一覧を事故記録に添えました。
+
+## よくある問題 [#자주-막히는-곳]
+
+| 症状 | 原因と対処 |
+| --- | --- |
+| 終了か close が `409 REVISION_CONFLICT` | その間にセッションの revision が変わった。セッションを読み直し、新しい revision で送る |
+| 終了が `404` | 共有範囲外のセッション。admin がログインセッションで管理終了を使う |
+| `grants.ts revoke` が `session <id> is closed`、終了コード 1 | すでに閉じたセッション。再び動く道はないので手順 3 に進む |
+| `close` が `409 RECOVERY_REQUIRED` | turn が `outcome_unknown` か、再開できる保存点がない。復旧決定 `close` を送る |
+| 拒否された接続の API が `403` | API key で呼んだか、admin・エージェントの管理者ではない。その権限のログインセッションで読む |
+| proxy ログの `Egress allowed` 行に `session_id` がない | proxy がその接続の持ち主を突き止められないと、`identity_missing` に理由だけを残す。時刻と host で合わせる |
+
+## 元に戻す [#되돌리기]
+
+- 終了、取り消し、close は、すでに外で行ったこと（commit、push、API 呼び出し）を戻しません。
+- close は元に戻せません。
+- 取り消しは `grants.ts restore` で解けますが、実行が消えたことを確認したあとでのみ可能で、取り消したトークンは戻りません。事故が起きたセッションでは解きません。
+- 切った許可アドレスと MCP 接続は、原因を片付けたあとで追加し直すか接続し直します。取り消したキーは戻さず、新しく発行します。
+
+## 次に読む [#다음에-읽을-곳]
+
+[障害復旧](/run-server/self-hosting/recover)、[最初の admin とユーザーキーの発行](/run-server/self-hosting/users-and-keys)、[分離の解説](/run-server/self-hosting/explanation/isolation)、[セッションの close と終了](/sessions/close)。
