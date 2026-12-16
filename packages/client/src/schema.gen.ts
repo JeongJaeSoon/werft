@@ -1288,7 +1288,7 @@ export interface paths {
         };
         /**
          * Execution settings for the whole installation
-         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Each key gives `value`, what applies now; `default`, what applies while nothing is saved; `saved`, false until an admin saves the key or an upgrade carries its old environment variable in; and `blocked`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. `pending_request_ttl_sec` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. `storage_limit_bytes` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. `session_cost_limit_usd` (above 0, up to 1000000) and `session_token_limit` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. `workspace_enforce` (`warn`, `fail`, `off`) is what a worker does once its workspace outgrows its quota, read at each claim. `session_archive_after_days` (0 archives nothing, otherwise 30 to 3650) and `session_archive_dry_run` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. `session_archive` is not a setting: whether this API's object store settings could hold archived events (`reason`: `object_store_disabled` or `unversioned` when not); it does not know whether the job itself is turned off. `workspace_stopped_ttl_sec` and `workspace_paused_ttl_sec` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. A permission or question with an approval-wait checkpoint that nobody answers for `pending_request_park_after_sec` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until `parked_request_ttl_sec` (1 to 604800, default 604800) after it was registered. A session's `permission_wait` only shortens either. Unless the park wait is below `pending_request_ttl_sec` and that is not above the parked lifetime, requests wait on their worker and expire at `pending_request_ttl_sec`. No setting turns parks off. The values apply to every workspace of the installation. `packages_redirect_overlaps` is not a setting: the saved `packages_redirect_hosts` entries some workspace also allows its agents to reach directly, kept from before saving them was refused; a save may drop them one by one or leave them and change the others. Absent from an API older than it.
+         * @description A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Each key gives `value`, what applies now; `default`, what applies while nothing is saved; `saved`, false until an admin saves the key or an upgrade carries its old environment variable in; and `blocked`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. `pending_request_ttl_sec` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. `storage_limit_bytes` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. `session_cost_limit_usd` (above 0, up to 1000000) and `session_token_limit` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. `workspace_enforce` (`warn`, `fail`, `off`) is what a worker does once its workspace outgrows its quota, read at each claim. `session_archive_after_days` (0 archives nothing, otherwise 30 to 3650) and `session_archive_dry_run` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. `session_archive` is not a setting: whether this API's object store settings could hold archived events (`reason`: `object_store_disabled` or `unversioned` when not); it does not know whether the job itself is turned off. `workspace_stopped_ttl_sec` and `workspace_paused_ttl_sec` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. A permission or question with an approval-wait checkpoint that nobody answers for `pending_request_park_after_sec` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until `parked_request_ttl_sec` (1 to 604800, default 604800) after it was registered. A session's `permission_wait` only shortens either. Unless the park wait is below `pending_request_ttl_sec` and that is not above the parked lifetime, requests wait on their worker and expire at `pending_request_ttl_sec`. No setting turns parks off. The values apply to every workspace of the installation. `packages_redirect_overlaps` is not a setting: the saved `packages_redirect_hosts` entries some workspace also allows its agents to reach directly, kept from before saving them was refused; a save may drop them one by one or leave them and change the others. Absent from an API older than it. `allowed_address_refusals` is not a setting either: the saved allowed addresses of any workspace, public or private, that adding there now is refused as `credential_route_host` or `packages_redirect_host`, each `host:port` once with its `reason`; kept from a carry of an old list or an add before the address became one, they stay until an admin removes them. Absent from an API older than it.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -8103,7 +8103,7 @@ export interface components {
              */
             title_deleted_at: string | null;
             /**
-             * @description The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session not started as a preview is pinned to the active release at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active release, so it keeps the release it holds (null when nothing held it back), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.
+             * @description The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session not started as a preview is pinned to the active release at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active release and its skills, so it keeps the release and skills it holds (null when nothing held it back; `skills_unresolved` may come while `release_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.
              * @default null
              */
             agent: {
@@ -8116,7 +8116,7 @@ export interface components {
                 /** @default null */
                 release_is_active: boolean | null;
                 /** @default null */
-                release_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified") | null;
+                release_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
                 /** @default null */
                 archived: boolean | null;
             } | null;
@@ -8254,7 +8254,7 @@ export interface components {
              */
             title_deleted_at: string | null;
             /**
-             * @description The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session not started as a preview is pinned to the active release at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active release, so it keeps the release it holds (null when nothing held it back), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.
+             * @description The agent the session was created for and the release it is pinned to: `release_version_no` is the card version that release runs, `release_label` the release's label (the Asia/Seoul second it was made, as `2026-10-30_14:30:28`, with `-2`, `-3`, … for a later release of the agent in the same second), `release_is_active` whether that release is the agent's active release when read (false while it has none; a session not started as a preview is pinned to the active release at its next turn), `release_unapplied_reason` why the session's last turn boundary could not pin it to the active release and its skills, so it keeps the release and skills it holds (null when nothing held it back; `skills_unresolved` may come while `release_is_active` is true), `archived` whether the agent is archived when read (an archived agent runs no new session; its past sessions keep their agent). `name` is the agent's name now, not when the session started. Null for a session created without `agent_release_id`.
              * @default null
              */
             agent: {
@@ -8267,7 +8267,7 @@ export interface components {
                 /** @default null */
                 release_is_active: boolean | null;
                 /** @default null */
-                release_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified") | null;
+                release_unapplied_reason: ("engine_changed" | "connection_missing" | "model_removed" | "runtime_unshipped" | "credential_unbound" | "caller_limited" | "spec_unverified" | "skills_unresolved") | null;
                 /** @default null */
                 archived: boolean | null;
             } | null;
@@ -11463,6 +11463,11 @@ export interface components {
             conversation_turns_at_once?: number | null;
             conversation_turns_reported_at?: string | null;
             packages_redirect_overlaps?: string[];
+            allowed_address_refusals?: {
+                host: string;
+                /** @enum {string} */
+                reason: "credential_route_host" | "packages_redirect_host";
+            }[];
         };
         UpdateInstallationConfigResponse: {
             pending_request_ttl_sec: {
@@ -11734,6 +11739,11 @@ export interface components {
             conversation_turns_at_once?: number | null;
             conversation_turns_reported_at?: string | null;
             packages_redirect_overlaps?: string[];
+            allowed_address_refusals?: {
+                host: string;
+                /** @enum {string} */
+                reason: "credential_route_host" | "packages_redirect_host";
+            }[];
             /** Format: uuid */
             receipt_id?: string;
         };
@@ -15160,7 +15170,7 @@ export interface components {
                     reviewed_by: string | null;
                     reviewed_at: string | null;
                     archived_at: string | null;
-                    /** @description The skill's current version: what a following attachment uses in a new session. */
+                    /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                     current: boolean;
                 }[];
                 /** @description The versions an attachment other than `forbidden` may name, oldest first: approved and not archived; for a registered repository's skill, only one a manager approved over a check's pass, or the current one a check approved before managers did. `forbidden` takes any version not archived. */
@@ -15225,7 +15235,7 @@ export interface components {
                 reviewed_by: string | null;
                 reviewed_at: string | null;
                 archived_at: string | null;
-                /** @description The skill's current version: what a following attachment uses in a new session. */
+                /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                 current: boolean;
             };
             receipt_id: string | null;
@@ -16952,7 +16962,7 @@ export interface components {
                 reviewed_by: string | null;
                 reviewed_at: string | null;
                 archived_at: string | null;
-                /** @description The skill's current version: what a following attachment uses in a new session. */
+                /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                 current: boolean;
             };
             to: {
@@ -16991,7 +17001,7 @@ export interface components {
                 reviewed_by: string | null;
                 reviewed_at: string | null;
                 archived_at: string | null;
-                /** @description The skill's current version: what a following attachment uses in a new session. */
+                /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                 current: boolean;
             };
             /** Format: uuid */
@@ -17038,7 +17048,7 @@ export interface components {
                 reviewed_by: string | null;
                 reviewed_at: string | null;
                 archived_at: string | null;
-                /** @description The skill's current version: what a following attachment uses in a new session. */
+                /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                 current: boolean;
             };
             previous_approved: {
@@ -17077,7 +17087,7 @@ export interface components {
                 reviewed_by: string | null;
                 reviewed_at: string | null;
                 archived_at: string | null;
-                /** @description The skill's current version: what a following attachment uses in a new session. */
+                /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                 current: boolean;
             } | null;
             /** @description Every file of the stored tree, by path. */
@@ -17157,7 +17167,7 @@ export interface components {
                 reviewed_by: string | null;
                 reviewed_at: string | null;
                 archived_at: string | null;
-                /** @description The skill's current version: what a following attachment uses in a new session. */
+                /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                 current: boolean;
             };
             /** @description Null when the version already was in that state. */
@@ -17170,7 +17180,7 @@ export interface components {
             mode: "required" | "forbidden";
         } | {
             /**
-             * @description Follow the skill's current version: each new session takes the one current when it starts.
+             * @description Follow the skill's current version: each turn of a session takes the one current when the turn starts.
              * @constant
              */
             follow: true;
@@ -17246,11 +17256,11 @@ export interface components {
                     reviewed_by: string | null;
                     reviewed_at: string | null;
                     archived_at: string | null;
-                    /** @description The skill's current version: what a following attachment uses in a new session. */
+                    /** @description The skill's current version: what a following attachment uses in a session's next turn. */
                     current: boolean;
                 } | null;
                 /**
-                 * @description Anything but `ok` and a new session leaves the attachment out, even a `required` one, while a `forbidden` one still keeps the name out; it can still be taken back.
+                 * @description Anything but `ok` and a session's next turn leaves the attachment out, even a `required` one, while a `forbidden` one still keeps the name out; it can still be taken back.
                  * @enum {string}
                  */
                 availability: "ok" | "hidden" | "withdrawn";

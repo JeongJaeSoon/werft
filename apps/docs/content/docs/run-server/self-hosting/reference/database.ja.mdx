@@ -83,7 +83,7 @@ createEnforcedPoolが接続時に適用します。DATABASE_URLに同名のquery
 | `idle_in_transaction_session_timeout` | 30秒 | 30秒 | transactionを開いたまま30秒SQLを送らない接続を切り、保持ロックも解放します |
 | `application_name` | `werft:<role>` | `werft:migrate` | pg_stat_activityとログで役割を区別します。DATABASE_URLにapplication_nameがあればその値を使います |
 
-プールの接続がすべて使われている間に来たリクエストは、プールの前の列に並び、来た順に順番を待ちます。前のリクエストが接続を返して列が進んでいる間は、列が長くても失敗しません。列が5秒間まったく進まなければ、DBが応答していないとみなし、列に並んだリクエストをすべて失敗にします。apiは503を返し、警告 `Storage unavailable during API request` の `cause` に `line_stalled` を記録します。apiのリクエストは列の中でもリクエスト期限の30秒を超えません。apiの停止中も同じ規則で、停止の最後にプールを閉じるとき、列に残ったリクエストは5秒を待たずにすぐ同じ503で終わります。5秒を変える設定はありません。
+プールの接続がすべて使われている間に来たリクエストは、プールの前の列に並び、順番を待ちます。列は、すでに動いている作業を終わらせるリクエスト（`finishing`）、人が待っているリクエスト（`person`）、その他（`other`）の順に通し、同じ等級の中では来た順に通します。`other` のリクエストが5秒を超えて待つと `person` の等級に上がり、その等級の中では最初に来た時刻の順に並びます。前のリクエストが接続を返して列が進んでいる間は、列が長くても失敗しません。列が5秒間まったく進まなければ、DBが応答していないとみなし、列に並んだリクエストをすべて失敗にします。apiは503を返し、警告 `Storage unavailable during API request` の `cause` に `line_stalled` を、`line_rank` にそのリクエストの等級を記録します。apiのリクエストは列の中でもリクエスト期限の30秒を超えません。apiの停止中も同じ規則で、停止の最後にプールを閉じるとき、列に残ったリクエストは5秒を待たずにすぐ同じ503で終わります。5秒を変える設定はありません。
 
 アドレス通知用のプール（apiの `werft:api-addresses`、scheduler・reconciler・slackのloopの `werft:<role>-addresses`）は小さなSQLだけを送るため、最初の3つの値が短くなります。接続を開く2秒、`statement_timeout` 2秒、応答読み取り3秒です。残りの2つの設定は表と同じです。
 

@@ -1,25 +1,35 @@
 import {
+  canonicalJsonOfJson,
   RELEASE_UNAPPLIED_REASONS,
   type ReleaseUnappliedReason,
+  type RuntimeKind,
+  type SessionExtension,
 } from "@werft-ai/contracts";
-import { type ClaimCatalog, placementRefusal } from "@werft-ai/platform";
-import { and, asc, eq, ne } from "drizzle-orm";
+import {
+  type ClaimCatalog,
+  placementRefusal,
+  type SkillCallingOf,
+  sessionExtensionsOf,
+} from "@werft-ai/platform";
+import { and, asc, eq, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
   enqueueReleaseUnappliedNotices,
   lockUnboundRefs,
 } from "../access-control/index.ts";
 import { dbNow } from "../db-clock.ts";
+import { createPostgresExtensionBundleStore } from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
   agents,
+  events,
   sessions,
   turnContinuations,
   turns,
 } from "../schema.ts";
 import type { SessionRow } from "./fence.ts";
-import { earlierConfigs } from "./legacy-configs.ts";
+import { earlierConfigs, pinnedExtensionsOf } from "./legacy-configs.ts";
 import { recordEvent } from "./session-events.ts";
 import {
   type SessionSpecPin,
@@ -36,6 +46,10 @@ type ActiveRelease = {
   spec_digest: unknown;
   heldSource: unknown;
 };
+
+function runtimeKindOf(session: Pick<SessionRow, "runtimeSpec">): unknown {
+  return (session.runtimeSpec?.runtime as { kind?: unknown } | undefined)?.kind;
+}
 
 /**
  * The pin the active release gives the session, or why it gets none. The
@@ -66,9 +80,7 @@ function pinOnActive(
     model === source.model ? named : sessionPinFromRelease(active, model);
   if (pin === null) return "spec_unverified";
   // A transcript resumes only on the engine that wrote it.
-  const runs = (session.runtimeSpec?.runtime as { kind?: unknown } | undefined)
-    ?.kind;
-  if (source.runtime.kind !== runs) return "engine_changed";
+  if (source.runtime.kind !== runtimeKindOf(session)) return "engine_changed";
   const refusal = placementRefusal(
     {
       connectionId: source.connection.id,
@@ -82,29 +94,98 @@ function pinOnActive(
   return { pin, model };
 }
 
+/** What this host gives a turn boundary to judge the agent's settings by. */
+export type FollowHost = {
+  runnable: ClaimCatalog;
+  skillCalling?: SkillCallingOf | undefined;
+  /**
+   * Nothing is followed unless the release moved: what gives up on a
+   * session this host cannot run, which a move of the skills alone leaves
+   * as it is.
+   */
+  releaseMovedOnly?: boolean;
+};
+
 /**
- * At a turn boundary, pins the session to its agent's active release when
- * that is another than the one it holds: the turn about to start, and every
- * one after it, runs the agent's settings as they are now. The caller holds
- * the session's row lock, and no attempt is running a turn of it.
+ * The pin a release that moved gives the session, with why it cannot be
+ * applied in place of it. The turns in line were let in against the release
+ * the session holds, so the active one is judged for them as well.
+ */
+async function releasePlaced(
+  tx: Database,
+  session: SessionRow,
+  active: ActiveRelease & { id: string; workspaceId: string },
+  runnable: ClaimCatalog,
+): Promise<{ pin: SessionSpecPin; model: string } | ReleaseUnappliedReason> {
+  const placed = pinOnActive(session, active, runnable);
+  if (typeof placed === "string") return placed;
+  // The names the session itself holds, on the active release's card: what a
+  // message to the session is refused for.
+  const unbound = await lockUnboundRefs(tx, {
+    workspaceId: active.workspaceId,
+    releaseId: active.id,
+    sessionId: session.id,
+  });
+  if (unbound.length > 0) return "credential_unbound";
+  // While the active one reaches what a requester in line may not, the
+  // session keeps the release those turns were let in for.
+  if (await queuedTurnLimitedOn(tx, session.id, active.id)) {
+    return "caller_limited";
+  }
+  return placed;
+}
+
+/**
+ * The skills the agent gives a session on the active release now, as a new
+ * session of it would start with; undefined when this host says nothing of
+ * how its runtimes take skills.
+ */
+async function skillsOnActive(
+  tx: Database,
+  active: { workspaceId: string; agentId: string; effectiveTools: unknown },
+  runtimeKind: RuntimeKind,
+  skillCalling: SkillCallingOf | undefined,
+): Promise<SessionExtension[] | ReleaseUnappliedReason | undefined> {
+  if (skillCalling === undefined) return undefined;
+  const tools = (active.effectiveTools as { tools?: unknown } | null)?.tools;
+  const resolved = await sessionExtensionsOf(
+    { store: createPostgresExtensionBundleStore(tx), skillCalling },
+    {
+      workspaceId: active.workspaceId,
+      agentId: active.agentId,
+      runtimeKind,
+      tools: Array.isArray(tools) ? tools : [],
+    },
+  );
+  return resolved.ok ? resolved.extensions : "skills_unresolved";
+}
+
+/**
+ * At a turn boundary, pins the session to its agent's settings as they are
+ * now when they are not the ones it holds: its agent's active release, and
+ * the skills the agent gives a session on it. The turn about to start, and
+ * every one after it, runs them. The caller holds the session's row lock,
+ * and no attempt is running a turn of it.
  *
  * Never a preview session, which tries one release, and never while the
  * turn first in line carries on a parked one: that is the later part of a
- * turn the held release began, and its grants are for that release's tools.
+ * turn the held settings began, and its grants are for their tools.
  *
- * A release the session cannot run leaves it as it is: it carries on with the
- * release it holds, and its thread is told once for that release. Every
- * boundary asks again, so the release applies at the first turn after what
- * held it back was put right.
+ * Settings the session cannot run leave it as it is: it carries on with what
+ * it holds, and its thread is told once for that release. Every boundary
+ * asks again, so the settings apply at the first turn after what held them
+ * back was put right.
  *
- * Gives the row as the pin left it, or null when the session keeps the
- * release it holds.
+ * `attemptId`, the attempt this boundary sends away, goes on the record of
+ * the move. Gives the row as the pin left it, or null when the session keeps
+ * what it holds.
  */
 export async function followActiveRelease(
   tx: Database,
   session: SessionRow,
-  runnable: ClaimCatalog,
+  host: FollowHost,
   now: Date,
+  attemptId?: string,
 ): Promise<SessionRow | null> {
   if (session.preview || session.agentReleaseId === null) return null;
   const [active] = await tx
@@ -114,17 +195,24 @@ export async function followActiveRelease(
       runtime_spec: agentReleases.runtimeSpec,
       spec_source_digest: agentReleases.specSourceDigest,
       spec_digest: agentReleases.specDigest,
+      effectiveTools: agentReleases.effectiveTools,
       heldSource: held.specSource,
       workspaceId: agents.workspaceId,
+      agentId: agents.id,
     })
     .from(held)
     .innerJoin(agents, eq(agents.id, held.agentId))
     .innerJoin(agentReleases, eq(agentReleases.id, agents.activeReleaseId))
-    .where(
-      and(eq(held.id, session.agentReleaseId), ne(agentReleases.id, held.id)),
-    )
+    .where(eq(held.id, session.agentReleaseId))
     .limit(1);
   if (active === undefined) return null;
+  const releaseMoved = active.id !== session.agentReleaseId;
+  if (
+    !releaseMoved &&
+    (host.skillCalling === undefined || host.releaseMovedOnly === true)
+  ) {
+    return null;
+  }
   const [next] = await tx
     .select({ parked: turnContinuations.parkedTurnId })
     .from(turns)
@@ -134,27 +222,36 @@ export async function followActiveRelease(
     .limit(1);
   if (next !== undefined && next.parked !== null) return null;
 
-  const placed = pinOnActive(session, active, runnable);
-  // The names the session itself holds, on the active release's card: what a
-  // message to the session is refused for.
-  const unbound =
+  // The pin stays while the release does: only the skills can move.
+  const placed = releaseMoved
+    ? await releasePlaced(tx, session, active, host.runnable)
+    : null;
+  // A pin the release gives runs the engine the session runs (`pinOnActive`).
+  const skills =
     typeof placed === "string"
-      ? []
-      : await lockUnboundRefs(tx, {
-          workspaceId: active.workspaceId,
-          releaseId: active.id,
-          sessionId: session.id,
-        });
-  // A turn already in line was let in against the release the session holds.
-  // While the active one reaches what a requester in line may not, the
-  // session keeps the release those turns were let in for.
-  const judged =
-    unbound.length > 0
-      ? "credential_unbound"
-      : typeof placed !== "string" &&
-          (await queuedTurnLimitedOn(tx, session.id, active.id))
-        ? "caller_limited"
-        : placed;
+      ? undefined
+      : await skillsOnActive(
+          tx,
+          active,
+          runtimeKindOf(session) as RuntimeKind,
+          host.skillCalling,
+        );
+  const skillsMoved =
+    Array.isArray(skills) &&
+    canonicalJsonOfJson(skills) !==
+      canonicalJsonOfJson(pinnedExtensionsOf(session));
+  if (!releaseMoved && !skillsMoved && skills !== "skills_unresolved") {
+    // Its skills were put right back to the ones it holds: nothing holds the
+    // release it runs back any more.
+    if (session.releaseUnappliedId === active.id) {
+      await tx
+        .update(sessions)
+        .set({ releaseUnappliedId: null, releaseUnappliedReason: null })
+        .where(eq(sessions.id, session.id));
+    }
+    return null;
+  }
+  const judged = typeof placed === "string" ? placed : skills;
   if (typeof judged === "string") {
     // Once for the release: a boundary that meets it again, for this reason
     // or another, writes nothing and tells no one.
@@ -172,14 +269,15 @@ export async function followActiveRelease(
     return null;
   }
   // The release, the four spec columns and the model in one statement
-  // (`sessions_pin_required`), with the config the session ran until now
-  // kept for the checkpoints made under it.
+  // (`sessions_pin_required`), with the skills and the config the session
+  // ran until now kept for the checkpoints made under it.
   const [moved] = await tx
     .update(sessions)
     .set({
-      agentReleaseId: active.id,
-      model: judged.model,
-      ...judged.pin,
+      ...(placed === null || typeof placed === "string"
+        ? {}
+        : { agentReleaseId: active.id, model: placed.model, ...placed.pin }),
+      ...(judged === undefined ? {} : { extensions: judged }),
       legacyRuntimeConfigs: await earlierConfigs(tx, session.id),
       releaseUnappliedId: null,
       releaseUnappliedReason: null,
@@ -198,6 +296,7 @@ export async function followActiveRelease(
       to: active.id,
     },
     turnRowId: null,
+    ...(attemptId === undefined ? {} : { attemptId }),
     now: await dbNow(tx),
   });
   return moved;
@@ -206,23 +305,46 @@ export async function followActiveRelease(
 /**
  * Whether a worker asking for its next turn goes instead of being handed it.
  * A worker runs the config its claim gave it, so it goes when this boundary
- * pins the session to another release, and when the session already names
- * another than the attempt claimed on: an earlier poll pinned it. The next
- * claim runs the turn. A caller that sends no catalog follows nothing.
+ * pins the session to other settings, and when an earlier poll of its own
+ * did, whose answer it never got: the session names another release than
+ * the attempt claimed on, or the move names the attempt. The next claim runs
+ * the turn. A caller that sends no catalog follows nothing.
  */
 export async function leavesForRelease(
   tx: Database,
   session: SessionRow,
-  attempt: { agentReleaseId: string | null },
-  runnable: ClaimCatalog | undefined,
+  attempt: { id: string; agentReleaseId: string | null },
+  host: Partial<FollowHost>,
   now: Date,
 ): Promise<boolean> {
+  const { runnable } = host;
   if (runnable === undefined) return false;
-  return (
-    (await followActiveRelease(tx, session, runnable, now)) !== null ||
+  if (
+    (await followActiveRelease(
+      tx,
+      session,
+      { runnable, skillCalling: host.skillCalling },
+      now,
+      attempt.id,
+    )) !== null ||
     (attempt.agentReleaseId !== null &&
       attempt.agentReleaseId !== session.agentReleaseId)
-  );
+  ) {
+    return true;
+  }
+  const [sentAway] = await tx
+    .select({ id: events.id })
+    .from(events)
+    .where(
+      and(
+        eq(events.sessionId, session.id),
+        eq(events.attemptId, attempt.id),
+        eq(events.type, "system"),
+        sql`${events.payload}->>'subtype' = 'agent_release_changed'`,
+      ),
+    )
+    .limit(1);
+  return sentAway !== undefined;
 }
 
 /**

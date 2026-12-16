@@ -6502,6 +6502,7 @@ describe("세션의 릴리스", () => {
       "기다리는 메시지를 보낸 사람이 새 설정을 쓸 수 없게 제한됨",
     ],
     ["spec_unverified", "설정을 확인하지 못함"],
+    ["skills_unresolved", "스킬을 실을 수 없음"],
   ])(
     "새 설정을 적용하지 못한 이유 %s는 그 이유를 적는다",
     async (reason, why) => {
@@ -6518,6 +6519,46 @@ describe("세션의 릴리스", () => {
       const { piece } = await agentPiece();
       expect(piece.textContent).toBe(
         `에이전트: Release helper· 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 · 새 설정을 적용하지 못함: ${why}`,
+      );
+    },
+  );
+
+  test("활성 릴리스를 쓰는 세션도 그 스킬을 싣지 못했으면 그 이유를 적는다", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      withSession({
+        agent: {
+          ...AGENT,
+          release_is_active: true,
+          release_unapplied_reason: "skills_unresolved",
+        },
+      }),
+    );
+    const { piece } = await agentPiece();
+    expect(piece.textContent).toBe(
+      "에이전트: Release helper· 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2 · 새 설정을 적용하지 못함: 스킬을 실을 수 없음",
+    );
+  });
+
+  // "toString" is a name every object inherits: only an own key is a reason.
+  test.each(["vl_newer_reason", "toString"])(
+    "활성 릴리스에 이 판이 모르는 이유(%s)가 오면 아무것도 덧붙이지 않는다",
+    async (reason) => {
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        withSession({
+          agent: {
+            ...AGENT,
+            release_is_active: true,
+            release_unapplied_reason: reason,
+          },
+        }),
+        "ko",
+        "warn",
+      );
+      const { piece } = await agentPiece();
+      expect(piece.textContent).toBe(
+        "에이전트: Release helper· 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2",
       );
     },
   );

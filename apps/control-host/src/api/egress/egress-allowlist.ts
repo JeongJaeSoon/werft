@@ -1,4 +1,5 @@
 import {
+  allowedEgressAddressesByWorkspace,
   createPostgresEgressDestinationStore,
   type Database,
   type EgressAllowlistCarry,
@@ -112,6 +113,55 @@ export function consoleCarryJudge(rules: {
       return "refused" in rule ? rule.refused : null;
     };
   };
+}
+
+/** A saved allowed address the console would refuse now, and why. */
+export type SavedAddressRefusal = {
+  host: string;
+  reason: "credential_route_host" | "packages_redirect_host";
+};
+
+/**
+ * The saved allowed addresses, public and private, of every workspace that
+ * the console would refuse there now as a credential route's host or a
+ * package download host: kept from before, by a carry of an old list or an
+ * add before the address became one. Each `host:port` once; the rows stay
+ * for an admin to remove. Every row is judged at once, and each name is
+ * resolved once.
+ */
+export async function savedAddressRefusals(
+  db: Database,
+  rules: Parameters<typeof consoleCarryJudge>[0],
+): Promise<SavedAddressRefusal[]> {
+  const answers = new Map<string, Promise<string[]>>();
+  const judge = consoleCarryJudge({
+    ...rules,
+    resolve: (host) => {
+      let answer = answers.get(host);
+      if (answer === undefined) {
+        answer = rules.resolve(host);
+        answers.set(host, answer);
+      }
+      return answer;
+    },
+  })(db);
+  const rows = await allowedEgressAddressesByWorkspace(db);
+  const found = new Map<string, SavedAddressRefusal>();
+  await Promise.all(
+    rows.map(async ({ workspaceId, host, port }) => {
+      const reason = await judge(workspaceId, { host, port });
+      if (
+        reason === "credential_route_host" ||
+        reason === "packages_redirect_host"
+      ) {
+        const at = `${host.includes(":") ? `[${host}]` : host}:${port}`;
+        found.set(`${at} ${reason}`, { host: at, reason });
+      }
+    }),
+  );
+  return [...found.values()].sort(
+    (x, y) => x.host.localeCompare(y.host) || x.reason.localeCompare(y.reason),
+  );
 }
 
 /**

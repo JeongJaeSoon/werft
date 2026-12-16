@@ -41,7 +41,6 @@ import {
   createPostgresGitHubSettingsStore,
   createPostgresGitHubWebhookSettingsStore,
   createPostgresImagePackages,
-  createPostgresInstallationConfigStore,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
   createPostgresJudgmentEgress,
@@ -274,7 +273,7 @@ import {
 } from "./app.ts";
 import { AuthAttemptKeys } from "./auth-attempts.ts";
 import {
-  installedEngines,
+  installedGatewayRuntimes,
   installedRuntimeKinds,
   installedRuntimeVersions,
   launchableKindsFromEnv,
@@ -362,6 +361,7 @@ import {
 } from "./installation/index.ts";
 import {
   createInstallationConfigAdmin,
+  installationConfigStoreOf,
   sessionArchiveStatusOf,
 } from "./installation-config.ts";
 import { DatabaseApiKeyStore, generateApiKey, hashApiKey } from "./keys.ts";
@@ -577,6 +577,12 @@ if (checkpointStorage !== "disabled") {
     isObjectStoreUnreachable,
   );
 }
+// Where the object store route sends, which no allowed address may name.
+const objectStoreUrl =
+  checkpointStorage === "disabled"
+    ? null
+    : (checkpointStorage.endpoint ??
+      `https://${checkpointObjectStoreHost(checkpointStorage)}`);
 
 const pool = createApiPool(databaseUrl, logger);
 // Before anything below reads it: the passes that run once per start leave
@@ -588,7 +594,7 @@ await startupWait(
 );
 const databases = apiDatabases(databaseUrl, logger, pool);
 const { db, heartbeatDb, beats, storagePressure, rollouts } = databases;
-const installationConfigStore = createPostgresInstallationConfigStore(db);
+const installationConfigStore = installationConfigStoreOf(db, objectStoreUrl);
 const installationConfig = createInstallationConfigSource({
   store: installationConfigStore,
   warn: (message, fields) => logger.warn(message, fields ?? {}),
@@ -1271,12 +1277,6 @@ setInterval(() => void installationHosts().catch(() => {}), 30_000).unref();
 // on: a component that reported just after the first ask is not called stuck.
 const hostsBeat = installationHostsBeat(hostsHealth, installationHosts);
 setInterval(() => void hostsBeat(), 5_000).unref();
-// Where the object store route sends, which no allowed address may name.
-const objectStoreUrl =
-  checkpointStorage === "disabled"
-    ? null
-    : (checkpointStorage.endpoint ??
-      `https://${checkpointObjectStoreHost(checkpointStorage)}`);
 // The object store's own grant: its host judged on the hosts' beat, and left
 // off the installation's hosts it denies.
 const objectStoreAt =
@@ -1930,7 +1930,7 @@ const notifier = new PostgresSessionNotifier(databaseUrl, logger);
 void notifier.start();
 const workers = createWorkerGateway({
   work: createPostgresWorkerUnitOfWork(db, { logger, beats }),
-  engines: installedEngines,
+  ...installedGatewayRuntimes,
   wakeup: notifier,
   telemetry: createTelemetryPolicy(tracingSettings, installationConfig),
   authorization,

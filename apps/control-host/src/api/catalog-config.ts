@@ -39,6 +39,12 @@ export const installedEngines = installedDescriptors.map(
   ({ checkpointEngine, kind }) => ({ engine: checkpointEngine, runtime: kind }),
 );
 
+/** What the worker gateway reads of the installed runtimes. */
+export const installedGatewayRuntimes = {
+  engines: installedEngines,
+  skillCalling: installedRuntimes.skillCalling.bind(installedRuntimes),
+};
+
 /** The version a new release of each installed runtime runs. */
 export const installedRuntimeVersions: InstalledRuntimes = Object.fromEntries(
   installedDescriptors.map((descriptor) => [

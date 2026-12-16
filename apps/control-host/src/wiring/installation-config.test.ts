@@ -11,9 +11,16 @@ import {
   createInstallationConfigSource,
 } from "./installation-config.ts";
 import {
-  carryEgressAllowlist,
+  carryEgressAllowlist as carryJudged,
   carrySnapshotRates,
 } from "./installation-config-carry.ts";
+
+// The store here is a fake that ignores the judge; the judge's verdicts are
+// tested over the real store in egress-destination-routes.test.ts.
+const carryEgressAllowlist = (
+  env: Parameters<typeof carryJudged>[0],
+  store: Parameters<typeof carryJudged>[1],
+) => carryJudged(env, store, { objectStoreUrl: null, resolve: async () => [] });
 
 function memoryStore(initial: Record<string, unknown> = {}) {
   const saved: Record<string, unknown> = { ...initial };

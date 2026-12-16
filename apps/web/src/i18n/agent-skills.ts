@@ -23,10 +23,10 @@ export const agentSkillsKo = {
   "agentSkills.saved": "{name}을(를) 지정했습니다.",
   "agentSkills.hidden": "관리자가 숨김",
   "agentSkills.hiddenNote":
-    "이 스킬은 워크스페이스 설정에서 꺼져 있습니다. 새 세션은 이 스킬 없이 시작합니다.",
+    "이 스킬은 워크스페이스 설정에서 꺼져 있습니다. 세션은 다음 턴부터 이 스킬 없이 돕니다.",
   "agentSkills.withdrawn": "회수됨",
   "agentSkills.withdrawnNote":
-    "이 스킬의 저장소가 제거되었습니다. 새 세션은 이 스킬 없이 시작합니다.",
+    "이 스킬의 저장소가 제거되었습니다. 세션은 다음 턴부터 이 스킬 없이 돕니다.",
   "agentSkills.unsupported": "지원 안 됨",
   "newSession.skillRequiredUnsupported":
     "이 에이전트의 엔진은 스킬을 받지 않는데 {name} 스킬이 필수로 지정되어 있습니다. 에이전트나 워크스페이스의 스킬 지정에서 {name}을(를) 빼야 세션을 시작할 수 있습니다.",
@@ -63,10 +63,10 @@ export const agentSkillsEn = {
   "agentSkills.saved": "Attached {name}.",
   "agentSkills.hidden": "Hidden by an admin",
   "agentSkills.hiddenNote":
-    "This skill is off in the workspace settings. New sessions start without it.",
+    "This skill is off in the workspace settings. Sessions run without it from their next turn.",
   "agentSkills.withdrawn": "Withdrawn",
   "agentSkills.withdrawnNote":
-    "This skill's repository was removed. New sessions start without it.",
+    "This skill's repository was removed. Sessions run without it from their next turn.",
   "agentSkills.unsupported": "Not supported",
   "newSession.skillRequiredUnsupported":
     "This agent's engine takes no skills, but {name} is attached as required. Remove {name} from the agent's or the workspace's skill attachments to start a session.",
@@ -103,10 +103,10 @@ export const agentSkillsJa = {
   "agentSkills.saved": "{name} を指定しました。",
   "agentSkills.hidden": "管理者が非表示",
   "agentSkills.hiddenNote":
-    "このスキルはワークスペースの設定でオフになっています。新しいセッションはこのスキルなしで始まります。",
+    "このスキルはワークスペースの設定でオフになっています。セッションは次のターンからこのスキルなしで動きます。",
   "agentSkills.withdrawn": "回収済み",
   "agentSkills.withdrawnNote":
-    "このスキルのリポジトリは削除されました。新しいセッションはこのスキルなしで始まります。",
+    "このスキルのリポジトリは削除されました。セッションは次のターンからこのスキルなしで動きます。",
   "agentSkills.unsupported": "非対応",
   "newSession.skillRequiredUnsupported":
     "このエージェントのエンジンはスキルを受け取りませんが、{name} が必須に指定されています。セッションを始めるには、エージェントかワークスペースのスキル指定から {name} を外してください。",

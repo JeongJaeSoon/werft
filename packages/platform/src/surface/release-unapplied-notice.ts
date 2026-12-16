@@ -29,6 +29,7 @@ const WHY: Record<UserLocale, Record<ReleaseUnappliedReason, string>> = {
     caller_limited:
       "기다리는 메시지를 보낸 사람은 새 설정을 쓸 수 없게 제한돼 있어요",
     spec_unverified: "새 설정을 확인하지 못했어요",
+    skills_unresolved: "새 설정의 스킬을 실을 수 없어요",
   },
   ja: {
     engine_changed: "新しい設定は別のエンジンで動きます",
@@ -42,6 +43,7 @@ const WHY: Record<UserLocale, Record<ReleaseUnappliedReason, string>> = {
     caller_limited:
       "待機中のメッセージの送信者は、新しい設定を使えないよう制限されています",
     spec_unverified: "新しい設定を確認できませんでした",
+    skills_unresolved: "新しい設定のスキルを読み込めません",
   },
   en: {
     engine_changed: "the new settings run on another engine",
@@ -56,6 +58,7 @@ const WHY: Record<UserLocale, Record<ReleaseUnappliedReason, string>> = {
     caller_limited:
       "a caller limit keeps who sent a waiting message from the new settings",
     spec_unverified: "the new settings could not be verified",
+    skills_unresolved: "the skills of the new settings cannot be loaded",
   },
 };
 
