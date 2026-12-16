@@ -962,6 +962,12 @@ describe("the approvals and questions it waits on", () => {
       open: [untouched],
       cancelled: [],
     });
+    // Another owner's call gets none of them: the store itself checks the
+    // owner, not only the open list the service asks first.
+    expect(
+      await display.listStopCancelled(randomUUID(), s.worker.sessionId),
+    ).toEqual([]);
+    expect(await display.listStopCancelled(randomUUID(), parked)).toEqual([]);
 
     expect(await answer(s.worker.sessionId, approval)).toBe(
       "emergency_stopped",
