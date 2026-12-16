@@ -3116,6 +3116,13 @@
       "when": 1797420743813,
       "tag": "0539_session_admin_stop",
       "breakpoints": true
+    },
+    {
+      "idx": 540,
+      "version": "7",
+      "when": 1797444057148,
+      "tag": "0540_conversation_repository_read_tallies",
+      "breakpoints": true
     }
   ]
 }

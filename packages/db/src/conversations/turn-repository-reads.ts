@@ -1,8 +1,54 @@
 import type { ConversationTurnId } from "@werft-ai/contracts";
-import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
+import type {
+  ConversationRepositoryReadTool,
+  RepositoryReadLocation,
+  RepositoryReadOutcome,
+} from "@werft-ai/contracts/repository-reads";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
+
+/** The places a turn read, first read first; none for a turn that read none. */
+export async function turnRepositoryReads(
+  db: Database,
+  turnId: ConversationTurnId,
+) {
+  const rows = rowsOf<{
+    kind: string;
+    repository: string;
+    path: string | null;
+    number: number | string | null;
+    commit_sha: string | null;
+    read_at: Date | string;
+  }>(
+    await db.execute(sql`
+      SELECT kind, repository, path, number, commit_sha, read_at
+      FROM conversation_turn_repository_reads
+      WHERE turn_id = ${turnId}::uuid
+      ORDER BY read_at, kind, repository, path, number, commit_sha`),
+  );
+  return rows.map((row) => ({
+    kind: row.kind,
+    repository: row.repository,
+    path: row.path,
+    number: row.number === null ? null : Number(row.number),
+    commit: row.commit_sha,
+    read_at: new Date(row.read_at).toISOString(),
+  }));
+}
+
+/** Counts one repository read by its tool and what it came to. */
+export async function tallyRepositoryRead(
+  db: Database,
+  tool: ConversationRepositoryReadTool,
+  outcome: RepositoryReadOutcome,
+): Promise<void> {
+  await db.execute(sql`
+    INSERT INTO conversation_repository_read_tallies (tool, outcome, count)
+    VALUES (${tool}, ${outcome}, 1)
+    ON CONFLICT (tool, outcome) DO UPDATE
+    SET count = conversation_repository_read_tallies.count + 1`);
+}
 
 /**
  * Records a place in a repository a turn read, before what was read is
