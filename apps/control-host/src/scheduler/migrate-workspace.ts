@@ -5,7 +5,11 @@ import {
   LocalDockerBackend,
   WorkspaceMigrator,
 } from "@werft-ai/execution-local-docker";
-import { createLogger, setLogIdentity } from "@werft-ai/observability";
+import {
+  createLogger,
+  setLogIdentity,
+  withheldParams,
+} from "@werft-ai/observability";
 import { messageOf } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
 import { withJobDatabase } from "../job-database.ts";
@@ -162,7 +166,7 @@ if (import.meta.main) {
   try {
     process.exitCode = await migrateWorkspaces(process.argv.slice(2));
   } catch (error) {
-    console.error(messageOf(error));
+    console.error(withheldParams(messageOf(error)));
     process.exitCode = 2;
   }
 }

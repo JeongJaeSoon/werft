@@ -72,7 +72,6 @@ import {
   sanitizeToolDecision,
 } from "@werft-ai/contracts";
 import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
-import { messageOf } from "@werft-ai/runtime-core";
 import {
   type AuthorizationPolicy,
   AuthorizationUndecidedError,
@@ -515,10 +514,11 @@ async function checkpointInfrastructure<T>(call: () => Promise<T>): Promise<T> {
     return await call();
   } catch (error) {
     if (error instanceof WorkerGatewayError) throw error;
+    // As unreadable: the failure's text stays out of the answer.
     throw new WorkerGatewayError(
       503,
       "BACKEND_UNAVAILABLE",
-      `Checkpoint storage could not be read: ${messageOf(error)}`,
+      "Checkpoint storage could not be read",
       true,
     );
   }
@@ -1107,18 +1107,20 @@ export function createWorkerGateway(deps: {
   const leaseTtlMs = deps.options.leaseTtlMs ?? DEFAULT_LEASE_TTL_MS;
   const sessionTokenTtlMs =
     deps.options.sessionTokenTtlMs ?? DEFAULT_SESSION_TOKEN_TTL_MS;
-  const unreadable = (what: string, error: unknown): WorkerGatewayError =>
+  // The failure's own text stays out of the answer: a failed query's
+  // parameters are another session's data.
+  const unreadable = (what: string): WorkerGatewayError =>
     new WorkerGatewayError(
       503,
       "BACKEND_UNAVAILABLE",
-      `${what} could not be read: ${messageOf(error)}`,
+      `${what} could not be read`,
       true,
     );
   const budgetNow = async (): Promise<SessionBudget> => {
     try {
       return await readSetting(deps.options.sessionBudget);
-    } catch (error) {
-      throw unreadable("The session's cost and token limits", error);
+    } catch {
+      throw unreadable("The session's cost and token limits");
     }
   };
   const workspaceEnforceNow = async (): Promise<"warn" | "fail" | "off"> => {
@@ -1126,8 +1128,8 @@ export function createWorkerGateway(deps: {
       return await readSetting(
         deps.options.workspaceEnforce ?? DEFAULT_WORKSPACE_ENFORCE,
       );
-    } catch (error) {
-      throw unreadable("What a worker does past its workspace quota", error);
+    } catch {
+      throw unreadable("What a worker does past its workspace quota");
     }
   };
   const checkpointWorkspaceLimitNow = async (): Promise<number> => {
@@ -1136,8 +1138,8 @@ export function createWorkerGateway(deps: {
         deps.options.checkpointWorkspaceLimitBytes ??
           CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
       );
-    } catch (error) {
-      throw unreadable("What one checkpoint may hold of the workspace", error);
+    } catch {
+      throw unreadable("What one checkpoint may hold of the workspace");
     }
   };
   const turnSettings = turnSettingsOf(deps.options, unreadable);
@@ -1146,8 +1148,8 @@ export function createWorkerGateway(deps: {
     if (typeof pendingTtl === "number") return pendingTtl;
     try {
       return await pendingTtl();
-    } catch (error) {
-      throw unreadable("How long the request may wait", error);
+    } catch {
+      throw unreadable("How long the request may wait");
     }
   };
   const maxWaitMs = deps.options.maxWaitMs ?? DEFAULT_MAX_WAIT_MS;

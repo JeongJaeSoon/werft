@@ -24,7 +24,7 @@ export type TurnSettingOptions = {
  */
 export function turnSettingsOf(
   options: TurnSettingOptions,
-  unreadable: (what: string, error: unknown) => Error,
+  unreadable: (what: string) => Error,
 ) {
   const read = async <T>(
     setting: Setting<T> | undefined,
@@ -33,8 +33,8 @@ export function turnSettingsOf(
     if (setting === undefined) return undefined;
     try {
       return await readSetting(setting);
-    } catch (error) {
-      throw unreadable(what, error);
+    } catch {
+      throw unreadable(what);
     }
   };
   return {

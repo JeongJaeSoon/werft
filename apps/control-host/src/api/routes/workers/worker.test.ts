@@ -41,7 +41,7 @@ import { createOtelTracer } from "@werft-ai/observability/otel";
 import { createWorkerGateway, type WorkerGateway } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, count, eq, isNotNull } from "drizzle-orm";
+import { and, count, DrizzleQueryError, eq, isNotNull, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { testCatalog } from "../../../testing/catalog.ts";
 import { releaseIn, TEST_OWNER } from "../../../testing/releases.ts";
@@ -1500,5 +1500,78 @@ describe("/internal/worker bundles", () => {
     expect(sink.records.filter((record) => record.level === "error")).toEqual(
       [],
     );
+  });
+});
+
+describe("/internal/worker over storage that fails a query", () => {
+  test("answers a retryable 503 that carries none of the failed query's parameters", async () => {
+    const planted = `planted-${crypto.randomUUID()}`;
+    const failing = async (): Promise<never> => {
+      await db.execute(sql`select ${planted}::text, ${INT4_MAX + 1}::int4`);
+      throw new Error("the query was meant to fail");
+    };
+    await expect(failing()).rejects.toBeInstanceOf(DrizzleQueryError);
+    const failingApp = createApiApp({
+      registerInternalRoutes: (router) =>
+        registerWorkerRoutes(
+          router,
+          createWorkerGateway({
+            work: createPostgresWorkerUnitOfWork(db),
+            catalog: { connections: {}, repositories: {} },
+            checkpoints: acceptAllCheckpoints,
+            checkpointProtocol: {
+              requestCheckpoint: failing,
+              getRestorePlan: failing,
+              protectedCommits: failing,
+            },
+            options: {
+              sessionBudget: failing,
+              leaseTtlMs: LEASE_TTL_MS,
+              now: () => clock,
+            },
+          }),
+        ),
+    });
+    const send = (path: string, token: string, body: unknown) =>
+      failingApp.request(`/internal/worker/${path}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(body),
+      });
+    const launch = await launchSession(db, {
+      sessionId: (await seedSession()).session_id,
+    });
+    const { binding } = await claimed((await seedSession()).session_id);
+    const answers = [
+      // The setting reads (unreadable) and the checkpoint reads
+      // (checkpointInfrastructure) answer alike.
+      await send("bootstrap-claim", launch.nonce, {
+        execution_id: launch.executionId,
+        execution_generation: launch.generation,
+        credential: { kind: "launch_nonce", nonce: launch.nonce },
+      }),
+      await send(
+        "protected-commits",
+        binding.session_credential,
+        scope(binding),
+      ),
+    ];
+    const bodies: string[] = [];
+    for (const answer of answers) {
+      expect(answer.status).toBe(503);
+      const body = await answer.text();
+      bodies.push(body);
+      expect(
+        apiErrorResponseSchema.parse(JSON.parse(body)).error,
+      ).toMatchObject({ code: "BACKEND_UNAVAILABLE", retryable: true });
+    }
+    expect(bodies.join("\n")).not.toContain(planted);
+    expect(bodies.map((body) => JSON.parse(body).error.message)).toEqual([
+      "The session's cost and token limits could not be read",
+      "Checkpoint storage could not be read",
+    ]);
   });
 });
