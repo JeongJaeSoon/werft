@@ -73,7 +73,7 @@ export type EgressAuthorizerDeps = {
    * The object store's host as the installation judged it of late
    * (`public`, `private`, or null with no judgment), and the installation's
    * own hosts without it, null when they cannot all be told. Absent, its
-   * grants go unmarked and the proxy's own lists decide.
+   * grants go unmarked and the proxy, which keeps no list, refuses them.
    */
   objectStoreAt?: {
     network: () => "public" | "private" | null;

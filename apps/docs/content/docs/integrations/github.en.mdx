@@ -47,7 +47,7 @@ If installation token issuance fails for clone, push, or PR, the repository rout
 | `404` | Whether the target repository is included in that App installation |
 | `422` | Repository name format |
 
-Allow outbound traffic from the API container to `api.github.com:443` and from the egress proxy to `github.com:443` (`EGRESS_CREDENTIAL_ALLOWLIST`). Do not add `github.com` to the workspace's [allowed addresses](/agents/network-access).
+Allow outbound traffic from the API container to `api.github.com:443` and from the egress proxy to `github.com:443`. Do not add `github.com` to the workspace's [allowed addresses](/agents/network-access).
 
 ### GitHub Enterprise Server
 
@@ -73,7 +73,7 @@ Console Apps target `github.com` only. For GHES repositories, import them in the
 }
 ```
 
-Allow outbound traffic from the API to `<ghes-host>:443` and add `<ghes-host>:443` to `EGRESS_CREDENTIAL_ALLOWLIST` (or `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` for private hosts). Changing `app_id`, `installation_id`, or `api_base` marks existing sessions on that repository as `CATALOG_MISMATCH`.
+Allow outbound traffic from the API and the egress proxy to `<ghes-host>:443`. The proxy puts the credential on that host by the repository row. For a GHES on a private address, through this release, put `<ghes-host>:443` in the API's `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` and the API keeps that repository as private at its next start. Changing `app_id`, `installation_id`, or `api_base` marks existing sessions on that repository as `CATALOG_MISMATCH`.
 
 ## What the user does
 

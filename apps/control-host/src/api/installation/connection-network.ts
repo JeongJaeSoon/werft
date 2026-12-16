@@ -187,7 +187,7 @@ export function privateConnectionOutbound(
  * as a registered private endpoint may now, is kept as `private`. The
  * operator allowed it, so no one is asked again. One the rules for a
  * registered endpoint refuse (loopback, one of the installation's own
- * hosts) is left as it is, on the proxy's own lists, and named in the
+ * hosts) is left as it is, judged as a public one, and named in the
  * result for the operator to move. Ids only.
  */
 export async function carryOperatorPrivateConnections(deps: {
@@ -319,7 +319,7 @@ export function carryOperatorPrivateOnStart(deps: {
         }
         if (left.length > 0) {
           logger.warn(
-            `${what} on the private allowlist may not be registered as private and stay on the proxy's lists; ${move}`,
+            `${what} on the private allowlist may not be registered as private and are judged as public ones; ${move}`,
             { [ids]: left },
           );
         }
@@ -412,8 +412,9 @@ export async function carryListed<T>(
   const carried: string[] = [];
   const left: string[] = [];
   for (const row of rows) {
-    // Stopped is not a verdict either: what is not carried yet stays on the
-    // proxy's lists, as before, and the next start asks again.
+    // Stopped is not a verdict either: what is not carried yet stays
+    // without a network, judged as a public one, and the next start asks
+    // again.
     if (stopped()) break;
     const raw = urlOf(row);
     const url = raw === null ? null : URL.parse(raw);

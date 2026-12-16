@@ -183,6 +183,19 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 - **api を egress proxy より先に、または同時に上げます。** `v0.6.13` より前の api は grant に一覧を載せないため、その api につながるこのリリースの proxy はどこにも追跡しません。
 - 値が残っていると migrate のログと egress proxy の起動ログに `Ignored removed settings: EGRESS_PACKAGES_REDIRECT_ALLOWLIST` が出ます。Compose の env と Helm の `config.egress.packagesRedirectAllowlist` から消します。release の compose ファイルはこの警告のため、migrate にだけその名前をもう一版渡します。
 
+<a id="egress-proxy가-credential-목록-둘을-버리는-릴리스" />
+#### egress proxy が credential 一覧の二つを捨てるリリース
+
+このリリースの egress proxy は `EGRESS_CREDENTIAL_ALLOWLIST`・`EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` を読みません。credential route は API が grant ごとに付ける表示だけで開きます。モデル接続・リポジトリ・MCP サーバーは登録された network（プライベートならプライベートアドレスの規則、それ以外は公開 https）、object store は object store 設定、パッケージレジストリは packages route が決めます。表示のない grant は拒否します。コンソールはこれらのホストをワークスペースの許可するアドレスとして受け付けません。migration はありません。
+
+- **network が空の行は公開アドレスとして判断します。** 公開アドレスだけに解決される https でなければ、その行にはキーを送りません。コンソールで登録する接続・MCP サーバーは登録時に判断するため、作業はありません。
+- **プライベートアドレスの行は、このリリースまで api の `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` で移します。** api は起動時に、このリストの `host:port` にある接続・リポジトリ・MCP サーバーのうち network が空の行だけを一度プライベートとして残します。すでに network がある行には触れません。api の起動後に設定文書で加えたプライベート GHES のリポジトリは次の起動で移り、それまでは拒否されます。
+- **object store は api がそのアドレスを判断した後に開きます。** 公開アドレスの `http` object store は拒否します。
+- **`EGRESS_CREDENTIAL_ALLOWLIST` は何も開きません。** api はプライベートリストの移行から外すホストを選ぶときだけ読みます。
+- 値が残っていると egress proxy の起動ログに `Ignored removed settings` が、api の起動ログに `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST opens nothing …` の警告が残ります。移した後、Compose env と Helm の `config.egress.credentialAllowlist`・`config.egress.credentialPrivateAllowlist` から二つのリストを一緒に削除します。chart は `credentialPrivateAllowlist` をもう一リリース api にだけ渡し、`credentialAllowlist` はどこにも渡しません。release の compose ファイルはローカルの偽サーバーをプライベートに保つため、もう一リリース api にだけプライベートリストを渡します。
+- **api を egress proxy より先に、または同時に上げます。** 以前の api が表示なしで出した grant は、このリリースの proxy が拒否します。Kubernetes は egress proxy を先に上げるため、二つの `helm upgrade` の間はその grant が拒否されます。
+- 戻すと以前の proxy は二つのリストを再び読みます。削除したリストは戻す前に書き直します。
+
 <a id="egress-proxy가-forward-목록-둘을-버리는-릴리스" />
 #### egress proxy が forward 一覧の二つを捨てるリリース
 
@@ -193,7 +206,7 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 - **OTLP トレースを有効にしたインストールは特にすることはありません。** これまで `EGRESS_PRIVATE_ALLOWLIST` に入れて開いていた trace ingest(`api:4319` など)は proxy が `TRACE_INGEST_URL` で開きます。release の compose ファイルと chart(`api.extraEnv`)が proxy に同じ値を渡します。自前の Compose ファイルで egress proxy を起動するインストールは、その `environment` に `TRACE_INGEST_URL: ${TRACE_INGEST_URL:-}` も加えます。
 - **`EGRESS_ALLOWLIST` は `v0.6.13` から migrate が移しています。** それより前の版から直接上げると、このリリースの migrate が移します。
 - 上げたあと api のログに `EGRESS_PRIVATE_ALLOWLIST … is no longer read; remove it`、migrate のログに `EGRESS_ALLOWLIST … is no longer read; remove it` が出たら、Compose の env と Helm の `config.egress.allowlist`・`config.egress.privateAllowlist` から消します。release の compose ファイルは移すために migrate に `EGRESS_ALLOWLIST` を、api に `EGRESS_PRIVATE_ALLOWLIST` をもう一版渡します。egress proxy に値が残っていると起動ログに `Ignored removed settings` が出ます。
-- **forward 一覧にだけあった credential route の upstream は credential 一覧へ移します。** 以前の proxy は forward 一覧の Git ホスト・object store・provider を credential route でも受け付けていました。このリリースは `EGRESS_CREDENTIAL_ALLOWLIST`(プライベートアドレスは `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`)にあるものだけを受け付けます。
+- **forward 一覧にだけあった credential route の upstream は設定行が開きます。** 以前の proxy は forward 一覧の Git ホスト・object store・provider を credential route でも受け付けていました。このリリースはモデル接続・リポジトリ・object store の設定で API が grant に付けた表示だけに従います（[egress proxy が credential 一覧の二つを捨てるリリース](#egress-proxy가-credential-목록-둘을-버리는-릴리스)）。
 - **api を egress proxy より先に、または同時に上げます。** プライベート一覧は api の起動時に移すため、それまでこのリリースの proxy は古い一覧のプライベートアドレスを拒否します。Kubernetes は egress proxy を先に上げるため、二つの `helm upgrade` の間はそのアドレスが拒否されます。
 
 <a id="실행-설정으로-옮긴-다섯-env를-버리는-릴리스" />

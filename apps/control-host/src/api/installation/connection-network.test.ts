@@ -407,7 +407,7 @@ describe("carryOperatorPrivateConnections", () => {
     expect(carriedBy).toEqual(["inside"]);
   });
 
-  test("a listed row the private rules refuse stays on the proxy's lists and is named", async () => {
+  test("a listed row the private rules refuse stays without a network and is named", async () => {
     const { run, carriedBy } = pass(
       [
         // Loopback, or one of the installation's own hosts.
@@ -760,7 +760,7 @@ describe("carryOperatorPrivateOnStart", () => {
     ]);
     expect(events).toContainEqual([
       "warn",
-      "Connections on the private allowlist may not be registered as private and stay on the proxy's lists; give each an address that is not loopback or the installation's own",
+      "Connections on the private allowlist may not be registered as private and are judged as public ones; give each an address that is not loopback or the installation's own",
       { connection_ids: ["c-loop"] },
     ]);
     expect(events).toContainEqual([
@@ -770,7 +770,7 @@ describe("carryOperatorPrivateOnStart", () => {
     ]);
     expect(events).toContainEqual([
       "warn",
-      "MCP servers on the private allowlist may not be registered as private and stay on the proxy's lists; register each again at an address that is not loopback or the installation's own",
+      "MCP servers on the private allowlist may not be registered as private and are judged as public ones; register each again at an address that is not loopback or the installation's own",
       { server_ids: ["m-loop"] },
     ]);
     expect(events).toContainEqual([
@@ -780,7 +780,7 @@ describe("carryOperatorPrivateOnStart", () => {
     ]);
     expect(events).toContainEqual([
       "warn",
-      "Repositories on the private allowlist may not be registered as private and stay on the proxy's lists; give each git host an address that is not loopback or the installation's own",
+      "Repositories on the private allowlist may not be registered as private and are judged as public ones; give each git host an address that is not loopback or the installation's own",
       { repository_ids: ["r-loop"] },
     ]);
     // Each right after the line of what was carried.

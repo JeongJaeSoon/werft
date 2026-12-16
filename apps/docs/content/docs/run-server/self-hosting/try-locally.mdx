@@ -88,7 +88,7 @@ kubectl -n werft create secret generic werft --from-file="$SECRETS"
 rm -r "${SECRETS:?}"
 ```
 
-4. `values-test.yaml`로 게시 chart를 설치한다. 이 파일은 `endpointUrl`을 `http://localstack:4566`으로, `credentialPrivateAllowlist`를 `localstack:4566`으로 두고, `installation.profile: test`와 `checkpoints.objectsLost: forget`을 켜서 LocalStack 재시작 뒤 빈 bucket에서도 api가 잃은 checkpoint를 포기하고 기동하게 한다. 다른 Git 호스트를 쓰면 `credentialAllowlist`에 추가한다.
+4. `values-test.yaml`로 게시 chart를 설치한다. 이 파일은 `endpointUrl`을 `http://localstack:4566`으로 두고, `installation.profile: test`와 `checkpoints.objectsLost: forget`을 켜서 LocalStack 재시작 뒤 빈 bucket에서도 api가 잃은 checkpoint를 포기하고 기동하게 한다. LocalStack과 Git 호스트는 API가 object store·저장소 설정으로 열므로 proxy에 넘길 목록은 없다.
 
 ```bash
 helm upgrade --install werft oci://ghcr.io/jeongjaesoon/werft --version "$VERSION" \
@@ -424,10 +424,4 @@ config:
   checkpoints:
     bucket: claude-sessions
     objectsLost: forget
-  egress:
-    # Replaces the chart's default list as a whole: the default list, then
-    # github.com:443. Add any other Git host the sessions use.
-    credentialAllowlist: "api.anthropic.com:443,api.openai.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,pypi.org:443,files.pythonhosted.org:443,github.com:443"
-    # LocalStack is a private address inside the cluster.
-    credentialPrivateAllowlist: "localstack:4566"
 ```

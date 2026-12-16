@@ -30,21 +30,24 @@ export function carriedPrivateHostsFromEnv(
   );
 }
 
-/** What the API says at start of the two credential lists still set. */
+/**
+ * What the API says at start of the two credential lists still set. The
+ * public one is to go with the private one, not before: it keeps a host on
+ * both from being carried as private.
+ */
 export function credentialListNotes(
   env: Record<string, string | undefined>,
 ): string[] {
-  const set = (name: string) => (env[name] ?? "").trim() !== "";
-  return [
-    ...(set("EGRESS_CREDENTIAL_ALLOWLIST")
-      ? ["EGRESS_CREDENTIAL_ALLOWLIST is no longer read; remove it"]
-      : []),
-    ...(set("EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST")
-      ? [
-          "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST is read only to keep the connections, repositories and MCP servers it names as private, and opens nothing; remove it once they are kept",
-        ]
-      : []),
-  ];
+  const notes: string[] = [];
+  if ((env.EGRESS_CREDENTIAL_ALLOWLIST ?? "").trim() !== "")
+    notes.push(
+      "EGRESS_CREDENTIAL_ALLOWLIST opens nothing and is read only to leave its hosts out of what EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST keeps as private; remove it with that list",
+    );
+  if ((env.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST ?? "").trim() !== "")
+    notes.push(
+      "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST opens nothing and is read only to keep the connections, repositories and MCP servers it names as private; remove it once they are kept",
+    );
+  return notes;
 }
 
 /**

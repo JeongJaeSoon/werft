@@ -63,18 +63,16 @@ Secret 디렉터리는 `0700`으로, 각 파일은 운영자만 읽을 수 있�
 
 ### 3. 설치별 values
 
-설치별 값은 `values-<installation>.yaml` 하나에 적는다. 다른 설치와 겹치지 않는 `installationId`와 checkpoint bucket, worker가 bucket에 닿을 allowlist를 넣는다(`images.*` digest는 chart 기본값을 유지한다).
+설치별 값은 `values-<installation>.yaml` 하나에 적는다. 다른 설치와 겹치지 않는 `installationId`와 checkpoint bucket을 넣는다(`images.*` digest는 chart 기본값을 유지한다).
 
 ```yaml
 installationId: werft-main
 config:
   checkpoints:
     bucket: <bucket>
-  egress:
-    credentialAllowlist: "api.anthropic.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,pypi.org:443,files.pythonhosted.org:443,github.com:443,<bucket>.s3.<region>.amazonaws.com:443"
 ```
 
-`config.egress.credentialAllowlist`는 기본값을 통째로 대체하므로 기본 provider·패키지 registry에 저장소 호스트(`github.com:443` 등)와 bucket 호스트를 모두 이어 적는다(api와 proxy가 같은 목록을 읽는다). `config.aws.region` 기본값은 `ap-northeast-1`이며 다른 리전이면 함께 지정한다. 연결·저장소·MCP 서버·상한은 설치 뒤 웹 콘솔에서 추가한다(`bun run settings:k8s import` 대안은 해당 버전의 저장소 checkout과 호스트 Bun·kubectl이 필요하다). 전체 기본값은 `helm show values`로 확인한다.
+provider·저장소·bucket 호스트는 API가 연결·저장소·object store 설정으로 열므로 proxy에 넘길 목록은 없다. `config.aws.region` 기본값은 `ap-northeast-1`이며 다른 리전이면 함께 지정한다. 연결·저장소·MCP 서버·상한은 설치 뒤 웹 콘솔에서 추가한다(`bun run settings:k8s import` 대안은 해당 버전의 저장소 checkout과 호스트 Bun·kubectl이 필요하다). 전체 기본값은 `helm show values`로 확인한다.
 
 worker Pod는 `worker.memoryMb`(기본 4608MiB)를 예약하므로 동시 작업 세션 수는 대략 노드 allocatable / `worker.memoryMb`다(allocatable 16GiB 단일 노드 기준 약 둘). 작은 노드나 시험 설치는 [작은 노드와 시험 설치](/run-server/self-hosting/capacity#작은-노드와-시험-설치)의 values 예시를 참고하며, 설치 뒤 `helm` NOTES에도 같은 계산이 출력된다.
 

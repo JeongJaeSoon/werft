@@ -183,6 +183,19 @@ This release's egress proxy does not read `EGRESS_PACKAGES_REDIRECT_ALLOWLIST`. 
 - **Upgrade the api before the egress proxy, or together.** An api before `v0.6.13` puts no list on its grants, so this release's proxy attached to it follows nothing.
 - If a value is left, the migrate log and the egress proxy's start log show `Ignored removed settings: EGRESS_PACKAGES_REDIRECT_ALLOWLIST`. Remove it from the Compose env and from Helm `config.egress.packagesRedirectAllowlist`. The release's compose file passes the name to migrate alone, one release more, for this warning.
 
+<a id="egress-proxy가-credential-목록-둘을-버리는-릴리스" />
+#### Release where the egress proxy drops both credential lists
+
+This release's egress proxy reads neither `EGRESS_CREDENTIAL_ALLOWLIST` nor `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`. A credential route opens only by the mark the API puts on each grant: model connections, repositories and MCP servers by their registered network (private ones to the private address rules, the rest as public https), the object store by the object store setting, and package registries by the packages route. A grant with no mark is refused. The console does not take these hosts as a workspace's allowed addresses. There is no migration.
+
+- **A row with an empty network is judged as public.** Unless it is https resolving to public addresses alone, no key goes to it. Connections and MCP servers registered in the console are judged as they are registered, so there is nothing to do for them.
+- **Carry rows on private addresses with the api's `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`, through this release.** At start the api keeps as private, once, the connections, repositories and MCP servers at a `host:port` on that list whose network is empty. Rows that already have a network are left as they are. A private GHES repository added by the settings document after the api started is carried at the next start and refused until then.
+- **The object store opens once the api has judged its address.** An object store on plain `http` at a public address is refused.
+- **`EGRESS_CREDENTIAL_ALLOWLIST` opens nothing.** The api reads it only to leave its hosts out of the private list's carry.
+- A value left shows `Ignored removed settings` in the egress proxy's start log and an `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST opens nothing …` warning in the api's. Once carried, remove both lists together from the Compose env and from Helm `config.egress.credentialAllowlist` and `config.egress.credentialPrivateAllowlist`. The chart passes `credentialPrivateAllowlist` to the api alone one release more and `credentialAllowlist` to nothing. The release's compose file passes the private list to the api alone one release more, to keep the local fake servers private.
+- **Upgrade the api before the egress proxy, or together.** This release's proxy refuses a grant the earlier api gave with no mark. Kubernetes upgrades the egress proxy first, so such grants are refused between the two `helm upgrade` runs.
+- On a rollback the earlier proxy reads both lists again. Write back the lists you removed before rolling back.
+
 <a id="egress-proxy가-forward-목록-둘을-버리는-릴리스" />
 #### Release where the egress proxy drops both forward lists
 
@@ -193,7 +206,7 @@ This release's egress proxy reads neither `EGRESS_ALLOWLIST` nor `EGRESS_PRIVATE
 - **An installation with OTLP traces on has nothing to do.** The trace ingest (`api:4319` or the like) that `EGRESS_PRIVATE_ALLOWLIST` opened so far the proxy opens by `TRACE_INGEST_URL`. The release's compose file and the chart (`api.extraEnv`) pass the proxy the same value. An installation that runs the egress proxy from its own Compose file also adds `TRACE_INGEST_URL: ${TRACE_INGEST_URL:-}` to its `environment`.
 - **migrate has carried `EGRESS_ALLOWLIST` since `v0.6.13`.** Upgrading straight from an earlier release, this release's migrate carries it.
 - When the api log shows `EGRESS_PRIVATE_ALLOWLIST … is no longer read; remove it` and the migrate log `EGRESS_ALLOWLIST … is no longer read; remove it`, remove them from the Compose env and from Helm `config.egress.allowlist` and `config.egress.privateAllowlist`. For the carry, the release's compose file passes `EGRESS_ALLOWLIST` to migrate and `EGRESS_PRIVATE_ALLOWLIST` to the api one release more. A value left on the egress proxy shows `Ignored removed settings` in its start log.
-- **Move credential route upstreams that were only on a forward list to the credential lists.** The earlier proxy also took the Git hosts, object stores and providers on the forward lists on its credential route. This release takes only those on `EGRESS_CREDENTIAL_ALLOWLIST` (private addresses on `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`).
+- **Credential route upstreams that were only on a forward list are opened by the setting rows.** The earlier proxy also took the Git hosts, object stores and providers on the forward lists on its credential route. This release follows only the mark the API puts on the grant by the model connection, repository and object store settings ([Release where the egress proxy drops both credential lists](#egress-proxy가-credential-목록-둘을-버리는-릴리스)).
 - **Upgrade the api before the egress proxy, or together.** The private list is carried when the api starts; until then this release's proxy refuses the old list's private addresses. Kubernetes upgrades the egress proxy first, so those addresses are refused between the two `helm upgrade` runs.
 
 <a id="실행-설정으로-옮긴-다섯-env를-버리는-릴리스" />

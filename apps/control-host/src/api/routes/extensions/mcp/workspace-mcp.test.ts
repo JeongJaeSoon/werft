@@ -71,8 +71,8 @@ describe("credentialListNotes", () => {
         EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "fake-git:3000",
       }),
     ).toEqual([
-      "EGRESS_CREDENTIAL_ALLOWLIST is no longer read; remove it",
-      "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST is read only to keep the connections, repositories and MCP servers it names as private, and opens nothing; remove it once they are kept",
+      "EGRESS_CREDENTIAL_ALLOWLIST opens nothing and is read only to leave its hosts out of what EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST keeps as private; remove it with that list",
+      "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST opens nothing and is read only to keep the connections, repositories and MCP servers it names as private; remove it once they are kept",
     ]);
   });
 });

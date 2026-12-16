@@ -47,7 +47,7 @@ clone・push・PR でインストールトークンの発行に失敗すると�
 | `404` | 対象リポジトリがその App インストールに含まれているか |
 | `422` | リポジトリ名の形式 |
 
-API コンテナから `api.github.com:443`、egress プロキシから `github.com:443`（`EGRESS_CREDENTIAL_ALLOWLIST`）への通信を許可する。`github.com` はワークスペースの[許可するアドレス](/agents/network-access)に入れない。
+API コンテナから `api.github.com:443`、egress プロキシから `github.com:443` への通信を許可する。`github.com` はワークスペースの[許可するアドレス](/agents/network-access)に入れない。
 
 ### GitHub Enterprise Server
 
@@ -73,7 +73,7 @@ API コンテナから `api.github.com:443`、egress プロキシから `github.
 }
 ```
 
-API から `<ghes-host>:443` への経路とプロキシの `EGRESS_CREDENTIAL_ALLOWLIST`（プライベートホストなら `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`）を開く。`app_id`・`installation_id`・`api_base` を変えると既存セッションは `CATALOG_MISMATCH` になる。
+API と egress プロキシから `<ghes-host>:443` への経路を開く。プロキシはリポジトリ行によってそのホストに資格情報を付ける。プライベートアドレスの GHES は、このリリースまで API の `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` に `<ghes-host>:443` を置くと、API が次の起動時にそのリポジトリをプライベートとして残す。`app_id`・`installation_id`・`api_base` を変えると既存セッションは `CATALOG_MISMATCH` になる。
 
 ## ユーザーがやること
 

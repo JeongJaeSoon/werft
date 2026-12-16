@@ -138,8 +138,6 @@ env ファイルを手動作成する場合は、`infra/test-ops.env.example` �
 | `EXECUTION_WORKSPACE_QUOTA` | `on` |
 | `AWS_REGION`, `S3_BUCKET` | 準備した AWS bucket のリージョンと名前 |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | bucket 最小権限の API 認証情報 |
-| `EGRESS_CREDENTIAL_ALLOWLIST` | provider・Git host と S3 host（`<bucket>.s3.<region>.amazonaws.com:443`、ドット付き bucket は `s3.<region>.amazonaws.com:443`） |
-| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | 空値（`localstack:4566` を削除） |
 
 `PLATFORM_SECRET_KEY` を失うと保存済み認証情報を読めなくなるため別途安全にバックアップします。この設置ではキーを `PLATFORM_SECRET_KEY` 変数で渡すためファイル指定の `PLATFORM_SECRET_KEY_FILE` を併用しません（両方に異なる値があると api と slack が起動しません）。モデルキーは設置後にコンソールのモデル接続から登録するため `ANTHROPIC_API_KEY` は空のままにします。
 
@@ -154,7 +152,7 @@ env ファイルを手動作成する場合は、`infra/test-ops.env.example` �
 
 `preflight` は範囲外ポート、サービス間のポート重複、形式不正な URL を拒否します。ポート変更後は `scripts/test-ops.sh start` で再適用し、トンネルや `curl` のポートも合わせます。`TEST_OPS_LOCALSTACK_PORT` を変えると LocalStack コンテナが再作成され object がすべて消えるため `preflight` は稼働中のポート変更を拒否します。変更時は `scripts/test-ops.sh backup --stop` でバックアップ後、env ファイルを変更してそのバックアップから `reseed` を実行します。
 
-env ファイルを `/etc/werft/test-ops.env` 以外に置く場合は、スクリプト実行ごとに `TEST_OPS_ENV_FILE` へパスを指定します。スクリプトは compose を `env -i` で起動し、`PATH`・`HOME`・設定済みの `DOCKER_HOST`・`DOCKER_CONTEXT`・`DOCKER_CONFIG`・`DOCKER_CERT_PATH`・`DOCKER_TLS_VERIFY` と release イメージ変数（`API_IMAGE`・`WORKER_IMAGE`・`EGRESS_PROXY_IMAGE` と worker runtime 値）だけを渡します。したがって `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` などをシェルで `export` しても反映されないため、env ファイルに書いて `scripts/test-ops.sh start` で適用します。
+env ファイルを `/etc/werft/test-ops.env` 以外に置く場合は、スクリプト実行ごとに `TEST_OPS_ENV_FILE` へパスを指定します。スクリプトは compose を `env -i` で起動し、`PATH`・`HOME`・設定済みの `DOCKER_HOST`・`DOCKER_CONTEXT`・`DOCKER_CONFIG`・`DOCKER_CERT_PATH`・`DOCKER_TLS_VERIFY` と release イメージ変数（`API_IMAGE`・`WORKER_IMAGE`・`EGRESS_PROXY_IMAGE` と worker runtime 値）だけを渡します。したがって `S3_BUCKET` などをシェルで `export` しても反映されないため、env ファイルに書いて `scripts/test-ops.sh start` で適用します。
 
 3. 設定文書 `/etc/werft/settings.json` を作成します。migrate コンテナが読むため権限は `0644` にします。
 

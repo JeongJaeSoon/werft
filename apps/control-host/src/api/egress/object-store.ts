@@ -41,7 +41,7 @@ export async function authorizeObjectStore(
  * of its network and judges its addresses again as it connects, so a stale
  * judgment refuses, never opens. Nothing while there is no judgment, or one
  * that is neither (some addresses private, some public), and for public plain
- * http: the proxy's own lists then decide, as before the marks.
+ * http: the proxy, which keeps no list, then refuses the grant.
  */
 async function objectStoreMark(
   deps: Pick<EgressAuthorizerDeps, "objectStoreAt">,

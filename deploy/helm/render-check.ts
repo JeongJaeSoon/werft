@@ -4974,7 +4974,6 @@ function checkTestExamples(): string[] {
     config: {
       aws: { region: string };
       checkpoints: { bucket: string };
-      egress: { credentialAllowlist: string };
     };
   };
   const example = Bun.YAML.parse(
@@ -5003,14 +5002,6 @@ function checkTestExamples(): string[] {
   if (named.length === 0 || named.some((name) => name !== bucket)) {
     fail(
       `values-test.yaml names ${bucket}, LocalStack names ${[...new Set(named)]}`,
-    );
-  }
-  if (
-    example.config.egress.credentialAllowlist !==
-    `${defaults.config.egress.credentialAllowlist},github.com:443`
-  ) {
-    fail(
-      "values-test.yaml's credentialAllowlist is not the chart default plus github.com:443",
     );
   }
   try {
