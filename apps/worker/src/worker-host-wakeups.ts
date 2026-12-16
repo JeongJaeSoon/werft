@@ -38,6 +38,8 @@ export class WakeupNotices {
   private answer: string[] | undefined;
   /** Each woken answer since the last person's turn, as it read. */
   private readonly answers: string[] = [];
+  /** A wakeup that went unrun while this engine lives on, not yet told to it. */
+  private unsaid: number | undefined;
 
   constructor(
     private readonly publisher: () => EventPublisher | undefined,
@@ -63,6 +65,7 @@ export class WakeupNotices {
       // Its answer's calls are refused (`egressTurnStopped`): it fires to no end.
       if (this.afterStop) {
         this.notice("wakeup_dropped", at, "turn_stopped");
+        this.unsaid = at;
       } else {
         this.notice("wakeup_fired", at);
         this.answer = [];
@@ -145,6 +148,20 @@ export class WakeupNotices {
       settlement.status === "interrupted" ||
       (settlement.status === "failed" &&
         settlement.reason === TURN_EMERGENCY_STOPPED_REASON);
+  }
+
+  /**
+   * Said to the engine ahead of the next input: the wakeup it set did not
+   * run, so it does not take the input for what it woke to.
+   */
+  droppedLine(): string | undefined {
+    if (this.unsaid === undefined) return undefined;
+    return `The wakeup you set for ${new Date(this.unsaid).toISOString()} did not run: the turn before it was stopped. Set it again if you still need it.`;
+  }
+
+  /** The input that carried `droppedLine` reached the engine. */
+  lineSent(): void {
+    this.unsaid = undefined;
   }
 
   private notice(subtype: Notice, at: number, reason?: WakeupDropReason): void {

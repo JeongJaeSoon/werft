@@ -381,6 +381,43 @@ describe("WorkerHost wakeups a stop or the budget ends", () => {
     ]);
   });
 
+  test("the next input after a wakeup the stop dropped tells the engine it did not run, once", async () => {
+    const at = Date.now() - 1_000;
+    const { gateway, host, runtime } = harness(
+      [
+        { type: "await-input" },
+        { type: "delay", delayMs: 300 },
+        { type: "emit", message: abortedResult(1) },
+        { type: "delay", delayMs: 20 },
+        ...wokenAnswer("checked again"),
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 2) },
+        { type: "await-input" },
+        { type: "emit", message: resultMessage(SESSION_ID, 3) },
+        { type: "await-input" },
+      ],
+      {
+        timeouts: { idleTimeoutMs: 1_000 },
+        wrapRun: (run) => stopTaken(settingOnSend(at)(run)),
+      },
+    );
+    gateway.enqueue("check back on it");
+    const loop = host.runLoop();
+    await waitFor(() => runtime.inputs.length === 1, "turn 1 delivered");
+    gateway.interrupt("1");
+    await waitFor(() => noticesOf(gateway).length === 2, "the drop told");
+    gateway.enqueue("what did you find?");
+    gateway.enqueue("and now?");
+
+    await loop;
+
+    expect(runtime.inputs.map((input) => input.message)).toEqual([
+      "check back on it",
+      `The wakeup you set for ${iso(at)} did not run: the turn before it was stopped. Set it again if you still need it.\n\nwhat did you find?`,
+      "and now?",
+    ]);
+  });
+
   test("a turn that completes after the stopped one lets the wakeup fire", async () => {
     const at = Date.now() - 1_000;
     const { gateway, host, runtime } = harness(

@@ -1440,6 +1440,7 @@ export class WorkerHost {
       const lines = [
         this.startup.unrestoredLine,
         this.unmergedLine,
+        this.wakeups.droppedLine(),
         droppedInputLine(unsaid.paths, unsaid.more),
         this.startup.memoryDirectory === undefined
           ? undefined
@@ -1452,6 +1453,7 @@ export class WorkerHost {
         checking,
       );
       if (turn.sent) {
+        this.wakeups.lineSent();
         this.options.memory?.noticeSent();
         this.startup.unrestoredLine = undefined;
         this.unmergedLine = undefined;
