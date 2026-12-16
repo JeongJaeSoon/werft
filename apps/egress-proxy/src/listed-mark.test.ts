@@ -213,16 +213,56 @@ describe("a listed destination asked for without a token", () => {
       );
       const refused = await markListed(sent, LISTED, "10.0.3.2", () => 1_000);
       expect(refused.kind === "reply" ? refused.status : null).toBe(403);
+      // Exactly these fields: no peer address, session, attempt or token.
       expect(warned).toEqual([
         [
           "Egress denied",
-          expect.objectContaining({
+          {
             host: "registry.example.com",
             reason: "shared_address",
+            method: "connect",
+            port: 443,
             list: "proxy",
-          }),
+          },
         ],
       ]);
+    }
+  });
+
+  test("an answer that names no known marker opens nothing: 503", async () => {
+    for (const said of ["admin", "", "TOKEN"]) {
+      const { markListed } = marking(
+        async () => said as never,
+        async () => said as never,
+      );
+      for (const sent of [request, unnamed]) {
+        expect(await markListed(sent, LISTED, "10.0.3.2", () => 1_000)).toEqual(
+          UNREAD,
+        );
+      }
+    }
+  });
+
+  test("a request without a token from a peer that is no address opens nothing: 503", async () => {
+    const { asked, askedAt, markListed } = marking(
+      async () => "token",
+      async () => "address",
+    );
+    for (const client of ["", "worker", "10.0.3.2:9"]) {
+      expect(await markListed(unnamed, LISTED, client, () => 1_000)).toEqual(
+        UNREAD,
+      );
+    }
+    expect([asked, askedAt]).toEqual([[], []]);
+  });
+
+  test("a proxy with no authorizer asks no one and opens as the lists alone do", async () => {
+    const markListed = createListedMark({ logger: silent });
+    for (const sent of [request, unnamed]) {
+      expect(await markListed(sent, LISTED, "10.0.3.2", () => 1_000)).toEqual({
+        kind: "open",
+        mark: "none",
+      });
     }
   });
 

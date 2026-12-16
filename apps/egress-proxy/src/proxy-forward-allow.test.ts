@@ -707,7 +707,8 @@ describe("a destination on the proxy's own lists, its turn marked first", () => 
   });
 
   test("who marked it is carried as the API said it, and left out when it did not say", async () => {
-    for (const marked of ["token", "address", "none", undefined]) {
+    // A value outside token/address/none is not guessed at either.
+    for (const marked of ["token", "address", "none", undefined, "admin", 7]) {
       authority.mark = () => ({
         status: 200,
         body: {
@@ -726,8 +727,12 @@ describe("a destination on the proxy's own lists, its turn marked first", () => 
       "address",
       "none",
       undefined,
+      undefined,
+      undefined,
     ]);
-    expect("mark" in (allowedLines[3] ?? {})).toBe(false);
+    for (const line of allowedLines.slice(3)) {
+      expect("mark" in line).toBe(false);
+    }
   });
 
   test("a proxy with no authorizer opens its lists' destinations as it did", async () => {

@@ -35,8 +35,9 @@ export type ListedMark = (
 ) => Promise<UnlistedReply | ListedOpen>;
 
 /**
- * Let through, with who marked it for the "Egress allowed" line; left out
- * when no one was asked about a listed destination, or the API did not say.
+ * Let through, with who marked it for the "Egress allowed" line: `none` when
+ * no one was asked (the worker gateway, a proxy with no authorizer), left out
+ * when the API did not say.
  */
 export type ListedOpen = { kind: "open"; mark?: ForwardMarkedBy };
 
@@ -71,14 +72,11 @@ export function createListedMark(options: {
       ).catch(() => "unread" as const);
     }
     if (marked === "open") return { kind: "open" };
-    if (
-      marked !== "stale" &&
-      marked !== "shared_address" &&
-      marked !== "unread"
-    ) {
+    if (marked === "token" || marked === "address" || marked === "none") {
       return { kind: "open", mark: marked };
     }
-    const refused = marked !== "unread";
+    // Any other value is no answer that can be acted on.
+    const refused = marked === "stale" || marked === "shared_address";
     logger.warn("Egress denied", {
       ...loggedHost(request.host, {
         reason: refused ? marked : "the turn could not be marked",

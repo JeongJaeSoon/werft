@@ -612,30 +612,28 @@ describe("the proxy's mark of a listed destination for a request without a token
     );
   });
 
-  test("an address shared by two attempts is refused with one line saying why", async () => {
-    const shared = markAtHandler(async () => "shared_address");
-    const response = await shared.ask();
-    expect([response.status, await response.json()]).toEqual([
-      200,
-      { decision: "deny", reason: "shared_address" },
-    ]);
-    expect(
-      shared.records.map(({ level, message, fields }) => ({
-        level,
-        message,
-        fields,
-      })),
-    ).toEqual([
-      {
-        level: "info",
-        message: "Forward mark refused",
-        fields: {
-          host: "registry.example.com",
-          port: 443,
-          reason: "shared_address",
+  test("a refused mark is answered with one line saying why, naming no peer, attempt or token", async () => {
+    for (const reason of ["shared_address", "stale"] as const) {
+      const refused = markAtHandler(async () => reason);
+      const response = await refused.ask();
+      expect([response.status, await response.json()]).toEqual([
+        200,
+        { decision: "deny", reason },
+      ]);
+      expect(
+        refused.records.map(({ level, message, fields }) => ({
+          level,
+          message,
+          fields,
+        })),
+      ).toEqual([
+        {
+          level: "info",
+          message: "Forward mark refused",
+          fields: { host: "registry.example.com", port: 443, reason },
         },
-      },
-    ]);
+      ]);
+    }
   });
 
   test("an IPv4-mapped peer finds the token bound as IPv4", async () => {
