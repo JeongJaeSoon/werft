@@ -153,6 +153,25 @@ function recordingStore() {
         usage: USAGE,
       };
     },
+    async listBudgets(workspaceId, query) {
+      calls.push(`budgets:${workspaceId}:${JSON.stringify(query)}`);
+      return {
+        items: [
+          {
+            id: TEAM,
+            name: "research",
+            limit: { costUsd: 50, tokens: null },
+            revision: "1",
+            usage: USAGE,
+            days: [
+              { date: "2026-12-01", costUsd: 40, tokens: 1000 },
+              { date: "2026-12-02", costUsd: 1.6, tokens: 200 },
+            ],
+          },
+        ],
+        nextCursor: "next",
+      };
+    },
     async setBudgetLimit(input) {
       calls.push(`set_budget:${input.actor.userId}`);
       return { outcome: "set", limit: input.limit, revision: "2" };
@@ -221,6 +240,8 @@ const CHANGES = {
   // A team's own members do not read what its agents may spend.
   "read the budget limit of": (s: ReturnType<typeof services>, c: Caller) =>
     s.teams.getTeamBudgetLimit(c, TEAM),
+  "list the budget and days of": (s: ReturnType<typeof services>, c: Caller) =>
+    s.teams.listTeamBudgets(c, PAGE),
 };
 
 describe("team.manage by role (design 4.1, D23)", () => {
@@ -343,6 +364,41 @@ test("a team's budget reads its limit and its account this month in the API's wo
       tokens: { spent: 1200, reserved: 30, agent_stopped: null },
     },
   });
+});
+
+test("every team's budget reads the caller's workspace page by page, each team with its days, in the API's words", async () => {
+  const { store, calls } = recordingStore();
+  const teams = createTeamService({
+    authorization: createAuthorizationPolicy({ agents }),
+    store,
+  });
+  expect(
+    await teams.listTeamBudgets(caller("admin"), { limit: 2, cursor: "c" }),
+  ).toEqual({
+    items: [
+      {
+        team_id: TEAM,
+        name: "research",
+        limit: { cost_usd: 50, tokens: null },
+        revision: "1",
+        usage: {
+          period_start: "2026-12-01",
+          agent_stop_percent: 80,
+          estimated_call_count: 2,
+          cost_usd: { spent: 41.6, reserved: 0.5, agent_stopped: true },
+          tokens: { spent: 1200, reserved: 30, agent_stopped: null },
+        },
+        days: [
+          { date: "2026-12-01", cost_usd: 40, tokens: 1000 },
+          { date: "2026-12-02", cost_usd: 1.6, tokens: 200 },
+        ],
+      },
+    ],
+    next_cursor: "next",
+  });
+  expect(calls).toEqual([
+    `budgets:${WORKSPACE}:${JSON.stringify({ limit: 2, cursor: "c" })}`,
+  ]);
 });
 
 test("a team's budget limit: what is set, unchanged, changed since read and a gone team", async () => {

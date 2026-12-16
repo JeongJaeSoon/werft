@@ -3,6 +3,7 @@ import {
   type AgentAdminsView,
   agentAdminChangeResponseSchema,
   listOwnerlessAgentsResponseSchema,
+  listTeamBudgetsResponseSchema,
   putTeamBudgetLimitResponseSchema,
   REQUEST_BODY_MAX_BYTES,
   type TeamView,
@@ -327,6 +328,60 @@ describe("/v1/teams/{team_id}/budget-limit", () => {
     ] as const) {
       expect(
         (await call(app({ getTeamBudgetLimit: fail }), "GET", path)).status,
+      ).toBe(status);
+    }
+  });
+
+  test("/v1/team-budgets: a page of every team's budget and days, a bad page refused, fails closed", async () => {
+    const queries: unknown[] = [];
+    const listed = app({
+      listTeamBudgets: async (_caller, query) => {
+        queries.push(query);
+        if (query.cursor === "forged") throw new InvalidCursorError();
+        return {
+          items: [
+            {
+              team_id: TEAM,
+              name: "research",
+              limit: LIMIT,
+              revision: null,
+              usage: USAGE,
+              days: [{ date: "2026-12-01", cost_usd: 41.6, tokens: 1200 }],
+            },
+          ],
+          next_cursor: "next",
+        };
+      },
+    });
+    const read = await call(listed, "GET", "/v1/team-budgets?limit=100");
+    expect(read.status).toBe(200);
+    expect(listTeamBudgetsResponseSchema.parse(await read.json())).toEqual({
+      items: [
+        {
+          team_id: TEAM,
+          name: "research",
+          limit: LIMIT,
+          revision: null,
+          usage: USAGE,
+          days: [{ date: "2026-12-01", cost_usd: 41.6, tokens: 1200 }],
+        },
+      ],
+      next_cursor: "next",
+    });
+    expect((await call(listed, "GET", "/v1/team-budgets")).status).toBe(200);
+    expect(queries).toEqual([{ limit: 100 }, { limit: 50 }]);
+    for (const bad of ["?cursor=forged", "?limit=0", "?limit=101"]) {
+      const response = await call(listed, "GET", `/v1/team-budgets${bad}`);
+      expect(response.status, bad).toBe(400);
+      expect((await errorOf(response)).code, bad).toBe("BAD_REQUEST");
+    }
+    for (const [fail, status] of [
+      [forbidden, 403],
+      [outage, 503],
+    ] as const) {
+      expect(
+        (await call(app({ listTeamBudgets: fail }), "GET", "/v1/team-budgets"))
+          .status,
       ).toBe(status);
     }
   });
