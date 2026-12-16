@@ -320,6 +320,9 @@ describe("raw UI values in screens and domain parts", () => {
     expect(rawUiRatchet({ "a.tsx": { "raw-length": 3 } }, allowed)).toEqual([
       `a.tsx raw-length: 3 found, 2 allowed. ${rawUiRules["raw-length"]}`,
     ]);
+    expect(rawUiRatchet({ "a.tsx": { "raw-length": 1 } }, allowed)).toEqual([
+      "a.tsx raw-length: 1 found, 2 allowed. Lower this entry in tests/raw-ui-values-allowlist.ts to 1",
+    ]);
     expect(rawUiRatchet({}, allowed)).toEqual([
       "a.tsx raw-length: 0 found, 2 allowed. Lower this entry in tests/raw-ui-values-allowlist.ts to 0 (remove it)",
     ]);
