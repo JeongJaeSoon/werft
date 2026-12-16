@@ -206,8 +206,12 @@ stdout gets one line of JSON: `at` (when it ended), per table `rewrapped`, `alre
 - Each row is written in a transaction of its own, and a row the new key already opens is left. If a run was cut off, run the same command again and it goes on with the rows left.
 - At a stored secret or CA key that neither the old nor the new key opens, it stops and exits 1. `stopped` names the table and the row id alone. Rows before it are under the new key, rows after it under the old. Keep the api and slack stopped, fix the cause (such as a row sealed under another key), and run it again.
 - Stored integration secrets (`secret_values`) and installation CA private keys that were not sealed again cannot be read with the new key. If it stopped at one as above, the rows after it are still under the old key, so do not change the installation's key until you fix the cause and run it again to exit code 0.
-- A conversation queue turn that neither key opens is skipped, and only its count and turn id are written. It could not be opened before the change either, so the api ends it without running it. A turn that was sealed again opens under the new key and runs in order once the api is back.
-- Of the conversation turns waiting in the queue during the change, a skipped turn (`skipped_turn_ids`) and a turn whose usable time (`usableUntil`) ran out while the api was stopped are not run and end, so send them again.
+- A conversation queue turn that neither key opens is skipped, and only its count and turn id are written. It could not be opened before the change either, so the api ends it without running it. A turn that was sealed again opens under the new key and, unless it ended as below, runs in order once the api is back.
+- While the api is stopped for the change, the following turns can end without running. Send them again. Apart from a skipped turn, it depends on whether the api was stopped longer than each time below.
+  - A turn skipped because neither key opens it (`skipped_turn_ids`)
+  - A turn past the time it can be used (column `usable_until`)
+  - A turn that ended `not_taken` because nothing took it in time. A turn a person sent waits 30 minutes; an overheard, operator or follow-up turn waits 30 seconds.
+  - A turn that was running and ended `lease_expired` when its lease ran out
 - At the end it checks again that every row opens under the new key (skipped queue turns aside). If one does not, `stopped.reason` is `does_not_open_with_new_key` and the exit code is 1. Usually the api or slack was running.
 
 | `master-key-rewrap.ts` exit code | Meaning |
@@ -223,7 +227,7 @@ kubectl -n werft scale deploy/werft-api --replicas=<api-replicas>
 kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 ```
 
-5. In the console, check the integrations (Slack app, GitHub App, model connections) still work and the conversation queue turns that were sealed again open under the new key and get their answers in order (a skipped turn and a turn past its usable time are not answered; send them again), then delete the old and new key files. Keep the new key apart, with the database backup.
+5. In the console, check the integrations (Slack app, GitHub App, model connections) still work. The other queue turns open under the new key and get their answers in order. The turns listed in step 3 that ended without running are not answered; send them again. Then delete the old and new key files. Keep the new key apart, with the database backup.
 
 ## Verify [#확인]
 
@@ -252,7 +256,7 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 
 - **Session recovery**: External file writes, pushes, and tool calls are not undone by recovery decisions, and `close` is irreversible. Fix the root cause before issuing further decisions.
 - **Sign-in recovery**: A provider disabled without edits can be re-enabled directly; edited providers require a passing test sign-in first. Unused reset tokens expire after 60 minutes, and issuing a new token for the same admin invalidates the previous one.
-- **Changing the master key**: Until `PLATFORM_SECRET_KEY` is changed, do not start the api and slack again with the old key: rows already sealed again open under the new key only. To go back to the old key, run the same command with the new key in `--old-key-file` and the old key in `--new-key-file`.
+- **Changing the master key**: Until `PLATFORM_SECRET_KEY` is changed, do not start the api and slack again with the old key: rows already sealed again open under the new key only. To go back to the old key, run the same command with the new key in `--old-key-file` and the old key in `--new-key-file`. If a row opens under neither key, going back stops at the same row with exit code 1 too.
 
 ## Next steps [#다음에-읽을-곳]
 
