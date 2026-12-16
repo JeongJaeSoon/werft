@@ -222,7 +222,7 @@ Sending a key outside the workspace (such as `scripts/local.sh key quickstart â€
 
 ## Sessions under way follow new current settings from their next turn [#active-release-changes-at-turn-boundaries]
 
-When you save new settings in **Settings**, or change the current settings with **Use these settings** or **Go back to these settings** in **Change history**, new sessions use these settings at once, and sessions under way **from their next turn**. Any turn already in progress (including one resuming after waiting for human input) finishes on the settings it started with, and the following turn picks up the new settings (model, connection, built-in tools, response language, and card MCP policy).
+When you save new settings in **Settings** (**Save only and test** only saves them and does not change the current settings), or change the current settings with **Use these settings** or **Go back to these settings** in **Change history**, new sessions use these settings at once, and sessions under way **from their next turn**. Any turn already in progress (including one resuming after waiting for human input) finishes on the settings it started with, and the following turn picks up the new settings (model, connection, built-in tools, response language, and card MCP policy).
 
 When a session switches settings between turns, its worker restarts and restores conversation history and workspace files from the latest checkpoint (git-ignored files and background processes are not preserved). If the caller explicitly chose a model and the new connection still offers it, that model is preserved. Preview sessions stay pinned to their starting settings and do not follow updates.
 

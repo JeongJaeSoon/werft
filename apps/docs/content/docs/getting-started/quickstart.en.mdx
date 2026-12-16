@@ -14,7 +14,7 @@ This guide walks SDK and HTTP API developers through installing `@werft-ai/sdk`,
 | Runtime | Node 20.3 or later, or Bun |
 | Agent release ID | Set in `WERFT_AGENT_RELEASE_ID` |
 
-If you do not have a server yet, start the [development server](/run-server/dev-server) with `--fake-model` and get an [API key](/run-server/dev-server#get-an-api-key). On a live server, issue a key in the web console ([API keys](/api-keys)). If you have no release yet, create an agent in [Create](/agents/create) and make a release on the `fake-messages` connection.
+If you do not have a server yet, start the [development server](/run-server/dev-server) with `--fake-model` and get an [API key](/run-server/dev-server#get-an-api-key). On a live server, issue a key in the web console ([API keys](/api-keys)). If you have no release yet, create an agent in [Create](/agents/create) make a release on the `fake-messages` connection, and then use it as the current settings. A release that is only made and never used makes session creation fail with `AGENT_NOT_RUNNABLE` (`release_unapproved`). To use it, send `{"release_id": "<release ID>", "expected_revision": -1}` to `POST /v1/agents/{id}/activate` (`-1` is the value for the first activation; the call works only with a console login cookie, not with an API key; see [Use as the current settings](/agents/create#activate)).
 
 ## 1. Install the package
 
