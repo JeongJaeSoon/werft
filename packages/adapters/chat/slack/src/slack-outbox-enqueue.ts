@@ -642,52 +642,62 @@ export async function enqueueSlackTurnAnswers(deps: {
       turn.requesterSlackUserId !== null
         ? turn.requesterSlackUserId
         : null;
+    // A cut-off turn the platform runs again by itself says only that, once:
+    // there is nothing for a person to press.
+    const retrying = ownershipLost && turn.cutTurnRetry === "again";
     // A turn its worker's lost lease ended says so in place of "try again",
     // with the button that goes on from it, and so does one start_fresh can
-    // run again; nothing runs either again by itself.
-    const card = ownershipLost
-      ? slackOwnershipLostNotice({
-          locale,
-          sessionId: turn.sessionId,
-          turnId: turn.turnId,
-          reason: turn.terminalReason,
-          ...(link_url === undefined ? {} : { linkUrl: link_url }),
-        })
-      : startFresh
-        ? slackStartFreshNotice({
+    // run again; the last run of a cut-off turn's input says it was tried.
+    const card =
+      ownershipLost && !retrying
+        ? slackOwnershipLostNotice({
             locale,
             sessionId: turn.sessionId,
             turnId: turn.turnId,
+            reason: turn.terminalReason,
+            ...(turn.cutTurnRetry === "gave_up" ? { gaveUp: true } : {}),
             ...(link_url === undefined ? {} : { linkUrl: link_url }),
           })
-        : null;
+        : startFresh
+          ? slackStartFreshNotice({
+              locale,
+              sessionId: turn.sessionId,
+              turnId: turn.turnId,
+              ...(link_url === undefined ? {} : { linkUrl: link_url }),
+            })
+          : null;
     const answer =
       turn.state === "completed" ? finalReplyText(turn.events) : "";
     const text =
       turn.state === "completed"
         ? answer || SLACK_OUTBOX_MESSAGES[locale].emptyReply
-        : card !== null
-          ? card.text
-          : refusal != null
-            ? budgetRefusalText(locale, refusal)
-            : sessionLimit !== null
-              ? SLACK_NOTICE_MESSAGES[locale][
-                  sessionLimit === "spend"
-                    ? "sessionLimitSpend"
-                    : "sessionLimitUnknownPrice"
-                ]
-              : turn.terminalReason === "no_capacity"
+        : retrying
+          ? SLACK_NOTICE_MESSAGES[locale].cutTurnRetrying
+          : card !== null
+            ? card.text
+            : refusal != null
+              ? budgetRefusalText(locale, refusal)
+              : sessionLimit !== null
                 ? SLACK_NOTICE_MESSAGES[locale][
-                    turn.sessionPaused ? "noCapacityPaused" : "noCapacity"
+                    sessionLimit === "spend"
+                      ? "sessionLimitSpend"
+                      : "sessionLimitUnknownPrice"
                   ]
-                : turn.terminalReason === TURN_TOOL_CALL_LIMIT_REASON
-                  ? SLACK_NOTICE_MESSAGES[locale].toolCallLimit
-                  : turn.terminalReason === TURN_STALLED_REASON
-                    ? SLACK_NOTICE_MESSAGES[locale].turnStalled
-                    : SLACK_NOTICE_MESSAGES[locale].failed;
+                : turn.terminalReason === "no_capacity"
+                  ? SLACK_NOTICE_MESSAGES[locale][
+                      turn.sessionPaused ? "noCapacityPaused" : "noCapacity"
+                    ]
+                  : turn.terminalReason === TURN_TOOL_CALL_LIMIT_REASON
+                    ? SLACK_NOTICE_MESSAGES[locale].toolCallLimit
+                    : turn.terminalReason === TURN_STALLED_REASON
+                      ? SLACK_NOTICE_MESSAGES[locale].turnStalled
+                      : SLACK_NOTICE_MESSAGES[locale].failed;
     // Said once, under the turn's own answer in the thread.
     const skipped =
-      turn.workspaceToolsSkipped == null || card !== null || alone !== null
+      turn.workspaceToolsSkipped == null ||
+      card !== null ||
+      retrying ||
+      alone !== null
         ? null
         : SLACK_NOTICE_MESSAGES[locale][
             turn.workspaceToolsSkipped === "requester"
@@ -717,7 +727,8 @@ export async function enqueueSlackTurnAnswers(deps: {
         locale,
         ...(link_url === undefined ? {} : { link_url }),
         ...(card === null ? {} : { blocks: card.blocks }),
-        ...(turn.requesterSlackUserId === null || alone !== null
+        // Nothing is asked of whoever asked while the turn runs again.
+        ...(turn.requesterSlackUserId === null || alone !== null || retrying
           ? {}
           : { mention_user_ids: [turn.requesterSlackUserId] }),
         // No answer to show: the line in its place is Werft's own.

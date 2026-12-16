@@ -115,6 +115,7 @@ function gatewayAt(
           work: createPostgresWorkerUnitOfWork(db, {
             ...conversationSessionSourceParticipation,
             place: async () => place,
+            routineOn: async () => false,
           }),
         }),
   });

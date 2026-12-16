@@ -52,6 +52,7 @@ import type {
   ReplaceReason,
   ReserveLaunchInput,
   SchedulerDemand,
+  SchedulerPassRecord,
   SchedulerStore,
   SlotTurn,
   StoredLaunchIntent,
@@ -233,6 +234,13 @@ class MemoryStore implements SchedulerStore {
 
   async recordQueueSample(slotLimit: number): Promise<void> {
     this.queueSamples.push(slotLimit);
+  }
+
+  /** Each pass added to the metrics totals, in order. */
+  readonly passes: SchedulerPassRecord[] = [];
+
+  async recordPass(pass: SchedulerPassRecord): Promise<void> {
+    this.passes.push(pass);
   }
 
   async inspectDemand({
@@ -6596,6 +6604,9 @@ describe("starts out at the provider at once", () => {
     expect(launchedSessions(h, summary.launched)).toEqual(
       line.slice(0, AT_ONCE),
     );
+    expect(h.store.passes).toMatchObject([
+      { outcome: "more", launches: AT_ONCE },
+    ]);
     expect(
       h.records.filter(
         (r) =>
@@ -6928,6 +6939,157 @@ describe("queue samples", () => {
     expect(
       failing.records.some((r) => r.message === "Scheduling pass completed"),
     ).toBe(true);
+  });
+});
+
+describe("pass totals", () => {
+  test("a pass adds what it launched, and the next the executions it went through", async () => {
+    const { run, store } = harness(3);
+    store.addUnassigned(2);
+
+    await run();
+    await run();
+
+    expect(
+      store.passes.map(({ outcome, launches, reconciled, idleStops }) => ({
+        outcome,
+        launches,
+        reconciled,
+        idleStops,
+      })),
+    ).toEqual([
+      { outcome: "completed", launches: 2, reconciled: 0, idleStops: 0 },
+      { outcome: "completed", launches: 0, reconciled: 2, idleStops: 0 },
+    ]);
+  });
+
+  test("a pass that cannot take the lock, and the reclaim entry points, add nothing", async () => {
+    const { reclaim, run, store, backend, logger } = harness();
+    store.locked = true;
+    expect((await run()).skipped).toBe(true);
+    store.locked = false;
+    await reclaim();
+    await reclaimNetworks({ backend, logger, store });
+    expect(store.passes).toEqual([]);
+  });
+
+  test("totals that throw leave the pass going to its end with the same summary, and say so once", async () => {
+    const plain = harness(3);
+    plain.store.addUnassigned(5);
+    const failing = harness(3);
+    failing.store.addUnassigned(5);
+    failing.store.recordPass = async () => {
+      throw new Error("totals refused");
+    };
+
+    const expected = await plain.run();
+    const summary = await failing.run();
+
+    expect(summary).toEqual(expected);
+    expect(summary.launched).toHaveLength(3);
+    expect(
+      failing.records.filter((r) => r.message === "Pass totals not recorded"),
+    ).toEqual([
+      {
+        level: "warn",
+        message: "Pass totals not recorded",
+        fields: { error: "totals refused" },
+      },
+    ]);
+    expect(
+      failing.records.some((r) => r.message === "Scheduling pass completed"),
+    ).toBe(true);
+  });
+
+  test("each step's time goes to its phase, and the whole to the pass's duration and its log line", async () => {
+    let at = Date.parse("2026-12-17T00:00:00.000Z");
+    const h = harness(3, { now: () => new Date(at) });
+    h.store.addUnassigned(1);
+    h.backend.workspaces.set("ap-ws-1", null);
+    const taking =
+      <A extends unknown[], R>(ms: number, call: (...args: A) => Promise<R>) =>
+      async (...args: A) => {
+        at += ms;
+        return call(...args);
+      };
+    h.store.listActiveExecutions = taking(
+      1_000,
+      h.store.listActiveExecutions.bind(h.store),
+    );
+    h.store.reserveLaunch = taking(2_000, h.store.reserveLaunch.bind(h.store));
+    h.store.runningTurns = taking(3_000, h.store.runningTurns.bind(h.store));
+    const list = h.backend.listWorkspaces;
+    if (!list) throw new Error("fixture has no workspace GC");
+    h.backend.listWorkspaces = taking(4_000, list);
+
+    await h.run();
+
+    const phaseMs = {
+      reconcile: 1_000,
+      make_room: 3_000,
+      fill: 2_000,
+      workspaces: 4_000,
+    };
+    expect(h.store.passes).toMatchObject([{ durationMs: 10_000, phaseMs }]);
+    expect(
+      h.records
+        .filter((r) => r.message === "Scheduling pass completed")
+        .map((r) => r.fields),
+    ).toMatchObject([{ duration_ms: 10_000, phase_ms: phaseMs }]);
+    // Ten seconds is the line itself, not past it.
+    expect(
+      h.records.filter((r) => r.message === "Scheduling pass ran long"),
+    ).toEqual([]);
+  });
+
+  test("a pass past ten seconds says so in one warn line", async () => {
+    let at = Date.parse("2026-12-17T00:00:00.000Z");
+    const h = harness(3, { now: () => new Date(at) });
+    const list = h.store.listActiveExecutions.bind(h.store);
+    h.store.listActiveExecutions = async (kind) => {
+      at += 12_000;
+      return list(kind);
+    };
+
+    await h.run();
+
+    expect(h.store.passes).toMatchObject([{ durationMs: 12_000 }]);
+    expect(
+      h.records.filter((r) => r.message === "Scheduling pass ran long"),
+    ).toEqual([
+      {
+        level: "warn",
+        message: "Scheduling pass ran long",
+        fields: {
+          duration_ms: 12_000,
+          phase_ms: {
+            reconcile: 12_000,
+            make_room: 0,
+            fill: 0,
+            workspaces: 0,
+          },
+        },
+      },
+    ]);
+  });
+
+  test("every workspace listed is counted, young or not", async () => {
+    const { backend, records, run, store } = harness(3, {
+      workspaceGcMinAgeSec: async () => 3_600,
+    });
+    backend.workspaces.set("ap-ws-old", "session-old");
+    backend.workspaces.set("ap-ws-young", "session-young");
+    backend.workspaceDates.set("ap-ws-young", new Date());
+
+    const summary = await run();
+
+    expect(summary.workspacesScanned).toBe(2);
+    expect(store.passes).toMatchObject([{ workspacesScanned: 2 }]);
+    expect(
+      records
+        .filter((r) => r.message === "Scheduling pass completed")
+        .map((r) => r.fields),
+    ).toMatchObject([{ workspace_scanned_count: 2 }]);
   });
 });
 
@@ -7953,6 +8115,7 @@ describe("a launch waiting for room", () => {
 
     const first = await h.run();
     expect(first.idleWorkersStopped).toEqual([older.ref]);
+    expect(h.store.passes.at(-1)?.idleStops).toBe(1);
     expect(older.row.drainRequestedAt).toBeDefined();
     expect(newer.row.drainRequestedAt).toBeUndefined();
     // Stopped by its worker, not torn down by the scheduler.
