@@ -234,7 +234,6 @@ export const sessionsKo = {
   "session.share.failed": "공유 범위를 확인하지 못했습니다.",
   "session.share.retry": "다시 시도",
   "session.release.title": "이 세션이 쓰는 설정",
-  "session.release.version": "버전 {version}",
   "session.release.notActive": "지금 설정 아님",
   "session.release.unapplied.engineChanged":
     "새 설정을 적용하지 못함: 엔진이 다름",
@@ -315,6 +314,7 @@ export const sessionsKo = {
   "session.composer.adminStopped":
     "관리자가 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트로 새 세션을 여세요.",
   "session.composer.sent": "메시지를 보냈습니다.",
+  "session.wait.queued": "앞선 요청을 처리하고 있습니다.",
 
   "session.command.refused": "요청이 거절되었습니다.",
   "session.refused.REQUEST_EXPIRED":
@@ -429,6 +429,8 @@ export const sessionsKo = {
     "{from}이(가) 허용 목록에서 빠져 같은 시리즈의 {to}(으)로 옮겼습니다. 다음 턴부터 {to}(으)로 실행됩니다.",
   "session.event.agentReleaseChanged":
     "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다.",
+  "session.event.agentReleaseChangedModel":
+    "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다. 모델: {from} → {to}",
   "session.event.workerImageReplaced":
     "worker 이미지 {from}이(가) 철회되어 {to}(으)로 띄웁니다.",
   "session.event.checkpointRestoreFallback":
@@ -726,7 +728,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.share.failed": "Could not read who this session is shared with.",
   "session.share.retry": "Try again",
   "session.release.title": "Settings this session uses",
-  "session.release.version": "Version {version}",
   "session.release.notActive": "Not the current settings",
   "session.release.unapplied.engineChanged":
     "New settings not applied: they run on another engine",
@@ -807,6 +808,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.composer.adminStopped":
     "An admin stopped this session, so it cannot be resumed. To go on, start a new session with this agent.",
   "session.composer.sent": "Message sent.",
+  "session.wait.queued": "Working through earlier requests.",
 
   "session.command.refused": "The request was refused.",
   "session.refused.REQUEST_EXPIRED":
@@ -922,6 +924,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "{from} left the allowed list, so the session moved to {to}, the next model of the same series. It runs on {to} from this turn on.",
   "session.event.agentReleaseChanged":
     "The agent's settings changed. The session runs with the new settings from this turn on.",
+  "session.event.agentReleaseChangedModel":
+    "The agent's settings changed. The session runs with the new settings from this turn on. Model: {from} → {to}",
   "session.event.workerImageReplaced":
     "Worker image {from} was retracted, so the session launches on {to} instead.",
   "session.event.checkpointRestoreFallback":
@@ -1215,7 +1219,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.share.failed": "共有範囲を確認できませんでした。",
   "session.share.retry": "再試行",
   "session.release.title": "このセッションが使う設定",
-  "session.release.version": "バージョン {version}",
   "session.release.notActive": "現在の設定ではない",
   "session.release.unapplied.engineChanged":
     "新しい設定は未適用: 別のエンジンで動く",
@@ -1297,6 +1300,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.composer.adminStopped":
     "管理者が終了したセッションのため、再開できません。続けるには、このエージェントで新しいセッションを開いてください。",
   "session.composer.sent": "メッセージを送信しました。",
+  "session.wait.queued": "先の依頼を処理しています。",
 
   "session.command.refused": "リクエストは拒否されました。",
   "session.refused.REQUEST_EXPIRED":
@@ -1406,6 +1410,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "{from} が許可リストから外れたため、同じシリーズの {to} に切り替えました。このターンから {to} で実行されます。",
   "session.event.agentReleaseChanged":
     "エージェントの設定が変わりました。このターンから新しい設定で実行されます。",
+  "session.event.agentReleaseChangedModel":
+    "エージェントの設定が変わりました。このターンから新しい設定で実行されます。モデル: {from} → {to}",
   "session.event.workerImageReplaced":
     "worker イメージ {from} が撤回されたため、{to} で起動します。",
   "session.event.checkpointRestoreFallback":

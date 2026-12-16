@@ -275,7 +275,7 @@ Workspace MCP servers run with the **shared connection's credentials**, not the 
 | Slack channel shared with another organization, or turn requested by a Slack guest | `mcp_place_external` |
 | Place where Slack has not yet confirmed external sharing or the requester | `mcp_place_unconfirmed` |
 
-When the server itself rejects the connected credential with a 401 (expired, revoked, and so on), the tool list shows an error rather than an empty list, unlike the refusals above, and tool results show `mcp_server_unauthorized`. The body and headers the server sent with its 401 are not passed to the session. A workspace admin reconnecting the server clears it.
+When a server the workspace registered rejects the connected credential with a 401 (expired, revoked, and so on), the egress proxy does not pass the server's body or headers to the session and answers only `401 mcp_server_unauthorized`. As with the refusals above, the Claude engine reports that the server's tools cannot be found. A workspace admin reconnecting the server clears it. The built-in servers (`werft`, `github`) are not covered by this note.
 
 ### Built-in `werft` MCP server
 

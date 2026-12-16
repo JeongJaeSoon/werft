@@ -33,7 +33,6 @@ import type {
   ParkDeclinedResponse,
   PendingControlRequest,
   PendingControlResponse,
-  PostSessionAnswerRequest,
   ProtectedCommitsRequest,
   ProtectedCommitsResponse,
   RegisterPendingRequest,
@@ -52,7 +51,6 @@ import type {
   SessionAllowResponse,
   SessionId,
   TraceContentMode,
-  WorkerCapabilities,
   WorkerEvent,
   WorkerReadyRequest,
   WorkerReadyResponse,
@@ -224,7 +222,11 @@ import {
   type PackageRegistry,
   PUBLIC_PACKAGE_REGISTRIES,
 } from "./package-registries.ts";
-import { controlIntentOf, pollPendingControl } from "./pending-control-wire.ts";
+import {
+  pendingControlResponseOf,
+  pollPendingControl,
+  quietAnswer,
+} from "./pending-control-wire.ts";
 import type { McpEgressStore } from "./ports/mcp-egress.ts";
 import type {
   ClaimInput as ClaimInputOf,
@@ -504,28 +506,6 @@ function withRestoreSettingsNamedFor(
           withSettingsNamedFor(config, neutral),
         ),
       };
-}
-
-/**
- * The answer as the polling worker can parse it. A permission answer's
- * `remember` goes only to an image that keeps it bound to its giver
- * (`session_allow_check`): any other would hand the rule to its engine,
- * which then allows every call it covers whoever gave it, or refuse the
- * field with the whole response. It gets the plain allow the person also gave.
- */
-function withoutUnparsedRemember(
-  answer: PostSessionAnswerRequest,
-  capabilities: WorkerCapabilities | undefined,
-): PostSessionAnswerRequest {
-  if (
-    answer.kind !== "permission" ||
-    answer.remember === undefined ||
-    capabilities?.session_allow_check === true
-  ) {
-    return answer;
-  }
-  const { remember: _remember, ...plain } = answer;
-  return plain;
 }
 
 /**
@@ -2189,8 +2169,8 @@ export function createWorkerGateway(deps: {
             ...(binding.grants === undefined || binding.grants.length === 0
               ? {}
               : {
-                  // Only an image that keeps the allow bound to its giver
-                  // gets the rules, as withoutUnparsedRemember.
+                  // Only an image that keeps the allow bound gets the
+                  // rules, as pending-control-wire's withoutUnparsedRemember.
                   grants: binding.grants.map(
                     ({
                       remember_offer: offer,
@@ -3149,9 +3129,16 @@ export function createWorkerGateway(deps: {
     async pendingControl(
       principal: WorkerPrincipal,
       request: PendingControlRequest,
+      // quietPendingControl already asked, and was not answered empty.
+      asked = false,
     ): Promise<PendingControlResponse> {
       const fence = requireScope(principal, request);
-      const result = await pollPendingControl(requirePending(), fence, request);
+      const result = await pollPendingControl(
+        requirePending(),
+        fence,
+        request,
+        asked,
+      );
       if (result.outcome !== "ok") return rejected(result);
       if (request.attached !== undefined && deps.attachments !== undefined) {
         // Not in the poll's transaction: a report that arrives after the
@@ -3164,21 +3151,22 @@ export function createWorkerGateway(deps: {
         fence,
         request.capabilities?.repository_pins === true,
       );
-      return {
-        ...(attachments === undefined ? {} : { attachments }),
-        control: controlIntentOf(result.control),
-        answers: result.answers.map((item) => ({
-          sequence: item.sequence,
-          answer: withoutUnparsedRemember(item.answer, request.capabilities),
-          input_hash: item.inputHash,
-          // An image that did not announce `answer_surface` has a strict
-          // schema that refuses the field along with the whole poll.
-          ...(item.answerSurface == null ||
-          request.capabilities?.answer_surface !== true
-            ? {}
-            : { answer_surface: item.answerSurface }),
-        })),
-      };
+      return pendingControlResponseOf(result, request, attachments);
+    },
+
+    // From one statement that judges the token, before anything else reads
+    // storage. Null leaves the poll to authenticate and pendingControl.
+    async quietPendingControl(
+      token: string | null,
+      request: PendingControlRequest,
+    ): Promise<PendingControlResponse | null> {
+      if (token === null || pending === undefined) return null;
+      return quietAnswer(
+        pending,
+        workerTokenHash(token),
+        request,
+        deps.attachments !== undefined,
+      );
     },
 
     async invalidateApprovalCheckpoint(

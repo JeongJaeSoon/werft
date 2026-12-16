@@ -8,6 +8,7 @@ import {
   queueOwnerKeySchema,
   queueSourceKeySchema,
 } from "@werft-ai/contracts/queue-keys";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   entrustedSeats,
   type LaunchPlan,
@@ -53,6 +54,7 @@ function line() {
         carriesYield?: boolean;
         gaveSlotByYield?: boolean;
         returnedForRoom?: boolean;
+        awaitedByPerson?: boolean;
       } = {},
     ): WaitingSession => ({
       sessionId: id(name),
@@ -65,6 +67,7 @@ function line() {
       ...(extra.carriesYield ? { carriesYield: true } : {}),
       ...(extra.gaveSlotByYield ? { gaveSlotByYield: true } : {}),
       ...(extra.returnedForRoom ? { returnedForRoom: true } : {}),
+      ...(extra.awaitedByPerson ? { awaitedByPerson: true } : {}),
     }),
     name: (sessionId: string) => names.get(sessionId) ?? sessionId,
     names: (plan: LaunchPlan) =>
@@ -747,5 +750,194 @@ describe("planLaunches", () => {
       });
       expect(l.names(plan)).toEqual(["mine"]);
     });
+  });
+});
+
+describe("the first seats go to sessions a person waits on", () => {
+  const marked = { awaitedByPerson: true };
+  // By the line alone the agent's key session goes first: its owner runs
+  // none, the person runs two.
+  const scene = (l: ReturnType<typeof line>) => ({
+    slotLimit: 10,
+    owners: [facts("agent:a", 0), facts("user:p1", 2)],
+    waiting: [
+      l.waiting("key", "agent:a", 0, { source: KEY }),
+      l.waiting("person", "user:p1", 50, marked),
+    ],
+  });
+
+  test("a person's session takes the first seat, though the line puts an agent's key session ahead; the seat after goes by the line", () => {
+    const l = line();
+    expect(l.names(planLaunches({ ...scene(l), seats: 2 }))).toEqual([
+      "key",
+      "person",
+    ]);
+    const plan = planLaunches({ ...scene(l), seats: 2, personFirst: 1 });
+    expect(l.names(plan)).toEqual(["person", "key"]);
+  });
+
+  test("with no person waiting the seats go by the line: none is kept empty", () => {
+    const l = line();
+    const waiting = [
+      l.waiting("key", "agent:a", 0, { source: KEY }),
+      l.waiting("routine", "agent:b", 10, { long: true }),
+    ];
+    const plan = planLaunches({
+      seats: 2,
+      slotLimit: 10,
+      owners: [],
+      waiting,
+      personFirst: 2,
+    });
+    expect(l.names(plan)).toEqual(["key", "routine"]);
+  });
+
+  test("among the sessions a person waits on, short work goes before long work, and one that gave its slot back for room just now is passed over", () => {
+    const l = line();
+    // Each person runs one and the agent none: the line puts the key first.
+    const owners = ["user:p1", "user:p2", "user:p3"].map((who) =>
+      facts(who, 1),
+    );
+    const plan = planLaunches({
+      seats: 1,
+      slotLimit: 10,
+      owners,
+      waiting: [
+        l.waiting("key", "agent:a", 0),
+        l.waiting("roomless", "user:p1", 5, {
+          ...marked,
+          returnedForRoom: true,
+        }),
+        l.waiting("long", "user:p2", 10, { ...marked, long: true }),
+        l.waiting("short", "user:p3", 20, marked),
+      ],
+      personFirst: 1,
+    });
+    expect(l.names(plan)).toEqual(["short"]);
+    const onlyRoomless = planLaunches({
+      seats: 1,
+      slotLimit: 10,
+      owners,
+      waiting: [
+        l.waiting("key", "agent:a", 0),
+        l.waiting("roomless", "user:p1", 5, {
+          ...marked,
+          returnedForRoom: true,
+        }),
+      ],
+      personFirst: 1,
+    });
+    expect(l.names(onlyRoomless)).toEqual(["key"]);
+  });
+
+  test("the seats a yield entrusted go first, the person's after them", () => {
+    const l = line();
+    const plan = planLaunches({
+      seats: 3,
+      slotLimit: 10,
+      owners: [],
+      waiting: [
+        l.waiting("long", "agent:a", 0, { long: true }),
+        l.waiting("person", "user:p1", 10, { ...marked, long: true }),
+        l.waiting("short", "agent:b", 20),
+      ],
+      entrusted: 1,
+      personFirst: 1,
+    });
+    expect(l.names(plan)).toEqual(["short", "person", "long"]);
+  });
+
+  const ownerArb = fc.constantFrom("user:p1", "user:p2", "agent:a", "agent:b");
+  const sceneArb = fc.record({
+    waiting: fc.array(
+      fc.record({
+        owner: ownerArb,
+        key: fc.boolean(),
+        sinceS: fc.integer({ min: 0, max: 600 }),
+        releasedS: fc.option(fc.integer({ min: 0, max: 600 }), {
+          nil: undefined,
+        }),
+        long: fc.boolean(),
+        carriesYield: fc.boolean(),
+        returnedForRoom: fc.boolean(),
+        awaitedByPerson: fc.boolean(),
+      }),
+      { maxLength: 12 },
+    ),
+    running: fc.array(fc.tuple(ownerArb, fc.integer({ min: 0, max: 3 })), {
+      maxLength: 4,
+    }),
+    seats: fc.integer({ min: 0, max: 14 }),
+    entrusted: fc.integer({ min: 0, max: 3 }),
+    personFirst: fc.integer({ min: 0, max: 6 }),
+  });
+
+  test("any line: as many launches as seats and sessions allow, none twice; the person's seats take a person's session while one is left; with no person waiting, or no person's seat, the order is the line's", () => {
+    let personSeats = 0;
+    assertProperty(
+      fc.property(sceneArb, (s) => {
+        const l = line();
+        const waiting = s.waiting.map((w, index) =>
+          l.waiting(`s${index}`, w.owner, w.sinceS, {
+            ...(w.key ? { source: KEY } : {}),
+            ...(w.releasedS === undefined ? {} : { releasedS: w.releasedS }),
+            long: w.long,
+            carriesYield: w.carriesYield,
+            returnedForRoom: w.returnedForRoom,
+            awaitedByPerson: w.awaitedByPerson,
+          }),
+        );
+        const base = {
+          seats: s.seats,
+          slotLimit: 10,
+          owners: [...new Map(s.running).entries()].map(([who, n]) =>
+            facts(who, n),
+          ),
+          entrusted: s.entrusted,
+        };
+        const plan = planLaunches({
+          ...base,
+          waiting,
+          personFirst: s.personFirst,
+        });
+        const ids = plan.launches.map((p) => p.sessionId);
+
+        expect(ids.length).toBe(Math.min(s.seats, waiting.length));
+        expect(new Set(ids).size).toBe(ids.length);
+
+        const left = new Set(
+          waiting
+            .filter(
+              (w) => w.awaitedByPerson === true && w.returnedForRoom !== true,
+            )
+            .map((w) => w.sessionId),
+        );
+        for (const [seat, id] of ids.entries()) {
+          const personSeat =
+            seat >= s.entrusted && seat < s.entrusted + s.personFirst;
+          if (personSeat && left.size > 0) {
+            personSeats += 1;
+            expect(left.has(id)).toBe(true);
+          }
+          left.delete(id);
+        }
+
+        expect(planLaunches({ ...base, waiting, personFirst: 0 })).toEqual(
+          planLaunches({ ...base, waiting }),
+        );
+        const unmarked = waiting.map((w) => ({ ...w, awaitedByPerson: false }));
+        expect(
+          planLaunches({
+            ...base,
+            waiting: unmarked,
+            personFirst: s.personFirst,
+          }),
+        ).toEqual(planLaunches({ ...base, waiting: unmarked }));
+      }),
+      { runs: 500 },
+    );
+    // The values must reach seats a person's session takes, not only
+    // empty lines.
+    expect(personSeats).toBeGreaterThan(100);
   });
 });

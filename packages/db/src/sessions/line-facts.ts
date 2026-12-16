@@ -41,7 +41,7 @@ import {
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { launchable } from "./launch-gate.ts";
-import { turnQueueRead } from "./queue-keys.ts";
+import { personWaitsOnTurn, turnQueueRead } from "./queue-keys.ts";
 import { gaveSlotBackForRoom } from "./room-wait.ts";
 
 const date = (value: Date | string | null) =>
@@ -158,8 +158,13 @@ function gaveSlotByYield(sessionId: AnyPgColumn): SQL<boolean> {
  * Each waiting session as its first queued turn has it, and when it last
  * gave a slot back; a session with no turn queued is its own owner, from
  * chat, in line since it was signalled. Columns: session_id, owner_key,
- * source_key, line_since, released_at, returned_for_room, and long_work and
- * carries_yield when `longWork` is given. `eligible` is the condition on
+ * source_key, line_since, released_at, returned_for_room, and long_work,
+ * carries_yield, gave_slot_by_yield and person_waits when `longWork` is
+ * given; person_waits is false unless `awaited`. A person waits on the
+ * session when any of its queued turns is one
+ * they wait on (`personWaitsOnTurn`), not only its first: a routine's turn
+ * queued ahead of theirs runs first, and it is still the seat they wait
+ * for. `eligible` is the condition on
  * `unassigned_sessions` ⋈ `sessions` that says which sessions may launch. A
  * first queued turn a person sent waits as short work however long the
  * session ran: the turns behind it run after it, and its slot is judged
@@ -169,7 +174,11 @@ function gaveSlotByYield(sessionId: AnyPgColumn): SQL<boolean> {
  * with the sessions coming back even when its first queued turn is a
  * person's.
  */
-export function lineEntries(eligible: SQL, longWork?: LongWorkTimes): SQL {
+export function lineEntries(
+  eligible: SQL,
+  longWork?: LongWorkTimes,
+  awaited = false,
+): SQL {
   return sql`
     SELECT ${unassignedSessions.sessionId} AS session_id,
       COALESCE(head.owner_key, 'session:' || ${sessions.id}) AS owner_key,
@@ -185,7 +194,16 @@ export function lineEntries(eligible: SQL, longWork?: LongWorkTimes): SQL {
           OR COALESCE(head.requester_kind = ${BOT_STARTED_REQUESTER_KIND},
             false))) AS long_work,
       ${carriesYieldedTurn(sessions.id, longWork)} AS carries_yield,
-      ${gaveSlotByYield(sessions.id)} AS gave_slot_by_yield`
+      ${gaveSlotByYield(sessions.id)} AS gave_slot_by_yield,
+      ${
+        awaited
+          ? sql`EXISTS (
+        SELECT 1 FROM ${turns}
+        WHERE ${turns.sessionId} = ${sessions.id}
+          AND ${turns.status} = 'queued'
+          AND ${personWaitsOnTurn})`
+          : sql`false`
+      } AS person_waits`
       }
     FROM ${unassignedSessions}
     JOIN ${sessions} ON ${sessions.id} = ${unassignedSessions.sessionId}
@@ -244,6 +262,12 @@ export async function readLineFacts(
     eligible: SQL;
     /** Left out, `SEAT_RULES`'s. */
     longWork?: LongWorkTimes | undefined;
+    /**
+     * As many of each owner's source that a person waits on are read past
+     * `limit` too, for `planLaunches`' `personFirst` seats; left out, none,
+     * and no session is marked as one a person waits on.
+     */
+    personFirst?: number;
   },
 ): Promise<{
   waiting: WaitingSession[];
@@ -251,10 +275,16 @@ export async function readLineFacts(
   truncated: boolean;
 }> {
   const { limit, excluding } = input;
+  const personFirst = input.personFirst ?? 0;
+  // With no such seat, every scheduler pass skips looking for a person in
+  // each session's queued turns.
+  const awaited = personFirst > 0;
   const longWork = input.longWork ?? { turnSec: SEAT_RULES.longTurnSec };
   // Only the first `limit` of each owner's source are read, and one more to
   // tell that there are more: in `planLaunches`'s order, so work it takes
-  // later, ahead in line, does not keep work it takes first unread.
+  // later, ahead in line, does not keep work it takes first unread. The
+  // sessions a person waits on that `personFirst` seats take first are read
+  // however far back in that order they stand.
   const waitingRows = rowsOf<{
     session_id: string;
     owner_key: QueueOwnerKey;
@@ -266,20 +296,30 @@ export async function readLineFacts(
     long_work: boolean;
     carries_yield: boolean;
     gave_slot_by_yield: boolean;
+    person_waits: boolean;
     line_rank: number | string;
+    person_rank: number | string;
   }>(
     await db.execute(sql`
       SELECT session_id, owner_key, source_key, line_since, released_at,
         extract(epoch from ${DB_NOW} - GREATEST(line_since, released_at))
           * 1000 AS waited_ms,
         returned_for_room, long_work, carries_yield, gave_slot_by_yield,
-        line_rank
+        person_waits, line_rank, person_rank
       FROM (
         SELECT w_line.*, row_number() OVER (
           PARTITION BY owner_key, source_key
           ORDER BY ${LINE_ORDER},
             GREATEST(line_since, released_at), session_id
-        ) AS line_rank
+        ) AS line_rank, ${
+          awaited
+            ? sql`row_number() OVER (
+          PARTITION BY owner_key, source_key, person_waits
+          ORDER BY ${LINE_ORDER},
+            GREATEST(line_since, released_at), session_id
+        )`
+            : sql`NULL`
+        } AS person_rank
         FROM (${lineEntries(
           and(
             input.eligible,
@@ -288,13 +328,23 @@ export async function readLineFacts(
               : notInArray(unassignedSessions.sessionId, [...excluding]),
           ) as SQL,
           longWork,
+          awaited,
         )}) w_line
       ) ranked_line
-      WHERE line_rank <= ${limit + 1}
+      WHERE line_rank <= ${limit + 1}${
+        awaited
+          ? sql`
+        OR (person_waits AND person_rank <= ${personFirst})`
+          : sql``
+      }
     `),
   );
   const waiting = waitingRows
-    .filter((row) => Number(row.line_rank) <= limit)
+    .filter(
+      (row) =>
+        Number(row.line_rank) <= limit ||
+        (row.person_waits === true && Number(row.person_rank) <= personFirst),
+    )
     .map((row) => ({
       sessionId: parseSessionId(row.session_id),
       owner: row.owner_key,
@@ -306,6 +356,7 @@ export async function readLineFacts(
       returnedForRoom: row.returned_for_room === true,
       ...(row.carries_yield === true ? { carriesYield: true } : {}),
       ...(row.gave_slot_by_yield === true ? { gaveSlotByYield: true } : {}),
+      ...(row.person_waits === true ? { awaitedByPerson: true } : {}),
     }));
   // Who runs what: a held slot is the owner's whose turn comes first on its
   // session. A worker with no turn left counts for no one.
@@ -371,6 +422,6 @@ export async function readLineFacts(
       releasedAt: date(row.released_at),
       lastSource: row.last_source,
     })),
-    truncated: waitingRows.length > waiting.length,
+    truncated: waitingRows.some((row) => Number(row.line_rank) > limit),
   };
 }

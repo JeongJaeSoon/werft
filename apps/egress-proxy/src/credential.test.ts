@@ -8487,6 +8487,86 @@ describe("startCredentialProxy", () => {
       ]);
     });
 
+    test("a built-in server's 401 is not mcp_server_unauthorized: its own body, as a 403, with no challenge", async () => {
+      const api = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        async fetch(request) {
+          if (new URL(request.url).pathname === "/authorize") {
+            return Response.json({
+              session_id: "sess-1",
+              attempt_id: "att-1",
+              upstream: { url: "/mcp/github", headers: [] },
+            });
+          }
+          return new Response("grant rejected by the api", {
+            status: 401,
+            headers: { "www-authenticate": 'Bearer realm="werft"' },
+          });
+        },
+      });
+      servers.push(api);
+      const server = proxy(`http://127.0.0.1:${api.port}`, 1, {
+        resolve: async (host) => (host === "127.0.0.1" ? ["127.0.0.1"] : []),
+      });
+      const response = await fetch(
+        `http://127.0.0.1:${server.port}/mcp/github`,
+        {
+          method: "POST",
+          headers: {
+            authorization: `Bearer ${WORKER_TOKEN}`,
+            "content-type": "application/json",
+          },
+          body: '{"jsonrpc":"2.0","id":1,"method":"tools/list"}',
+        },
+      );
+      const text = await response.text();
+      expect([response.status, text]).toEqual([
+        403,
+        "grant rejected by the api",
+      ]);
+      expect(text).not.toContain(MCP_SERVER_UNAUTHORIZED);
+      expect(response.headers.get("www-authenticate")).toBeNull();
+    });
+
+    test("an upstream 401's body is cancelled, so its connection is released", async () => {
+      let released = false;
+      const up = Bun.serve({
+        hostname: "127.0.0.1",
+        port: 0,
+        fetch(request) {
+          if (new URL(request.url).pathname === "/usage") {
+            return new Response("not an authorizer", { status: 404 });
+          }
+          // Never ends: only the proxy letting go of it releases it.
+          return new Response(
+            new ReadableStream({
+              start(controller) {
+                controller.enqueue(new TextEncoder().encode("expired"));
+              },
+              cancel() {
+                released = true;
+              },
+            }),
+            { status: 401 },
+          );
+        },
+      });
+      servers.push(up);
+      const auth = authorizer(
+        granting(`http://upstream.test:${up.port}/mcp`, [
+          ["authorization", `Bearer ${SERVICE_ACCOUNT}`],
+        ]),
+      );
+      const server = proxy(auth.url, up.port ?? 0);
+      const response = await call(server.port, TOOLS_CALL);
+      expect([response.status, await response.text()]).toEqual([
+        401,
+        UNAUTHORIZED,
+      ]);
+      await until(() => released);
+    });
+
     test("an upstream that cannot be reached is the proxy's 502, marked unreached", async () => {
       const auth = authorizer(
         granting(`http://upstream.test:${REFUSING_PORT}/mcp`, [
@@ -8640,7 +8720,7 @@ describe("startCredentialProxy", () => {
             body: TOOLS_CALL,
           },
         );
-        expect(response.status).toBe(401);
+        expect(response.status).toBe(403);
         await response.body?.cancel();
         expect(reported).toEqual([]);
       });

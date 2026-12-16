@@ -51,7 +51,42 @@ const TOOL_LABEL: Record<string, MessageKey> = {
   read_turns: "agent.conversations.tool.read_turns",
   list_open_tasks: "agent.conversations.tool.list_open_tasks",
   read_task_progress: "agent.conversations.tool.read_task_progress",
+  list_repositories: "agent.conversations.tool.list_repositories",
+  read_repository_tree: "agent.conversations.tool.read_repository_tree",
+  read_repository_file: "agent.conversations.tool.read_repository_file",
+  read_pull_request: "agent.conversations.tool.read_pull_request",
+  read_ci_status: "agent.conversations.tool.read_ci_status",
+  read_ci_log: "agent.conversations.tool.read_ci_log",
 };
+
+const REPOSITORY_READ_KIND_LABEL: Record<string, MessageKey> = {
+  tree: "agent.conversations.detail.repositoryRead.tree",
+  file: "agent.conversations.detail.repositoryRead.file",
+  pull_request: "agent.conversations.detail.repositoryRead.pull_request",
+  ci_status: "agent.conversations.detail.repositoryRead.ci_status",
+  ci_log: "agent.conversations.detail.repositoryRead.ci_log",
+};
+
+type RepositoryReadPlace = NonNullable<
+  ReadConversationTurnResponse["repository_reads"]
+>[number];
+
+/**
+ * One place a turn read, as one line: the repository, what kind of place,
+ * and where in it. A kind a later release added is shown as named.
+ */
+export function repositoryReadLine(
+  t: Translate,
+  place: RepositoryReadPlace,
+): string {
+  const key = labelKey(REPOSITORY_READ_KIND_LABEL, place.kind);
+  const at = [
+    place.number === null ? null : `#${place.number}`,
+    place.path === null ? null : place.path === "" ? "/" : place.path,
+    place.commit === null ? null : `@${place.commit.slice(0, 7)}`,
+  ].filter((part) => part !== null);
+  return [place.repository, key ? t(key) : place.kind, ...at].join(" · ");
+}
 
 const PROPOSAL_RESULT_LABEL = {
   started: "agent.conversations.proposal.result.started",
@@ -316,6 +351,7 @@ function TurnBody({
   const { turn, messages, answer } = read;
   const slackOnly = read.slack_only ?? null;
   const proposal = read.proposal ?? null;
+  const places = read.repository_reads;
   return (
     <div className="flex min-w-0 flex-col gap-4">
       {turn.withheld ? <Missing state="withheld" /> : null}
@@ -387,6 +423,28 @@ function TurnBody({
               : turn.read_tools.map((tool) => toolLabel(t, tool)).join(", ")}
         </Text>
       </Part>
+      {places === undefined ? null : (
+        <Part title={t("agent.conversations.detail.repositoryReads")}>
+          {places === null ? (
+            <Missing state="withheld" />
+          ) : places.length === 0 ? (
+            <Text variant="sub">
+              {t("agent.conversations.detail.noRepositoryReads")}
+            </Text>
+          ) : (
+            <ul className="m-0 flex min-w-0 flex-col gap-1 p-0">
+              {places.map((place) => (
+                <li
+                  key={`${place.kind} ${place.repository} ${place.path} ${place.number} ${place.commit}`}
+                  className="wrap-anywhere"
+                >
+                  <Text variant="sub">{repositoryReadLine(t, place)}</Text>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Part>
+      )}
       {proposal ? (
         <Part title={t("agent.conversations.detail.proposal")}>
           <Text variant="sub">{proposalStatus(t, proposal)}</Text>

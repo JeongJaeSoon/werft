@@ -33,7 +33,6 @@ import {
   LEDGER_TIMEOUT_MS,
   MAX_ERROR_BODY_BYTES,
   MAX_OBJECT_BODY_BYTES,
-  MCP_SERVER_UNAUTHORIZED,
   PACKAGES_OFF,
   PACKAGES_OFF_REASONS,
   REFUSAL_EXCERPT_CHARS,
@@ -67,6 +66,7 @@ import {
   secretsOf,
   upstreamRequestHeaders,
 } from "./credential-headers.ts";
+import { builtinRefusal, serverUnauthorized } from "./credential-mcp-401.ts";
 import { createPackageReads } from "./credential-package-reads.ts";
 import { createRedirects } from "./credential-redirects.ts";
 import { createCredentialReplies } from "./credential-replies.ts";
@@ -1118,20 +1118,13 @@ export function startCredentialProxy(
       if (!grant.builtin && [401, 403].includes(response.status)) {
         onMcpRefused?.(response.status as 401 | 403);
       }
-      if (response.status === 401) {
-        // Only the fact goes on: the server's words and headers may name its
-        // account or what it was sent, and no challenge is the worker's to
-        // answer.
-        await response.body?.cancel();
-        return reply(
-          401,
-          `${MCP_SERVER_UNAUTHORIZED}: the MCP server did not accept the credential sent for it (HTTP 401)`,
-        );
-      }
+      // No challenge is the worker's to answer.
+      if (response.status === 401 && !grant.builtin)
+        return serverUnauthorized(response, reply);
       headers.delete("www-authenticate");
     }
     if (!response.ok) {
-      return withheldIfLeaking(
+      const relayed = await withheldIfLeaking(
         response,
         headers,
         secrets,
@@ -1139,6 +1132,7 @@ export function startCredentialProxy(
         { ...fields, path: route.path },
         grant.conversationCallId !== null,
       );
+      return route.purpose === "mcp" ? builtinRefusal(relayed) : relayed;
     }
     const encoding = response.headers.get("content-encoding");
     if (encoding !== null && encoding.toLowerCase() !== "identity") {

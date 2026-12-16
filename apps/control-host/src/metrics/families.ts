@@ -549,6 +549,15 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       samples: [{ labels: {}, value: snapshot.overheardUnlistenedDropped }],
     },
     {
+      name: "conversation_repository_reads_total",
+      type: "counter",
+      help: "Repository reads by agents' own conversation turns, by tool and outcome: read, or the reason it was refused (such as private_repository, repository_not_allowed or unavailable).",
+      samples: snapshot.repositoryReads.map((row) => ({
+        labels: { tool: row.tool, outcome: row.outcome },
+        value: row.count,
+      })),
+    },
+    {
       name: "egress_denials_last_10m",
       type: "gauge",
       help: "Destinations the egress proxy refused a session's engine that were recorded in the last ten minutes, all sessions together: one per turn, host and port, at most 50 per attempt.",

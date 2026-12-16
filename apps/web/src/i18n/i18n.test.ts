@@ -817,4 +817,19 @@ describe("no profile in copy", () => {
       }
     },
   );
+
+  // The send and approve buttons say what the personal chat says after ten
+  // seconds in line, minus its promise to answer, which a button has not made.
+  test.each([
+    ["ko", sessionsKo, dmKo],
+    ["en", sessionsEn, dmEn],
+    ["ja", sessionsJa, dmJa],
+  ] as const)(
+    "%s button wait line is the first sentence of the chat's queued line",
+    (_locale, sessions, dm) => {
+      expect(
+        dm["dm.wait.queued"].startsWith(sessions["session.wait.queued"]),
+      ).toBe(true);
+    },
+  );
 });
