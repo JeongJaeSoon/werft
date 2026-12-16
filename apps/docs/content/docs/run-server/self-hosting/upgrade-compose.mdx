@@ -176,6 +176,31 @@ SDK가 올라가면 이미지의 런타임 버전이 바뀐다. 새 세션은 re
 - **api를 egress proxy보다 먼저 또는 함께 올린다.** `v0.6.13`보다 앞선 api는 grant에 목록을 싣지 않으므로, 그 api에 붙은 이 릴리스의 proxy는 아무 데도 따라가지 않는다.
 - 값이 남아 있으면 migrate 로그와 egress proxy 시작 로그에 `Ignored removed settings: EGRESS_PACKAGES_REDIRECT_ALLOWLIST`가 남는다. Compose env와 Helm `config.egress.packagesRedirectAllowlist`에서 지운다. release의 compose 파일은 이 경고를 위해 migrate에만 그 이름을 한 판 더 넘긴다.
 
+#### egress proxy가 credential 목록 둘을 버리는 릴리스
+
+이 릴리스의 egress proxy는 `EGRESS_CREDENTIAL_ALLOWLIST`·`EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`를 읽지 않는다. credential route는 API가 grant마다 다는 표시로만 열린다. 모델 연결·저장소·MCP 서버는 등록된 network 칸(사설이면 사설 주소 규칙, 그 밖은 공개 https), object store는 object store 설정, 패키지 레지스트리는 packages route가 정한다. 표시 없는 grant는 거절한다. 콘솔은 이 호스트들을 워크스페이스의 허용 주소로 받지 않는다. migration은 없다.
+
+- **network 칸이 빈 행은 공개 주소로 판단한다.** 공개 주소로만 풀리는 https가 아니면 그 행으로는 키를 보내지 않는다. 콘솔에서 등록하는 연결·MCP 서버와 API로 가져오는 설정 문서의 저장소는 더할 때 판단하므로 따로 할 일이 없다.
+- **사설 주소의 행은 이 릴리스까지 api의 `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`로 옮긴다.** api는 시작할 때 이 목록의 `host:port`에 있는 연결·저장소·MCP 서버 중 network 칸이 빈 행만 한 번 사설로 남긴다. 이미 network 칸이 있는 행은 건드리지 않는다. 명령줄(`bun run settings import`)이나 `PLATFORM_SETTINGS_DOCUMENT` 시드로 더한 사설 GHES 저장소는 network 칸 없이 남아 api가 다음에 시작할 때 옮겨지고, 그 전까지 거절된다.
+- **object store는 api가 그 주소를 판단한 뒤 열린다.** 공개 주소의 `http` object store는 거절한다. 판단이 아직 없는 동안(api가 막 떴거나 설치 자신의 주소를 잠깐 말할 수 없을 때) worker의 object store 요청은 거절이 아니라 다시 시도하라는 `503`(`object_store_unjudged`)을 받고, api는 5초마다 다시 판단한다. 판단이 끝내 나지 않으면 worker는 시작 대기 한계에서 멈추고 `worker.checkpoint.store_wait_ended` 로그에 그 까닭을 남긴다.
+- **로컬 스택의 `localstack` 서비스가 object store이면 egress proxy만 먼저 올리지 않는다.** scheduler가 주소를 대신 알리는 컨테이너라 설치 자신의 주소로 잡히는데, 이 릴리스의 api는 object store grant 하나에서만 그 이름이 지금 답한 주소를 object store의 `host:port`로 연다. 다른 grant와 연결·MCP 서버 등록은 그 주소를 계속 거절한다. 앞선 api는 이 object store의 grant에 표시를 달지 않으므로 이 릴리스의 proxy가 거절한다. 이 순서는 지원하지 않는다. api를 먼저 또는 함께 올린다.
+- **`EGRESS_CREDENTIAL_ALLOWLIST`는 아무것도 열지 않는다.** api는 사설 목록에서 뺄 host를 고를 때만 읽는다.
+- 값이 남아 있으면 egress proxy 시작 로그에 `Ignored removed settings`가, api 시작 로그에 `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST opens nothing …` 경고가 남는다. 옮긴 뒤 Compose env와 Helm `config.egress.credentialAllowlist`·`config.egress.credentialPrivateAllowlist`에서 두 목록을 함께 지운다. chart는 `credentialPrivateAllowlist`를 api에만 한 판 더 넘기고 `credentialAllowlist`는 어디에도 넘기지 않는다. release의 compose 파일은 로컬 가짜 서버를 사설로 남기려고 api에만 사설 목록을 한 판 더 넘긴다.
+- **api를 egress proxy보다 먼저 또는 함께 올린다.** 앞선 api가 표시 없이 준 grant는 이 릴리스의 proxy가 거절한다. Kubernetes는 egress proxy를 먼저 올리므로 두 `helm upgrade` 사이에 그 grant가 거절된다.
+- 되돌리면 앞선 proxy는 두 목록을 다시 읽는다. 지운 목록은 되돌리기 전에 다시 적는다.
+
+#### egress proxy가 forward 목록 둘을 버리는 릴리스
+
+이 릴리스의 egress proxy는 `EGRESS_ALLOWLIST`·`EGRESS_PRIVATE_ALLOWLIST`를 읽지 않는다. worker가 API에 묻지 않고 닿는 곳은 `WORKER_GATEWAY_URL`의 host와 포트, 그리고 값이 있을 때 `TRACE_INGEST_URL`의 host와 포트뿐이고, 나머지 forward 연결은 워크스페이스의 [허용 주소](/agents/network-access)로만 열린다. migration은 없다.
+
+- **egress proxy는 `WORKER_GATEWAY_URL` 없이 뜨지 않는다.** release의 compose 파일과 chart는 이미 넘긴다. 자기 Compose 파일로 egress proxy를 띄우는 설치는 그 `environment`에 `WORKER_GATEWAY_URL: ${WORKER_GATEWAY_URL:-http://api:3200}`을 더한다. api를 호스트에서 띄우면 `.env`에 `WORKER_GATEWAY_URL=http://host.docker.internal:3200`을 적는다.
+- **`EGRESS_PRIVATE_ALLOWLIST`는 api가 시작할 때 한 번 모든 워크스페이스의 사설 허용 주소로 옮긴다.** 옮긴 행은 모든 에이전트에 걸리고 출처는 `env_import`다. 옛 목록이 설치 전체에 걸리던 것과 같은 범위다. worker gateway의 옛 compose 기본값 `api:3200`·`host.docker.internal:3200`과 trace ingest(`TRACE_INGEST_URL`의 host와 포트)는 조용히 뺀다. `WORKER_GATEWAY_URL`이 가리키는 worker gateway 항목(Helm 옛 기본값 포함)은 설치 자신의 주소라 거절되어 경고에 순번으로 남는다. 콘솔이 사설 주소로 받지 않을 항목(host:port가 아닌 것, 수집기 host, loopback, 설치 자신의 주소, 풀리지 않거나 공인 주소로 풀리는 이름, package download host와 겹치는 것, credential route host)은 옮기지 않고 로그에 몇 번째 항목인지만 남긴다. credential route host는 그 host가 credential route upstream인 워크스페이스에만 옮기지 않는다. 한 번 옮긴 뒤에는 다시 옮기지 않으므로 콘솔에서 지운 주소는 돌아오지 않는다.
+- **OTLP 트레이스를 켠 설치는 따로 할 일이 없다.** 지금까지 `EGRESS_PRIVATE_ALLOWLIST`에 넣어 열던 trace ingest(`api:4319` 등)는 proxy가 `TRACE_INGEST_URL`로 연다. release의 compose 파일과 chart(`api.extraEnv`)가 proxy에 같은 값을 넘긴다. 자기 Compose 파일로 egress proxy를 띄우는 설치는 그 `environment`에 `TRACE_INGEST_URL: ${TRACE_INGEST_URL:-}`도 더한다.
+- **`EGRESS_ALLOWLIST`는 `v0.6.13`부터 migrate가 옮긴다.** 그보다 앞선 판에서 바로 올리면 이 릴리스의 migrate가 옮긴다. 이때 콘솔이 그 워크스페이스에서 받지 않을 항목(모델 연결·저장소 Git 호스트·MCP 서버·패키지 레지스트리의 주소, package download host와 겹치는 것)은 옮기지 않고 로그에 몇 번째 항목인지만 남긴다. 이미 저장된 그런 허용 주소(migrate가 알지 못하는 object store의 host 포함, 공개·사설 모두)는 지우지 않고 실행 설정의 패키지 다운로드 주소 칸에 경고로 보인다. 그 워크스페이스의 허용 주소에서 지운다.
+- 올린 뒤 api 로그에 `EGRESS_PRIVATE_ALLOWLIST … is no longer read; remove it`, migrate 로그에 `EGRESS_ALLOWLIST … is no longer read; remove it`이 나오면 Compose env와 Helm `config.egress.allowlist`·`config.egress.privateAllowlist`에서 지운다. release의 compose 파일은 옮김을 위해 migrate에 `EGRESS_ALLOWLIST`를, api에 `EGRESS_PRIVATE_ALLOWLIST`를 한 판 더 넘긴다. egress proxy에 값이 남아 있으면 시작 로그에 `Ignored removed settings`가 남는다.
+- **forward 목록에만 있던 credential route upstream은 설정 행이 연다.** 앞선 proxy는 forward 목록의 Git 호스트·object store·provider를 credential route에서도 받았다. 이 릴리스는 모델 연결·저장소·object store 설정으로 API가 grant에 단 표시만 따른다([egress proxy가 credential 목록 둘을 버리는 릴리스](#egress-proxy가-credential-목록-둘을-버리는-릴리스)).
+- **api를 egress proxy보다 먼저 또는 함께 올린다.** 사설 목록은 api가 시작할 때 옮기므로, 그 전까지 이 릴리스의 proxy는 옛 목록의 사설 주소를 거절한다. Kubernetes는 egress proxy를 먼저 올리므로 두 `helm upgrade` 사이에 그 주소가 거절된다.
+
 #### 실행 설정으로 옮긴 다섯 env를 버리는 릴리스
 
 이 릴리스의 migrate는 `WORKER_IDLE_TIMEOUT_SEC`·`CHECKPOINT_GC_DRY_RUN`·`RECONCILER_DRY_RUN`·`SLACK_ROLE_CLOSE_LINKS`·`EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`를 더 옮기지 않는다. 다섯 값은 `v0.6.14`부터 콘솔의 실행 설정("쉬는 작업자", "체크포인트 정리 시험 실행", "상태 맞추기 시험 실행", "끝난 세션의 Slack 스레드 연결", "새 작업 공간 보호")이 정하고, role은 그때부터 이 env를 읽지 않았다. release의 compose 파일과 chart는 scheduler·maintenance·slack과 checkpoint GC CronJob에 이 이름을 더 넘기지 않는다. migration은 없다.
@@ -200,6 +225,23 @@ SDK가 올라가면 이미지의 런타임 버전이 바뀐다. 새 세션은 re
 - 턴 끝에 돌려 둔 배경 명령(빌드, 개발 서버)도 worker가 내려갈 때 멈춘다. 마지막 턴의 저장이 아직 안 끝났으면 30분을 더 기다린 뒤 멈춘다.
 - **30분을 유지하려면 콘솔의 설정 > 워크스페이스 > 실행 설정 "쉬는 작업자"에 1800을 저장한다.** 저장했는지는 `GET /v1/installation-config`의 `worker_idle_sec.saved`로 본다.
 - 되돌리면 새로 뜨는 worker는 다시 1800초를 쓴다. 따로 할 일은 없다.
+
+#### 로그인과 API key에 최대 수명을 두는 릴리스
+
+이 릴리스부터 설치에는 로그인과 API key 종류마다 날수로 된 최대 수명이 있다. 로그인은 90일, 개인·에이전트·운영자 key는 365일이다([로그인과 키의 최대 수명](/run-server/self-hosting/users-and-keys#로그인과-키의-최대-수명)). migration `0537_credential_lifetimes`가 설정 한 줄에 값을 더하며, key와 로그인은 쓰지 않는다.
+
+- **올린 날 90일이 넘은 로그인은 다음 요청에서 다시 로그인한다.** 에이전트 세션은 서버에서 계속 돌아 잃는 것이 없다.
+- **만료 없이 발급한 key는 이제 90일 뒤에 만료된다.** API, 콘솔, `keys create` 모두 같고, 365일보다 뒤의 만료는 `400`으로 거절한다. key를 발급하면서 만료가 없기를 기대하는 스크립트는 최대 수명 안의 날짜나 `--expires-in-days`를 넣는다.
+- **이미 있는 key는 건드리지 않는다.** 만료가 있든 없든 같다.
+- 어떤 종류를 앞선 동작으로 두려면 admin이 `PATCH /v1/credential-lifetimes`로 그 종류에 `null`을 저장한다.
+- 되돌리면 앞선 릴리스는 이 값을 읽지 않아, 로그인은 전처럼 밀리고 key는 요청한 만료로 발급된다. 그사이 발급한 key의 만료는 그대로 남는다.
+
+#### 이미 시작한 세션도 다음 턴부터 스킬 지정을 따르는 릴리스
+
+이 릴리스부터 이미 시작한 세션도 턴을 시작할 때 지금의 스킬 지정으로 스킬 목록을 다시 정한다. 스킬 지정을 바꾸거나, 새 버전을 승인하거나, 스킬을 끄면 다음 턴부터 바뀐 목록을 받는다([세션의 스킬 목록](/agents/skills#skills-in-a-session)). migration은 없다.
+
+- **web을 api보다 먼저 또는 함께 올린다.** 새 목록을 정할 수 없어 세션이 앞 목록으로 계속 돌 때, api는 세션 응답의 `agent.release_unapplied_reason`에 새 값 `skills_unresolved`를 보낸다. 앞선 web은 이 값을 몰라 세션 화면에 이유를 보이지 않는다.
+- 되돌릴 때 지울 것은 없다. 되돌린 뒤의 세션은 그때 가진 스킬 목록을 끝까지 쓴다.
 
 ### `v0.6.14`로 올릴 때
 

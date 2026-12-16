@@ -33,9 +33,9 @@ const stoppedChannelOf = (
           )`;
 
 /**
- * Whether an emergency stop holds in a Slack channel the session works in
- * (one of its threads, or its parent conversation's channel): it stays
- * paused until the channel is turned on again.
+ * Whether an emergency stop holds the session: one of its agent as a whole,
+ * or one in a Slack channel it works in (one of its threads, or its parent
+ * conversation's channel). It stays paused until that is turned on again.
  */
 export async function emergencyStopHolds(
   tx: Database,
@@ -46,6 +46,12 @@ export async function emergencyStopHolds(
       SELECT EXISTS (
         SELECT 1 ${fromSessions("s")}
         ${stoppedChannelOf(sessionId)}
+      ) OR EXISTS (
+        SELECT 1 ${fromSessions("s")}
+        JOIN agent_releases r ON r.id = s.agent_release_id
+        JOIN agents a ON a.id = r.agent_id
+        WHERE s.id = ${sessionId}::uuid
+          AND a.emergency_stopped_at IS NOT NULL
       ) AS held`),
   );
   return row?.held === true;

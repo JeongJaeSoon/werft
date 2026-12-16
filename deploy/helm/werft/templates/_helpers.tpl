@@ -81,6 +81,170 @@ the whole block helps, so each message's advice is enough on its own.
 {{- $id -}}
 {{- end -}}
 
+{{/*
+Where worker Pods, their start-value Secrets and workspace PVCs go, as JSON:
+{"current": <namespace>, "previous": <namespace or "">}. The scheduler as
+deployed carries the answer (EXECUTION_K8S_NAMESPACE), so an upgrade keeps
+it; one deployed without it ran its workers in the release namespace.
+With no scheduler deployed, a new install (lookup answers, and the release
+namespace holds no worker or workspace of this installation; a first install
+that failed and is run again counts) gets a namespace of its own. Under
+`helm template`, a client dry run or a GitOps tool that renders so, lookup
+reads nothing, and an existing install there must not move by itself.
+"previous" is the namespace the deployed
+scheduler used, kept while it still holds this installation's workers or
+workspaces, so the sessions running there end there.
+*/}}
+{{- define "ap.workerNamespaces" -}}
+{{- $release := .Release.Namespace }}
+{{- $deployed := "" }}
+{{- $deployedPrevious := "" }}
+{{- $found := lookup "apps/v1" "Deployment" $release (printf "%s-scheduler" (include "ap.fullname" .)) }}
+{{- if $found }}
+{{- $deployed = $release }}
+{{- range $found.spec.template.spec.containers }}
+{{- if eq .name "scheduler" }}
+{{- range .env }}
+{{- if eq .name "EXECUTION_K8S_NAMESPACE" }}{{ $deployed = .value | default $release }}{{ end }}
+{{- if eq .name "EXECUTION_K8S_PREVIOUS_NAMESPACE" }}{{ $deployedPrevious = .value | default "" }}{{ end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- $current := .Values.worker.namespace.name | default "" }}
+{{- if not $current }}
+{{- $current = $release }}
+{{- if $deployed }}
+{{- $current = $deployed }}
+{{- else if lookup "v1" "ServiceAccount" $release "default" }}
+{{- if not (include "ap.holdsWorkers" (dict "root" . "namespace" $release)) }}
+{{- $current = printf "%s-workers" $release | trunc 63 | trimSuffix "-" }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if not (regexMatch "^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$" $current) }}
+{{- fail (printf "worker.namespace.name must be a namespace name (got %q)" $current) }}
+{{- end }}
+{{- $held := "" }}
+{{- if and $deployedPrevious (ne $deployedPrevious $current) }}
+{{- $held = include "ap.holdsWorkers" (dict "root" . "namespace" $deployedPrevious) }}
+{{- end }}
+{{- $previous := "" }}
+{{- if and $deployed (ne $deployed $current) }}
+{{- if $held }}
+{{- fail (printf "worker.namespace.name: workers are still moving out of %s into %s; a move to %s waits until none is left there (the Kubernetes upgrade page of the docs site)" $deployedPrevious $deployed $current) }}
+{{- end }}
+{{- $previous = $deployed }}
+{{- else if $held }}
+{{- $previous = $deployedPrevious }}
+{{- end }}
+{{- dict "current" $current "previous" $previous | toJson }}
+{{- end -}}
+
+{{/*
+The pod-security.kubernetes.io/* labels of the worker namespace the chart
+makes, as JSON {"labels": {...}, "read": <the release namespace was read>}:
+the release namespace's, under which the workers ran before they had a
+namespace of their own, then worker.namespace.podSecurity over them.
+*/}}
+{{- define "ap.workerPodSecurity" -}}
+{{- $prefix := "pod-security.kubernetes.io/" }}
+{{- $release := lookup "v1" "Namespace" "" .Release.Namespace }}
+{{- $labels := dict }}
+{{- range $key, $value := dig "metadata" "labels" dict $release }}
+{{- if hasPrefix $prefix $key }}{{ $_ := set $labels $key $value }}{{ end }}
+{{- end }}
+{{- range $key, $value := .Values.worker.namespace.podSecurity }}
+{{- $_ := set $labels (printf "%s%s" $prefix $key) (toString $value) }}
+{{- end }}
+{{- dict "labels" $labels "read" (not (empty $release)) | toJson }}
+{{- end -}}
+
+{{- define "ap.workerPodSecurityUnread" -}}
+The release namespace was not read, so no pod-security.kubernetes.io label of it is on the worker namespace {{ (include "ap.workerNamespaces" . | fromJson).current }}: label that namespace as the release namespace is, or set worker.namespace.podSecurity.
+{{- end -}}
+
+{{/* A peer's namespaceSelector for .to, seen from .from; none within one namespace. */}}
+{{- define "ap.namespaceSelector" -}}
+{{- if ne .from .to -}}
+namespaceSelector:
+  matchLabels:
+    kubernetes.io/metadata.name: {{ .to }}
+{{- end -}}
+{{- end -}}
+
+{{/* NetworkPolicy peers for the worker Pods, in each worker namespace (ap.workerNamespaces). */}}
+{{- define "ap.workerPeers" -}}
+{{- range $namespace := compact (list $.workers.current $.workers.previous) }}
+- podSelector:
+    matchLabels:
+      app.kubernetes.io/part-of: werft
+      app.kubernetes.io/component: worker
+      werft.installation: {{ $.installation | quote }}
+  {{- with include "ap.namespaceSelector" (dict "from" $.release "to" $namespace) }}{{ . | nindent 2 }}{{ end }}
+{{- end }}
+{{- end -}}
+
+{{/*
+Non-empty while .namespace holds a worker Pod or a workspace PVC of this
+installation. A Pod counts only if a launch made it: the isolation check's
+Pod has the worker labels too, and stays behind in a namespace workers left.
+*/}}
+{{- define "ap.holdsWorkers" -}}
+{{- $installation := include "ap.installationId" .root }}
+{{- $namespace := .namespace }}
+{{- range $kind := list "Pod" "PersistentVolumeClaim" }}
+{{- $component := ternary "worker" "workspace" (eq $kind "Pod") }}
+{{- range (lookup "v1" $kind $namespace "").items }}
+{{- $labels := .metadata.labels | default dict }}
+{{- $launched := or (ne $kind "Pod") (hasKey $labels "werft.session-execution-id") }}
+{{- if and $launched (eq (get $labels "app.kubernetes.io/part-of") "werft") (eq (get $labels "app.kubernetes.io/component") $component) (eq (get $labels "werft.installation") $installation) }}held{{ end }}
+{{- end }}
+{{- end }}
+{{- end -}}
+
+{{/*
+Where the isolation check runs and what it dials, as JSON: {"namespace",
+"proxy": <host>:<port>, "closed": [<what>=<host>:<port>, ...], "unknown"}.
+In the release namespace the hosts are the kubelet's Service variables. In a
+worker namespace of its own no Service of the release gives one, so they are
+the ClusterIPs lookup reads at render; where it reads none (the first install
+there, helm template, a GitOps render, a dry run) "unknown" is true and the
+check dials nothing.
+*/}}
+{{- define "ap.isolationCheckTargets" -}}
+{{- $release := .Release.Namespace }}
+{{- $namespace := (include "ap.workerNamespaces" . | fromJson).current }}
+{{- $api := include "ap.apiHost" . }}
+{{- $targets := list (list "proxy" (include "ap.proxyHost" .) 3128) (list "api" $api 3000) (list "authorizer" (printf "%s-authorizer" $api) 3100) }}
+{{- if not .Values.networkPolicy.worker.allowDirectGateway }}
+{{- $targets = append $targets (list "internal" (include "ap.apiInternalHost" .) 3200) }}
+{{- end }}
+{{- $proxy := "" }}
+{{- $closed := list }}
+{{- $unknown := false }}
+{{- range $targets }}
+{{- $service := index . 1 }}
+{{- $host := printf "$(%s_SERVICE_HOST)" ($service | upper | replace "-" "_") }}
+{{- if ne $namespace $release }}
+{{- $host = "" }}
+{{- with lookup "v1" "Service" $release $service }}{{ $host = .spec.clusterIP | default "" }}{{ end }}
+{{- if or (not $host) (eq $host "None") }}{{ $unknown = true }}{{ end }}
+{{- end }}
+{{- $address := printf "%s:%v" $host (index . 2) }}
+{{- if eq (index . 0) "proxy" }}
+{{- $proxy = $address }}
+{{- else }}
+{{- $closed = append $closed (printf "%s=%s" (index . 0) $address) }}
+{{- end }}
+{{- end }}
+{{- dict "namespace" $namespace "proxy" $proxy "closed" $closed "unknown" $unknown | toJson }}
+{{- end -}}
+
+{{- define "ap.isolationCheckUnjudged" -}}
+Not judged yet: this is the first install with a worker namespace of its own. Run helm upgrade once more with the same VERSION to judge.
+{{- end -}}
+
 {{- define "ap.podSecurityContext" -}}
 runAsNonRoot: true
 runAsUser: 1000
@@ -115,6 +279,15 @@ imagePullSecrets:
     secretKeyRef:
       name: {{ .root.Values.secrets.name }}
       key: {{ .key | quote }}
+{{- end -}}
+
+{{/* The apps' connection: role werft_app, which may read and write rows and nothing more. The Secret's DATABASE_URL, the tables' owner, is for migrate and the upgrade check alone. */}}
+{{- define "ap.appDatabaseEnv" -}}
+- name: DATABASE_URL
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.secrets.name }}
+      key: APP_DATABASE_URL
 {{- end -}}
 
 {{/* The checkpoint object store settings the api and its object store jobs share. */}}
@@ -621,7 +794,6 @@ is not retracted.
 {{- end -}}
 {{- $url -}}
 {{- end -}}
-{{- define "ap.privateAllowlist" -}}{{ .Values.config.egress.privateAllowlist | default (printf "%s:3200" (include "ap.apiInternalHost" .)) }}{{- end -}}
 {{- define "ap.proxyHost" -}}{{ include "ap.fullname" . }}-egress-proxy{{- end -}}
 {{- /* Headless, every proxy Pod. Not "<proxyHost>-pods": with a 50-character fullname that passes a Service name's 63. */}}
 {{- define "ap.proxyPodsHost" -}}{{ include "ap.fullname" . }}-proxy-pods{{- end -}}
@@ -710,5 +882,42 @@ to:
 {{- end }}
 {{- if le $next 65535 }}
 - {protocol: TCP, port: {{ $next }}, endPort: 65535}
+{{- end }}
+{{- end -}}
+
+{{- define "ap.positiveInt" -}}
+{{- if not (and (or (kindIs "float64" .value) (kindIs "int64" .value) (kindIs "int" .value)) (eq (float64 .value) (floor .value)) (ge (float64 .value) 1.0)) -}}
+{{- fail (printf "%s must be a positive integer (got %v)" .name .value) -}}
+{{- end -}}
+{{- end -}}
+
+{{- /* A component's Pods over zones, then nodes; ScheduleAnyway never leaves one unscheduled. */ -}}
+{{- define "ap.topologySpread" -}}
+{{- range list "topology.kubernetes.io/zone" "kubernetes.io/hostname" }}
+- maxSkew: 1
+  topologyKey: {{ . }}
+  whenUnsatisfiable: ScheduleAnyway
+  labelSelector:
+    matchLabels:
+      {{- include "ap.selectorLabels" (dict "root" $.root "component" $.component) | nindent 6 }}
+{{- end }}
+{{- end -}}
+
+{{- /* Off renders nothing. */ -}}
+{{- define "ap.podDisruptionBudget" -}}
+{{- if .values.enabled }}
+{{- include "ap.positiveInt" (dict "name" (printf "%s.podDisruptionBudget.maxUnavailable" .label) "value" .values.maxUnavailable) }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ .name }}
+  labels:
+    {{- include "ap.labels" (dict "root" .root "component" .component) | nindent 4 }}
+spec:
+  maxUnavailable: {{ int .values.maxUnavailable }}
+  selector:
+    matchLabels:
+      {{- include "ap.selectorLabels" (dict "root" .root "component" .component) | nindent 6 }}
 {{- end }}
 {{- end -}}

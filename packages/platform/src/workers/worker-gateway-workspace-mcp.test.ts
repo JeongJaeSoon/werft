@@ -530,7 +530,6 @@ describe("the MCP egress route of a workspace server", () => {
     };
     const told = routed(lan, {
       deny: async () => ["api"],
-      operatorListed: () => false,
     });
     expect((await told.gateway.authorizeMcpEgress(marked)).upstream).toEqual({
       url: "http://mcp.lan:8080/mcp",
@@ -541,7 +540,6 @@ describe("the MCP egress route of a workspace server", () => {
     });
     const untold = routed(lan, {
       deny: async () => null,
-      operatorListed: () => false,
     });
     await expect(
       untold.gateway.authorizeMcpEgress(marked),

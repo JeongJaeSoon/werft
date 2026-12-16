@@ -55,6 +55,7 @@ import {
 } from "../schema.ts";
 import {
   executionQueueFlow,
+  installationSessionCounts,
   lineCounts,
   sessionCleanedUp,
   toolCallDays,
@@ -62,12 +63,14 @@ import {
   toolCallPage,
   toolCallTotals,
   toolDescriptionsOf,
+  withModelLine,
 } from "../sessions/index.ts";
 import { INSTALLATION_STORAGE_SCOPE } from "../sessions/input-limits.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { mentionsWaitingLate } from "../surface/ports/mentions-waiting.ts";
 import { adminZeroedUsageIn } from "./admin-zeroed-usage.ts";
+import { readProviderLineAgentWaits } from "./metrics-reader.ts";
 import {
   type RecentAchievementRow,
   recentAchievement,
@@ -847,7 +850,11 @@ function counted(condition: SQL | undefined) {
 
 export function createPostgresUsageReader(db: Database): UsageReader {
   return {
-    executionQueueFlow: (windowSec) => executionQueueFlow(db, windowSec),
+    async executionQueueFlow(windowSec, budget) {
+      const flow = await executionQueueFlow(db, windowSec, budget);
+      const model = await readProviderLineAgentWaits(db);
+      return { ...flow, agents: withModelLine(flow.agents, model) };
+    },
     async installationUsage(budget) {
       const [row] = await db
         .select({
@@ -895,6 +902,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
             sql<Date | null>`(SELECT max(${sessionEventArchives.createdAt}) FROM ${sessionEventArchives})`.mapWith(
               (value) => new Date(value),
             ),
+          ...installationSessionCounts(db),
         })
         .from(sql`(SELECT 1) AS one`)
         .leftJoin(
@@ -902,7 +910,15 @@ export function createPostgresUsageReader(db: Database): UsageReader {
           eq(storageUsage.scope, INSTALLATION_STORAGE_SCOPE),
         );
       if (!row) throw new Error("installation usage read returned no row");
-      return row;
+      const { sessionsLive, sessionsCounted, sessionsSampled, ...rest } = row;
+      return {
+        ...rest,
+        sessions: {
+          ...sessionsLive,
+          counted: sessionsCounted,
+          sampled: sessionsSampled,
+        },
+      };
     },
 
     async agentExists(ownerId, agentId) {

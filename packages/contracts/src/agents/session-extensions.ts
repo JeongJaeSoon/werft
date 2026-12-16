@@ -58,11 +58,12 @@ export const workspaceMcpLeftOutSchema = z.array(
 export type WorkspaceMcpLeftOut = z.infer<typeof workspaceMcpLeftOutSchema>;
 
 /**
- * The workspace MCP servers an agent had on as a session starts
- * (`sessions.workspace_mcp_start`), each with its URL and the tools stored
- * then. The session calls the tools still stored that are in this list, so
- * a change narrows at once and widens only the next session; a server moved
- * to another URL since is refused. Not strict, as `mcpStartSchema`.
+ * The workspace MCP servers an agent had on as a session starts, taken again
+ * at each of its turn boundaries (`sessions.workspace_mcp_start`), each with
+ * its URL and the tools stored then. The session calls the tools still
+ * stored that are in this list, so a change narrows at once and widens from
+ * the session's next turn; a server moved to another URL since is refused
+ * until then. Not strict, as `mcpStartSchema`.
  */
 export const workspaceMcpStartSchema = z.object({
   servers: z.array(

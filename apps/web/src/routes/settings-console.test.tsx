@@ -693,7 +693,7 @@ describe("모델 연결", () => {
       });
       const { user, dialog } = await openModels();
       await within(dialog).findByText(
-        "엔드포인트가 https가 아니어서 키를 보낼 수 없습니다. http는 사설 허용 목록의 호스트만 씁니다.",
+        "엔드포인트가 https가 아니어서 키를 보낼 수 없습니다. http는 사설 주소로만 풀리는 엔드포인트만 씁니다.",
       );
       const kept = checkbox(dialog, "claude-sonnet-5");
       expect(kept.getAttribute("aria-checked")).toBe("true");

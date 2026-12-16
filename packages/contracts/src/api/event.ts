@@ -93,7 +93,8 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   "catalog_mcp_skipped",
   "no_approver",
   // Written by a worker, not the control plane: background work it stopped
-  // before an idle exit, by command name (stoppedBackgroundCommands).
+  // before an idle exit, by command name (stoppedBackgroundCommands), with
+  // `reason: "seat_handover"` when it was stopped early for a waiting person.
   "background_tasks_stopped",
   // Paths a restored checkpoint left out (unrestoredPathsOf).
   "workspace_paths_not_restored",
@@ -410,6 +411,26 @@ export const sseEventSchema = z.discriminatedUnion("event", [
   frame(p.status),
   frame(p.error),
 ]);
+/** How a session the caller sees stands right after it changed. */
+export const consoleSessionChangeSchema = z.object({
+  session_id: z.uuid(),
+  status: z.enum(SESSION_STATUS_VALUES),
+  open_request_ids: z.array(z.string()).meta({
+    description:
+      "The requests of the session a person can still answer now, as GET /v1/sessions/{id}/pending-requests lists them; empty when none.",
+  }),
+});
+
+// A frame of GET /v1/console/stream. `resync` stands for changes that may
+// have gone untold (the server's listener came back): read everything again.
+export const consoleEventSchema = z.discriminatedUnion("event", [
+  z.object({
+    event: z.literal("sessions"),
+    data: z.object({ items: z.array(consoleSessionChangeSchema).min(1) }),
+  }),
+  z.object({ event: z.literal("resync"), data: z.object({}) }),
+]);
+
 // A stored row as it is read: the payload a worker sent with the fields
 // stored beside it.
 const storedEventPayloadSchema = z.discriminatedUnion("event", [
@@ -479,3 +500,5 @@ export type ApprovalCheckpointFailure = z.infer<
 export type SessionEventPayload = z.infer<typeof sessionEventPayloadSchema>;
 export type SessionEvent = z.infer<typeof sessionEventSchema>;
 export type SseEvent = z.infer<typeof sseEventSchema>;
+export type ConsoleSessionChange = z.infer<typeof consoleSessionChangeSchema>;
+export type ConsoleEvent = z.infer<typeof consoleEventSchema>;

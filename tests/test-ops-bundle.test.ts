@@ -435,8 +435,6 @@ exit 1
             PLATFORM_SETTINGS_DOCUMENT: join(work, "settings.json"),
             EGRESS_AUTHORIZER_TOKEN: "x",
             PLATFORM_SECRET_KEY: "x",
-            EGRESS_CREDENTIAL_ALLOWLIST: "api.anthropic.com:443",
-            EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "localstack:4566",
             EXECUTION_INSTALLATION_ID: "bundle-render",
             EXECUTION_WORKSPACE_QUOTA: "on",
           },

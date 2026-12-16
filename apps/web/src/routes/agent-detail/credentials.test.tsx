@@ -213,7 +213,7 @@ async function releasedTwice(server: ReturnType<typeof agentServer>) {
   await save({ ...first.card, instructions: "환불도 맡는다." });
 }
 
-const FIRST = `릴리스 2026-10-11_10:00:00 · ${CONNECTION}의 설정으로 되돌리기`;
+const FIRST = `2026-10-11_10:00:00 · ${CONNECTION}의 설정으로 되돌리기`;
 
 async function rollBackToFirst(user: Awaited<ReturnType<typeof setupUser>>) {
   await user.click(await screen.findByRole("button", { name: FIRST }));
@@ -300,7 +300,7 @@ describe("CREDENTIAL_UNBOUND 안내", () => {
     await rollBackToFirst(user);
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(
-      "이 릴리스가 쓰는 자격 증명 github/app이(가)",
+      "이 설정이 쓰는 자격 증명 github/app이(가)",
     );
     await user.click(
       within(alert).getByRole("button", { name: "자격 증명 연결로 가기" }),
@@ -331,7 +331,7 @@ describe("CREDENTIAL_UNBOUND 안내", () => {
     await rollBackToFirst(user);
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(
-      "이 릴리스가 쓰는 자격 증명 중 연결되지 않은 것이 있습니다",
+      "이 설정이 쓰는 자격 증명 중 연결되지 않은 것이 있습니다",
     );
     expect(
       within(alert).getByRole("button", { name: "자격 증명 연결로 가기" }),

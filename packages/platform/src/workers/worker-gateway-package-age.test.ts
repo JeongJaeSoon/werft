@@ -47,7 +47,6 @@ function gateway(
       : {
           privateUpstream: {
             deny: async () => deny,
-            operatorListed: () => false,
           },
         }),
     options: {

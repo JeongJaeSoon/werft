@@ -629,6 +629,25 @@ export const installationConfigSchema = installationConfigEntriesSchema
      * Absent from an API older than this field.
      */
     packages_redirect_overlaps: z.array(z.string()).optional(),
+    /**
+     * Saved allowed addresses of any workspace, public or private, that the
+     * console would refuse there now, each `host:port` once with why; the
+     * rows stay. Absent from an API older than this field.
+     */
+    allowed_address_refusals: z
+      .array(
+        z
+          .object({
+            host: z.string(),
+            reason: z.enum([
+              "credential_route_host",
+              "packages_redirect_host",
+              "resolves_to_private",
+            ]),
+          })
+          .strict(),
+      )
+      .optional(),
   })
   .strict();
 

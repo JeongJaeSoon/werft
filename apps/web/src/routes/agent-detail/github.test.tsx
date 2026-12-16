@@ -1053,7 +1053,7 @@ describe("에이전트 GitHub 탭", () => {
     expect(save.disabled).toBe(false);
     await user.click(save);
     await screen.findByText(
-      "GitHub 설정을 저장했습니다. 새 릴리스는 만들지 않았습니다.",
+      "GitHub 설정을 저장했습니다. 새 버전은 만들지 않았습니다.",
     );
     expect(sent).toEqual([
       {
@@ -1100,7 +1100,7 @@ describe("에이전트 GitHub 탭", () => {
     await user.selectOptions(screen.getByLabelText("첨부 저장소 push"), "deny");
     await user.click(await screen.findByRole("button", { name: "저장" }));
     await screen.findByText(
-      "GitHub 설정을 저장했습니다. 새 릴리스는 만들지 않았습니다.",
+      "GitHub 설정을 저장했습니다. 새 버전은 만들지 않았습니다.",
     );
     expect(sent).toEqual([
       {
@@ -1231,7 +1231,7 @@ describe("에이전트 GitHub 탭", () => {
     await user.click(await screen.findByRole("button", { name: "저장" }));
 
     await screen.findByText(
-      "GitHub 설정을 저장했습니다. 새 릴리스는 만들지 않았습니다.",
+      "GitHub 설정을 저장했습니다. 새 버전은 만들지 않았습니다.",
     );
     expect(sent).toEqual([
       {
@@ -1289,7 +1289,7 @@ describe("에이전트 GitHub 탭", () => {
     await screen.findByText(/첨부 저장소는 사람 승인 없이 붙으므로/);
     await user.click(await screen.findByRole("button", { name: "저장" }));
     await screen.findByText(
-      "GitHub 설정을 저장했습니다. 새 릴리스는 만들지 않았습니다.",
+      "GitHub 설정을 저장했습니다. 새 버전은 만들지 않았습니다.",
     );
     expect(sent).toEqual([
       {
@@ -2018,7 +2018,7 @@ describe("에이전트 GitHub 탭", () => {
 
     await user.click(screen.getByRole("button", { name: "저장" }));
     await screen.findByText(
-      "GitHub 설정을 저장했습니다. 새 릴리스는 만들지 않았습니다.",
+      "GitHub 설정을 저장했습니다. 새 버전은 만들지 않았습니다.",
     );
     expect(sent).toEqual([
       {

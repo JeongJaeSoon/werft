@@ -472,7 +472,7 @@ describe("워크스페이스 MCP 서버", () => {
       within(dialog).getByText(/풀린 주소가 모두 공개 주소여야/),
     ).toBeDefined();
     expect(
-      within(dialog).getByText(/예외는 운영자가 사설 목록에 둔 호스트 이름뿐/),
+      within(dialog).getByText(/예외는 사설 주소로만 풀리는 호스트 이름뿐/),
     ).toBeDefined();
     expect(within(dialog).queryByText(/허용 목록/) === null).toBe(true);
   });
@@ -496,7 +496,7 @@ describe("워크스페이스 MCP 서버", () => {
     const refusal =
       await within(dialog).findByText(/계정 정보나 #이 들어 있거나/);
     expect(refusal.textContent).toContain(
-      "(http는 운영자가 사설 목록에 둔 호스트만 됩니다)",
+      "(http는 사설 주소로만 풀리는 서버만 됩니다)",
     );
     expect(within(dialog).queryByLabelText("이름") === null).toBe(true);
   });
@@ -523,7 +523,7 @@ describe("워크스페이스 MCP 서버", () => {
     expect(refusal.textContent).toContain("IP 주소가 아닌 호스트 이름");
   });
 
-  test("an old API's host_not_allowed answer still says who can add the host", async () => {
+  test("an old API's host_not_allowed answer says the operator opens it by upgrading the API", async () => {
     renderAt(PAGE, {
       ...routes([]),
       [`POST ${LIST}/discover`]: () =>
@@ -541,7 +541,7 @@ describe("워크스페이스 MCP 서버", () => {
     await user.click(within(dialog).getByRole("button", { name: "탐색" }));
     expect(
       await within(dialog).findByText(
-        /egress proxy의 EGRESS_CREDENTIAL_ALLOWLIST에 넣어 달라고/,
+        /운영자 설정에 없는 host:port의 서버는 등록할 수 없습니다\. 운영자에게 API 업그레이드를 요청하세요/,
       ),
     ).toBeDefined();
   });

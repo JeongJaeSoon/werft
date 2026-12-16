@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
+import { TURN_STORAGE_UNAVAILABLE_REASON } from "@werft-ai/contracts";
 import {
   type SessionCatalog,
   WORKER_LEASE_LOST_END_REASON,
@@ -281,6 +282,137 @@ describe("the turn right after a cut-off turn", () => {
     });
     expect(await publicTurn(worker.sessionId, "2")).toMatchObject({
       prepended_turn_id: null,
+    });
+  });
+});
+
+describe("a turn its worker ended for an object store it could not reach", () => {
+  /** The worker closes its own turn, lets the session go, and is seen gone. */
+  async function storageCut(worker: Awaited<ReturnType<typeof runningTurn>>) {
+    await gateway.finalize(worker.principal, {
+      ...worker.scope,
+      turn_id: "1",
+      finalize_key: `${worker.scope.attempt_id}:1`,
+      final_source_sequence: 0,
+      terminal: {
+        status: "failed",
+        reason: TURN_STORAGE_UNAVAILABLE_REASON,
+        result: null,
+        usage: null,
+      },
+      checkpoint: null,
+    });
+    await gateway.release(worker.principal, {
+      ...worker.scope,
+      reason: "Transcript mirror lost a batch to a storage outage",
+    });
+    await createPostgresWorkerUnitOfWork(db).confirmExecutionGoneAtomic({
+      executionId: worker.executionId,
+      now: new Date(),
+    });
+  }
+
+  const stateOf = async (sessionId: string) =>
+    (
+      await db
+        .select({
+          admissionState: sessions.admissionState,
+          pending: sessions.checkpointPendingReason,
+        })
+        .from(sessions)
+        .where(eq(sessions.id, sessionId))
+    )[0];
+
+  test("the session goes on taking input, and the next message gets the cut-off input first", async () => {
+    const worker = await runningTurn();
+    await storageCut(worker);
+
+    // No recovery decision and nothing that holds input back: the turn ran
+    // uncovered by a checkpoint, as any cut-off turn did.
+    expect(await stateOf(worker.sessionId)).toEqual({
+      admissionState: "active",
+      pending: null,
+    });
+    await send(worker.sessionId, "second input");
+    const input = await delivered(await nextWorker(worker.sessionId));
+    expect(input.turn_id).toBe("2");
+    expect(input.message).toBe(PREPENDED);
+    expect(await publicTurn(worker.sessionId, "2")).toMatchObject({
+      prepended_turn_id: "1",
+    });
+  });
+
+  test("[Continue] runs its input again", async () => {
+    const worker = await runningTurn();
+    await storageCut(worker);
+    const continued = await createPostgresSessionUnitOfWork(
+      db,
+    ).appendInputAtomic({
+      principal: { ...OWNER, requestId: crypto.randomUUID() },
+      sessionId: worker.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: "continue:1",
+      message: "",
+      continueTurn: 1,
+      limits: LIMITS,
+    });
+    expect(continued.outcome).toBe("accepted");
+
+    const input = await delivered(await nextWorker(worker.sessionId));
+    expect(input.message).toBe("first input");
+    expect(await recordOf(worker.sessionId, 2)).toMatchObject({
+      turn: 1,
+      skipped: "continuation",
+    });
+  });
+
+  /** The turn let a call out to an allowed address before the store went away. */
+  const leftTrace = (sessionId: string) =>
+    db
+      .update(turns)
+      .set({ forwardAllowedAt: new Date() })
+      .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)));
+
+  test("with a trace of reaching outside, a reply runs alone: its input is not put first, and the skip says why", async () => {
+    const worker = await runningTurn();
+    await leftTrace(worker.sessionId);
+    await storageCut(worker);
+
+    await send(worker.sessionId, "second input");
+    const input = await delivered(await nextWorker(worker.sessionId));
+    expect(input.turn_id).toBe("2");
+    expect(input.message).toBe("second input");
+    expect(await recordOf(worker.sessionId, 2)).toMatchObject({
+      turn: 1,
+      skipped: "left_trace",
+    });
+    expect(await publicTurn(worker.sessionId, "2")).toMatchObject({
+      prepended_turn_id: null,
+    });
+  });
+
+  test("with a trace of reaching outside, [Continue] still runs its input again", async () => {
+    const worker = await runningTurn();
+    await leftTrace(worker.sessionId);
+    await storageCut(worker);
+    const continued = await createPostgresSessionUnitOfWork(
+      db,
+    ).appendInputAtomic({
+      principal: { ...OWNER, requestId: crypto.randomUUID() },
+      sessionId: worker.sessionId,
+      idempotencyKey: crypto.randomUUID(),
+      payloadHash: "continue:1",
+      message: "",
+      continueTurn: 1,
+      limits: LIMITS,
+    });
+    expect(continued.outcome).toBe("accepted");
+
+    const input = await delivered(await nextWorker(worker.sessionId));
+    expect(input.message).toBe("first input");
+    expect(await recordOf(worker.sessionId, 2)).toMatchObject({
+      turn: 1,
+      skipped: "continuation",
     });
   });
 });
