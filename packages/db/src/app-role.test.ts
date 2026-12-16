@@ -389,7 +389,9 @@ describe("the role the apps connect as", () => {
     ["an empty password", { password: "" }],
     [
       "the migrating role's own password",
-      ((same) => ({ password: same, migratingPassword: same }))(randomBytes(12).toString("base64url")),
+      ((same) => ({ password: same, migratingPassword: same }))(
+        randomBytes(12).toString("base64url"),
+      ),
     ],
   ])(
     "%s is refused before anything is asked of the database",
