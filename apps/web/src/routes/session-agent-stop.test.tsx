@@ -226,6 +226,11 @@ describe("세션 화면의 긴급 정지 띠", () => {
           session({ admission_state, emergency_stopped: true }),
         ),
       );
+      // The band comes with the agent read; before it, only the session's own
+      // emergency_stopped holds, which never set a reason for every command.
+      await screen.findByText(
+        "관리자가 이 에이전트를 긴급 정지해 세션이 멈췄습니다.",
+      );
       const terminate = await screen.findByRole("button", {
         name: "세션 종료",
       });
