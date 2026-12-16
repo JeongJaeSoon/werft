@@ -39,8 +39,9 @@
 #
 # `up` runs the real Messages API: tests/fixtures/settings/real-model.json,
 # which migrate imports, the caller's ANTHROPIC_API_KEY, stored on the
-# `anthropic` connection by the seed step below when there is one, and the
-# real-model e2e's cost limits (infra/compose.real-model.yml). The key is
+# `anthropic` connection by the seed step below when there is one, and a
+# session cost of 3 USD and a turn time of 600 s, which the demo owner saves
+# in the console's execution settings (real_model_settings). The key is
 # optional: it comes from the shell or, failing that, the repository's .env, and
 # without it the stack still starts on this overlay with its connection waiting
 # for a key (no session runs) until the key is entered on the console's model
@@ -353,6 +354,7 @@ up() {
     die "writing cut_turn_retry_since failed; the stack itself is up"
   if [ "${LOCAL_DEMO_ACCOUNTS:-1}" = 0 ]; then
     echo "local.sh: no demo accounts, so no stored keys; enter the settings' keys on the console (설정 > 에이전트 연결)" >&2
+    real_model_settings_notice
   else
     demo_accounts
   fi
@@ -442,12 +444,44 @@ demo_accounts() {
   refusal=$(demo_accounts_refusal)
   if [ -n "$refusal" ]; then
     echo "local.sh: demo accounts not added: $refusal; enter the settings' keys on the console (설정 > 에이전트 연결)" >&2
+    real_model_settings_notice
     return
   fi
   compose exec -T -e DEMO_ACCOUNTS=local ${demo_password[@]+"${demo_password[@]}"} api bun run apps/control-host/src/cli/demo-accounts.ts >&2 ||
     die "adding the demo accounts failed; the stack itself is up"
   seed_stored_keys
+  [ "$overlay" != infra/compose.real-model.yml ] || real_model_settings
   [ "${LOCAL_DEMO_DATA:-1}" = 0 ] || demo_data
+}
+
+# The real model spends money: a session stops at 3 USD and a turn goes on in
+# a new one after 600 s, unless the shell says otherwise. Saved as the demo
+# owner in the console's execution settings and read back. A stack that could
+# not save them would run on the product's defaults, so it is stopped instead.
+real_model_settings() {
+  local settings="{\"session_cost_limit_usd\":${SESSION_COST_LIMIT_USD:-3},\"max_turn_seconds\":${MAX_TURN_SECONDS:-600}}"
+  demo_owner_cookie | compose exec -T -e LOCAL_EXECUTION_SETTINGS="$settings" fake-git bun -e '
+    const values = JSON.parse(process.env.LOCAL_EXECUTION_SETTINGS);
+    const cookie = (await Bun.stdin.text()).trim();
+    const url = "http://api:3000/v1/installation-config";
+    const headers = { cookie, "content-type": "application/json", "x-requested-with": "werft-web" };
+    const saved = await fetch(url, { method: "PATCH", headers, body: JSON.stringify(values) });
+    const read = await fetch(url, { headers });
+    const entries = read.status === 200 ? await read.json() : {};
+    const wrong = Object.keys(values).filter((key) => entries[key]?.saved !== true || entries[key]?.value !== values[key]);
+    if (saved.status !== 200 || read.status !== 200 || wrong.length > 0) {
+      console.error(`saving answered ${saved.status}, reading ${read.status}; not as given: ${wrong.join(", ") || "none"}`);
+      process.exit(1);
+    }
+  ' >&2 && return
+  compose stop >&2 || true
+  die "saving the real model's session cost and turn time failed, so the stack was stopped rather than run on the defaults; run up again"
+}
+
+# Without a demo owner nothing can save them; the console has to.
+real_model_settings_notice() {
+  [ "$overlay" != infra/compose.real-model.yml ] ||
+    echo "local.sh: save the session cost (3 USD) and the turn time (600 s) on the console (설정 > 워크스페이스 > 실행 설정) before any session runs; until then the defaults apply" >&2
 }
 
 # The demo owner's session cookie, logged in from fake-git (the local image,
