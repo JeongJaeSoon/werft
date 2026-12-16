@@ -483,6 +483,7 @@ integration("usage breakdown on PostgreSQL", () => {
         output_tokens: 0,
         cache_read_input_tokens: 0,
         cache_creation_input_tokens: 0,
+        cache_creation_1h_input_tokens: 0,
         token_count: 0,
         cost_usd: "0",
         unknown_price: { call_count: 0, token_count: 0 },

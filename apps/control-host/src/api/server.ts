@@ -100,7 +100,6 @@ import {
   forgetLostCheckpointsAtStart,
   hasUncollectedCheckpoint,
   listGitHubWebhookApps,
-  moveSummaryLinks,
   newSessionGitHubReaders,
   openLostCheckpointNotices,
   readSettingsGeneration,
@@ -487,6 +486,7 @@ import {
   createSlackSettingsAdmin,
   slackEventsBaseOf,
 } from "./slack-settings.ts";
+import { runStartPasses } from "./start-passes.ts";
 import { createStartupWait } from "./startup-wait.ts";
 import {
   runStorageCounterCheck,
@@ -668,19 +668,7 @@ scheduleStorageCounterCheck(() =>
     logger,
   ),
 );
-// Links from before the posting columns: each start moves the `summary` ones
-// left, so a failed start tries again on the next.
-moveSummaryLinks(db).then(
-  (moved) => {
-    if (moved > 0) logger.info("Summary session links moved", { links: moved });
-  },
-  (error: unknown) => {
-    logger.warn(
-      "Summary session links could not be moved; the next start tries again",
-      { error_name: error instanceof Error ? error.name : typeof error },
-    );
-  },
-);
+runStartPasses(db, logger);
 // Linked sessions from before their parent conversation was kept; each start
 // fills what is left, so one that failed or had no person is tried again.
 fillSessionParents(db).then(

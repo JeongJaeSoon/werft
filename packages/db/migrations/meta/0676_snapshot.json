@@ -1,6 +1,6 @@
 {
-  "id": "063003c3-36ab-4074-a910-4fa5de1b845b",
-  "prevId": "915c0f20-40ad-48c9-9fe2-ce98f2e7349f",
+  "id": "835958f3-8c7c-4f75-9f69-2f8b5f02b0c0",
+  "prevId": "063003c3-36ab-4074-a910-4fa5de1b845b",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -31146,6 +31146,12 @@
           "type": "bigint",
           "primaryKey": false,
           "notNull": true
+        },
+        "cache_creation_1h_input_tokens": {
+          "name": "cache_creation_1h_input_tokens",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
         },
         "cost_usd": {
           "name": "cost_usd",

@@ -61,6 +61,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { mentionsWaitingLate } from "../surface/ports/mentions-waiting.ts";
 import { adminZeroedUsageIn } from "./admin-zeroed-usage.ts";
 import { agentCostsOf } from "./agent-costs.ts";
+import { pairTokenSums } from "./cache-hour-writes.ts";
 import { readProviderLineAgentWaits } from "./metrics-reader.ts";
 import {
   type RecentAchievementRow,
@@ -72,7 +73,6 @@ import {
   type BreakdownFiguresRow,
   breakdownByModel,
   figuresOf,
-  pairTokenSums,
   type UnknownPriceGroupRow,
   unknownPriceByKey,
 } from "./usage-breakdown.ts";
@@ -327,6 +327,7 @@ function breakdownByKey(
            coalesce(tokens.output_tokens, 0) AS output_tokens,
            coalesce(tokens.cache_read_input_tokens, 0) AS cache_read_input_tokens,
            coalesce(tokens.cache_creation_input_tokens, 0) AS cache_creation_input_tokens,
+           coalesce(tokens.cache_creation_1h_input_tokens, 0) AS cache_creation_1h_input_tokens,
            coalesce(counted.cost_usd, 0)::text AS cost_usd,
            ${talkSelect}
     FROM keyed

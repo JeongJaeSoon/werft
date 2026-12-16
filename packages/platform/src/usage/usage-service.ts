@@ -100,6 +100,9 @@ function breakdownFigures(
     output_tokens: saturated(figures.outputTokens),
     cache_read_input_tokens: saturated(figures.cacheReadInputTokens),
     cache_creation_input_tokens: saturated(figures.cacheCreationInputTokens),
+    cache_creation_1h_input_tokens: saturated(
+      figures.cacheCreation1hInputTokens,
+    ),
     token_count: saturated(
       figures.inputTokens +
         figures.outputTokens +
@@ -164,6 +167,7 @@ function breakdownRest(
     outputTokens: count((row) => row.outputTokens),
     cacheReadInputTokens: count((row) => row.cacheReadInputTokens),
     cacheCreationInputTokens: count((row) => row.cacheCreationInputTokens),
+    cacheCreation1hInputTokens: count((row) => row.cacheCreation1hInputTokens),
     costUsd: sumUsd(rows.map((row) => row.costUsd)),
     unknownPrice: {
       callCount: count((row) => row.unknownPrice.callCount),

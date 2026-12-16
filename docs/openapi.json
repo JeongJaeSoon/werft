@@ -32425,6 +32425,11 @@
                   "minimum": 0,
                   "maximum": 9007199254740991
                 },
+                "cache_creation_1h_input_tokens": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "maximum": 9007199254740991
+                },
                 "token_count": {
                   "type": "integer",
                   "minimum": 0,
@@ -32587,6 +32592,11 @@
                 "minimum": 0,
                 "maximum": 9007199254740991
               },
+              "cache_creation_1h_input_tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
               "token_count": {
                 "type": "integer",
                 "minimum": 0,
@@ -32723,6 +32733,11 @@
                 "maximum": 9007199254740991
               },
               "cache_creation_input_tokens": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "cache_creation_1h_input_tokens": {
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 9007199254740991
