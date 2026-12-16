@@ -17,10 +17,6 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { packageChart } from "../../.github/scripts/chart-package.ts";
-import {
-  SHUTDOWN_CLOSE_MS,
-  SHUTDOWN_DRAIN_MS,
-} from "../../apps/control-host/src/api/shutdown.ts";
 import { parseImageRuntime } from "../../packages/runtime-core/src/image-runtime.ts";
 
 // What the api template and values.yaml say, held here so a change to either
@@ -29,6 +25,38 @@ const PRE_STOP_SECONDS = 5;
 const API_GRACE_SECONDS = 50;
 
 const dir = import.meta.dir;
+
+// The api's shutdown times, read as text: importing shutdown.ts would reach
+// the contracts package and with it most of the repository (ci-plan.sh lists
+// these two files for the helm job instead).
+const deadlineSource = readFileSync(
+  join(dir, "../../apps/control-host/src/api/deadline.ts"),
+  "utf8",
+);
+const shutdownSource = readFileSync(
+  join(dir, "../../apps/control-host/src/api/shutdown.ts"),
+  "utf8",
+);
+const shutdownMs = (source: string, pattern: RegExp) => {
+  const found = source.match(pattern)?.[1];
+  if (found === undefined) {
+    throw new Error(
+      `render-check: ${pattern} matches nothing in the api source`,
+    );
+  }
+  return Number(found.replaceAll("_", ""));
+};
+const SHUTDOWN_DRAIN_MS =
+  shutdownMs(deadlineSource, /export const REQUEST_DEADLINE_MS = ([\d_]+);/) +
+  shutdownMs(
+    shutdownSource,
+    /export const SHUTDOWN_DRAIN_MS = REQUEST_DEADLINE_MS \+ ([\d_]+);/,
+  );
+const SHUTDOWN_CLOSE_MS = shutdownMs(
+  shutdownSource,
+  /export const SHUTDOWN_CLOSE_MS = ([\d_]+);/,
+);
+
 const chart = join(dir, "werft");
 const ciDigests = join(dir, "ci-digests.yaml");
 const awsExample = join(chart, "values-aws.example.yaml");
@@ -228,8 +256,15 @@ function check(
 
   // Worker Pods have no controller, so the budget takes only a whole-number
   // minAvailable; one at the int32 top allows no eviction at all. Off by
-  // default: it stalls a node drain.
-  const budgets = manifests.filter((m) => m.kind === "PodDisruptionBudget");
+  // default: it stalls a node drain. The api's and the egress proxy's budgets
+  // are checked by checkAvailability.
+  const budgets = manifests.filter(
+    (m) =>
+      m.kind === "PodDisruptionBudget" &&
+      !["api", "egress-proxy"].includes(
+        m.spec.selector?.matchLabels?.["app.kubernetes.io/component"],
+      ),
+  );
   const wantBudgets = scheduler && workerBudget ? 1 : 0;
   if (budgets.length !== wantBudgets) {
     errors.push(
@@ -2340,7 +2375,7 @@ const errors = [
       "ap-werft-scheduler",
       "ap-werft-slack",
     ],
-    grace: 45,
+    grace: API_GRACE_SECONDS,
   }),
   ...checkCutTurnRetrySinceHook(
     "scheduler and slack off, metrics on",
@@ -4715,6 +4750,18 @@ function checkAvailability(): string[] {
     .map((m) => m.spec.maxUnavailable);
   if (JSON.stringify(budgets) !== "[1,1]") {
     fail(`the disruption budgets allow ${JSON.stringify(budgets)}`);
+  }
+  // Beside the worker's budget, each selects its own component only.
+  const beside = render([
+    ...on(...OPTIONS.map(([option]) => option)),
+    "--set",
+    "scheduler.workerDisruptionBudget.enabled=true",
+  ])
+    .filter((m) => m.kind === "PodDisruptionBudget")
+    .map((m) => m.spec.selector.matchLabels["app.kubernetes.io/component"])
+    .sort();
+  if (JSON.stringify(beside) !== '["api","egress-proxy","worker"]') {
+    fail(`with the worker's budget on, the budgets select ${beside}`);
   }
   // All on, the rest of the render is the render with all off.
   const stripped = all
