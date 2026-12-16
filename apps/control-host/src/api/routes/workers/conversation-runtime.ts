@@ -6,11 +6,12 @@ import {
 import { followUpToolArgsSchema } from "@werft-ai/contracts/follow-ups";
 import { conversationRepositoryReadSchema } from "@werft-ai/contracts/repository-reads";
 import type { StructuredLogger } from "@werft-ai/observability";
-import type {
-  ConversationReadTools,
-  ConversationRuntimeToken,
-  ConversationRuntimeTurns,
-  FollowUpTool,
+import {
+  type ConversationReadTools,
+  type ConversationRuntimeToken,
+  type ConversationRuntimeTurns,
+  type FollowUpTool,
+  SessionServiceError,
 } from "@werft-ai/platform";
 import type { Context } from "hono";
 import {
@@ -292,16 +293,14 @@ export function registerConversationRuntimeRoutes(
         case "refused":
           return jsonWithSchema(context, response, answered);
         case "unknown_turn":
-          throw new ApiHttpError(404, "NOT_FOUND", "No such turn");
+          throw new SessionServiceError("NOT_FOUND", "No such turn");
         case "not_holder":
-          throw new ApiHttpError(
-            403,
+          throw new SessionServiceError(
             "FORBIDDEN",
             "The turn is not leased to this runtime under this lease",
           );
         case "lease_expired":
-          throw new ApiHttpError(
-            409,
+          throw new SessionServiceError(
             "REQUEST_EXPIRED",
             "The turn's lease is over: it sets nothing more",
           );
