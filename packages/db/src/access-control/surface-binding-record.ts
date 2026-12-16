@@ -38,14 +38,20 @@ export function isLiveConflict(error: unknown): boolean {
 /**
  * The switch as a save writes it: unsent keeps the channel's (a new row takes
  * the column's default, off), and it is never turned on where Slack last said
- * another organization shares the channel.
+ * another organization shares the channel. Turning it on is the one thing that
+ * ends a pause a guest caused; any other save leaves the pause as it is.
  */
 export function agentAccountWrite(
   sent: boolean | undefined,
   current: { externalShared: boolean } | undefined,
-): { agentAccount?: boolean } | "external_shared" {
+):
+  | { agentAccount?: boolean; agentAccountGuestPausedAt?: null }
+  | "external_shared" {
   if (sent === true && current?.externalShared === true) {
     return "external_shared";
+  }
+  if (sent === true) {
+    return { agentAccount: true, agentAccountGuestPausedAt: null };
   }
   return sent === undefined ? {} : { agentAccount: sent };
 }

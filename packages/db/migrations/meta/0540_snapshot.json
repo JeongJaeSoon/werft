@@ -27765,6 +27765,12 @@
           "notNull": true,
           "default": false
         },
+        "agent_account_guest_paused_at": {
+          "name": "agent_account_guest_paused_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "status": {
           "name": "status",
           "type": "text",

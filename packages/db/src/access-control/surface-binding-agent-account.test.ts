@@ -146,6 +146,22 @@ async function stored(bindingId: string) {
   return row?.agentAccount;
 }
 
+async function pausedAt(bindingId: string) {
+  const [row] = await db
+    .select({ at: surfaceBindings.agentAccountGuestPausedAt })
+    .from(surfaceBindings)
+    .where(eq(surfaceBindings.id, bindingId));
+  return row?.at?.toISOString() ?? null;
+}
+
+/** What the guest notice will write; nothing in this change writes it. */
+async function pauseForGuest(bindingId: string, at: Date) {
+  await db
+    .update(surfaceBindings)
+    .set({ agentAccountGuestPausedAt: at })
+    .where(eq(surfaceBindings.id, bindingId));
+}
+
 describe("a channel's agent account switch", () => {
   test("a new channel saved without it, a channel the bot is invited to and the DM binding all read off", async () => {
     const { agentId, admin, installationId } = await world();
@@ -170,15 +186,17 @@ describe("a channel's agent account switch", () => {
     ).toBe(false);
   });
 
-  test("a row an older image writes, naming no such column, reads off", async () => {
+  test("a row an older image writes, naming no such column, reads off and not paused", async () => {
     const { agentId, admin, installationId } = await world();
     const saved = await set(admin, agentId, "C0SOURCE", true);
     if (saved.outcome !== "set") throw new Error(saved.outcome);
+    await pauseForGuest(saved.binding.id, new Date());
     const named = (
       await client.query<{ column_name: string }>(
         `SELECT column_name FROM information_schema.columns
          WHERE table_name = 'surface_bindings'
-           AND column_name NOT IN ('id', 'external_surface_id', 'agent_account')
+           AND column_name NOT IN ('id', 'external_surface_id', 'agent_account',
+             'agent_account_guest_paused_at')
          ORDER BY ordinal_position`,
       )
     ).rows
@@ -192,6 +210,7 @@ describe("a channel's agent account switch", () => {
       [oldId, saved.binding.id],
     );
     expect(await stored(oldId)).toBe(false);
+    expect(await pausedAt(oldId)).toBeNull();
     expect(
       (await store().resolveSlackChannel(installationId, "C0OLDIMAGE"))
         ?.agentAccount,
@@ -254,5 +273,58 @@ describe("a channel's agent account switch", () => {
     expect(await set(admin, agentId, "C0SHARED")).toMatchObject({
       outcome: "set",
     });
+  });
+
+  test("a guest's pause outlasts every save but an admin's turn-on, which alone ends it", async () => {
+    const { workspaceId, agentId, admin, installationId } = await world();
+    const on = await set(admin, agentId, "C0GUEST", true);
+    if (on.outcome !== "set") throw new Error(on.outcome);
+    expect(await pausedAt(on.binding.id)).toBeNull();
+    const invited = await store().ensureInvitedChannel(
+      installationId,
+      "C0INVITED",
+      "public_channel",
+    );
+    expect(await pausedAt(invited?.id ?? "")).toBeNull();
+
+    await pauseForGuest(on.binding.id, new Date("2026-12-16T09:00:00.000Z"));
+    // A save that does not name the switch, as an older console's does.
+    expect(await set(admin, agentId, "C0GUEST")).toMatchObject({
+      outcome: "set",
+    });
+    expect(await pausedAt(on.binding.id)).toBe("2026-12-16T09:00:00.000Z");
+    const member = await person(workspaceId, "member");
+    expect(await set(member, agentId, "C0GUEST", true)).toEqual({
+      outcome: "outranked",
+    });
+    expect(await pausedAt(on.binding.id)).toBe("2026-12-16T09:00:00.000Z");
+    expect(await set(admin, agentId, "C0GUEST", false)).toMatchObject({
+      outcome: "set",
+      binding: { agentAccount: false },
+    });
+    expect(await pausedAt(on.binding.id)).toBe("2026-12-16T09:00:00.000Z");
+
+    expect(await set(admin, agentId, "C0GUEST", true)).toMatchObject({
+      outcome: "set",
+      binding: { agentAccount: true },
+    });
+    expect(await pausedAt(on.binding.id)).toBeNull();
+  });
+
+  test("a turn-on refused for a shared channel leaves the guest's pause in place", async () => {
+    const { agentId, admin } = await world();
+    const on = await set(admin, agentId, "C0SHAREDGUEST", true);
+    if (on.outcome !== "set") throw new Error(on.outcome);
+    await pauseForGuest(on.binding.id, new Date("2026-12-16T09:00:00.000Z"));
+    await store().recordExternalShared(
+      agentId,
+      "C0SHAREDGUEST",
+      true,
+      new Date(),
+    );
+    expect(await set(admin, agentId, "C0SHAREDGUEST", true)).toEqual({
+      outcome: "external_shared",
+    });
+    expect(await pausedAt(on.binding.id)).toBe("2026-12-16T09:00:00.000Z");
   });
 });

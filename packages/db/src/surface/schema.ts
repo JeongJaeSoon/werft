@@ -594,6 +594,13 @@ export const surfaceBindings = pgTable(
       .default("deny"),
     /** Whether the channel's MCP calls may use the agent's own account. */
     agentAccount: boolean("agent_account").notNull().default(false),
+    /**
+     * When a guest in the channel paused `agentAccount`. Guests leaving do not
+     * end it; only an admin of the agent turning the switch on does.
+     */
+    agentAccountGuestPausedAt: timestamp("agent_account_guest_paused_at", {
+      withTimezone: true,
+    }),
     status: text()
       .$type<
         | "ready"
