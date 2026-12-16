@@ -8,7 +8,11 @@ import {
 } from "@tanstack/react-router";
 import { ApiError, isApiError, unwrap } from "@werft-ai/client";
 import { queryScopeOf, sessionQuery } from "@werft-ai/core";
-import { QueryScopeProvider, useWerft } from "@werft-ai/react";
+import {
+  QueryScopeProvider,
+  useConsoleStream,
+  useWerft,
+} from "@werft-ai/react";
 import { shortSessionId } from "@werft-ai/react/components";
 import {
   Button,
@@ -32,7 +36,7 @@ import {
   useState,
 } from "react";
 import { agentQuery } from "../api/queries.ts";
-import { useMe } from "../auth/guard.tsx";
+import { useCan, useMe } from "../auth/guard.tsx";
 import { useLeaveSignedOut } from "../auth/signed-out.ts";
 import {
   AppSidebar,
@@ -195,6 +199,11 @@ function AuthedShell() {
   const { t } = useI18n();
   const me = useMe();
   useSavedLocale();
+  // One stream per tab: the waiting badge, the inbox and the session lists
+  // take what others change from it before their own next read. Here and
+  // nowhere else: the shell mounts again on every sign-in, so a stream a
+  // refusal ended opens again with it.
+  useConsoleStream(useCan("sessions:read"));
   const groups = useNavGroups();
   const { client } = useWerft();
   const leaveSignedOut = useLeaveSignedOut();

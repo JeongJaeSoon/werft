@@ -362,6 +362,55 @@ describe("useConsoleStream", () => {
     expect(signals).toHaveLength(1);
   });
 
+  test.each([
+    [401, "UNAUTHORIZED", 1],
+    [403, "FORBIDDEN", 0],
+    [404, "NOT_FOUND", 0],
+  ] as const)(
+    "a stream refused with %d (%s) calls onUnauthorized %d time(s)",
+    async (status, code, calledTimes) => {
+      let calls = 0;
+      const client = scoped(async () => {
+        calls += 1;
+        return new Response(
+          JSON.stringify({ error: { code, message: "no" } }),
+          {
+            status,
+            headers: { "content-type": "application/json" },
+          },
+        );
+      });
+      let unauthorized = 0;
+      const queryClient = new QueryClient();
+      const onUnauthorized = () => {
+        unauthorized += 1;
+      };
+      const { unmount } = renderHook(() => useConsoleStream(), {
+        wrapper: ({ children }: { children: ReactNode }) => (
+          <QueryClientProvider client={queryClient}>
+            <WerftProvider
+              client={client}
+              locale="en"
+              renderLink={() => null}
+              onUnauthorized={onUnauthorized}
+            >
+              {children}
+            </WerftProvider>
+          </QueryClientProvider>
+        ),
+      });
+      try {
+        await waitFor(() => expect(calls).toBe(1));
+        await wait(100);
+        expect(unauthorized).toBe(calledTimes);
+        // A refusal ends the stream: it is not asked again.
+        expect(calls).toBe(1);
+      } finally {
+        unmount();
+      }
+    },
+  );
+
   test("a reconnect reads the session lists again (resync)", async () => {
     let calls = 0;
     const client = scoped(async (request) => {

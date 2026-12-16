@@ -13,6 +13,7 @@ export {
   checkAgentExtensions,
   resolveSessionExtensions,
   type SessionExtensionsDeps,
+  sessionExtensionsOf,
 } from "./bundles/session-extensions.ts";
 export {
   decideMcpCall,

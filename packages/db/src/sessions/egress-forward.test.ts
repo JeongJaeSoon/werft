@@ -1025,6 +1025,47 @@ describe("the attempts bound to the address a request without a token came from"
     );
   });
 
+  test("a request without a token marks the one attempt at its address, and no one at an address two share", async () => {
+    const old = await bound();
+    const next = await bound();
+    const alone = await forwarding(BINDS);
+    expect(await alone.start("10.0.3.7")).toEqual({ bound: true });
+    const dead = await forwarding(BINDS);
+    expect(await dead.start("10.0.3.8")).toEqual({ bound: true });
+    await db
+      .update(attempts)
+      .set({ leaseExpiresAt: new Date(Date.now() - 1_000) })
+      .where(eq(attempts.id, dead.attemptId));
+    const service = createEgressForwardService({
+      read: createPostgresEgressForwardRead(db),
+      binding: createPostgresEgressForwardBinding(db),
+      mark: createPostgresEgressForwardMark(db),
+      revoked: () => {},
+      credentialRoute: async () => false,
+      credentialHosts: async () => [],
+      installationHosts: async () => [],
+      recordDenial: async () => {},
+      recordFailed: () => {},
+    });
+    const markedOf = async (attemptId: string) =>
+      (
+        await db
+          .select({ at: attempts.forwardAllowedAt })
+          .from(attempts)
+          .where(eq(attempts.id, attemptId))
+      )[0]?.at ?? null;
+    expect([
+      await service.markAt({ client: peer(WORKER) }),
+      await service.markAt({ client: peer("10.0.3.7") }),
+      await service.markAt({ client: peer("10.0.3.8") }),
+      await service.markAt({ client: peer(THIEF) }),
+    ]).toEqual(["shared_address", "address", "stale", "none"]);
+    expect(await markedOf(old.attemptId)).toBeNull();
+    expect(await markedOf(next.attemptId)).toBeNull();
+    expect(await markedOf(alone.attemptId)).not.toBeNull();
+    expect(await markedOf(dead.attemptId)).toBeNull();
+  });
+
   test("a row of another purpose with the same binding text is not found", async () => {
     const { attemptId, tokenOf } = await forwarding(BINDS);
     const tokenHash = await tokenOf("provider");
