@@ -2272,6 +2272,29 @@ describe("사용량·한도", () => {
     expect(screen.getByText("10월 · 24일째")).toBeTruthy();
   });
 
+  test("팀 예산 탭: 같은 cursor를 다시 받으면 끝없이 넘기지 않고 다시 시도할 수 있는 실패를 보인다", async () => {
+    setSystemTime(NOW);
+    const cursor = crypto.randomUUID();
+    const { api } = renderAt("/operations/limits", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      "GET /v1/team-budgets": () =>
+        json(200, {
+          items: [budgetRow("가 팀", 100, 50)],
+          next_cursor: cursor,
+        }),
+    });
+    expect(
+      await screen.findByRole("button", { name: "다시 시도" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("table", { name: "팀의 월 예산" })).toBeNull();
+    expect(
+      api.calls
+        .filter((call) => call.path === "/v1/team-budgets")
+        .map((call) => new URLSearchParams(call.search).get("cursor")),
+    ).toEqual([null, cursor]);
+  });
+
   test("팀 예산 탭: 팀을 관리하지 못하는 member는 팀 예산을 읽지도 보지도 않는다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations/limits", {

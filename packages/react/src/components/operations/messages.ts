@@ -154,7 +154,12 @@ export interface TeamBudgetsMessages {
   readonly spentAll: string;
   /** The server stopped the agents' own work on this team's budget. */
   readonly stopped: string;
-  readonly noLimit: string;
+  /** Neither a cost nor a token budget is set. */
+  readonly noBudget: string;
+  /** What a team with no budget means: the agents' own work does not run. */
+  readonly noBudgetOut: string;
+  /** A token amount in the place of a dollar one, for a token-only budget. */
+  readonly tokens: (amount: string) => string;
   readonly note: (stopPercent: number) => string;
   readonly empty: string;
   readonly loading: string;
@@ -720,7 +725,9 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         notThisMonth: "이번 달 안에는 다 쓰지 않음",
         spentAll: "다 씀",
         stopped: "에이전트 스스로 하는 작업 멈춤",
-        noLimit: "한도 없음",
+        noBudget: "예산 없음",
+        noBudgetOut: "에이전트 스스로 하는 작업은 실행 안 됨",
+        tokens: (amount) => `${amount} 토큰`,
         note: (stopPercent) =>
           `팀 예산은 사람이나 API 키가 시키지 않고 에이전트가 스스로 연 작업에 매깁니다. 비용이나 토큰이 예산의 ${stopPercent}%에 닿으면 그 작업이 멈추고, 다음 달 1일(UTC)이나 관리자가 예산을 올리면 다시 시작합니다.`,
         empty: "팀이 없습니다.",
@@ -1011,8 +1018,10 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         day: (month, day) => `${month}月${day}日`,
         notThisMonth: "今月中は使い切らない",
         spentAll: "使い切り",
-        stopped: "自ら行う作業を停止中",
-        noLimit: "上限なし",
+        stopped: "エージェントが自ら行う作業を停止中",
+        noBudget: "予算なし",
+        noBudgetOut: "エージェントが自ら行う作業は実行されない",
+        tokens: (amount) => `${amount} トークン`,
         note: (stopPercent) =>
           `チーム予算は、人や API キーの指示ではなくエージェントが自ら開いた作業にかかります。コストかトークンが予算の${stopPercent}%に達すると、その作業は止まり、翌月1日(UTC)か、管理者が予算を上げると再開します。`,
         empty: "チームがありません。",
@@ -1308,7 +1317,9 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         notThisMonth: "Not within this month",
         spentAll: "Used up",
         stopped: "Agents' own work stopped",
-        noLimit: "No limit",
+        noBudget: "No budget",
+        noBudgetOut: "Agents' own work does not run",
+        tokens: (amount) => `${amount} tokens`,
         note: (stopPercent) =>
           `A team budget is charged for work an agent opens on its own, not for work a person or an API key asks for. When cost or tokens reach ${stopPercent}% of the budget, that work stops until the 1st of next month (UTC), or until an admin raises the budget.`,
         empty: "No teams.",

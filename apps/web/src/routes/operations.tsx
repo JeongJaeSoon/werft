@@ -873,8 +873,15 @@ function TeamBudgetsSection() {
     queryKey: scopedKey(client, "team-budgets"),
     queryFn: async () => {
       const items: ListTeamBudgetsResponse["items"][number][] = [];
+      const seen = new Set<string>();
       let cursor: string | undefined;
       do {
+        // A cursor handed back twice would page forever.
+        if (cursor !== undefined) {
+          if (seen.has(cursor))
+            throw new Error("GET /v1/team-budgets repeated a cursor");
+          seen.add(cursor);
+        }
         const page = (await unwrap(
           client.GET("/v1/team-budgets", {
             params: {
