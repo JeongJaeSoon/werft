@@ -5,4 +5,4 @@
 
 ### 운영자가 할 일
 
-- **올린 뒤 api가 처음 뜰 때 모든 에이전트 앱의 manifest를 한 번 다시 보내 두 이벤트를 구독한다.** 새 scope가 없어 다시 설치하지 않으며 운영자가 할 일은 없다. migration 0537이 `slack_people_kinds`·`slack_people_reads` 표를 만든다(빈 표를 만들기만 한다).
+- **올린 뒤 api가 처음 뜰 때 모든 에이전트 앱의 manifest를 한 번 다시 보내 두 이벤트를 구독한다.** 새 scope가 없어 다시 설치하지 않으며 운영자가 할 일은 없다. migration 0538이 `slack_people_kinds`·`slack_people_reads` 표를 만든다(빈 표를 만들기만 한다).
