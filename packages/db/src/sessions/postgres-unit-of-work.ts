@@ -28,7 +28,6 @@ import {
   receiptSchema,
   SESSION_COUNT_EXACT_UP_TO,
   SESSION_STATUS_VALUES,
-  type SessionEventPayload,
   type SessionExtension,
   type SessionStatus,
   type SpecSource,
@@ -228,7 +227,7 @@ import { writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
 import { turnContextOf, turnTimingOf } from "./turn-timing.ts";
 import { usageRecord } from "./usage-record.ts";
-import { withheldEventPayload } from "./withheld-events.ts";
+import { withheldEventPayload, withoutTitle } from "./withheld-events.ts";
 
 export const CREATE_SESSION = "create_session";
 export const APPEND_MESSAGE = "append_message";
@@ -1428,15 +1427,6 @@ function withheldTitle(
     : { title: row.title, title_deleted_at: null };
 }
 
-/** A status event without the title a withheld one would show. */
-function withoutTitle(payload: SessionEventPayload): SessionEventPayload {
-  if (payload.event !== "status" || payload.data.title === undefined) {
-    return payload;
-  }
-  const { title: _title, ...data } = payload.data;
-  return { event: "status", data };
-}
-
 const byteLength = (value: unknown) =>
   Buffer.byteLength(JSON.stringify(value) ?? "");
 
@@ -1802,6 +1792,7 @@ export function createPostgresSessionReader(
           .length,
         turn_time_ms: turnTimes.get(row.id) ?? 0,
         last_turn_cut_off: cutOff.has(row.id),
+        admin_termination: row.adminStop,
         parent_conversation_id:
           row.parentConversationId as ConversationId | null,
         // numeric(14, 6) read as a number: toFixed(6) gives back its digits.

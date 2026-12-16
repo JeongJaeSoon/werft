@@ -30,7 +30,9 @@ export {
 } from "./require-permitted.ts";
 export {
   ACTOR_INACTIVE,
+  ADMIN_TERMINATED,
   AuthorizationUndecidedError,
+  EXECUTION_REVOKED,
   MANAGING_TEAM_EMPTIED,
   NOT_FOUND,
   OUTRANKED,

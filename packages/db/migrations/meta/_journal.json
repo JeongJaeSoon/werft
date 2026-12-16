@@ -3109,6 +3109,13 @@
       "when": 1797411185464,
       "tag": "0538_execution_revoked_by",
       "breakpoints": true
+    },
+    {
+      "idx": 539,
+      "version": "7",
+      "when": 1797420743813,
+      "tag": "0539_session_admin_stop",
+      "breakpoints": true
     }
   ]
 }

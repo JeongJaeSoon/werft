@@ -1074,6 +1074,8 @@ const MOVING: ReadonlySet<SessionDetailData["admission_state"]> = new Set([
 export function actionsFor(
   session: SessionDetailData,
 ): readonly ControlAction[] {
+  // An admin's stop is not resumed or restarted: only a new session goes on.
+  if (session.admin_termination) return [];
   switch (session.admission_state) {
     case "active":
       return session.current_turn_id === null
@@ -1374,7 +1376,11 @@ export function SessionComposer({
   const inactive = session.admission_state !== "active" && !parked;
   const reason =
     unavailable?.send ??
-    (inactive ? t("session.composer.inactive") : undefined);
+    (session.admin_termination
+      ? t("session.composer.adminStopped")
+      : inactive
+        ? t("session.composer.inactive")
+        : undefined);
   const rootRef = useRef<HTMLDivElement>(null);
   const noticeRef = useRef<HTMLOutputElement>(null);
 
