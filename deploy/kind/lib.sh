@@ -18,6 +18,17 @@ kind_fullname() {
   printf '%s\n' "${name%-}"
 }
 
+# isolation_verdict <isolated|reachable|unproven>: fails unless the verdict
+# line of the isolation-check hook the last install or upgrade ran says so.
+isolation_verdict() {
+  local log verdict
+  log="$(k logs "job/$(kind_fullname)-isolation-check")"
+  echo "$log"
+  verdict="${log##*$'\n'}"
+  [ "$(jq -r .verdict <<<"$verdict")" = "$1" ] ||
+    fail "the isolation check said ${verdict}, not $1"
+}
+
 # Sets created=1 when no kind cluster named CLUSTER_NAME exists, and refuses
 # one that does unless REUSE_CLUSTER=1. A kind or docker error must not read
 # as "no cluster": the teardown would then delete a cluster this run did not

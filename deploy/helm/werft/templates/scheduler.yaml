@@ -222,6 +222,11 @@ spec:
       app.kubernetes.io/part-of: werft
       app.kubernetes.io/component: worker
       werft.installation: {{ include "ap.installationId" . | quote }}
+    # The isolation check's Pod carries the worker labels above, not a
+    # launch's: a drain does not wait on it.
+    matchExpressions:
+      - key: werft.session-execution-id
+        operator: Exists
 {{- end }}
 {{- end }}
 {{- end }}
