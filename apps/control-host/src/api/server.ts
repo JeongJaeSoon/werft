@@ -117,7 +117,6 @@ import {
   sessionPackagesSwitch,
   sessionResponseLanguage,
   slackAppKind,
-  tellConversationTurnQueue,
   workspaceRepositoryCeiling,
 } from "@werft-ai/db";
 import {
@@ -296,6 +295,7 @@ import {
   extensionBundleObjects,
   extensionBundleSource,
 } from "./checkpoints.ts";
+import { consoleRoutes } from "./console-notifier.ts";
 import { conversationConsoleRoutes } from "./conversation-console.ts";
 import {
   conversationRuntimeConfigFromEnv,
@@ -303,9 +303,9 @@ import {
   createOperatorConversationTurns,
   serveOperatorConversationTurns,
 } from "./conversation-runtime.ts";
-import { PostgresConversationTurnNotifier } from "./conversation-turn-notifier.ts";
+import { startConversationTurnNotifier } from "./conversation-turn-notifier.ts";
 import { apiDatabases } from "./databases.ts";
-import { skillGateHosts } from "./egress/egress-allowlist.ts";
+import { carryAllowlist, skillGateHosts } from "./egress/egress-allowlist.ts";
 import {
   createEgressAuthorizer,
   egressAuthorizerConfigFromEnv,
@@ -496,10 +496,7 @@ import {
   scheduleStorageCounterCheck,
 } from "./storage-counter-check.ts";
 import { installedToolCatalogView } from "./tool-catalogs.ts";
-import {
-  startTelemetryIngest,
-  warnCollectorOnEgressAllowlist,
-} from "./tracing-startup.ts";
+import { startTelemetryIngest } from "./tracing-startup.ts";
 import { workerReportRoutes } from "./worker-report-routes.ts";
 
 // The sessions API is storage-backed, so a process without a database would
@@ -509,7 +506,6 @@ const logger = createLogger();
 // A bad OTEL_* value throws here and stops the process at startup. The SDK
 // adapter is only loaded when tracing is on.
 const tracingSettings = parseTracingSettings(process.env);
-warnCollectorOnEgressAllowlist(tracingSettings, process.env, logger);
 const otelTracer =
   tracingSettings === undefined
     ? undefined
@@ -1442,6 +1438,10 @@ carryOperatorPrivateOnStart({
   // The same for repositories' git hosts.
   repositories: createRepositoryNetworkCarry(db),
 });
+carryAllowlist(db, workspaceMcpHosts, connectionNetworkJudged, {
+  logger,
+  stop: carryStop.signal,
+});
 const agentAdmins = createAgentAdminService({
   authorization,
   store: createPostgresAgentAdminStore(db),
@@ -1805,7 +1805,7 @@ const skillReader = wireGitHubSkillReader({ logger });
 const skillGate = {
   runner: skillGateProcess(),
   secrets: gitleaksScanner(),
-  allowedHosts: skillGateHosts(db, process.env),
+  allowedHosts: skillGateHosts(db),
 };
 const skillBundles =
   skillObjects === undefined
@@ -1905,12 +1905,7 @@ const conversationReads = wireConversationReads({
 const conversationTurnNotifier =
   conversationRuntime === null
     ? undefined
-    : new PostgresConversationTurnNotifier(
-        databaseUrl,
-        (payload) => tellConversationTurnQueue(db, payload),
-        logger,
-      );
-void conversationTurnNotifier?.start();
+    : startConversationTurnNotifier(databaseUrl, db, logger);
 const agentMemory = createMemoryService(createPostgresMemoryStore(db));
 const conversationTurns = createConversationRuntimeTurns({
   queue: conversationTurnQueue,
@@ -2083,7 +2078,6 @@ const workers = createWorkerGateway({
     checkpointWorkspaceLimitBytes: () =>
       installationConfig.get("checkpoint_workspace_limit_bytes"),
     ...installationConfig.turnSettings(executionSeats),
-    leaseTtlMs: settings.leaseTtlMs,
     // How long a permission or question takes answers. The worker waits
     // exactly this long once the request is registered.
     pendingTtlMs: async () =>
@@ -2246,6 +2240,7 @@ const slackPresses = wireSlackPresses({
 const probePool = createProbePool(databaseUrl, logger);
 const slackEventResponses = createSlackEventResponses();
 const listener = { logger, tracer, storagePressure };
+const stream = consoleRoutes({ db, authorization, notifier, logger, shutdown });
 const app = createApiApp({
   ...listener,
   keyStore: new DatabaseApiKeyStore(db),
@@ -2435,6 +2430,7 @@ const app = createApiApp({
         installationConfig.get("event_replay_batch_bytes"),
       ...settings.sse,
     });
+    stream.routes(router);
   },
   ...(settings.webDistDir === undefined
     ? {}
@@ -2560,6 +2556,7 @@ onStopSignals(
         ...(m1Judgments === undefined
           ? []
           : [{ name: "m1-judgments", close: () => m1Judgments.stop() }]),
+        { name: "console-notifier", close: () => stream.close() },
         { name: "event-listener", close: () => notifier.close() },
         ...(conversationTurnNotifier === undefined
           ? []

@@ -63,6 +63,7 @@ import {
   completeSlackInstallRequestSchema,
   completeSlackInstallResponseSchema,
   completeWorkspaceMcpOAuthRequestSchema,
+  consoleEventSchema,
   conversationTurnParamsSchema,
   countAgentsResponseSchema,
   countAuditEventsQuerySchema,
@@ -701,6 +702,7 @@ const responseComponents = {
   TurnSummary: turnSummarySchema,
   TurnDetail: getTurnResponseSchema,
   SseEvent: sseEventSchema,
+  ConsoleEvent: consoleEventSchema,
   ListPendingRequestsResponse: listPendingRequestsResponseSchema,
   ListAnswerablePendingRequestsResponse:
     listAnswerablePendingRequestsResponseSchema,
@@ -5290,6 +5292,36 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/console/stream",
+    operationId: "streamConsoleEvents",
+    tag: "Events",
+    summary: "What changed in the sessions you see (SSE)",
+    description:
+      "Streams, as Server-Sent Events, how the sessions of your workspace that you see stand right after they change, so a screen can show it before its next read. A `sessions` frame lists each changed session with its status and the ids of the requests a person can still answer in it; a session you do not see (as GET /v1/sessions decides it at that moment) is never in it. The first change after a quiet spell is sent at once; the changes that follow within the next second are sent together when it ends. A `resync` frame means some changes may have gone untold: read what the screen shows again. Frames can be lost, so they only hurry a screen along: keep reading on a clock of your own. The stream sends a `: connected` comment as soon as it opens and a comment keepalive every 15 seconds, and stays open until the client disconnects, the credential is revoked, or the server starts shutting down; then reconnect after backoff. No stream is refused for how many are open, and these streams are counted apart from the session event streams. Reading changes nothing.",
+    scope: "read",
+    success: {
+      status: 200,
+      schema: "ConsoleEvent",
+      sse: true,
+      description:
+        "`text/event-stream`: one frame per change, an `event:` and a `data:` line, with the frame's `data` as JSON.",
+      example: {
+        event: "sessions",
+        data: {
+          items: [
+            {
+              session_id: EXAMPLE_SESSION_ID,
+              status: "needs_input",
+              open_request_ids: ["req_7f3a"],
+            },
+          ],
+        },
+      },
+    },
+    errors: [401],
+  },
+  {
+    method: "get",
     path: "/v1/pending-requests",
     operationId: "listAnswerablePendingRequests",
     tag: "Pending requests",
@@ -7012,7 +7044,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listEgressDestinations",
     tag: "Workspace settings",
     summary: "Network access: the workspace's allowed addresses",
-    description: `${EGRESS_DESTINATION_MANAGERS} The host:port addresses the workspace's agents may reach without a credential, for the whole workspace (\`agent_id\` null) or one agent. \`source\` \`env_import\` marks one migrate carried from the installation's \`EGRESS_ALLOWLIST\`: removing it here closes it only once the operator takes it out there too.`,
+    description: `${EGRESS_DESTINATION_MANAGERS} The host:port addresses the workspace's agents may reach without a credential, for the whole workspace (\`agent_id\` null) or one agent. \`source\` \`env_import\` marks one carried once from the installation's \`EGRESS_ALLOWLIST\` or \`EGRESS_PRIVATE_ALLOWLIST\`, which nothing reads now: removing it here closes it.`,
     auth: "session",
     success: {
       status: 200,

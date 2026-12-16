@@ -41,6 +41,8 @@ function snapshot(
     sessionWorkerImages: [],
     inputStorage: { usedBytes: 0, limitBytes: null },
     providerThrottles: [],
+    providerLineWaits: [],
+    providerLineOuts: [],
     schedulerPasses: null,
     ...overrides,
   };
@@ -151,6 +153,16 @@ const ALLOWED_LABELS: Record<string, string[]> = {
   provider_cost_usd_total: ["model", "priced_by"],
   provider_throttled: ["connection", "model"],
   provider_throttles_total: ["connection", "model"],
+  provider_line_waiting: ["connection", "model", "grade"],
+  provider_line_oldest_wait_seconds: ["connection", "model", "grade"],
+  provider_line_agent_waiting: ["connection", "model", "grade", "agent"],
+  provider_line_agent_oldest_wait_seconds: [
+    "connection",
+    "model",
+    "grade",
+    "agent",
+  ],
+  provider_line_agent_sent_last_minute: ["connection", "model", "agent"],
   launch_queue_sessions: [],
   launch_queue_oldest_wait_seconds: [],
   scheduler_pass_duration_seconds: ["le"],
@@ -215,6 +227,20 @@ describe("cardinality", () => {
       throttled: i % 2 === 0,
       count: 1,
       firstAt: at(i),
+    })),
+    providerLineWaits: Array.from({ length: 80 }, (_, i) => ({
+      connectionId: "anthropic-main",
+      model: `model-${i}`,
+      grade: i % 2 === 0 ? ("first" as const) : ("second" as const),
+      agent: `agent-${i}`,
+      waiting: 1,
+      oldestWaitSeconds: i,
+    })),
+    providerLineOuts: Array.from({ length: 80 }, (_, i) => ({
+      connectionId: "anthropic-main",
+      model: `model-${i}`,
+      agent: `agent-${i}`,
+      sent: 1,
     })),
     schedulerPasses: PASSES,
   });
@@ -545,6 +571,92 @@ describe("provider throttles", () => {
     expect(
       out.filter((line) => line.startsWith("werft_provider_throttle")),
     ).toEqual([]);
+  });
+});
+
+describe("provider line waits", () => {
+  const throttle = {
+    connectionId: "anthropic-main",
+    model: "claude-sonnet-5-5",
+    throttled: true,
+    count: 1,
+    firstAt: at(0),
+  };
+  const wait = (
+    grade: "first" | "second",
+    agent: string,
+    waiting: number,
+    oldestWaitSeconds: number,
+  ) => ({
+    connectionId: "anthropic-main",
+    model: "claude-sonnet-5-5",
+    grade,
+    agent,
+    waiting,
+    oldestWaitSeconds,
+  });
+  const lines = (
+    providerLineWaits: PlatformMetricsSnapshot["providerLineWaits"],
+  ) =>
+    renderMetrics(
+      snapshot({ providerThrottles: [throttle], providerLineWaits }),
+    )
+      .split("\n")
+      .filter((line) => line.startsWith("werft_provider_line_"));
+  const place = 'connection="anthropic-main",model="claude-sonnet-5-5"';
+
+  test("two first and three second: 2 and 3 by grade, each with its longest wait, and by agent", () => {
+    expect(
+      lines([
+        wait("first", "helper", 1, 12),
+        wait("first", "triage", 1, 40),
+        wait("second", "helper", 3, 75),
+      ]),
+    ).toEqual([
+      `werft_provider_line_waiting{${place},grade="first"} 2`,
+      `werft_provider_line_waiting{${place},grade="second"} 3`,
+      `werft_provider_line_oldest_wait_seconds{${place},grade="first"} 40`,
+      `werft_provider_line_oldest_wait_seconds{${place},grade="second"} 75`,
+      `werft_provider_line_agent_waiting{${place},grade="first",agent="helper"} 1`,
+      `werft_provider_line_agent_waiting{${place},grade="first",agent="triage"} 1`,
+      `werft_provider_line_agent_waiting{${place},grade="second",agent="helper"} 3`,
+      `werft_provider_line_agent_oldest_wait_seconds{${place},grade="first",agent="helper"} 12`,
+      `werft_provider_line_agent_oldest_wait_seconds{${place},grade="first",agent="triage"} 40`,
+      `werft_provider_line_agent_oldest_wait_seconds{${place},grade="second",agent="helper"} 75`,
+    ]);
+  });
+
+  test("an empty line is 0 in both grades, with no agent series", () => {
+    expect(lines([])).toEqual([
+      `werft_provider_line_waiting{${place},grade="first"} 0`,
+      `werft_provider_line_waiting{${place},grade="second"} 0`,
+      `werft_provider_line_oldest_wait_seconds{${place},grade="first"} 0`,
+      `werft_provider_line_oldest_wait_seconds{${place},grade="second"} 0`,
+    ]);
+  });
+
+  test("calls let out in the last minute are given by agent, only for agents with one", () => {
+    const sent = (
+      providerLineOuts: PlatformMetricsSnapshot["providerLineOuts"],
+    ) =>
+      renderMetrics(
+        snapshot({ providerThrottles: [throttle], providerLineOuts }),
+      )
+        .split("\n")
+        .filter((line) =>
+          line.startsWith("werft_provider_line_agent_sent_last_minute"),
+        );
+    const out = (agent: string, count: number) => ({
+      connectionId: "anthropic-main",
+      model: "claude-sonnet-5-5",
+      agent,
+      sent: count,
+    });
+    expect(sent([out("helper", 12), out("_unknown", 2)])).toEqual([
+      `werft_provider_line_agent_sent_last_minute{${place},agent="helper"} 12`,
+      `werft_provider_line_agent_sent_last_minute{${place},agent="_unknown"} 2`,
+    ]);
+    expect(sent([])).toEqual([]);
   });
 });
 

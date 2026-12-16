@@ -91,7 +91,10 @@ export function turnPersonFlags(input: {
   };
 }
 
-/** turnPersonFlags of the turn the attempt runs now; null for none. */
+/**
+ * turnPersonFlags of the turn the attempt runs now, and whose share of the
+ * slots it counts against; null for none.
+ */
 export async function runningTurnPersonFlags(
   db: Database,
   attempt: { sessionId: string; attemptId: string },
@@ -101,6 +104,7 @@ export async function runningTurnPersonFlags(
       id: turns.id,
       sentByPerson: turns.sentByPerson,
       fromPersonMessage: turns.fromPersonMessage,
+      queueOwner: turns.queueOwner,
     })
     .from(turns)
     .where(

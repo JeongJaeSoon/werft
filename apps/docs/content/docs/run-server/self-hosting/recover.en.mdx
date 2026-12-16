@@ -57,7 +57,7 @@ curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
   -d '{"decision":"retry_restore","expected_revision":<revision>,"reason":"proxy fixed"}'
 ```
 
-Upgrade the control host (`API_IMAGE`) before changing `WORKER_IMAGE` so new worker fields are not rejected by an older API ([Upgrade order for the profile-removal release](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)). While a worker lease is still live, the scheduler waits up to `HEARTBEAT_TTL_SEC` for expiry. If a worker disappears during terminate, close, grant revocation, or an unresolved interrupt, the turn becomes `outcome_unknown`.
+Upgrade the control host (`API_IMAGE`) before changing `WORKER_IMAGE` so new worker fields are not rejected by an older API ([Upgrade order for the profile-removal release](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)). While a worker lease is still live, the scheduler waits up to the lease length (`30` seconds) for expiry. If a worker disappears during terminate, close, grant revocation, or an unresolved interrupt, the turn becomes `outcome_unknown`.
 
 #### Sessions waiting for room [#서버에-빈-곳을-기다리는-세션]
 

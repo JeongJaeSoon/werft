@@ -2533,7 +2533,7 @@ describe("runScheduler", () => {
     const exited =
       "resource exited before a worker claimed it (exit code 1, Error)";
     const doc =
-      "its EGRESS_PRIVATE_ALLOWLIST must name the host and port of WORKER_GATEWAY_URL.";
+      "its WORKER_GATEWAY_URL must name the same host and port as the scheduler's.";
     const other = `${exited}: the worker's bootstrap-claim was answered with HTTP 403 before it reached the gateway; if the egress proxy refused it, its Egress denied log line has the reason.`;
     expect(await claimRefusalErrors()).toEqual([
       `${exited}: the egress proxy refused the worker's bootstrap-claim (HTTP 403): ${doc}`,

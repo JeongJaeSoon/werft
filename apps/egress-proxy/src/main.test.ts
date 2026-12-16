@@ -62,7 +62,7 @@ test("an upstream on the credential lists alone is reached by its route and refu
   const credentialPort = freePort();
   const server = await main({
     // The gateway's place on the forward list; nothing listens there.
-    EGRESS_PRIVATE_ALLOWLIST: `127.0.0.1:${freePort()}`,
+    WORKER_GATEWAY_URL: `http://127.0.0.1:${freePort()}`,
     EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: `127.0.0.1:${upstream.port}`,
     EGRESS_AUTHORIZER_URL: `http://127.0.0.1:${authorizer.port}`,
     EGRESS_AUTHORIZER_TOKEN: AUTHORIZER_TOKEN,
@@ -93,6 +93,58 @@ test("an upstream on the credential lists alone is reached by its route and refu
   expect(await routed.json()).toEqual({ id: "msg_1" });
 });
 
+// Workers send spans to the API's trace ingest through the forward proxy.
+// As the installation's own address no workspace row can open it.
+test("the trace ingest's host and port open without asking, a set TRACE_INGEST_URL's alone: another port on its host stays shut, and unset it opens nothing", async () => {
+  const listen = () => {
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => new Response("spans taken"),
+    });
+    cleanups.push(() => server.stop(true));
+    return `http://127.0.0.1:${server.port}`;
+  };
+  const ingest = listen();
+  const besideIngest = listen();
+  const statusThrough = async (environment: Record<string, string>) => {
+    const config = egressProxyConfigFromEnv({
+      WORKER_GATEWAY_URL: `http://127.0.0.1:${freePort()}`,
+      EGRESS_PROXY_HOST: "127.0.0.1",
+      EGRESS_PROXY_PORT: String(freePort()),
+      ...environment,
+    });
+    const { forward } = listenerOptions(config, {
+      logger: createProxyLogger("error"),
+      connections: connectionsWithin(1024, null),
+      queueRoomMib: 64,
+      rooms: { stored: 1, called: 1, other: 1 },
+    });
+    // The upstreams listen on loopback, which is this proxy's own otherwise.
+    const server = await startEgressProxy({
+      ...forward,
+      selfAddresses: () => [],
+    });
+    cleanups.push(() => server.stop());
+    const forwardPort = server.port;
+    const status = async (url: string) =>
+      (
+        await fetch(`${url}/v1/traces`, {
+          method: "POST",
+          body: "{}",
+          proxy: `http://127.0.0.1:${forwardPort}`,
+        })
+      ).status;
+    return { ingest: await status(ingest), beside: await status(besideIngest) };
+  };
+
+  expect(await statusThrough({ TRACE_INGEST_URL: ingest })).toEqual({
+    ingest: 200,
+    beside: 403,
+  });
+  expect(await statusThrough({})).toEqual({ ingest: 403, beside: 403 });
+});
+
 test("stopped, the proxy says so to the authorizer while it still answers, and until then says its own addresses when asked", async () => {
   const forwardPort = freePort();
   const credentialPort = freePort();
@@ -121,7 +173,7 @@ test("stopped, the proxy says so to the authorizer while it still answers, and u
   cleanups.push(() => authorizer.stop(true));
   const server = await main({
     // The gateway's place on the forward list; nothing listens there.
-    EGRESS_PRIVATE_ALLOWLIST: `127.0.0.1:${freePort()}`,
+    WORKER_GATEWAY_URL: `http://127.0.0.1:${freePort()}`,
     EGRESS_AUTHORIZER_URL: `http://127.0.0.1:${authorizer.port}`,
     EGRESS_AUTHORIZER_TOKEN: AUTHORIZER_TOKEN,
     EGRESS_CREDENTIAL_PORT: String(credentialPort),
@@ -165,7 +217,7 @@ test("the proxy's lines name it werft-egress-proxy, at the image's version", asy
   });
   try {
     const server = await main({
-      EGRESS_PRIVATE_ALLOWLIST: `127.0.0.1:${freePort()}`,
+      WORKER_GATEWAY_URL: `https://127.0.0.1:${freePort()}`,
       EGRESS_AUTHORIZER_URL: `http://127.0.0.1:${authorizer.port}`,
       EGRESS_AUTHORIZER_TOKEN: AUTHORIZER_TOKEN,
       EGRESS_CREDENTIAL_PORT: String(freePort()),
@@ -182,7 +234,7 @@ test("the proxy's lines name it werft-egress-proxy, at the image's version", asy
   const warned = lines
     .map((line) => JSON.parse(line) as Record<string, unknown>)
     .find((record) =>
-      String(record.message).startsWith("No worker gateway named"),
+      String(record.message).startsWith("The worker gateway is https"),
     );
   expect(warned).toMatchObject({
     service: "werft-egress-proxy",
@@ -192,7 +244,7 @@ test("the proxy's lines name it werft-egress-proxy, at the image's version", asy
 
 test("the forward proxy and the credential routes count their waiting connections in one room, as large as the connections: a quarter of the open files, or what the memory holds", () => {
   const config = egressProxyConfigFromEnv({
-    EGRESS_PRIVATE_ALLOWLIST: "127.0.0.1:1",
+    WORKER_GATEWAY_URL: "http://127.0.0.1:1",
     EGRESS_AUTHORIZER_URL: "http://127.0.0.1:2",
     EGRESS_AUTHORIZER_TOKEN: AUTHORIZER_TOKEN,
   });
@@ -264,7 +316,7 @@ test("the forward proxy's start line says the memory set its connections", async
   const lines: string[] = [];
   const logger = createProxyLogger("info", (line) => lines.push(line));
   const config = egressProxyConfigFromEnv({
-    EGRESS_PRIVATE_ALLOWLIST: "127.0.0.1:1",
+    WORKER_GATEWAY_URL: "http://127.0.0.1:1",
     EGRESS_PROXY_HOST: "127.0.0.1",
     EGRESS_PROXY_PORT: String(freePort()),
   });

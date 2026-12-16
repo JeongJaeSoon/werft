@@ -2603,6 +2603,40 @@ for (const declaration of [undefined, false, true]) {
     errors.push("trace collector: migrate gets TRACE_INGEST_URL");
   }
 }
+// Workers send spans to the api's trace ingest through the forward proxy,
+// which opens it without asking: the proxy gets the api's TRACE_INGEST_URL,
+// and nothing when the api has none, nor any other trace setting.
+for (const ingest of ["http://api:4319", undefined]) {
+  const manifests = render([
+    "-f",
+    ciDigests,
+    "--set-json",
+    `api.extraEnv=${JSON.stringify({
+      OTEL_TRACES_EXPORTER: "otlp",
+      OTEL_EXPORTER_OTLP_ENDPOINT: "http://collector.example.com:4318",
+      ...(ingest === undefined ? {} : { TRACE_INGEST_URL: ingest }),
+    })}`,
+  ]);
+  const proxy = manifests.find(
+    (x) => componentOf(x) === "egress-proxy" && podSpecOf(x) !== undefined,
+  );
+  if (proxy === undefined) {
+    errors.push("trace ingest: no egress proxy rendered");
+    continue;
+  }
+  const env: { name: string; value?: string }[] =
+    podSpecOf(proxy).containers[0].env;
+  const named = env.filter(
+    (e) => e.name === "TRACE_INGEST_URL" || e.name.startsWith("OTEL_"),
+  );
+  const expected =
+    ingest === undefined ? [] : [{ name: "TRACE_INGEST_URL", value: ingest }];
+  if (JSON.stringify(named) !== JSON.stringify(expected)) {
+    errors.push(
+      `trace ingest: the egress proxy gets ${JSON.stringify(named)}, not ${JSON.stringify(expected)}`,
+    );
+  }
+}
 // The slack role exports to the api's collector under the api's tenant rule:
 // it gets those keys from the api's extraEnv, and none the api keeps to
 // itself (its listener, its content ceiling, its service name).
