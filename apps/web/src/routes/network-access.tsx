@@ -52,7 +52,7 @@ import { InspectedHttps } from "./network-access-ca.tsx";
 import { AddressRequests } from "./network-access-requests.tsx";
 import {
   DenialLines,
-  IpReadOnlyWarning,
+  IpNarrowedWarning,
   NEW_ENTRY_RULES,
   patternRefusal,
   RulesFields,
@@ -560,7 +560,7 @@ function AddDestination({
         paths
         invalid={noMethod}
       />
-      <IpReadOnlyWarning host={host} draft={rules} />
+      <IpNarrowedWarning host={host} draft={rules} />
       <ConfirmDialog
         open={privateAsk !== null}
         onOpenChange={(next) => (next ? null : setPrivateAsk(null))}

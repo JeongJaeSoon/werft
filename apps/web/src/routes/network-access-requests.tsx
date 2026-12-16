@@ -42,7 +42,7 @@ import {
 } from "./egress-allow-requests-data.ts";
 import {
   allowRequestRules,
-  IpReadOnlyWarning,
+  IpNarrowedWarning,
   RulesFields,
   rulesBody,
 } from "./network-access-rules.tsx";
@@ -452,7 +452,7 @@ function AllowDialog({
         paths={false}
         invalid={noMethod}
       />
-      <IpReadOnlyWarning host={request.host} draft={rules} />
+      <IpNarrowedWarning host={request.host} draft={rules} />
       <ConfirmDialog
         open={privateAsk !== null}
         onOpenChange={(next) => (next ? null : setPrivateAsk(null))}

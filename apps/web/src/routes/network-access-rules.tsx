@@ -233,10 +233,10 @@ export function RulesFields({
 }
 
 /**
- * Read-only on an IP address saves, but the proxy refuses that address's
- * HTTPS, so it is said before the save; closed advanced or not.
+ * Narrowing an IP address by method or path saves, but the proxy refuses that
+ * address's HTTPS, so it is said before the save; closed advanced or not.
  */
-export function IpReadOnlyWarning({
+export function IpNarrowedWarning({
   host,
   draft,
 }: {
@@ -244,8 +244,8 @@ export function IpReadOnlyWarning({
   readonly draft: RulesDraft;
 }) {
   const { t } = useI18n();
-  return draft.choice === "read_only" && isIpHost(host.trim()) ? (
-    <FieldError>{t("networkAccess.rules.ipReadOnly")}</FieldError>
+  return inspects(draft) && isIpHost(host.trim()) ? (
+    <FieldError>{t("networkAccess.rules.ipNarrowed")}</FieldError>
   ) : null;
 }
 

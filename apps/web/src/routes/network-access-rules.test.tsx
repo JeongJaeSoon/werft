@@ -183,9 +183,9 @@ describe("isIpHost", () => {
 });
 
 const IP_WARNING = {
-  ko: "IP 주소에 읽기 전용을 걸면 이 주소의 HTTPS가 거절됩니다. Werft가 HTTPS를 읽으려면 주소 이름으로 인증서를 만들어야 하는데, IP 주소에는 만들 수 없습니다. 전체 메서드를 고르면 통과합니다.",
-  en: "Read-only on an IP address makes this address's HTTPS refused. To read HTTPS, Werft must make a certificate for the address's name, and none can be made for an IP address. Pick All methods and it passes.",
-  ja: "IP アドレスに読み取り専用を設定すると、このアドレスの HTTPS が拒否されます。Werft が HTTPS を読むにはアドレスの名前で証明書を作る必要がありますが、IP アドレスには作れません。すべてのメソッドを選ぶと通ります。",
+  ko: "IP 주소는 메서드나 경로를 가려 볼 수 없어 이 주소의 HTTPS가 거절됩니다. Werft가 HTTPS를 읽으려면 주소 이름으로 인증서를 만들어야 하는데, IP 주소에는 만들 수 없습니다. 전체 메서드에 경로 없이 열어야 통과합니다.",
+  en: "An IP address cannot be narrowed by method or path, so its HTTPS is refused. To read HTTPS, Werft must make a certificate for the address's name, and none can be made for an IP address. Open it to All methods with no paths and it passes.",
+  ja: "IP アドレスはメソッドやパスで絞って見られないため、このアドレスの HTTPS が拒否されます。Werft が HTTPS を読むにはアドレスの名前で証明書を作る必要がありますが、IP アドレスには作れません。すべてのメソッドでパスなしにすると通ります。",
 } as const;
 
 const ADD_WORDS = {
@@ -217,7 +217,7 @@ const ADD_WORDS = {
 
 describe("주소 더하기 창의 IP 주소 읽기 전용 경고", () => {
   for (const locale of ["ko", "en", "ja"] as const) {
-    test(`[${locale}] IP 주소 + 읽기 전용일 때만 고급을 닫은 채로 보이고, 이름이거나 다른 메서드 선택이면 안 보인다`, async () => {
+    test(`[${locale}] IP 주소 + 읽기 전용이면 고급을 닫은 채로 보이고, 이름이거나 전체 메서드면 안 보인다`, async () => {
       const words = ADD_WORDS[locale];
       const warning = IP_WARNING[locale];
       renderAt(PAGE, routes([]), locale);
@@ -244,12 +244,41 @@ describe("주소 더하기 창의 IP 주소 읽기 전용 경고", () => {
       await user.click(within(dialog).getByText(words.advanced));
       await user.click(within(dialog).getByLabelText(words.all));
       expect(within(dialog).queryByText(warning)).toBe(null);
-      await user.click(within(dialog).getByLabelText(words.custom));
-      expect(within(dialog).queryByText(warning)).toBe(null);
       await user.click(within(dialog).getByLabelText(words.readOnly));
       expect(within(dialog).getByText(warning)).toBeDefined();
     });
   }
+
+  test("사용자 지정 메서드이거나 경로 패턴이 있으면 IP 주소에 경고가 보이고, 전체 메서드에 경로가 없으면 IP 주소에도 이름에도 보이지 않는다", async () => {
+    renderAt(PAGE, routes([]));
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "주소 더하기" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "주소 더하기" });
+    const host = within(dialog).getByLabelText("주소");
+    const shown = () => within(dialog).queryByText(IP_WARNING.ko) !== null;
+    await user.type(host, "10.0.0.5");
+    await user.click(within(dialog).getByText("고급: 읽기 전용"));
+
+    await user.click(within(dialog).getByLabelText("전체 메서드"));
+    expect(shown()).toBe(false);
+
+    await user.click(within(dialog).getByLabelText("사용자 지정"));
+    expect(shown()).toBe(true);
+    await user.click(within(dialog).getByLabelText("POST"));
+    expect(shown()).toBe(true);
+
+    await user.click(within(dialog).getByLabelText("전체 메서드"));
+    expect(shown()).toBe(false);
+    await user.click(within(dialog).getByLabelText("경로 패턴(선택)"));
+    await user.paste("^/api/");
+    expect(shown()).toBe(true);
+
+    await user.clear(host);
+    await user.type(host, "git.example.com");
+    expect(shown()).toBe(false);
+  });
 
   test("IPv6 주소도 괄호 있든 없든 읽기 전용이면 보이고, 저장은 막지 않고 읽기 전용 그대로 보낸다", async () => {
     const { api } = renderAt(PAGE, {
