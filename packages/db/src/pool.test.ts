@@ -724,20 +724,26 @@ describe("the line in front of the pool", () => {
     jest.useFakeTimers();
     try {
       const other = watched(runWithLineRank("other", () => pool.connect()));
+      // Which of the two the freed client went to; the other keeps waiting.
+      const letIn = (person: ReturnType<typeof watched>) =>
+        Promise.race([
+          person.result.then(() => "person"),
+          other.result.then(() => "other"),
+        ]);
       // A person lines up each second and is let in ahead of it, through 5 s.
       for (let second = 1; second <= 5; second++) {
-        const person = settled(runWithLineRank("person", () => pool.connect()));
+        const person = watched(runWithLineRank("person", () => pool.connect()));
         jest.advanceTimersByTime(1_000);
         current.release();
-        const admitted = await person;
+        expect(await letIn(person)).toBe("person");
+        const admitted = await person.result;
         expect(admitted.error).toBeNull();
         current = admitted.client as PoolClient;
-        await drain();
-        expect(other.done).toBe(false);
       }
       const person = watched(runWithLineRank("person", () => pool.connect()));
       jest.advanceTimersByTime(1);
       current.release();
+      expect(await letIn(person)).toBe("other");
       const aged = await other.result;
       expect(aged.error).toBeNull();
       await drain();
