@@ -110,6 +110,28 @@ function workerSideOf(manifests: Rendered[]) {
   };
 }
 
+/**
+ * `<namespace>/<name>` of each chart ServiceAccount a Pod template names with
+ * none of that name rendered in its namespace: the Pods would never start.
+ */
+function podAccountsMissing(manifests: Rendered[]): string[] {
+  const accounts = new Set(
+    manifests
+      .filter((m) => m.kind === "ServiceAccount")
+      .map((m) => `${m.metadata.namespace ?? RELEASE}/${m.metadata.name}`),
+  );
+  return manifests.flatMap((m) => {
+    const pod =
+      m.kind === "CronJob"
+        ? m.spec?.jobTemplate?.spec?.template?.spec
+        : m.spec?.template?.spec;
+    const name: string | undefined = pod?.serviceAccountName;
+    if (name === undefined || !name.startsWith("ap-werft-")) return [];
+    const key = `${m.metadata.namespace ?? RELEASE}/${name}`;
+    return accounts.has(key) ? [] : [`${m.kind}/${m.metadata.name} ${key}`];
+  });
+}
+
 /** Each worker peer of a policy, as `<namespace selected or "same">`. */
 function workerPeersOf(manifests: Rendered[], policy: string): string[] {
   const found = manifests.find(
@@ -187,6 +209,12 @@ export async function checkWorkerNamespace(
       errors.push(`worker namespace, ${label}: cluster-wide reads ${wide}`);
     }
     const manifests = parse(out);
+    const unbacked = podAccountsMissing(manifests);
+    if (unbacked.length > 0) {
+      errors.push(
+        `worker namespace, ${label}: no ServiceAccount for ${unbacked}`,
+      );
+    }
     const got = workerSideOf(manifests);
     for (const [key, value] of Object.entries(want)) {
       const field = got[key as keyof typeof got];
@@ -232,6 +260,13 @@ export async function checkWorkerNamespace(
         ? null
         : `the egress proxy admits workers from ${peers}`;
     },
+  );
+  // The conversation runtime runs as the worker account, in the release namespace.
+  await scene(
+    "a new install with the conversation runtime",
+    [defaultAccount],
+    ["--set", "conversationRuntime.enabled=true"],
+    { current: SEPARATE, serviceAccounts: [RELEASE, SEPARATE].sort() },
   );
   await scene(
     "a new install that makes no namespace",
