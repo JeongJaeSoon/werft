@@ -70,6 +70,7 @@
       "name": "@werft-ai/egress-proxy",
       "version": "0.0.0",
       "devDependencies": {
+        "@werft-ai/platform": "workspace:*",
         "@werft-ai/storage": "workspace:*",
         "@werft-ai/testkit": "workspace:*",
       },
