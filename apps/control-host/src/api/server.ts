@@ -409,6 +409,7 @@ import {
 } from "./routes/agents/agents.ts";
 import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
+import { registerPersonalMcpConnectionRoutes } from "./routes/extensions/mcp/personal-mcp-connections.ts";
 import {
   carriedPrivateHostsFromEnv,
   connectionEndpointProblem,
@@ -2346,6 +2347,7 @@ const app = createApiApp({
     registerAgentUsageRoutes(router, agentUsage);
     registerAgentCallerLimitsRoutes(router, agentCallerLimits);
     registerWorkspaceMcpServerRoutes(router, workspaceMcp);
+    registerPersonalMcpConnectionRoutes(router, workspaceMcp);
     egressDestinationRoutes({
       db,
       authorization,
