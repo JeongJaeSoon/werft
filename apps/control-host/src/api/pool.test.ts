@@ -9,6 +9,7 @@ import {
   HEARTBEAT_LOCK_TIMEOUT_MS,
 } from "@werft-ai/db/pool";
 import { createLogger } from "@werft-ai/observability";
+import { createOtelTracer } from "@werft-ai/observability/otel";
 import { DEFAULT_LEASE_TTL_MS } from "@werft-ai/platform";
 import {
   API_POOL_TIMEOUTS,
@@ -20,6 +21,33 @@ import {
 
 const url =
   "postgresql://user:secret@db.internal:5433/sessions?statement_timeout=0&query_timeout=0&application_name=api";
+
+test("given the server's tracer, the api pool draws a span for a statement under a request", async () => {
+  const names: string[] = [];
+  const tracer = createOtelTracer({
+    serviceName: "werft-api-test",
+    sampler: { kind: "always_on", ratio: 1 },
+    headers: {},
+    tenantHeaders: () => ({}),
+    exporter: {
+      export(batch, done) {
+        names.push(...batch.map((span) => span.name));
+        done({ code: 0 });
+      },
+      shutdown: async () => {},
+    },
+  });
+  const pool = createApiPool(url, createLogger(), API_POOL_TIMEOUTS, tracer);
+  // A client as pg hands it to the pool's connect listeners.
+  const client = { query: async (_sql: unknown) => ({ rows: [] }) };
+  pool.emit("connect", client);
+  await tracer.withSpan("request", { kind: "server" }, () =>
+    client.query("SELECT 1"),
+  );
+  await tracer.shutdown();
+  void pool.end();
+  expect(names).toEqual(["SELECT", "request"]);
+});
 
 describe("pool configuration", () => {
   test("both pools carry the enforced limits into pg", () => {
