@@ -2339,6 +2339,37 @@ describe("게시 전 에이전트", () => {
     expect(within(alert).queryAllByRole("button")).toEqual([]);
   });
 
+  test("게시 전 에이전트의 변경 이력은 저장만 한 설정을 찾으라고 하지 않고 비어 있다고만 한다", async () => {
+    const server = agentServer();
+    await saveOnly(server, CARD);
+    renderAt(RELEASE_TAB, { ...meOk, ...server.routes });
+    const tab = await screen.findByRole("tabpanel", { name: "변경 이력" });
+    expect(
+      await within(tab).findByText("아직 쓴 설정이 없습니다."),
+    ).toBeDefined();
+    expect(
+      within(tab).queryByText("아직 쓰지 않는 변경이 있습니다"),
+    ).toBeNull();
+  });
+
+  test("에이전트를 관리하지 않는 구성원의 변경 이력은 저장만 한 설정을 상세 설정에서 다루라고 하지 않는다", async () => {
+    const server = agentServer();
+    await seedRelease(server);
+    await saveOnly(server, { ...CARD, language: "en" });
+    expect(server.detail().draft?.failure).toBeNull();
+    renderAt(RELEASE_TAB, {
+      ...server.routes,
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+    });
+    await screen.findByText(/설정을 볼 수만 있습니다/);
+    const tab = await screen.findByRole("tabpanel", { name: "변경 이력" });
+    expect(await within(tab).findAllByRole("row")).not.toHaveLength(0);
+    expect(
+      within(tab).queryByText("아직 쓰지 않는 변경이 있습니다"),
+    ).toBeNull();
+  });
+
   test("게시한 에이전트의 실패한 저장을 다시 시도하면 바로 지금 설정이 된다", async () => {
     const server = agentServer();
     await seedRelease(server);
@@ -2611,7 +2642,7 @@ describe("게시 전 에이전트", () => {
     const tab = await screen.findByRole("tabpanel", { name: "변경 이력" });
     expect(
       await within(tab).findByText(
-        "저장만 한 설정은 쓰기 시작할 때까지 여기에 보이지 않습니다.",
+        "저장만 한 설정은 쓰기 시작할 때까지 여기에 보이지 않습니다. 상세 설정 탭에서 쓰거나 버릴 수 있습니다.",
       ),
     ).toBeDefined();
     const rows = [...tab.querySelectorAll("[role=row][data-active]")];
@@ -2620,6 +2651,10 @@ describe("게시 전 에이전트", () => {
       "true",
     ]);
     expect(rows[0]?.textContent).toContain(second?.label ?? "missing");
+    // A narrow cell breaks between the date and the time.
+    expect(
+      rows[0]?.querySelector("wbr")?.previousSibling?.textContent,
+    ).toEndWith("_");
     expect(tab.textContent).not.toContain(unused?.label ?? "missing");
     expect(
       within(tab).getByRole("columnheader", { name: "저장 시각" }),
@@ -3322,7 +3357,7 @@ describe("두 탭 동시 되돌리기", () => {
     await user.click(await b.findByRole("button", rollbackTo(2)));
     await confirmRollback(user);
     expect(
-      await b.findByText(new RegExp(`이제 ${label(2)}의 설정을 씁니다`)),
+      await b.findByText(new RegExp(`${label(2)}의 설정으로 되돌렸습니다`)),
     ).toBeDefined();
     const retry = tabB.api.calls.filter((c) => c.path.endsWith("/activate"));
     expect(retry.at(-1)?.body).toEqual({

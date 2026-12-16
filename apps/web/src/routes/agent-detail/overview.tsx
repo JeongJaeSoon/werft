@@ -199,8 +199,8 @@ type StepState = "done" | "todo" | "pending" | "unknown";
 
 /**
  * What stands between the agent and new sessions: credentials, a release,
- * the activation. The first open step offers the release tab, where all
- * three are done.
+ * the activation. Once published, the first open step offers the history
+ * tab; before, that tab lists nothing.
  */
 export function AgentReadiness({
   detail,
@@ -332,9 +332,11 @@ export function AgentReadiness({
             // Still loading is not unreadable: the step waits as an open one.
             state: step.state === "pending" ? "todo" : step.state,
             description: step.state === "unknown" ? undefined : step.desc,
-            // An unreadable release's step carries its own link there.
+            // An unreadable release's step carries its own link there. Before
+            // publishing the history lists nothing; the header publishes.
             action:
               index === firstOpen &&
+              agent.active_release_id !== null &&
               (step.key !== "activate" || (runnable && unreadable === null))
                 ? toRelease
                 : undefined,

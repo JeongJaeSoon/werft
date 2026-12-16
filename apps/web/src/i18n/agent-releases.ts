@@ -41,9 +41,6 @@ export const agentReleasesKo = {
   "agent.rollback.movedMeanwhile":
     "{release}의 설정으로 되돌렸는지 확인하지 못했습니다. 응답을 받지 못했고, 그 사이 지금 설정이 다른 설정으로 바뀌었습니다. 변경 이력에서 지금 설정을 확인하세요.",
   "agent.rolledBack": "{release}의 설정으로 되돌렸습니다.",
-  "agent.turnedOn": "이제 {release}의 설정을 씁니다.",
-  "agent.turnedOn.unchecked":
-    "이제 {release}의 설정을 씁니다. 바꾼 뒤 설정을 다시 읽지 못해 결과는 확인하지 못했습니다.",
   "agent.rolledBack.unchecked":
     "{release}의 설정으로 되돌렸습니다. 되돌린 뒤 설정을 다시 읽지 못해 결과는 확인하지 못했습니다.",
   "agent.releases.empty": "아직 쓴 설정이 없습니다.",
@@ -138,9 +135,6 @@ export const agentReleasesEn: Record<keyof typeof agentReleasesKo, string> = {
   "agent.rollback.movedMeanwhile":
     "Could not confirm whether it went back to the settings of {release}. No answer came back, and the current settings have changed to other settings since. Check the current settings in the change history.",
   "agent.rolledBack": "Went back to the settings of {release}.",
-  "agent.turnedOn": "Now using the settings of {release}.",
-  "agent.turnedOn.unchecked":
-    "Now using the settings of {release}. The settings could not be read again, so the result is not checked.",
   "agent.rolledBack.unchecked":
     "Went back to the settings of {release}. The settings could not be read again, so the result is not checked.",
   "agent.releases.empty": "No settings used yet.",
@@ -235,9 +229,6 @@ export const agentReleasesJa: Record<keyof typeof agentReleasesKo, string> = {
   "agent.rollback.movedMeanwhile":
     "{release}の設定に戻したか確認できませんでした。応答を受け取れず、その間に現在の設定が別の設定に変わりました。変更履歴で現在の設定を確認してください。",
   "agent.rolledBack": "{release}の設定に戻しました。",
-  "agent.turnedOn": "{release}の設定を使い始めました。",
-  "agent.turnedOn.unchecked":
-    "{release}の設定を使い始めました。設定を読み直せなかったため、結果は確認できていません。",
   "agent.rolledBack.unchecked":
     "{release}の設定に戻しました。設定を読み直せなかったため、結果は確認できていません。",
   "agent.releases.empty": "使った設定はまだありません。",

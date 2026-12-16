@@ -359,21 +359,17 @@ describe("에이전트 상세 탭", () => {
     ).toEqual({ mcp: null });
   });
 
-  test("개요의 켜기까지 단계는 아직 켜지지 않았다고 하고 배포 탭으로 잇는다", async () => {
+  test("게시 전 개요의 켜기까지 단계는 아직 켜지지 않았다고만 하고 비어 있는 변경 이력으로 잇지 않는다", async () => {
     renderAt(DETAIL, { ...meOk, ...agentServer().routes });
-    const user = await setupUser();
     const section = (
       await screen.findByRole("heading", { name: "켜기까지" })
     ).closest("section") as HTMLElement;
     expect(
       await within(section).findByText(/아직 게시하지 않았습니다/),
     ).toBeDefined();
-    within(section).getByRole("button", { name: "변경 이력 탭으로" }).focus();
-    await user.keyboard("{Enter}");
-    await waitFor(() => expect(selected()).toBe("변경 이력"));
-    // The keyboard goes on to the tab it opened.
-    const releaseTab = screen.getByRole("tab", { name: "변경 이력" });
-    expect(document.activeElement === releaseTab).toBe(true);
+    expect(
+      within(section).queryByRole("button", { name: "변경 이력 탭으로" }),
+    ).toBeNull();
   });
 
   test("최근 세션은 이 에이전트의 세션만 묻는다", async () => {

@@ -8,7 +8,7 @@ export const agentSettingsKo = {
     "게시했습니다. 이제 담당 팀 {team}이(가) 이 에이전트를 씁니다.",
   "agent.draftPending.title": "아직 쓰지 않는 변경이 있습니다",
   "agent.draftPending.body":
-    "저장만 한 설정은 쓰기 시작할 때까지 여기에 보이지 않습니다.",
+    "저장만 한 설정은 쓰기 시작할 때까지 여기에 보이지 않습니다. 상세 설정 탭에서 쓰거나 버릴 수 있습니다.",
   "agent.save.savedOnly": "저장했습니다. 아직 이 설정을 쓰지 않습니다.",
   "agentCard.language": "답변 언어",
   "agentCard.language.followUser": "사용자 언어 따라가기",
@@ -116,7 +116,7 @@ export const agentSettingsEn: Record<keyof typeof agentSettingsKo, string> = {
     "Published. The responsible team {team} now uses this agent.",
   "agent.draftPending.title": "There are changes not in use yet",
   "agent.draftPending.body":
-    "Settings that were only saved are not listed here until they are in use.",
+    "Settings that were only saved are not listed here until they are in use. Use or discard them on the Settings tab.",
   "agent.save.savedOnly": "Saved. These settings are not in use yet.",
   "agentCard.language": "Reply language",
   "agentCard.language.followUser": "Follow the user's language",
@@ -229,7 +229,7 @@ export const agentSettingsJa: Record<keyof typeof agentSettingsKo, string> = {
     "公開しました。担当チーム {team} がこのエージェントを使えます。",
   "agent.draftPending.title": "まだ使っていない変更があります",
   "agent.draftPending.body":
-    "保存だけした設定は、使い始めるまでここには表示されません。",
+    "保存だけした設定は、使い始めるまでここには表示されません。「詳細設定」タブで使うか破棄できます。",
   "agent.save.savedOnly": "保存しました。まだこの設定は使っていません。",
   "agentCard.language": "回答言語",
   "agentCard.language.followUser": "ユーザーの言語に合わせる",

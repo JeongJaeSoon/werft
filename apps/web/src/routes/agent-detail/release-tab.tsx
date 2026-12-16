@@ -16,6 +16,7 @@ import {
 import { useState } from "react";
 import { agentQuery, queryKeysOf } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
+import { useManagesAgent } from "../../components/agent-access.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
 import type { Outcome } from "../../components/outcome.tsx";
 import { RevisionDiff } from "../../components/revision-diff.tsx";
@@ -23,7 +24,7 @@ import { useI18n } from "../../i18n/i18n.tsx";
 import { CredentialUnbound, unboundRefs } from "./credentials.tsx";
 import { type Placed, PlacedOutcome, TakesFocus } from "./placement.tsx";
 import { Releases } from "./releases.tsx";
-import { movesForward, rolledBackText } from "./rollback-preview.ts";
+import { rolledBackText } from "./rollback-preview.ts";
 
 /** What the screen showed when its activation lost the race. */
 interface Conflict {
@@ -104,25 +105,14 @@ export function useReleaseActivation({
           text: t("agent.published", { team: agent.managing_team_name }),
         });
       } else {
+        // Every row of the history was in use once, newer or older.
         const after = await readAfterRollback();
-        const forward = movesForward(
-          detail.releases,
-          result.previous_release_id,
-          result.active_release_id,
-        );
+        const release = releaseLabel(result.active_release_id);
         onOutcome({
           kind: "notice",
           text: after
-            ? rolledBackText(t, {
-                release: releaseLabel(result.active_release_id),
-                forward,
-              })
-            : t(
-                forward
-                  ? "agent.turnedOn.unchecked"
-                  : "agent.rolledBack.unchecked",
-                { release: releaseLabel(result.active_release_id) },
-              ),
+            ? rolledBackText(t, release)
+            : t("agent.rolledBack.unchecked", { release }),
         });
       }
       await queryClient.invalidateQueries({
@@ -146,14 +136,7 @@ export function useReleaseActivation({
             : done
               ? {
                   kind: "notice",
-                  text: rolledBackText(t, {
-                    release: releaseLabel(release.id),
-                    forward: movesForward(
-                      detail.releases,
-                      seenActive,
-                      release.id,
-                    ),
-                  }),
+                  text: rolledBackText(t, releaseLabel(release.id)),
                 }
               : after.agent.activation_revision === expected
                 ? {
@@ -228,6 +211,7 @@ export function ReleaseTab({
   readonly onGoCredentials: () => void;
 }) {
   const { t } = useI18n();
+  const manages = useManagesAgent();
   const { agent } = detail;
   const { conflict, unbound, releaseLabel } = activation;
   const seenRelease = detail.releases.find(
@@ -241,8 +225,13 @@ export function ReleaseTab({
       shown={shown}
       result={
         <>
-          {/* A refused save says so where it was made; this is one waiting. */}
-          {detail.draft && detail.draft.failure === null ? (
+          {/* A refused save says so where it was made; this is one waiting.
+              Before publishing the header says what the save waits for; the
+              settings tab it points to acts only for a manager. */}
+          {manages &&
+          detail.active_release !== null &&
+          detail.draft &&
+          detail.draft.failure === null ? (
             <Alert variant="amber" data-status="draft">
               <AlertTitle>{t("agent.draftPending.title")}</AlertTitle>
               <AlertDescription>

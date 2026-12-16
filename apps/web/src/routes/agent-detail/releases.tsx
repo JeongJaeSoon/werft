@@ -278,6 +278,8 @@ export function Releases({
               const active = item.id === detail.agent.active_release_id;
               // `??`: an API from before the label omits it mid-rollout.
               const name = item.label ?? item.created_at;
+              // A narrow cell breaks between the date and the time, not inside.
+              const [day, time] = name.split("_");
               const label = t("agent.releaseLabel", {
                 release: name,
                 connection: item.connection_id,
@@ -338,7 +340,14 @@ export function Releases({
                         weight="medium"
                         className="tabular-nums wrap-anywhere"
                       >
-                        {name}
+                        {time === undefined ? (
+                          name
+                        ) : (
+                          <>
+                            {day}_<wbr />
+                            {time}
+                          </>
+                        )}
                       </Text>
                       {changes}
                       <InstructionsNote release={item} />
