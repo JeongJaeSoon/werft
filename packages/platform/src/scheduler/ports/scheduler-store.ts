@@ -460,8 +460,10 @@ export interface SchedulerStore {
     /** Left out, `SEAT_RULES`'s. */
     longWork?: LongWorkTimes;
     /**
-     * As many of each owner's source that a person waits on are read past
-     * `limit`, and never fewer than `SchedulerDemand.handedOver`.
+     * With any, or with any `SchedulerDemand.handedOver`, the sessions
+     * `planLaunches` gives a person's seat are read past `limit` too: of
+     * each owner's source as many as `limit`, never fewer than this, those
+     * a person waits on counted apart from those only long in line.
      */
     personFirst?: number;
   }): Promise<SchedulerDemand>;

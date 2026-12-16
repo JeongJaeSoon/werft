@@ -1,7 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { queueOwnerKeySchema } from "@werft-ai/contracts/queue-keys";
-import type { SeatSettings, SessionBudget } from "@werft-ai/platform";
+import {
+  planLaunches,
+  SEAT_RULES,
+  type SeatSettings,
+  type SessionBudget,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, type SQL, sql } from "drizzle-orm";
 import { PgDialect } from "drizzle-orm/pg-core";
@@ -467,6 +472,8 @@ describe("a turn another app's bot started", () => {
 });
 
 describe("whether a person waits on a session in line", () => {
+  const OPENS_S = SEAT_RULES.personSeatOpensAfterMs / 1_000;
+
   type Requester = {
     kind: string | null;
     method?: string;
@@ -513,6 +520,13 @@ describe("whether a person waits on a session in line", () => {
       eligible: awaitingLaunch(db, ANY_SPEND),
       ...(personFirst === undefined ? {} : { personFirst }),
     });
+
+  const idsRead = async (limit: number, personFirst?: number) =>
+    new Set(
+      (await lineRead(limit, personFirst)).waiting.map(
+        (w): string => w.sessionId,
+      ),
+    );
 
   // A person's seat to fill: with none, no session is marked.
   const entryOf = async (session: { sessionId: string }) =>
@@ -677,7 +691,7 @@ describe("whether a person waits on a session in line", () => {
     expect(asked.truncated).toBe(true);
   });
 
-  test("a session no person waits on is not read past the limit for a person's seat, though it stands first among them", async () => {
+  test("a session no person waits on, in line under five minutes, is not read past the limit for a person's seat, though it stands first among them", async () => {
     const carried = { kind: "user", method: "web_session", carried: true };
     const sent = await queuedFrom(
       { kind: "user", method: "web_session" },
@@ -740,6 +754,67 @@ describe("whether a person waits on a session in line", () => {
     ]);
   });
 
+  test("a session nobody waits on that stood in line five minutes is read past the limit for a person's seat, behind the newer work it waits behind", async () => {
+    const carried = { kind: "user", method: "web_session", carried: true };
+    const newest = await queuedFrom(carried, "user:p1", 100);
+    await queuedFrom(carried, "user:p1", 50);
+    // Long work, so behind both; in line past the time a person's seat opens.
+    const old = await queuedFrom(
+      { kind: "slack_bot" },
+      "user:p1",
+      OPENS_S + 60,
+    );
+    await queuedFrom({ kind: "slack_bot" }, "user:p1", OPENS_S - 60);
+
+    expect(await idsRead(1, 1)).toEqual(
+      new Set([newest.sessionId, old.sessionId]),
+    );
+    expect(await idsRead(1)).toEqual(new Set([newest.sessionId]));
+  });
+
+  test("the sessions a person's seat goes to are read as deep as the seats: the one behind a session that took an entrusted seat is there for the person's", async () => {
+    const carried = { kind: "user", method: "web_session", carried: true };
+    const person = { kind: "user", method: "web_session" };
+    const first = await queuedFrom(person, "user:p1", 250);
+    const unmarked = await queuedFrom(carried, "user:p1", 200);
+    await queuedFrom(carried, "user:p1", 150);
+    const second = await queuedFrom(person, "user:p1", 50);
+
+    const asked = await lineRead(2, 1);
+
+    expect(new Set(asked.waiting.map((w): string => w.sessionId))).toEqual(
+      new Set([first.sessionId, unmarked.sessionId, second.sessionId]),
+    );
+    const { launches } = planLaunches({
+      seats: 2,
+      slotLimit: 2,
+      owners: asked.owners,
+      waiting: asked.waiting,
+      entrusted: 1,
+      personFirst: 1,
+    });
+    expect(launches.map((l): string => l.sessionId)).toEqual([
+      first.sessionId,
+      second.sessionId,
+    ]);
+  });
+
+  test("sessions long in line take none of the places read for the ones a person waits on", async () => {
+    const key = { kind: "api_key", method: "api_key" };
+    const oldest = await queuedFrom(key, "agent:a", OPENS_S + 300);
+    await queuedFrom(key, "agent:a", OPENS_S + 200);
+    await queuedFrom(key, "agent:a", OPENS_S + 100);
+    const sent = await queuedFrom(
+      { kind: "user", method: "slack_link", handedOn: true },
+      "agent:a",
+      30,
+    );
+
+    expect(await idsRead(1, 1)).toEqual(
+      new Set([oldest.sessionId, sent.sessionId]),
+    );
+  });
+
   test("with no person's seat the line does not look for a person in each session's queued turns", async () => {
     const dialect = new PgDialect();
     const seen: string[] = [];
@@ -769,8 +844,8 @@ describe("whether a person waits on a session in line", () => {
     const asked = await queryOf(1);
 
     expect(plain).not.toContain("from_person_message");
-    expect(plain).not.toContain("source_key, (person_waits");
+    expect(plain).not.toContain("source_key, ((person_waits");
     expect(asked).toContain("from_person_message");
-    expect(asked).toContain("source_key, (person_waits");
+    expect(asked).toContain("source_key, ((person_waits");
   });
 });
