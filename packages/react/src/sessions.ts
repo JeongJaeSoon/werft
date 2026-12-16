@@ -19,7 +19,6 @@ import {
   unwrap,
 } from "@werft-ai/client";
 import {
-  type ConsoleSessionChange,
   eventToolCall,
   eventToolResult,
   type ListAnswerablePendingRequestsResponse,
@@ -39,8 +38,8 @@ import {
   agentQuery,
   agentSessionListsFilter,
   answerablePendingRequestsQuery,
+  answerListKeys,
   pendingRequestsQuery,
-  queryKeysOf,
   scopedKey,
   sessionEgressDenialsQuery,
   sessionGithubWorkQuery,
@@ -53,6 +52,7 @@ import {
   waitingSessionsQuery,
 } from "@werft-ai/core";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { lastConsoleFrame } from "./console-stream.ts";
 import { useWerft } from "./provider.tsx";
 
 /*
@@ -230,18 +230,9 @@ interface AnswerTaken {
   readonly pending: Taken<PendingItem> | undefined;
   readonly answerable: Taken<AnswerableItem> | undefined;
   readonly waiting: Taken<WaitingItem> | undefined;
-  /** The session's last console frame when the answer went. */
-  readonly frame: ConsoleSessionChange | undefined;
+  /** The count of the session's last console frame when the answer went. */
+  readonly frameSeq: number | undefined;
 }
-
-const answerLists = (client: ApiClient, id: string) => ({
-  pending: pendingRequestsQuery(client, id).queryKey,
-  answerable: answerablePendingRequestsQuery(client).queryKey,
-  waiting: waitingSessionsQuery(client).queryKey,
-});
-
-const frameKey = (client: ApiClient, id: string) =>
-  queryKeysOf(client).consoleFrame(id);
 
 function takeOut<T>(
   queryClient: QueryClient,
@@ -292,12 +283,15 @@ async function takeAnswered(
   id: string,
   requestId: string,
 ): Promise<AnswerTaken> {
-  const keys = answerLists(client, id);
+  const keys = answerListKeys(client, id);
+  const ownList = { ...pendingRequestsQuery(client, id), exact: true };
   // A read on its way would put the request back.
   await Promise.all(
-    Object.values(keys).map((queryKey) =>
-      queryClient.cancelQueries({ queryKey, exact: true }),
-    ),
+    [
+      ownList,
+      answerablePendingRequestsQuery(client),
+      waitingSessionsQuery(client),
+    ].map((list) => queryClient.cancelQueries({ ...list, exact: true })),
   );
   const pending = takeOut<PendingItem>(
     queryClient,
@@ -314,10 +308,7 @@ async function takeAnswered(
   // workspace's that an answer from Home came from, beside which an unread
   // copy of the session's own may be old.
   const ownRead =
-    queryClient
-      .getQueryCache()
-      .find({ queryKey: keys.pending, exact: true })
-      ?.isActive() ?? false;
+    queryClient.getQueryCache().find(ownList)?.isActive() ?? false;
   const last =
     answerable !== undefined && !ownRead
       ? !answerable.left.some((item) => item.session_id === id)
@@ -325,7 +316,7 @@ async function takeAnswered(
   return {
     pending,
     answerable,
-    frame: queryClient.getQueryData<ConsoleSessionChange>(frameKey(client, id)),
+    frameSeq: lastConsoleFrame(queryClient, client, id)?.seq,
     waiting: last
       ? takeOut<WaitingItem>(
           queryClient,
@@ -402,14 +393,15 @@ export function useAnswer(id: string) {
       }
     },
     onError: (_error, body, taken) => {
-      const keys = answerLists(client, id);
+      const keys = answerListKeys(client, id);
       // A frame about the session since the answer went says whether the
       // request closed meanwhile, as when the answer took despite the error,
       // and whether the session still waits.
-      const last = queryClient.getQueryData<ConsoleSessionChange>(
-        frameKey(client, id),
-      );
-      const frame = last === taken?.frame ? undefined : last;
+      const last = lastConsoleFrame(queryClient, client, id);
+      const frame =
+        last === undefined || last.seq === taken?.frameSeq
+          ? undefined
+          : last.change;
       if (frame?.open_request_ids.includes(body.request_id) === false) {
         if (frame.status !== "needs_input") return;
         return putBack<WaitingItem>(

@@ -1025,6 +1025,37 @@ describe("useAnswer", () => {
     expect(s.waiting()).toEqual(s.before.waiting);
   });
 
+  test("(b) 답 전에 온 프레임과 내용이 같은 프레임이 답이 가는 사이 요청을 닫으면, 거절 뒤에도 그 요청과 배지의 세션은 되살아나지 않는다", async () => {
+    const s = seeded(["req_1"]);
+    const closed = () => ({
+      session_id: SESSION_ID,
+      status: "running" as const,
+      open_request_ids: [],
+    });
+    // A frame said the session ran on; a read since brought req_1.
+    act(() => {
+      applyConsoleChanges(s.h.queryClient, s.h.client, [closed()]);
+      s.h.queryClient.setQueryData(s.h.keys.waiting, s.before.waiting as never);
+      s.h.queryClient.setQueryData(s.h.keys.pending, s.before.pending as never);
+      s.h.queryClient.setQueryData(
+        s.answerableKey,
+        s.before.answerable as never,
+      );
+    });
+    act(() => s.result.current.mutate(allow));
+    await waitFor(() => expect(s.waiting()?.items).toHaveLength(4));
+    // The server took the answer and closed req_1: the cache shares the
+    // equal frame's structure with the one before.
+    act(() => applyConsoleChanges(s.h.queryClient, s.h.client, [closed()]));
+    s.release(Response.error());
+    await waitFor(() => expect(s.result.current.isError).toBe(true));
+    expect(s.pending()?.items).toEqual([]);
+    expect(s.answerable()?.items).toEqual([]);
+    expect(
+      s.waiting()?.items.map((item) => (item as { id: string }).id),
+    ).toEqual([2, 3, 4, 5].map((n) => `session-${n}`));
+  });
+
   test("(b) 같은 세션의 프레임이 그 요청을 아직 열린 것으로 들면, 거절 뒤 요청과 배지의 세션이 돌아온다", async () => {
     const s = seeded(["req_1"]);
     act(() => s.result.current.mutate(allow));

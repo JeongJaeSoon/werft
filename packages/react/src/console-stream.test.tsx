@@ -210,7 +210,7 @@ describe("the console stream's frames draw into the cache", () => {
     applyConsoleChanges(queryClient, client, [answered(id)]);
     expect(
       queryClient.getQueryData(queryKeysOf(client).consoleFrame(id)),
-    ).toEqual(answered(id));
+    ).toEqual({ change: answered(id), seq: expect.any(Number) });
     expect(
       queryClient.getQueryData(queryKeysOf(other).consoleFrame(id)),
     ).toBeUndefined();

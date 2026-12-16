@@ -60,6 +60,19 @@ test("query keys", () => {
   }).toMatchSnapshot();
 });
 
+test("an answer's lists and the console frame are keyed as the reads that fill them", () => {
+  const client = scoped({});
+  const keys = queries.queryKeysOf(client);
+  expect(queries.answerListKeys(client, "id-1")).toEqual({
+    pending: queries.pendingRequestsQuery(client, "id-1").queryKey,
+    answerable: queries.answerablePendingRequestsQuery(client).queryKey,
+    waiting: queries.waitingSessionsQuery(client).queryKey,
+  });
+  expect(queries.consoleFrameKey(client, "id-1")).toEqual(
+    keys.consoleFrame("id-1"),
+  );
+});
+
 test("a query outside the sign-in check refuses a client with no scope", () => {
   expect(() => queries.agentsQuery({} as ApiClient)).toThrow(
     "This query needs a client from withQueryScope",

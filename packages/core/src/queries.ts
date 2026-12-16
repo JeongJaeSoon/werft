@@ -1142,3 +1142,22 @@ export function pendingRequestsQuery(client: ApiClient, id: string) {
     refetchInterval: LIVE_REFETCH_MS,
   });
 }
+
+/**
+ * The lists an answer to one of the session's requests takes it out of: the
+ * session's own, the workspace's answerable ones, and the waiting sessions
+ * the badge counts.
+ */
+export function answerListKeys(client: ApiClient, sessionId: string) {
+  const keys = queryKeysOf(client);
+  return {
+    pending: keys.pendingRequests(sessionId),
+    answerable: keys.answerablePendingRequests,
+    waiting: keys.waitingSessions,
+  } as const;
+}
+
+/** Where the console keeps its last frame about a session. */
+export function consoleFrameKey(client: ApiClient, sessionId: string) {
+  return queryKeysOf(client).consoleFrame(sessionId);
+}

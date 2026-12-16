@@ -4,8 +4,8 @@ import { type ApiClient, subscribeConsoleEvents } from "@werft-ai/client";
 import type { ConsoleSessionChange } from "@werft-ai/contracts";
 import {
   answerablePendingRequestsQuery,
+  consoleFrameKey,
   pendingRequestsQuery,
-  queryKeysOf,
   sessionListStatusOf,
   sessionListsFilter,
   sessionQuery,
@@ -38,6 +38,29 @@ const isPages = (data: unknown): data is Pages =>
 
 const isSessionList = (query: Query) =>
   isPage(query.state.data) || isPages(query.state.data);
+
+/** A session's last console frame, as the cache keeps it. */
+export interface ConsoleFrame {
+  readonly change: ConsoleSessionChange;
+  /**
+   * Counts every frame drawn here. The cache keeps an equal frame's object
+   * from before, so only this tells a later frame from an earlier one.
+   */
+  readonly seq: number;
+}
+
+let framesDrawn = 0;
+
+/** The session's last console frame, if one came. */
+export function lastConsoleFrame(
+  queryClient: QueryClient,
+  client: ApiClient,
+  sessionId: string,
+): ConsoleFrame | undefined {
+  return queryClient.getQueryData<ConsoleFrame>(
+    consoleFrameKey(client, sessionId),
+  );
+}
 
 /**
  * Draws `changes` into what the cache holds before any read: each session
@@ -90,9 +113,9 @@ export function applyConsoleChanges(
   for (const change of changes) {
     // An answer refused after this frame reads here whether the request it
     // took out of the lists closed meanwhile.
-    queryClient.setQueryData(
-      queryKeysOf(client).consoleFrame(change.session_id),
-      change,
+    queryClient.setQueryData<ConsoleFrame>(
+      consoleFrameKey(client, change.session_id),
+      { change, seq: ++framesDrawn },
     );
     const open = new Set(change.open_request_ids);
     draw(
