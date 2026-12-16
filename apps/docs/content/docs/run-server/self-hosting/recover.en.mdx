@@ -204,7 +204,12 @@ kubectl -n werft exec deploy/werft-reconciler -- rm -f /tmp/old-master-key /tmp/
 stdout gets one line of JSON: `at` (when it ended), per table `rewrapped`, `already_new` and `skipped`, `skipped_turn_ids`, and `stopped`. No key, key file path or value is printed. **Keep this line in the incident record.**
 
 - Each row is written in a transaction of its own, and a row the new key already opens is left. If a run was cut off, run the same command again and it goes on with the rows left.
-- At a stored secret or CA key that neither the old nor the new key opens, it stops and exits 1. `stopped` names the table and the row id alone. Rows before it are under the new key, rows after it under the old. Keep the api and slack stopped, fix the cause (such as a row sealed under another key), and run it again.
+- At a stored secret or CA key that neither the old nor the new key opens, it stops and exits 1. `stopped` names the table and the row id alone. Rows before it are under the new key, rows after it under the old. Fix it in this order:
+  1. Run the same command with the two keys swapped, as in [Roll back](#되돌리기). The rows before go back to the old key, and it stops at the same broken row with exit code 1.
+  2. Every row is now under the old key, so start the api and slack with the old key.
+  3. Fix the broken row in the console or through the API. For a stored integration secret, enter it again or delete it; for a CA key, issue a new CA with `POST /v1/workspace/egress-ca/rotate` ([Allowed addresses](/agents/network-access)). A Slack app's secrets can also be entered with the [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli) (`slack-app.ts`).
+  4. Stop the api and slack again (check neither is running, as in step 1).
+  5. Run the rewrap again from the start.
 - Stored integration secrets (`secret_values`) and installation CA private keys that were not sealed again cannot be read with the new key. If it stopped at one as above, the rows after it are still under the old key, so do not change the installation's key until you fix the cause and run it again to exit code 0.
 - A conversation queue turn that neither key opens is skipped, and only its count and turn id are written. It could not be opened before the change either, so the api ends it without running it. A turn that was sealed again opens under the new key and, unless it ended as below, runs in order once the api is back.
 - While the api is stopped for the change, the following turns can end without running. Send them again. Apart from a skipped turn, it depends on whether the api was stopped longer than each time below.
@@ -256,7 +261,7 @@ kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 
 - **Session recovery**: External file writes, pushes, and tool calls are not undone by recovery decisions, and `close` is irreversible. Fix the root cause before issuing further decisions.
 - **Sign-in recovery**: A provider disabled without edits can be re-enabled directly; edited providers require a passing test sign-in first. Unused reset tokens expire after 60 minutes, and issuing a new token for the same admin invalidates the previous one.
-- **Changing the master key**: Until `PLATFORM_SECRET_KEY` is changed, do not start the api and slack again with the old key: rows already sealed again open under the new key only. To go back to the old key, run the same command with the new key in `--old-key-file` and the old key in `--new-key-file`. If a row opens under neither key, going back stops at the same row with exit code 1 too.
+- **Changing the master key**: Until `PLATFORM_SECRET_KEY` is changed, do not start the api and slack again with the old key: rows already sealed again open under the new key only. Once going back has finished, you may start them with the old key. To go back to the old key, run the same command with the new key in `--old-key-file` and the old key in `--new-key-file`. If a row opens under neither key, going back stops at the same row with exit code 1 too.
 
 ## Next steps [#다음에-읽을-곳]
 
