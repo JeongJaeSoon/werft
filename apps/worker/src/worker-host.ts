@@ -2811,7 +2811,7 @@ export class WorkerHost {
     }
     const reason = `Transcript mirror lost a batch to a storage outage: ${error}`;
     if (this.mirrorError !== undefined) return;
-    if (!this.owedCapture.loseStorage(reason)) return;
+    this.owedCapture.loseStorage(reason);
     const { engine, turn } = this;
     if (engine && turn && cuttable(turn) && !this.ownerLost) {
       this.cutAtLimit(engine, turn, TURN_STORAGE_UNAVAILABLE_REASON);

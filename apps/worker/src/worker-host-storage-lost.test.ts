@@ -274,7 +274,7 @@ describe("WorkerHost whose mirror lost a batch to a storage outage", () => {
     expect(gateway.finalized.map((request) => request.turn_id)).toEqual(["1"]);
   });
 
-  test("a batch lost to anything else is the mirror error it always was", async () => {
+  test("a batch lost to anything else is the mirror error it always was, and stays one through an outage after it", async () => {
     const { gateway, host, runtime } = harness([
       { type: "await-input" },
       { type: "emit", message: assistant("working") },
@@ -287,6 +287,7 @@ describe("WorkerHost whose mirror lost a batch to a storage outage", () => {
     const running = host.runLoop();
     await waitFor(() => runtime.inputs.length === 1, "the turn to start");
     host.transcriptLost("status 403", false);
+    host.transcriptLost("status 503", true);
     const summary = await running;
 
     expect(summary.outcome).toBe("drained");

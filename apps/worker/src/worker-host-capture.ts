@@ -92,12 +92,10 @@ export class OwedCapture {
 
   constructor(private readonly deps: OwedCaptureDeps) {}
 
-  /** False when it was lost already. */
-  loseStorage(reason: string): boolean {
-    if (this.storageLost !== undefined) return false;
+  /** Told once: the mirror tells of its first lost batch only. */
+  loseStorage(reason: string): void {
     this.storageLost = reason;
     this.tellStorageLost();
-    return true;
   }
 
   /**
