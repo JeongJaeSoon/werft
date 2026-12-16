@@ -240,15 +240,15 @@ describe("SegmentedControl", () => {
     expect(calls).toBe(0);
   });
 
-  test("트랙은 테두리 없는 회색 알약이고 3px 여백으로 컨트롤 높이(32px)에 맞는다", () => {
+  test("트랙은 테두리 없는 회색 띠(모서리 8)이고 2px 여백으로 컨트롤 높이(32px)에 맞는다", () => {
     const { getByRole } = render(<StatusFilter />);
     const track = getByRole("group").className.split(" ");
     for (const name of [
       "inline-flex",
       "flex-wrap",
       "gap-0.5",
-      "p-[3px]",
-      "rounded-card",
+      "p-0.5",
+      "rounded-control",
       "bg-segment-track",
     ]) {
       expect(track).toContain(name);
@@ -257,17 +257,17 @@ describe("SegmentedControl", () => {
       expect(track).not.toContain(name);
     }
     const item = getByRole("button", { name: "끝남" }).className.split(" ");
-    // 26px item + 3px padding on each side = --werft-control-height.
-    expect(item).toContain("h-[calc(var(--werft-control-height)-6px)]");
+    // 28px item + 2px padding on each side = --werft-control-height.
+    expect(item).toContain("h-[var(--werft-control-height-sm)]");
   });
 
-  test("고른 항목은 흰 알약(그림자·진한 글자), 나머지는 흐린 글자다", () => {
+  test("고른 항목은 흰 칸(모서리 6, 그림자·진한 글자), 나머지는 흐린 글자다", () => {
     const { getByRole } = render(<StatusFilter />);
     const item = getByRole("button", { name: "끝남" }).className.split(" ");
     for (const name of [
       "px-3",
       "gap-1.5",
-      "rounded-control",
+      "rounded-[var(--werft-radius-sm)]",
       "font-medium",
       "text-control",
       "whitespace-nowrap",
