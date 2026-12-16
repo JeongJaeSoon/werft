@@ -416,7 +416,7 @@ describe("raw UI values in screens and domain parts", () => {
         [
           "/* a 4px note, #fff */",
           ".a { width: 12px; color: #fff; margin: 0 var(--werft-space-2); }",
-          "#feed { gap: var(--werft-space-1); }",
+          "#feed { gap: var(--werft-space-1); /* was 4px, #000 */ }",
           "@media (min-width: 48rem) { .a { padding: 1rem 2rem; } }",
         ].join("\n"),
       ),
