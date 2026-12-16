@@ -697,7 +697,7 @@ describe("i18n·반응형·키보드", () => {
   });
 
   test("세션을 읽는 사람은 탭마다 콘솔 스트림 하나를 연다", async () => {
-    const { api } = renderAt("/", meOk);
+    const { api, history } = renderAt("/", meOk);
     await screen.findByRole("button", { name: /^Owner/ });
     await waitFor(() =>
       expect(callsTo(api.calls, "/v1/console/stream").length).toBe(1),
@@ -705,6 +705,52 @@ describe("i18n·반응형·키보드", () => {
     expect(
       callsTo(api.calls, "/v1/console/stream")[0]?.headers.get("accept"),
     ).toBe("text/event-stream");
+    // The unrouted stream ends on its 404 and is not asked again, so any
+    // second call is a second mount, on this screen or the next.
+    history.push("/sessions");
+    await waitFor(() =>
+      expect(callsTo(api.calls, "/v1/sessions/counts").length).toBeGreaterThan(
+        0,
+      ),
+    );
+    expect(callsTo(api.calls, "/v1/console/stream").length).toBe(1);
+  });
+
+  test.each([
+    [401, "UNAUTHORIZED"],
+    [403, "FORBIDDEN"],
+    [404, "NOT_FOUND"],
+  ] as const)("콘솔 스트림이 %d로 끝난 뒤 다시 로그인하면 스트림을 다시 연다", async (status, code) => {
+    let signedIn = true;
+    const { api, services } = renderAt("/", {
+      ...meOk,
+      "GET /v1/auth/me": () => (signedIn ? json(200, me()) : signedOut()),
+      "GET /v1/console/stream": () => apiError(status, code, "refused"),
+      "POST /v1/auth/login": () => {
+        signedIn = true;
+        return json(200, {
+          user_id: me().user?.id,
+          workspace_id: me().workspace?.id,
+          role: "admin",
+          scopes: me().scopes,
+          expires_at: "2026-10-12T00:00:00.000Z",
+        });
+      },
+    });
+    const streams = () => callsTo(api.calls, "/v1/console/stream").length;
+    await screen.findByRole("heading", { name: "홈" });
+    await waitFor(() => expect(streams()).toBe(1));
+    signedIn = false;
+    await services.queryClient.refetchQueries({ queryKey: ["me"] });
+    const user = await setupUser();
+    await user.type(
+      await screen.findByLabelText("이메일"),
+      "owner@example.com",
+    );
+    await user.type(screen.getByLabelText("비밀번호"), "long enough to pass");
+    await user.click(screen.getByRole("button", { name: "로그인" }));
+    await screen.findByRole("heading", { name: "홈" });
+    await waitFor(() => expect(streams()).toBe(2));
   });
 
   test("세션을 읽지 못하는 사람은 콘솔 스트림을 열지 않는다", async () => {
