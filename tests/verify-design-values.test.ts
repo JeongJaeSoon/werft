@@ -355,6 +355,16 @@ describe("cards", () => {
     ).toBe(false);
   });
 
+  test("cards without a page-frame on either side leave x unconfirmed, never pass", () => {
+    const bare = (cards: Card[]) => side({ card: cards });
+    const rows = judge(bare([card(240, 0)]), bare([card(240, 0)]));
+    expect(find(rows, "card[0].x")).toMatchObject({
+      verdict: "UNCONFIRMED",
+      reason: "page-frame 표식 없음",
+    });
+    expect(find(rows, "card[0].width")?.verdict).toBe("PASS");
+  });
+
   test("a screen with no card on either side adds no card row", () => {
     const rows = judge(
       side({ "page-frame": [{ x: 240, width: 1200 }] }),
