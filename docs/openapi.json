@@ -4538,6 +4538,20 @@
         ],
         "additionalProperties": false
       },
+      "AdminSessionExecutionRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 1000
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false
+      },
       "TakeOverSessionRequest": {
         "type": "object",
         "properties": {
@@ -5938,6 +5952,33 @@
             "description": "True when the session's last turn was cut off partway: its worker lost the session (`terminal_reason: worker_ownership_lost`), went away with no stop asked of it (`worker_gone`) or could not reach the object store (`storage_unavailable`), or an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`). No turn follows it yet, the platform's own run of it again included. The session goes on from its last checkpoint with its next input or `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
             "type": "boolean"
           },
+          "admin_termination": {
+            "description": "When an admin stopped the session through `POST /v1/admin/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `admin_terminated`): its requester goes on in a new session. Null otherwise, and for a session an admin stopped before the field. Absent from a server older than the field.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "at",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "parent_conversation_id": {
             "description": "The conversation whose turn opened the session as a task, or null. Absent from a server older than the field.",
             "anyOf": [
@@ -6576,6 +6617,33 @@
             "description": "True when the session's last turn was cut off partway: its worker lost the session (`terminal_reason: worker_ownership_lost`), went away with no stop asked of it (`worker_gone`) or could not reach the object store (`storage_unavailable`), or an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`). No turn follows it yet, the platform's own run of it again included. The session goes on from its last checkpoint with its next input or `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
             "type": "boolean"
           },
+          "admin_termination": {
+            "description": "When an admin stopped the session through `POST /v1/admin/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `admin_terminated`): its requester goes on in a new session. Null otherwise, and for a session an admin stopped before the field. Absent from a server older than the field.",
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "at": {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  "reason": {
+                    "type": "string",
+                    "minLength": 1
+                  }
+                },
+                "required": [
+                  "at",
+                  "reason"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "parent_conversation_id": {
             "description": "The conversation whose turn opened the session as a task, or null. Absent from a server older than the field.",
             "anyOf": [
@@ -6927,6 +6995,10 @@
                 "type": "null"
               }
             ]
+          },
+          "emergency_stopped": {
+            "description": "True while an emergency stop holds the session, of its agent or of its agent in a Slack channel it works in, whatever its `admission_state`: it then takes no message, resume, `start_fresh` or `retry_restore` (403), and `start_fresh_available` is false. Absent from a server older than the field.",
+            "type": "boolean"
           },
           "wait_position": {
             "description": "Its place in line while `wait_reason` is `waiting_for_slot` or `waiting_after_slot_return`; null otherwise, and for long work passed over. Absent from a server older than the field.",
@@ -9697,6 +9769,11 @@
                       "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
                       "type": "boolean"
                     },
+                    "closed_reason": {
+                      "description": "Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.",
+                      "type": "string",
+                      "const": "agent_emergency_stopped"
+                    },
                     "kind": {
                       "type": "string",
                       "const": "permission"
@@ -9874,6 +9951,11 @@
                       "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
                       "type": "boolean"
                     },
+                    "closed_reason": {
+                      "description": "Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.",
+                      "type": "string",
+                      "const": "agent_emergency_stopped"
+                    },
                     "kind": {
                       "type": "string",
                       "const": "question"
@@ -9948,6 +10030,337 @@
           "answerable": {
             "type": "boolean",
             "description": "Whether this caller answers for the session as a whole: its creator, its agent's admins and the workspace's admins do; someone who only sees it through its share does not. Each item's `answerable` decides a request and can differ either way. A hint for what to offer; the answer is judged again."
+          },
+          "cancelled": {
+            "description": "The session's requests an emergency stop of its agent cancelled, oldest first, kept once the agent is on again: each with `closed_reason` and `answerable: false`. Not in `items` and not counted in `pending_request_count`. Absent when there is none, and from a server older than the field.",
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "request_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "turn_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "attempt_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "state": {
+                      "description": "`waiting`: the turn that asked is still open on it. `parked`: that turn stopped with its checkpoint and the session is paused; an answer before `expires_at` still counts, whichever worker asked, and resumes the turn once its group is closed.",
+                      "type": "string",
+                      "enum": [
+                        "waiting",
+                        "parked"
+                      ]
+                    },
+                    "park_at": {
+                      "description": "When the platform parks the turn if this is still unanswered; sooner when every execution slot is taken and a session waits for one. Null when it does not park: it waits for its worker until it expires.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "group": {
+                      "description": "The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "on_expiry": {
+                      "description": "On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused (see `expired`). It can change before then, as a person takes over the pause.",
+                      "type": "string",
+                      "enum": [
+                        "carry_on",
+                        "hold"
+                      ]
+                    },
+                    "expired": {
+                      "description": "On a parked request that expired unanswered while its session stays paused on it: it still takes an answer. Not counted in `pending_request_count`.",
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "answerable": {
+                      "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
+                      "type": "boolean"
+                    },
+                    "closed_reason": {
+                      "description": "Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.",
+                      "type": "string",
+                      "const": "agent_emergency_stopped"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "permission"
+                    },
+                    "tool": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "input": {},
+                    "summary": {
+                      "description": "What the tool does and to what, as message keys (`presentPendingRequest`): the same line a Slack card shows over the raw `input`.",
+                      "type": "object",
+                      "properties": {
+                        "verb": {
+                          "type": "object",
+                          "properties": {
+                            "key": {
+                              "type": "string",
+                              "enum": [
+                                "action.tool.runCommand",
+                                "action.tool.editFile",
+                                "action.tool.writeFile",
+                                "action.tool.readFile",
+                                "action.tool.findFiles",
+                                "action.tool.searchContents",
+                                "action.tool.readWebPage",
+                                "action.tool.searchWeb",
+                                "action.tool.requestPush",
+                                "action.tool.openPullRequest",
+                                "action.tool.updatePullRequest",
+                                "action.tool.commentPullRequest",
+                                "action.tool.closePullRequest",
+                                "action.tool.reopenPullRequest",
+                                "action.tool.attachRepository",
+                                "action.tool.useTool",
+                                "action.tool.useMcpTool"
+                              ]
+                            },
+                            "params": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "key"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "target": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "excerpt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "verb",
+                        "target",
+                        "excerpt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "classifier": {
+                      "description": "Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session.",
+                      "type": "object",
+                      "properties": {
+                        "verdict": {
+                          "type": "string",
+                          "enum": [
+                            "blocked",
+                            "unavailable"
+                          ]
+                        },
+                        "reason": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "verdict",
+                        "reason"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "request_id",
+                    "turn_id",
+                    "attempt_id",
+                    "created_at",
+                    "expires_at",
+                    "kind",
+                    "tool",
+                    "input"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "request_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "turn_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "attempt_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "state": {
+                      "description": "`waiting`: the turn that asked is still open on it. `parked`: that turn stopped with its checkpoint and the session is paused; an answer before `expires_at` still counts, whichever worker asked, and resumes the turn once its group is closed.",
+                      "type": "string",
+                      "enum": [
+                        "waiting",
+                        "parked"
+                      ]
+                    },
+                    "park_at": {
+                      "description": "When the platform parks the turn if this is still unanswered; sooner when every execution slot is taken and a session waits for one. Null when it does not park: it waits for its worker until it expires.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "group": {
+                      "description": "The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "on_expiry": {
+                      "description": "On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused (see `expired`). It can change before then, as a person takes over the pause.",
+                      "type": "string",
+                      "enum": [
+                        "carry_on",
+                        "hold"
+                      ]
+                    },
+                    "expired": {
+                      "description": "On a parked request that expired unanswered while its session stays paused on it: it still takes an answer. Not counted in `pending_request_count`.",
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "answerable": {
+                      "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
+                      "type": "boolean"
+                    },
+                    "closed_reason": {
+                      "description": "Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.",
+                      "type": "string",
+                      "const": "agent_emergency_stopped"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "question"
+                    },
+                    "questions": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "question_id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "prompt": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "options": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "option_id": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "option_id",
+                                "label"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "multi_select": {
+                            "type": "boolean"
+                          },
+                          "allow_free_text": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "question_id",
+                          "prompt",
+                          "options",
+                          "multi_select",
+                          "allow_free_text"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "request_id",
+                    "turn_id",
+                    "attempt_id",
+                    "created_at",
+                    "expires_at",
+                    "kind",
+                    "questions"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
           }
         },
         "required": [
@@ -10052,6 +10465,11 @@
                         "answerable": {
                           "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
                           "type": "boolean"
+                        },
+                        "closed_reason": {
+                          "description": "Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.",
+                          "type": "string",
+                          "const": "agent_emergency_stopped"
                         },
                         "kind": {
                           "type": "string",
@@ -10229,6 +10647,11 @@
                         "answerable": {
                           "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
                           "type": "boolean"
+                        },
+                        "closed_reason": {
+                          "description": "Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.",
+                          "type": "string",
+                          "const": "agent_emergency_stopped"
                         },
                         "kind": {
                           "type": "string",
@@ -10892,6 +11315,82 @@
           "session_id",
           "state",
           "restored_at"
+        ],
+        "additionalProperties": false
+      },
+      "AdminRevokeSessionExecutionResponse": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "state": {
+            "type": "string",
+            "const": "revoked"
+          },
+          "revoked_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "receipt_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Null when the session was already revoked."
+          },
+          "receipt_status": {
+            "anyOf": [
+              {
+                "type": "string",
+                "enum": [
+                  "accepted",
+                  "succeeded"
+                ]
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "session_id",
+          "state",
+          "revoked_at",
+          "receipt_id",
+          "receipt_status"
+        ],
+        "additionalProperties": false
+      },
+      "AdminRestoreSessionExecutionResponse": {
+        "type": "object",
+        "properties": {
+          "session_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "restored",
+              "not_revoked"
+            ]
+          }
+        },
+        "required": [
+          "session_id",
+          "state"
         ],
         "additionalProperties": false
       },
@@ -21878,7 +22377,8 @@
                   "type": "string",
                   "enum": [
                     "credential_route_host",
-                    "packages_redirect_host"
+                    "packages_redirect_host",
+                    "resolves_to_private"
                   ]
                 }
               },
@@ -23242,7 +23742,8 @@
                   "type": "string",
                   "enum": [
                     "credential_route_host",
-                    "packages_redirect_host"
+                    "packages_redirect_host",
+                    "resolves_to_private"
                   ]
                 }
               },
@@ -26857,12 +27358,16 @@
                       "string",
                       "null"
                     ]
+                  },
+                  "bot_token_unreadable": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
                   "outcome",
                   "failed_steps",
-                  "message"
+                  "message",
+                  "bot_token_unreadable"
                 ],
                 "additionalProperties": false
               },
@@ -27940,6 +28445,7 @@
                 "session.audit_read",
                 "session.admin_list",
                 "session.cleanup_restore",
+                "session.execution_revoke",
                 "conversation.view",
                 "conversation.post",
                 "task.spawn",
@@ -31193,6 +31699,58 @@
                   ],
                   "description": "The record's state, as before: a draft that was never switched on is `active` too. Do not read it as switched on; read `activation`."
                 },
+                "emergency_stop": {
+                  "description": "Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field.",
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "stopped_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "stopped_by": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "user_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "name": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "user_id",
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "reason": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "stopped_at",
+                        "stopped_by",
+                        "reason"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "active_release_id": {
                   "anyOf": [
                     {
@@ -33177,6 +33735,58 @@
                   "archived"
                 ]
               },
+              "emergency_stop": {
+                "description": "Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field.",
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "stopped_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      "stopped_by": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "user_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "user_id",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "reason": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "stopped_at",
+                      "stopped_by",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "active_release_id": {
                 "anyOf": [
                   {
@@ -34634,6 +35244,58 @@
                   "active",
                   "paused",
                   "archived"
+                ]
+              },
+              "emergency_stop": {
+                "description": "Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field.",
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "stopped_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      "stopped_by": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "user_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "user_id",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "reason": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "stopped_at",
+                      "stopped_by",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "active_release_id": {
@@ -38200,6 +38862,58 @@
                   "archived"
                 ]
               },
+              "emergency_stop": {
+                "description": "Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field.",
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "stopped_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      "stopped_by": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "user_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "user_id",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "reason": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "stopped_at",
+                      "stopped_by",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
               "active_release_id": {
                 "anyOf": [
                   {
@@ -38395,6 +39109,58 @@
                     "archived"
                   ]
                 },
+                "emergency_stop": {
+                  "description": "Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field.",
+                  "anyOf": [
+                    {
+                      "type": "object",
+                      "properties": {
+                        "stopped_at": {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        "stopped_by": {
+                          "anyOf": [
+                            {
+                              "type": "object",
+                              "properties": {
+                                "user_id": {
+                                  "type": "string",
+                                  "format": "uuid",
+                                  "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                },
+                                "name": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "user_id",
+                                "name"
+                              ],
+                              "additionalProperties": false
+                            },
+                            {
+                              "type": "null"
+                            }
+                          ]
+                        },
+                        "reason": {
+                          "type": "string"
+                        }
+                      },
+                      "required": [
+                        "stopped_at",
+                        "stopped_by",
+                        "reason"
+                      ],
+                      "additionalProperties": false
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ]
+                },
                 "active_release_id": {
                   "anyOf": [
                     {
@@ -38579,6 +39345,58 @@
                         "active",
                         "paused",
                         "archived"
+                      ]
+                    },
+                    "emergency_stop": {
+                      "description": "Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field.",
+                      "anyOf": [
+                        {
+                          "type": "object",
+                          "properties": {
+                            "stopped_at": {
+                              "type": "string",
+                              "format": "date-time",
+                              "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                            },
+                            "stopped_by": {
+                              "anyOf": [
+                                {
+                                  "type": "object",
+                                  "properties": {
+                                    "user_id": {
+                                      "type": "string",
+                                      "format": "uuid",
+                                      "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                                    },
+                                    "name": {
+                                      "type": "string"
+                                    }
+                                  },
+                                  "required": [
+                                    "user_id",
+                                    "name"
+                                  ],
+                                  "additionalProperties": false
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
+                            "reason": {
+                              "type": "string"
+                            }
+                          },
+                          "required": [
+                            "stopped_at",
+                            "stopped_by",
+                            "reason"
+                          ],
+                          "additionalProperties": false
+                        },
+                        {
+                          "type": "null"
+                        }
                       ]
                     },
                     "active_release_id": {
@@ -38779,6 +39597,58 @@
                   "active",
                   "paused",
                   "archived"
+                ]
+              },
+              "emergency_stop": {
+                "description": "Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field.",
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "stopped_at": {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      "stopped_by": {
+                        "anyOf": [
+                          {
+                            "type": "object",
+                            "properties": {
+                              "user_id": {
+                                "type": "string",
+                                "format": "uuid",
+                                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+                              },
+                              "name": {
+                                "type": "string"
+                              }
+                            },
+                            "required": [
+                              "user_id",
+                              "name"
+                            ],
+                            "additionalProperties": false
+                          },
+                          {
+                            "type": "null"
+                          }
+                        ]
+                      },
+                      "reason": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "stopped_at",
+                      "stopped_by",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "null"
+                  }
                 ]
               },
               "active_release_id": {
@@ -71081,7 +71951,7 @@
           "Workspace settings"
         ],
         "summary": "Delete one of the workspace's Slack apps",
-        "description": "Closes the app in Werft first, in one transaction: the row becomes `deleted`, its stored secrets are dropped, and its installs, the agent identities pinned to them, their channel bindings, its outbox messages not yet being sent (closed as `app_deleted`) and its agent's judgment buffer for those channels are closed, all or nothing, with a `delete_slack_app` receipt (what it closed, never a token); when that fails nothing is closed, the app stays `deleting` and the same request deletes it again. Running sessions and their turns stay; what a running session sends to the app afterwards is refused as `app_deleted`. Then, once each and never again, Slack is asked to revoke the bot token (`auth.revoke`) and to delete the app (`apps.manifest.delete` with the config token); a token or app Slack no longer has counts as done. When either fails, the delete still succeeds and `slack_cleanup` names the failed steps: delete the app in Slack's app management page. An uninstall or token revoke event Slack sends later changes nothing. Only an app recorded in this workspace's Slack apps can be named. An agent's app takes a workspace admin or that agent's admin; any other app a workspace admin. An app Slack no longer has counts as deleted. One still being created answers 409 SLACK_APP_CREATING. API keys are refused.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "description": "Closes the app in Werft first, in one transaction: the row becomes `deleted`, its stored secrets are dropped, and its installs, the agent identities pinned to them, their channel bindings, its outbox messages not yet being sent (closed as `app_deleted`) and its agent's judgment buffer for those channels are closed, all or nothing, with a `delete_slack_app` receipt (what it closed, never a token); when that fails nothing is closed, the app stays `deleting` and the same request deletes it again. Running sessions and their turns stay; what a running session sends to the app afterwards is refused as `app_deleted`. Then, once each and never again, Slack is asked to revoke the bot token (`auth.revoke`) and to delete the app (`apps.manifest.delete` with the config token); a token or app Slack no longer has counts as done. When either fails, the delete still succeeds and `slack_cleanup` names the failed steps: delete the app in Slack's app management page. A bot token that does not open on this server (sealed under another master key, or its stored value is damaged) does not stop the delete: it is dropped unopened like the other secrets, `auth.revoke` is never sent and is named failed, and `slack_cleanup.bot_token_unreadable` and the receipt's `bot_token_unreadable` are true: revoke the token in the app's settings in Slack. An uninstall or token revoke event Slack sends later changes nothing. Only an app recorded in this workspace's Slack apps can be named. An agent's app takes a workspace admin or that agent's admin; any other app a workspace admin. An app Slack no longer has counts as deleted. One still being created answers 409 SLACK_APP_CREATING. API keys are refused.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -71169,7 +72039,8 @@
                   "slack_cleanup": {
                     "outcome": "done",
                     "failed_steps": [],
-                    "message": null
+                    "message": null,
+                    "bot_token_unreadable": false
                   }
                 },
                 "schema": {
@@ -77013,7 +77884,7 @@
           "Installation settings"
         ],
         "summary": "Execution settings for the whole installation",
-        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Each key gives `value`, what applies now; `default`, what applies while nothing is saved; `saved`, false until an admin saves the key or an upgrade carries its old environment variable in; and `blocked`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. `pending_request_ttl_sec` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. `storage_limit_bytes` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. `session_cost_limit_usd` (above 0, up to 1000000) and `session_token_limit` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. `workspace_enforce` (`warn`, `fail`, `off`) is what a worker does once its workspace outgrows its quota, read at each claim. `session_archive_after_days` (0 archives nothing, otherwise 30 to 3650) and `session_archive_dry_run` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. `session_archive` is not a setting: whether this API's object store settings could hold archived events (`reason`: `object_store_disabled` or `unversioned` when not); it does not know whether the job itself is turned off. `workspace_stopped_ttl_sec` and `workspace_paused_ttl_sec` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. A permission or question with an approval-wait checkpoint that nobody answers for `pending_request_park_after_sec` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until `parked_request_ttl_sec` (1 to 604800, default 604800) after it was registered. A session's `permission_wait` only shortens either. Unless the park wait is below `pending_request_ttl_sec` and that is not above the parked lifetime, requests wait on their worker and expire at `pending_request_ttl_sec`. No setting turns parks off. The values apply to every workspace of the installation. `packages_redirect_overlaps` is not a setting: the saved `packages_redirect_hosts` entries some workspace also allows its agents to reach directly, kept from before saving them was refused; a save may drop them one by one or leave them and change the others. Absent from an API older than it. `allowed_address_refusals` is not a setting either: the saved allowed addresses of any workspace, public or private, that adding there now is refused as `credential_route_host` or `packages_redirect_host`, each `host:port` once with its `reason`; kept from a carry of an old list or an add before the address became one, they stay until an admin removes them. Absent from an API older than it.\n\n**Auth:** cookie session only; no scope.",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Each key gives `value`, what applies now; `default`, what applies while nothing is saved; `saved`, false until an admin saves the key or an upgrade carries its old environment variable in; and `blocked`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. `pending_request_ttl_sec` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. `storage_limit_bytes` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. `session_cost_limit_usd` (above 0, up to 1000000) and `session_token_limit` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. `workspace_enforce` (`warn`, `fail`, `off`) is what a worker does once its workspace outgrows its quota, read at each claim. `session_archive_after_days` (0 archives nothing, otherwise 30 to 3650) and `session_archive_dry_run` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. `session_archive` is not a setting: whether this API's object store settings could hold archived events (`reason`: `object_store_disabled` or `unversioned` when not); it does not know whether the job itself is turned off. `workspace_stopped_ttl_sec` and `workspace_paused_ttl_sec` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. A permission or question with an approval-wait checkpoint that nobody answers for `pending_request_park_after_sec` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until `parked_request_ttl_sec` (1 to 604800, default 604800) after it was registered. A session's `permission_wait` only shortens either. Unless the park wait is below `pending_request_ttl_sec` and that is not above the parked lifetime, requests wait on their worker and expire at `pending_request_ttl_sec`. No setting turns parks off. The values apply to every workspace of the installation. `packages_redirect_overlaps` is not a setting: the saved `packages_redirect_hosts` entries some workspace also allows its agents to reach directly, kept from before saving them was refused; a save may drop them one by one or leave them and change the others. Absent from an API older than it. `allowed_address_refusals` is not a setting either: the saved allowed addresses of any workspace, public or private, that adding there now is refused as `credential_route_host`, `packages_redirect_host` or `resolves_to_private`, each `host:port` once with its `reason`; kept from a carry of an old list, which carries a name on a private address all the same, or an add before the address became one, they stay until an admin removes them. Absent from an API older than it.\n\n**Auth:** cookie session only; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -84350,7 +85221,7 @@
           "Admin"
         ],
         "summary": "Stop any session of the workspace, with a reason",
-        "description": "Admins, whatever the session's share. The `justification` is recorded with the decision and becomes the stop reason. Otherwise as `POST /v1/sessions/{id}/terminate`.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** required.",
+        "description": "Admins, whatever the session's share. The `justification` is recorded with the decision and becomes the stop reason. The session's `admin_termination` then says when and why (not who), and its requester can no longer resume it or start it fresh (403 FORBIDDEN, `details.reason_code` `admin_terminated`), only start a new session; this holds for a session already stopped too. Otherwise as `POST /v1/sessions/{id}/terminate`.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** required.",
         "security": [
           {
             "cookieSession": []
@@ -85101,6 +85972,730 @@
                               "type": "string",
                               "enum": [
                                 "UNSUPPORTED_CAPABILITY"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/sessions/{id}/execution-revocation": {
+      "post": {
+        "operationId": "adminRevokeSessionExecution",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Revoke a session's execution Grant, with a reason",
+        "description": "Admins, signed in, on any session of the workspace by its id, whatever its share or private channel: it stops the run and opens nothing of the session. In one step it fences the current worker out, revokes the session's worker tokens and holds the session from running until `POST /v1/admin/sessions/{id}/execution-restore`; it does not touch the session's owner or any other session. The `reason` is kept on the session and its `execution_revoked` event, which names the actor as `admin`. Writes a `revoke_execution` receipt, `accepted` until the execution is seen gone. A session already revoked answers 200 with the time it was revoked, a null `receipt_id` and nothing changed. A session of another workspace answers 404. A closed session answers 409 `SESSION_CLOSED`; a session on a legacy pod binding answers 409 `REQUEST_STALE` with `details.reason_code` `legacy_binding`.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The session's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "reason": "Its agent key leaked; stop it until rotated"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/AdminSessionExecutionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The session is revoked, since `revoked_at`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                  "state": "revoked",
+                  "revoked_at": "2026-11-12T10:30:00Z",
+                  "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c",
+                  "receipt_status": "accepted"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRevokeSessionExecutionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `SESSION_CLOSED`: The session is closed and accepts no further commands.\n- `REQUEST_STALE`: The request was made against state that has since moved on.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "SESSION_CLOSED",
+                                "REQUEST_STALE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "PAYLOAD_TOO_LARGE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/admin/sessions/{id}/execution-restore": {
+      "post": {
+        "operationId": "adminRestoreSessionExecution",
+        "tags": [
+          "Admin"
+        ],
+        "summary": "Lift a session's execution revocation, with a reason",
+        "description": "Admins, signed in, as `POST /v1/admin/sessions/{id}/execution-revocation`. Nothing else is undone: revoked tokens stay revoked and the session keeps the state it reached, for its owner to resume or an admin to decide its recovery. Records an `execution_restored` event with the `reason`. A session that is not revoked answers `not_revoked` and changes nothing. A revocation the host operator made with the grants command, or one kept before who revoked was recorded, answers 409 `REQUEST_STALE` with `details.reason_code` `operator_revoked` and changes nothing: only the operator lifts it. While the revoked execution has not been seen gone it answers 409 `REQUEST_STALE` with `details.reason_code` `execution_unconfirmed` and its `details.execution_id`.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The session's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "reason": "The key was rotated"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/AdminSessionExecutionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The session may run again, or was not revoked.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
+                  "state": "restored"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/AdminRestoreSessionExecutionResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `REQUEST_STALE`: The request was made against state that has since moved on.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_STALE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "PAYLOAD_TOO_LARGE"
                               ]
                             }
                           }
@@ -88618,7 +90213,7 @@
           "Pending requests"
         ],
         "summary": "Answer a pending permission or question request",
-        "description": "Answers one pending request by `request_id`: a permission with `action` `allow` or `deny` (a denial needs a `reason` the model can act on), a question with one answer per question, by option ids or free text where the question allows it. The answer is stored and the request closes at once: the pending list drops it and a `status` event ends the wait. The worker then hands the answer to the engine, and the receipt settles when it reports: `succeeded` once delivered, `failed` if the request expired (`REQUEST_EXPIRED`) or was cancelled (`REQUEST_STALE`, with why in its message: an interrupt, a park, a shutdown, the worker refusing the answer, or the engine having closed the request already) first, `unknown` if the execution ended before it reported or the engine no longer knew the request, so it may or may not have acted on the answer.\n\nA parked request (`state: parked`) is answered the same way, whichever worker asked. The answer is kept until every request of its `group` is answered or expired; the one that closes the group resumes the session (`resumed: true`), and the receipt settles once the turn that resumes it has the answer. `waiting_for` counts the group's requests still open. A parked request that expired unanswered while its session stays paused on it (`expired: true` in the list) still takes an answer, which carries the turn on with the session's other expired requests declined; once the session is resumed, written to or paused by a person instead, it answers `REQUEST_EXPIRED`. A session paused by a person rather than by its park keeps the answer and stays paused.\n\nSeeing a session is not answering for it. Who answers depends on where the request's turn was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), its agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. An agent's admin answers even where the session is not shared with them. Only a signed-in person answers: a workspace key (personal or agent) gets 403 (`reason_code: role`). Anyone else the session is visible to gets 403 (`reason_code: role`) and the request stays open; anyone it is not visible to, 404. The key that started the session gets 403 (`reason_code: self_approval`) instead, with a failed `answer` receipt named by `error.details.receipt_id`. Either way the request stays open for a person who may answer it.\n\n**Scope:** `sessions:approve` (API key or cookie session). **Idempotency-Key:** required.",
+        "description": "Answers one pending request by `request_id`: a permission with `action` `allow` or `deny` (a denial needs a `reason` the model can act on), a question with one answer per question, by option ids or free text where the question allows it. The answer is stored and the request closes at once: the pending list drops it and a `status` event ends the wait. The worker then hands the answer to the engine, and the receipt settles when it reports: `succeeded` once delivered, `failed` if the request expired (`REQUEST_EXPIRED`) or was cancelled (`REQUEST_STALE`, with why in its message: an interrupt, a park, a shutdown, the worker refusing the answer, or the engine having closed the request already) first, `unknown` if the execution ended before it reported or the engine no longer knew the request, so it may or may not have acted on the answer.\n\nA parked request (`state: parked`) is answered the same way, whichever worker asked. The answer is kept until every request of its `group` is answered or expired; the one that closes the group resumes the session (`resumed: true`), and the receipt settles once the turn that resumes it has the answer. `waiting_for` counts the group's requests still open. A parked request that expired unanswered while its session stays paused on it (`expired: true` in the list) still takes an answer, which carries the turn on with the session's other expired requests declined; once the session is resumed, written to or paused by a person instead, it answers `REQUEST_EXPIRED`. A session paused by a person rather than by its park keeps the answer and stays paused. A request an emergency stop of its agent cancelled takes no answer, the agent turned on again or not: 409 `REQUEST_EXPIRED` with `reason_code: agent_emergency_stopped`, and nothing changes.\n\nSeeing a session is not answering for it. Who answers depends on where the request's turn was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), its agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. An agent's admin answers even where the session is not shared with them. Only a signed-in person answers: a workspace key (personal or agent) gets 403 (`reason_code: role`). Anyone else the session is visible to gets 403 (`reason_code: role`) and the request stays open; anyone it is not visible to, 404. The key that started the session gets 403 (`reason_code: self_approval`) instead, with a failed `answer` receipt named by `error.details.receipt_id`. Either way the request stays open for a person who may answer it.\n\n**Scope:** `sessions:approve` (API key or cookie session). **Idempotency-Key:** required.",
         "x-scope": "sessions:approve",
         "security": [
           {
@@ -96109,7 +97704,7 @@
             }
           },
           "403": {
-            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:control`, checked before the body or the resource is read. Also when an operator revoked the session's execution authority.",
+            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:control`, checked before the body or the resource is read. Also when an operator revoked the session's execution authority, and when an admin terminated the session (`details.reason_code` `admin_terminated`; its `admin_termination` says when and why): start a new session instead.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -96536,7 +98131,7 @@
             }
           },
           "403": {
-            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:recover`, judged once the request is read. The credential holds neither `sessions:recover` nor, for `abandon` and `start_fresh`, `sessions:write`. Also when an operator revoked the session's execution authority.",
+            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Scope: the credential does not hold `sessions:recover`, judged once the request is read. The credential holds neither `sessions:recover` nor, for `abandon` and `start_fresh`, `sessions:write`. Also when an operator revoked the session's execution authority, and `start_fresh` on a session an admin terminated (`details.reason_code` `admin_terminated`).",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -101896,7 +103491,7 @@
           "Agents"
         ],
         "summary": "The workspace's agents",
-        "description": "Lists the workspace's agents newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A member lists only the agents they are inside (admins every agent, anyone else the agents they administer or whose managing team they are a live member of), and of those not a private agent they may not use, as if it did not exist (the same rule as `GET /v1/usable-agents` and a session start), each agent's row being its information (name, slug, description, managing team id and name, status, active release id) and its `activation`. `status` is the record's state, as before (a draft never switched on is `active` too), and does not say whether the agent is switched on: `activation` does, `active` for the agents `GET /v1/agents/counts` counts in `active` and `draft` for those it counts in `draft`. `include=summary` adds to each item a `summary` of what a card shows (the version people talk to, its connection, live credential bindings, admins, and how many of the agent's sessions the caller can see are `needs_input` and `running`, as `GET /v1/sessions` shows them, and `pending_channel_count`: how many of its private channels wait for approval while its Slack app is installed, counted only for a caller who may approve them and 0 for anyone else), read for the whole page at once, only on the agents whose settings the caller reads (`GET /v1/agents/{id}`); the other items come without it. Without `include` the items are as before. `q` keeps the agents whose name or slug contains it, ignoring case, `ids` the agents named (at most 100; an id of no agent in the workspace is left out), `ownerless=true` the agents no one live administers now (`ownerless` true: no admin of its own, no live member of an admin team and no lead of its live managing team; workspace admins do not count); each narrows the same order, so the cursor works as before. An agent key that holds `sessions:write` gets its own agent alone, on one page, so it can find the `active_release_id` to send as `agent_release_id` to `POST /v1/sessions`; it is refused `include=summary`, `q` and `ids` keep its agent only when it matches them, and every other API key is refused.\n\n**Scope:** `sessions:write` (API key or cookie session).",
+        "description": "Lists the workspace's agents newest `created_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A member lists only the agents they are inside (admins every agent, anyone else the agents they administer or whose managing team they are a live member of), and of those not a private agent they may not use, as if it did not exist (the same rule as `GET /v1/usable-agents` and a session start), each agent's row being its information (name, slug, description, managing team id and name, status, active release id) and its `activation`. `status` is the record's state, as before (a draft never switched on is `active` too), and does not say whether the agent is switched on: `activation` does, `active` for the agents `GET /v1/agents/counts` counts in `active` and `draft` for those it counts in `draft`. `include=summary` adds to each item a `summary` of what a card shows (the version people talk to, its connection, live credential bindings, admins, and how many of the agent's sessions the caller can see are `needs_input` and `running`, as `GET /v1/sessions` shows them, and `pending_channel_count`: how many of its private channels wait for approval while its Slack app is installed, counted only for a caller who may approve them and 0 for anyone else), read for the whole page at once, only on the agents whose settings the caller reads (`GET /v1/agents/{id}`); the other items come without it. Without `include` the items are as before. `q` keeps the agents whose name or slug contains it, ignoring case, `ids` the agents named (at most 100; an id of no agent in the workspace is left out), `ownerless=true` the agents no one live administers now (`ownerless` true: no admin of its own, no live member of an admin team and no lead of its live managing team; workspace admins do not count); each narrows the same order, so the cursor works as before. An agent key that holds `sessions:write` gets its own agent alone, on one page, so it can find the `active_release_id` to send as `agent_release_id` to `POST /v1/sessions`, its `emergency_stop.stopped_by` null (when and why the agent stopped, not who); it is refused `include=summary`, `q` and `ids` keep its agent only when it matches them, and every other API key is refused.\n\n**Scope:** `sessions:write` (API key or cookie session).",
         "x-scope": "sessions:write",
         "security": [
           {
@@ -107232,7 +108827,7 @@
           "Workspace settings"
         ],
         "summary": "Network access: add an allowed address",
-        "description": "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. `host` is one exact name or IP address: a wildcard, scheme, path, port or zone id is 400 `host_invalid`. `port` defaults to 443. `agent_id` left out or null allows the address for the whole workspace, otherwise for that agent only; an id that is no agent of this workspace is 404 `agent_not_found`. An address a credential is carried to (a model connection's endpoint, a workspace MCP server, a package registry, a host on the operator's credential allowlists) is 400 `credential_route_host`: agents reach it only through that route. One of the installation's package download hosts (`packages_redirect_hosts`; the same host at the same port, case, a trailing dot and IPv6 brackets aside) is 400 `packages_redirect_host`: only the packages route follows a redirect there. An address allowed before it became one stays. The trace collector's host, on any port, is 400 `trace_collector_host`: workers send spans through the installation. The name is resolved and every address judged as a model connection's endpoint is: metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 `address_not_allowed`, whatever is acknowledged. An address on the internal network (every address private) is added as `private` only with `acknowledge_private: true`, else 400 `private_address_unacknowledged`. A name that does not resolve is 503 `unreachable`; 503 `installation_hosts_unavailable` or `installation_hosts_pending` when the installation's own addresses cannot be told just then. A workspace may allow any number of addresses. A plain-text port such as 80 is not encrypted: what agents send there crosses the network as written. An added address opens from the next new connection, at most 5 s later; connections already open are asked about again every 30 s. Writes an `allow_egress_destination` receipt with the host:port, scope, network and `private_acknowledged`.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "description": "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. `host` is one exact name or IP address: a wildcard, scheme, path, port or zone id is 400 `host_invalid`. `port` defaults to 443. `agent_id` left out or null allows the address for the whole workspace, otherwise for that agent only; an id that is no agent of this workspace is 404 `agent_not_found`. An address a credential is carried to (a model connection's endpoint, a repository's Git host, the object store, a workspace MCP server, a package registry) is 400 `credential_route_host`: agents reach it only through that route. One of the installation's package download hosts (`packages_redirect_hosts`; the same host at the same port, case, a trailing dot and IPv6 brackets aside) is 400 `packages_redirect_host`: only the packages route follows a redirect there. An address allowed before it became one stays. The trace collector's host, on any port, is 400 `trace_collector_host`: workers send spans through the installation. The name is resolved and every address judged as a model connection's endpoint is: metadata, loopback, link-local, multicast, reserved and unspecified addresses, the installation's own hosts, and public and private answers mixed are 400 `address_not_allowed`, whatever is acknowledged. An IP address on the internal network is added as `private` only with `acknowledge_private: true`, else 400 `private_address_unacknowledged`; `acknowledge_private` applies to IP addresses alone. A name that resolves to a private address is 400 `resolves_to_private`, acknowledged or not: write a private destination as its IP address. A name that resolves to an address of a credential route's host that is not public is 400 `credential_route_host`; another name on its public address is left to the egress proxy's TLS name binding. A name that does not resolve is 503 `unreachable`; 503 `installation_hosts_unavailable` or `installation_hosts_pending` when the installation's own addresses cannot be told just then. A workspace may allow any number of addresses. A plain-text port such as 80 is not encrypted: what agents send there crosses the network as written. An added address opens from the next new connection, at most 5 s later; connections already open are asked about again every 30 s. Writes an `allow_egress_destination` receipt with the host:port, scope, network and `private_acknowledged`.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -110038,7 +111633,7 @@
           "Workspace settings"
         ],
         "summary": "Network access: allow or return a request",
-        "description": "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. `allow` with `scope` `workspace` adds one allowed address for the whole workspace; `agent` adds one for each agent that asked and is not archived, and is 409 `requesters_archived` with the request left open when every one is. The address is judged now exactly as POST /v1/workspace/egress-destinations judges it, with the same 400 and 503 answers (`credential_route_host`, `packages_redirect_host`, `trace_collector_host`, `address_not_allowed`, `private_address_unacknowledged` without `acknowledge_private: true`, `unreachable`, …), and a refused one leaves the request open. The allowed addresses, the request's close and its receipt commit together or not at all. `return` closes it with `reason`; the agents' admins may ask again, as a new request. Another workspace's id is 404, a request already decided 409 `request_closed`. Writes a `decide_egress_request` receipt, and an `allow_egress_destination` one for each address added.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "description": "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. `allow` with `scope` `workspace` adds one allowed address for the whole workspace; `agent` adds one for each agent that asked and is not archived, and is 409 `requesters_archived` with the request left open when every one is. The address is judged now exactly as POST /v1/workspace/egress-destinations judges it, with the same 400 and 503 answers (`credential_route_host`, `packages_redirect_host`, `trace_collector_host`, `resolves_to_private`, `address_not_allowed`, `private_address_unacknowledged` without `acknowledge_private: true`, `unreachable`, …), and a refused one leaves the request open. The allowed addresses, the request's close and its receipt commit together or not at all. `return` closes it with `reason`; the agents' admins may ask again, as a new request. Another workspace's id is 404, a request already decided 409 `request_closed`. Writes a `decide_egress_request` receipt, and an `allow_egress_destination` one for each address added.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -127224,7 +128819,7 @@
           "Agents"
         ],
         "summary": "Stop all of the agent's work at once",
-        "description": "The agent goes `paused` and records who stopped it, when and the `reason` (required; empty or blank answers 400). In the same transaction every open task session of the agent, in any channel, DM, web or API session alike, is stopped as an emergency stop of a Slack channel stops its own: its running turn ends `failed` with `terminal_reason` `emergency_stopped`, its queued input is cancelled and its worker is fenced out at once. One with a committed checkpoint is paused with `pause_reason` `emergency_stopped`; one waiting on a recovery decision or a resume keeps its state, its queued input cancelled. Each turn it cut is answered in its Slack threads as a turn a stop of one session ends; no other line is posted. Every conversation turn of the agent, running or waiting in the queue, ends without a decision, and every post of the agent not yet sent is cancelled. While the stop holds the agent starts no new session, on the web, the API or Slack (409 `AGENT_NOT_RUNNABLE`), and takes no conversation turn; none of its sessions takes a message, a resume or a `start_fresh` or `retry_restore` recovery decision (403 FORBIDDEN), until it is turned on again (POST /v1/agents/{id}/reenable). A paused session resumes only after that, when a person resumes it; its cut-off turn goes on only from its [Continue] (POST /v1/sessions/{id}/turns/{turn_id}/continue), never by itself. The answer is the counts of sessions, turns and posts stopped: nothing written in the agent's sessions. An agent stopped already answers 409 REVISION_CONFLICT. Admins and the agent's admins, signed in; API keys are refused. Writes an `emergency_stop_agent` receipt with the reason and the counts.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "description": "The agent goes `paused` and records who stopped it, when and the `reason` (required; empty or blank answers 400). In the same transaction every open task session of the agent, in any channel, DM, web or API session alike, is stopped as an emergency stop of a Slack channel stops its own: its running turn ends `failed` with `terminal_reason` `emergency_stopped`, its queued input is cancelled and its worker is fenced out at once. One with a committed checkpoint is paused with `pause_reason` `emergency_stopped`; one waiting on a recovery decision or a resume keeps its state, its queued input cancelled. Each turn it cut is answered in its Slack threads as a turn a stop of one session ends; no other line is posted. Every approval and question those sessions wait on (a parked one too, answered or not) is cancelled: each settles `cancelled` and gets a failed `answer` receipt with `reason_code: agent_emergency_stopped` (one already answered fails its own receipt instead), never takes an answer again, even once the agent is on, and its Slack card loses its buttons and says the agent's emergency stop cancelled it. Every conversation turn of the agent, running or waiting in the queue, ends without a decision, and every post of the agent not yet sent is cancelled. While the stop holds the agent starts no new session, on the web, the API or Slack (409 `AGENT_NOT_RUNNABLE`), and takes no conversation turn; none of its sessions takes a message, a resume or a `start_fresh` or `retry_restore` recovery decision (403 FORBIDDEN), until it is turned on again (POST /v1/agents/{id}/reenable). A paused session resumes only after that, when a person resumes it; its cut-off turn goes on only from its [Continue] (POST /v1/sessions/{id}/turns/{turn_id}/continue), never by itself. The answer is the counts of sessions, turns and posts stopped: nothing written in the agent's sessions. An agent stopped already answers 409 REVISION_CONFLICT. Admins and the agent's admins, signed in; API keys are refused. Writes an `emergency_stop_agent` receipt with the reason, the counts and `cancelled_requests`.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -152722,7 +154317,7 @@
           "Installation settings"
         ],
         "summary": "Add the entries of a settings document the installation lacks",
-        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Adds each entry whose id no row holds, in one transaction, and writes an `import_connection` or `import_repository` receipt for each. An id held with the same content is `unchanged` (`inactive` when that row is disabled or removed: it stays so), and nothing is overwritten: an id held with other content, a GitHub App repository another id already holds, or a new stored entry whose id already has a value is 409 REVISION_CONFLICT (`details.reason_code: settings_conflict`, `details.entries`) and nothing changes. A credential is `stored: true` only: an entry naming `value_env` or `secret_id` is 400 `invalid_document`, its message naming the field. A `stored: true` entry always means its own row's value and runs once the value is set (`needs_value`). A wrong outline (`version`, the top-level keys) is 400 with `details.issues`; an entry the settings rules refuse is 400 `invalid_document`. The installation catalog MCP is retired: a non-empty `mcp_servers` is 400 `invalid_document` naming its servers and no value; an empty or missing one is accepted. A connection's `model_billing` sets some of its `models` to `per_token` or `none` as the console does one: a model it does not list, `none` on an endpoint whose name is not on the internal network, or `per_token` for a model the price data do not price is 400 `invalid_document`. A connection's `model_rates` gives some of its `models` the operator's own rates, as the console's `rates` do, and makes them `per_token`; an export names a model with rates there and not under `model_billing`. An added connection that charges nothing for a model the price data price answers `warning: paid_model_zeroed` with `zeroed_models` by connection, and its receipt names them. `dry_run=true` answers the same without writing.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Adds each entry whose id no row holds, in one transaction, and writes an `import_connection` or `import_repository` receipt for each. An id held with the same content is `unchanged` (`inactive` when that row is disabled or removed: it stays so), and nothing is overwritten: an id held with other content, a GitHub App repository another id already holds, or a new stored entry whose id already has a value is 409 REVISION_CONFLICT (`details.reason_code: settings_conflict`, `details.entries`) and nothing changes. A credential is `stored: true` only: an entry naming `value_env` or `secret_id` is 400 `invalid_document`, its message naming the field. A `stored: true` entry always means its own row's value and runs once the value is set (`needs_value`). A wrong outline (`version`, the top-level keys) is 400 with `details.issues`; an entry the settings rules refuse is 400 `invalid_document`. The installation catalog MCP is retired: a non-empty `mcp_servers` is 400 `invalid_document` naming its servers and no value; an empty or missing one is accepted. A connection's `model_billing` sets some of its `models` to `per_token` or `none` as the console does one: a model it does not list, `none` on an endpoint whose name is not on the internal network, or `per_token` for a model the price data do not price is 400 `invalid_document`. A connection's `model_rates` gives some of its `models` the operator's own rates, as the console's `rates` do, and makes them `per_token`; an export names a model with rates there and not under `model_billing`. An added connection that charges nothing for a model the price data price answers `warning: paid_model_zeroed` with `zeroed_models` by connection, and its receipt names them. An added repository is kept, and granted, as `private` or `public` by what its git host's name resolves to now, as a new connection's endpoint is: a git host at an address a repository may never be fetched from (loopback, metadata, the installation's own) is 400 `address_not_allowed`, a name that does not resolve is 503 `endpoint_unreachable`, and while the installation's own addresses cannot be told it is 503 `installation_hosts_unavailable` or `installation_hosts_pending`; nothing changes. `dry_run=true` answers the same without writing.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -153147,9 +154742,7 @@
                       ]
                     }
                   ],
-                  "credential_hosts": [
-                    "api.anthropic.com:443"
-                  ],
+                  "credential_hosts": null,
                   "endpoint_defaults": {
                     "anthropic": "https://api.anthropic.com"
                   }
@@ -154738,7 +156331,7 @@
           "Installation settings"
         ],
         "summary": "Read the models a connection's provider lists now",
-        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Asks the provider behind the connection, with the connection's own key, which models it serves: `GET /v1/models` on the endpoint (Anthropic page by page with `anthropic-version`; LiteLLM as listed). Answers the ids in the provider's order, Anthropic's `display_name`, which ones the connection already saves (`selected`), and the saved ones the provider no longer lists (`missing`). Writes nothing and no receipt: saving stays `POST /v1/installation/settings/connections/{id}/models`. The key, the request's headers and the provider's body never come back or reach the log. No env list decides whether the endpoint is called: its registered network does. It must be https unless the connection is registered as private or, for one from before its network was written down, its host:port is on the API's `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`: else 400 `url_insecure`; an address the outbound policy refuses, one of the installation's own among them, is 400 `address_not_allowed`; for a connection that is not on the internal network, 503 `installation_hosts_pending` while the installation's own addresses cannot be told, as a public address may be one of them. The provider refusing the key is 400 `provider_unauthorized`; any other non-2xx answer below 500, a redirect included, is 400 `provider_answered` (`details.provider_status`); a provider that sends the key back is 400 `credential_reflected`. Unreachable or 5xx is 503 `provider_unreachable`, an unreadable list 503 `provider_failed`, a credential this replica has not resolved yet 503 `credential_unresolved`. A disabled connection is 409 `disabled`, one without its value 409 `needs_value`, an `openai_decisions` one or a stored one of a kind this release no longer runs 409 `kind_unsupported`, before any provider call; an id the console does not hold is 404.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Asks the provider behind the connection, with the connection's own key, which models it serves: `GET /v1/models` on the endpoint (Anthropic page by page with `anthropic-version`; LiteLLM as listed). Answers the ids in the provider's order, Anthropic's `display_name`, which ones the connection already saves (`selected`), and the saved ones the provider no longer lists (`missing`). Writes nothing and no receipt: saving stays `POST /v1/installation/settings/connections/{id}/models`. The key, the request's headers and the provider's body never come back or reach the log. No env list decides whether the endpoint is called: its registered network does. It must be https unless the connection is registered as private: else 400 `url_insecure`; an address the outbound policy refuses, one of the installation's own among them, is 400 `address_not_allowed`; for a connection that is not on the internal network, 503 `installation_hosts_pending` while the installation's own addresses cannot be told, as a public address may be one of them. The provider refusing the key is 400 `provider_unauthorized`; any other non-2xx answer below 500, a redirect included, is 400 `provider_answered` (`details.provider_status`); a provider that sends the key back is 400 `credential_reflected`. Unreachable or 5xx is 503 `provider_unreachable`, an unreadable list 503 `provider_failed`, a credential this replica has not resolved yet 503 `credential_unresolved`. A disabled connection is 409 `disabled`, one without its value 409 `needs_value`, an `openai_decisions` one or a stored one of a kind this release no longer runs 409 `kind_unsupported`, before any provider call; an id the console does not hold is 404.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -158932,7 +160525,7 @@
           "Limits & receipts"
         ],
         "summary": "Current outcome of an accepted command",
-        "description": "Reads the current outcome of a command by the `receipt_id` its response returned: `accepted` while it is in progress, then `succeeded`, `failed` (with `error`) or `unknown` (nobody can say; `error` explains). Poll until it leaves `accepted`. `result` depends on `operation`:\n\n- `create_session`, `append_message`: the acceptance response exactly as first returned, never rewritten. The turn's outcome is read from `GET /v1/sessions/{session_id}/turns/{turn_id}` using `target_ref`.\n- `interrupt`: `{turn_id, terminal, no_op}` once settled.\n- `pause`, `resume`: `{resulting_admission_state, checkpoint_revision, queued_turn_count}`.\n- `close`: `{resulting_admission_state, checkpoint_revision, cancelled_turn_count}`; `checkpoint_revision` is null only for a session that never ran a turn, or for a task its closing rules closed while it waited on a recovery decision with no usable checkpoint to restore from.\n- `terminate`: `{execution_gone, checkpoint_revision, unconfirmed_turn_id, external_effects_reverted}`.\n- `recovery_decision`: `{resulting_admission_state, checkpoint_revision, resumable}`.\n- `answer`: null; only `status` and `error` change.\n- `request_push`, `resolve_push`, `push`: `{push_request_id, action, verdict, refusal, repository_id, checkpoint_revision, git_commit, target_branch}`; `verdict` is `allow` or `refuse`, a refused attempt is `failed` with the reason in `refusal` and `error`, and fields the attempt never read are null. `actor` names who made it. Receipts written before the rename say `decide_push`, `decision`, `already_decided` and `PUSH_REQUEST_DECIDED` instead.\n- `open_pull_request`, `update_pull_request`, `comment_pull_request`: `{push_request_id, verdict, refusal, repository_id, number, url, head, base, created}`, and for a comment also `{comment_id, comment_url, marker}`, and for an open or update whose body came from structured fields also `template` (`{commit, path?, blob_sha?, skipped?}`: the default branch's commit read, the template used or the reason one was passed over; never its text); `created` is false when the call answered an open pull request, edited the marked comment, or (always, for `update_pull_request`) changed the title or body of the pull request with the built-in `github` MCP server's `update_pull_request`.\n- `close_pull_request`, `reopen_pull_request`: the same fields plus `{state, changed}`, written when the session's agent closes or reopens the pull request of its push request with the built-in `github` MCP server's tools of those names; `state` is the pull request's state after the call and `changed` is false when it was already in that state. A merged pull request is refused with `pull_request_merged` (`PULL_REQUEST_MERGED`).\n- `merge_pull_request`: the same fields as `close_pull_request` plus `{merged, changed, head_sha, merge_commit_sha, method}`, written when the session's agent squash-merges the pull request of its push request with the built-in `github` MCP server's `merge_pull_request`; `method` is `squash`, or null when the pull request was already merged on the pushed commit (`changed` false). A refusal is `failed` with `reason_code` `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both, as `off_in` says; `GITHUB_REFUSED`) before GitHub is called, `not_own_pull_request` (in a repository the session attached, a pull request the platform did not open on GitHub for this session's push request, such as one it found on the branch and adopted; `GITHUB_REFUSED`) or `repository_not_allowed`, or `merge_blocked` (`PULL_REQUEST_MERGE_BLOCKED`), `head_moved` or `pull_request_closed` (`PULL_REQUEST_CLOSED`). A receipt refused with `merge_off` names no connection, App or role.\n- `attach_repository`: `{session_id, attempt_id, agent_id, agent_release_id, repository_id, branch, commit, failure, reason_code}`, written when the session's agent attaches a repository with the built-in `github` MCP server's `attach_repository`. It is `accepted` until the worker reports the fetch, then `succeeded` with `commit` or `failed` with `failure` (`fetch_timeout`, `fetch_too_large`, `fetch_failed`). A refused call is `failed` at once with `reason_code` `repository_not_allowed` (not on the release's list, outside the workspace ceiling, or the agent's GitHub off; `error.code` `GITHUB_REFUSED`), `allowed_in_newer_release` (off the session's release but allowed by the agent's active release: the session keeps the release it started with, and a new session can attach it; `GITHUB_REFUSED`) or `attempt_ended` (`STALE_EPOCH`). `agent_release_id` is the release whose list allowed it.\n- `set_slack_secret`, `delete_slack_secret`: `{purpose, last4}`; the value itself is never in a receipt.\n- `set_github_app`, `delete_github_app`: `{app_id}`; the private key is never in a receipt.\n- `set_slack_allowed_bots`: `{agent_id, added, removed, count_before, count_after, by}`; `by` is `web` for a save in the console (the user is the receipt's `actor`) and `operator_cli` for a change made with the `slack-app.ts` bot commands; both write it only when the list changed.\n- `approve_slack_notice`, `revoke_slack_notice`: no longer written, since the Slack notice approval is retired; ones written before still read, with `{agent_id, approval_id, slack_team_id, notice_version, notice_locale}` and `{agent_id, approval_ids, slack_team_ids, notice_versions}`.\n- `set_conversation_rollout`: `{agent_id, before, after, by, reason, buffered_dropped, cancelled_turns, report_modes_kept, untold_threads}`; `by` is `web` (a workspace admin, the receipt's `actor`) or `operator_cli` (`slack-notice.ts set-rollout`), and `reason` is `rollout_lowered` for a change from `on`, null otherwise. `cancelled_turns` counts the Slack conversation turns not taken yet that a change from `on` cancelled, `untold_threads` the Slack threads of those turns (ones with a thread ts) with no Slack app to say the agent is off or whose line saying it could not be queued, and `report_modes_kept` the open threads given the report mode they had; a receipt written before a count was added lacks that count. Receipts written while the approval stood may also say `reason` `notice_revoked` (`by` `web`: a revoke lowered the switch) or `not_approved`, `not_installed` or `no_notice` (`by` `reconciler`: the switch lowered to `off` by itself); no new receipt does. `buffered_dropped` counts the held messages a change to `off` removed.\n- `delete_slack_app`: `{slack_app_id, app_id, kind, agent_id, closed, slack_cleanup}`: a Slack app deleted through the API, by the receipt's `actor`. `closed` counts what the delete closed in Werft (`installations`, `identities`, `bindings`, `outbox` messages cancelled as `app_deleted`, `buffered` messages dropped); `slack_cleanup` is null until Slack's side was tried, then `{outcome, failed_steps, message}` as the delete answered. No token is in it.\n- `resolve_unknown_budget`: `{call_id, call_kind, session_id, agent_id, conversation_turn_id, account_id, owner_kind, owner_id, period_start, resolution, reason, held_cost_usd, held_tokens, charged_cost_usd, charged_tokens, unknown_at, run_id, by}`, written by the `budget-unknown.ts` operator command for each budget reservation of unknown end it resolves, or by the reconciler (`by` `reconciler`, no `actor`) for one whose turn ended and whose call can no longer run; `resolution` is `spent` (charged at what it held), `refunded` (charged nothing, with its `reason`) or `estimated` (the reconciler's: charged at what it held), and `target_ref` is the account's owner (a person, or a team) or, with no account, the workspace.\n\nAny credential of the same owner can read a receipt, except that a receipt about a session needs that session to be visible to the caller, and one that changed an agent's settings (`target_ref.resource` an agent or one of its Slack bindings, other than a refused `create_session`) is read only by those who read the agent's settings: its workspace's admins, its admins, the live members of its managing team, and their personal keys; anyone else gets 403. A receipt that names an agent or a release of one (`agent_id`, `agent_ids`, `release_id`, `agent_release_id`, or the agent as `target_ref` or `actor.agent_id`) is shown only with those ids to a reader who may use that agent (`GET /v1/usable-agents`); for anyone else a private agent's ids are left out (a list loses them, a single field is `null`) and a receipt whose target is that agent or one of its releases answers 404, as a receipt that does not exist does. It changes nothing.\n\n**Scope:** `sessions:read` (API key or cookie session).",
+        "description": "Reads the current outcome of a command by the `receipt_id` its response returned: `accepted` while it is in progress, then `succeeded`, `failed` (with `error`) or `unknown` (nobody can say; `error` explains). Poll until it leaves `accepted`. `result` depends on `operation`:\n\n- `create_session`, `append_message`: the acceptance response exactly as first returned, never rewritten. The turn's outcome is read from `GET /v1/sessions/{session_id}/turns/{turn_id}` using `target_ref`.\n- `interrupt`: `{turn_id, terminal, no_op}` once settled.\n- `pause`, `resume`: `{resulting_admission_state, checkpoint_revision, queued_turn_count}`.\n- `close`: `{resulting_admission_state, checkpoint_revision, cancelled_turn_count}`; `checkpoint_revision` is null only for a session that never ran a turn, or for a task its closing rules closed while it waited on a recovery decision with no usable checkpoint to restore from.\n- `terminate`: `{execution_gone, checkpoint_revision, unconfirmed_turn_id, external_effects_reverted}`.\n- `recovery_decision`: `{resulting_admission_state, checkpoint_revision, resumable}`.\n- `answer`: null; only `status` and `error` change.\n- `request_push`, `resolve_push`, `push`: `{push_request_id, action, verdict, refusal, repository_id, checkpoint_revision, git_commit, target_branch}`; `verdict` is `allow` or `refuse`, a refused attempt is `failed` with the reason in `refusal` and `error`, and fields the attempt never read are null. `actor` names who made it. Receipts written before the rename say `decide_push`, `decision`, `already_decided` and `PUSH_REQUEST_DECIDED` instead.\n- `open_pull_request`, `update_pull_request`, `comment_pull_request`: `{push_request_id, verdict, refusal, repository_id, number, url, head, base, created}`, and for a comment also `{comment_id, comment_url, marker}`, and for an open or update whose body came from structured fields also `template` (`{commit, path?, blob_sha?, skipped?}`: the default branch's commit read, the template used or the reason one was passed over; never its text); `created` is false when the call answered an open pull request, edited the marked comment, or (always, for `update_pull_request`) changed the title or body of the pull request with the built-in `github` MCP server's `update_pull_request`.\n- `close_pull_request`, `reopen_pull_request`: the same fields plus `{state, changed}`, written when the session's agent closes or reopens the pull request of its push request with the built-in `github` MCP server's tools of those names; `state` is the pull request's state after the call and `changed` is false when it was already in that state. A merged pull request is refused with `pull_request_merged` (`PULL_REQUEST_MERGED`).\n- `merge_pull_request`: the same fields as `close_pull_request` plus `{merged, changed, head_sha, merge_commit_sha, method}`, written when the session's agent squash-merges the pull request of its push request with the built-in `github` MCP server's `merge_pull_request`; `method` is `squash`, or null when the pull request was already merged on the pushed commit (`changed` false). A refusal is `failed` with `reason_code` `merge_off` (merging is off in the agent's GitHub settings, the workspace ceiling or both, as `off_in` says; `GITHUB_REFUSED`) before GitHub is called, `not_own_pull_request` (in a repository the session attached, a pull request the platform did not open on GitHub for this session's push request, such as one it found on the branch and adopted; `GITHUB_REFUSED`) or `repository_not_allowed`, or `merge_blocked` (`PULL_REQUEST_MERGE_BLOCKED`), `head_moved` or `pull_request_closed` (`PULL_REQUEST_CLOSED`). A receipt refused with `merge_off` names no connection, App or role.\n- `attach_repository`: `{session_id, attempt_id, agent_id, agent_release_id, repository_id, branch, commit, failure, reason_code}`, written when the session's agent attaches a repository with the built-in `github` MCP server's `attach_repository`. It is `accepted` until the worker reports the fetch, then `succeeded` with `commit` or `failed` with `failure` (`fetch_timeout`, `fetch_too_large`, `fetch_failed`). A refused call is `failed` at once with `reason_code` `repository_not_allowed` (not on the release's list, outside the workspace ceiling, or the agent's GitHub off; `error.code` `GITHUB_REFUSED`), `allowed_in_newer_release` (off the session's release but allowed by the agent's active release: the session keeps the release it started with, and a new session can attach it; `GITHUB_REFUSED`) or `attempt_ended` (`STALE_EPOCH`). `agent_release_id` is the release whose list allowed it.\n- `set_slack_secret`, `delete_slack_secret`: `{purpose, last4}`; the value itself is never in a receipt.\n- `set_github_app`, `delete_github_app`: `{app_id}`; the private key is never in a receipt.\n- `set_slack_allowed_bots`: `{agent_id, added, removed, count_before, count_after, by}`; `by` is `web` for a save in the console (the user is the receipt's `actor`) and `operator_cli` for a change made with the `slack-app.ts` bot commands; both write it only when the list changed.\n- `approve_slack_notice`, `revoke_slack_notice`: no longer written, since the Slack notice approval is retired; ones written before still read, with `{agent_id, approval_id, slack_team_id, notice_version, notice_locale}` and `{agent_id, approval_ids, slack_team_ids, notice_versions}`.\n- `set_conversation_rollout`: `{agent_id, before, after, by, reason, buffered_dropped, cancelled_turns, report_modes_kept, untold_threads}`; `by` is `web` (a workspace admin, the receipt's `actor`) or `operator_cli` (`slack-notice.ts set-rollout`), and `reason` is `rollout_lowered` for a change from `on`, null otherwise. `cancelled_turns` counts the Slack conversation turns not taken yet that a change from `on` cancelled, `untold_threads` the Slack threads of those turns (ones with a thread ts) with no Slack app to say the agent is off or whose line saying it could not be queued, and `report_modes_kept` the open threads given the report mode they had; a receipt written before a count was added lacks that count. Receipts written while the approval stood may also say `reason` `notice_revoked` (`by` `web`: a revoke lowered the switch) or `not_approved`, `not_installed` or `no_notice` (`by` `reconciler`: the switch lowered to `off` by itself); no new receipt does. `buffered_dropped` counts the held messages a change to `off` removed.\n- `delete_slack_app`: `{slack_app_id, app_id, kind, agent_id, closed, bot_token_unreadable, slack_cleanup}`: a Slack app deleted through the API, by the receipt's `actor`. `closed` counts what the delete closed in Werft (`installations`, `identities`, `bindings`, `outbox` messages cancelled as `app_deleted`, `buffered` messages dropped); `bot_token_unreadable` is true when the stored bot token did not open on this server (another master key, or a damaged stored value), so it was dropped without being revoked in Slack (a receipt written before this field lacks it, and so does the `slack_cleanup` object inside such a receipt); `slack_cleanup` is null until Slack's side was tried, then `{outcome, failed_steps, message, bot_token_unreadable}` as the delete answered. No token is in it.\n- `resolve_unknown_budget`: `{call_id, call_kind, session_id, agent_id, conversation_turn_id, account_id, owner_kind, owner_id, period_start, resolution, reason, held_cost_usd, held_tokens, charged_cost_usd, charged_tokens, unknown_at, run_id, by}`, written by the `budget-unknown.ts` operator command for each budget reservation of unknown end it resolves, or by the reconciler (`by` `reconciler`, no `actor`) for one whose turn ended and whose call can no longer run; `resolution` is `spent` (charged at what it held), `refunded` (charged nothing, with its `reason`) or `estimated` (the reconciler's: charged at what it held), and `target_ref` is the account's owner (a person, or a team) or, with no account, the workspace.\n\nAny credential of the same owner can read a receipt, except that a receipt about a session needs that session to be visible to the caller, and one that changed an agent's settings (`target_ref.resource` an agent or one of its Slack bindings, other than a refused `create_session`) is read only by those who read the agent's settings: its workspace's admins, its admins, the live members of its managing team, and their personal keys; anyone else gets 403. A receipt that names an agent or a release of one (`agent_id`, `agent_ids`, `release_id`, `agent_release_id`, or the agent as `target_ref` or `actor.agent_id`) is shown only with those ids to a reader who may use that agent (`GET /v1/usable-agents`); for anyone else a private agent's ids are left out (a list loses them, a single field is `null`) and a receipt whose target is that agent or one of its releases answers 404, as a receipt that does not exist does. It changes nothing.\n\n**Scope:** `sessions:read` (API key or cookie session).",
         "x-scope": "sessions:read",
         "security": [
           {

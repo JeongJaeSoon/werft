@@ -12,6 +12,7 @@ import { lockedRole, userDisplayName } from "../access-control/index.ts";
 import { unarchivedAgents } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  catalogRepositories,
   egressBundleEntries,
   egressBundlePlaces,
   egressBundles,
@@ -457,6 +458,14 @@ export function createPostgresEgressDestinationStore(db: Database) {
       return rows.flatMap(({ endpoint }) =>
         typeof endpoint === "string" ? [endpoint] : [],
       );
+    },
+
+    async repositoryUrls() {
+      const rows = await db
+        .select({ url: catalogRepositories.url })
+        .from(catalogRepositories)
+        .where(isNull(catalogRepositories.removedAt));
+      return rows.map(({ url }) => url);
     },
   };
   return {

@@ -52,7 +52,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 ```
 
 - **GitHub webhook entrance address moved to the web**: the API no longer reads `GITHUB_WEBHOOK_BASE_URL`. An admin saves the https address of this API that GitHub reaches from the internet under **Settings > Integrations > GitHub** (`PUT /v1/github-webhook-settings`). When a new API first starts with the `github_webhook_settings` table empty and this env set in the API container, it carries the value in once and logs a warning without the value. After that, delete the line from your env: while it stays, every start logs `Ignored removed settings: GITHUB_WEBHOOK_BASE_URL`. A value that is not https or has a query is not carried in and a warning says so; the start does not stop.
-- **GitHub Packages endpoints**: the default `GITHUB_PACKAGES_API_URL` requires public IPs, whereas custom URLs allow private/`http` targets while still rejecting metadata/link-local addresses and redirects. Registry hosts must also appear in `EGRESS_CREDENTIAL_ALLOWLIST` (or `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` if private).
+- **GitHub Packages endpoints**: the default `GITHUB_PACKAGES_API_URL` requires public IPs, whereas custom URLs allow private/`http` targets while still rejecting metadata/link-local addresses and redirects. The API opens registry hosts by the packages route grant, so there is no list to hand the proxy.
 
 ## Execution settings in the web console [#웹에서-정하는-실행-한도]
 
@@ -129,12 +129,12 @@ Settings read by the scheduler when creating worker containers. User, HOME/works
 | `JUDGMENT_BUFFER_DISK_MB` | `1024` | Once the buffered bodies add up past this many MiB, the oldest are deleted (same on API & reconciler, min `1`) |
 
 - **Worker image selection (`WORKER_IMAGE`, `WORKER_IMAGE_PREVIOUS`, `WORKER_IMAGES`)**: configure either `WORKER_IMAGE`+`WORKER_IMAGE_RUNTIME` (plus optional `WORKER_IMAGE_PREVIOUS`+`WORKER_IMAGE_PREVIOUS_RUNTIME`) or JSON array `WORKER_IMAGES` (at most `2` non-retracted per engine, strictly descending `released_at`; cannot be combined with single-image vars). Retract vulnerable images via `"retracted": true` rather than deleting them so active workers drain with a deadline and unrecoverable sessions stop with `RESTORE_FAILED` (`runtime_retired`) or `NO_WORKER_IMAGE`. A runtime mismatch rejects claims with `LAUNCH_FAILED` (`worker_image_mismatch`).
-- **Rejected, fixed, and DB settings**: `EXECUTION_DOCKER_NETWORK` and `EXECUTION_DOCKER_NETWORK_ALLOWLIST` abort startup if set. Compose Postgres uses `POSTGRES_USER` (`postgres`), `POSTGRES_PASSWORD` (`dev`), `POSTGRES_DB` (`sessions`), and `POSTGRES_APP_PASSWORD` (`dev-app` when started with `docker compose` directly) for app role `werft_app`. When neither the shell nor `.env` gives this value or `EGRESS_AUTHORIZER_TOKEN`, or gives it empty, `scripts/local.sh` makes a random one per project, keeps it in the state directory (`AGENT_PLATFORM_STATE_DIR`, default `~/.local/state/werft`) as `<project>.POSTGRES_APP_PASSWORD` and `<project>.EGRESS_AUTHORIZER_TOKEN`, and reuses it on later runs ([Database reference](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). Worker stop grace (`WORKER_STOP_GRACE_SEC`, `120`s), `WORKER_CLAUDE_CONFIG_DIR` (`$HOME/.claude`), and internal timeouts (heartbeat `2`s, worker lease `30`s, drain `100`s, startup `3600`s) are fixed in code; removed env vars emit `Ignored removed settings` warnings.
+- **Rejected, fixed, and DB settings**: `EXECUTION_DOCKER_NETWORK` and `EXECUTION_DOCKER_NETWORK_ALLOWLIST` abort startup if set. Compose Postgres uses `POSTGRES_USER` (`postgres`), `POSTGRES_PASSWORD` (`dev`), `POSTGRES_DB` (`sessions`), and `POSTGRES_APP_PASSWORD` (`dev-app` when started with `docker compose` directly) for app role `werft_app`. When neither the shell nor `.env` gives this value or `EGRESS_AUTHORIZER_TOKEN`, or gives it empty, `scripts/local.sh` makes a random one per project, keeps it in the state directory (`AGENT_PLATFORM_STATE_DIR`, default `~/.local/state/werft`) as `<project>.POSTGRES_APP_PASSWORD` and `<project>.EGRESS_AUTHORIZER_TOKEN`, and reuses it on later runs. The api refuses to start on that app password default (except with `INSTALLATION_PROFILE=test`) ([Database reference](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). Worker stop grace (`WORKER_STOP_GRACE_SEC`, `120`s), `WORKER_CLAUDE_CONFIG_DIR` (`$HOME/.claude`), and internal timeouts (heartbeat `2`s, worker lease `30`s, drain `100`s, startup `3600`s) are fixed in code; removed env vars emit `Ignored removed settings` warnings.
 - **Judgment buffer**: above half of `JUDGMENT_BUFFER_DISK_MB`, the API immediately runs channel catch-up; above all of it, the reconciler drops oldest unjudged messages (`octet_length(body)` sum).
 
 ### Egress proxy and installation host protection [#egress-proxy와-설치-주소-보호]
 
-List variables **replace** defaults completely rather than appending. Keep `EGRESS_CREDENTIAL_ALLOWLIST` identical on API and proxy; Compose aligns ports and URLs via `x-egress-ports` in `infra/compose.core.yml`.
+List variables **replace** defaults completely rather than appending. The API opens credential routes by the connection, repository, object store and MCP server settings, so there is no list to hand the proxy. Compose aligns ports and URLs via `x-egress-ports` in `infra/compose.core.yml`.
 
 | Variable | Default | Helm values | Description |
 | --- | --- | --- | --- |
@@ -145,8 +145,7 @@ List variables **replace** defaults completely rather than appending. Keep `EGRE
 | `EGRESS_BODY_ROOM_OBJECT_STORE_MIB` | Derived from memory | `egressProxy.extraEnv` | Object store upload buffer (MiB; warns `< 512`) |
 | `EGRESS_BODY_ROOM_MODEL_MIB` | Derived from memory | `egressProxy.extraEnv` | Model call buffer (MiB; warns `< 32`) |
 | `EGRESS_BODY_ROOM_OTHER_MIB` | Derived from memory | `egressProxy.extraEnv` | Other credential route buffer (MiB; warns `< 32`) |
-| `EGRESS_CREDENTIAL_ALLOWLIST` | Major providers and registries (required in test-ops) | `config.egress.credentialAllowlist` | Credential public `host:port` list |
-| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | Chart empty (local test hosts in Compose) | `config.egress.credentialPrivateAllowlist` | Credential private `host:port` list |
+| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | Chart empty (local fake servers in Compose) | `config.egress.credentialPrivateAllowlist` (api only) | Read by the API at start in this release only: connections, repositories and MCP servers at a listed `host:port` whose network is empty are kept as private. It opens nothing and the proxy does not read it. Remove it once they are kept |
 | `EGRESS_PRIVATE_DENY_HOSTS` | Empty list | `config.egress.privateDenyHosts` | Hosts/IPs always blocked for private connections (no ports) |
 | `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` | Empty list | `config.egress.packagesRedirectAllowlist` | Unused (remove; use execution setting `packages_redirect_hosts`) |
 | `INTERNAL_API_PORT` | `3200` | None | `/internal` listener port for workers and conversation runtime |
@@ -206,7 +205,8 @@ Key env mappings generated by the Helm chart ([Kubernetes install](/run-server/s
 | --- | --- | --- |
 | `EXECUTION_BACKEND` | None | Always `kubernetes` |
 | `EXECUTION_K8S_STORAGE_CLASS` | `worker.storageClass` | Omitted when empty |
-| `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | Also applied to control-plane Pods |
+| `EXECUTION_K8S_NAMESPACE` | `worker.namespace.name` | When empty, `<release namespace>-workers` for a new installation and the release namespace for one from before this setting ([Worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)) |
+| `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | Also applied to control-plane Pods. A Secret of the same name must also exist in the worker namespace |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` / `TOLERATIONS` | `worker.nodeSelector` / `worker.tolerations` | Serialized as JSON |
 | `WORKER_IMAGE` / `WORKER_IMAGES` | `images.registry`, `images.worker.*`, `images.workers` | Digest required |
 | `EXECUTION_INSTALLATION_ID` | `installationId` | Also used as NetworkPolicy label |
@@ -251,7 +251,7 @@ Key env mappings generated by the Helm chart ([Kubernetes install](/run-server/s
 | --- | --- | --- |
 | `DATABASE_URL` | migrate, upgrade-check | Required. The role that owns the tables |
 | `APP_DATABASE_URL` | api, scheduler, reconciler, slack, GC, metrics, archive, purge, cut-turn hook (each as its `DATABASE_URL`), migrate (the password) | Required. Role `werft_app` ([Database reference](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)) |
-| `EGRESS_AUTHORIZER_TOKEN` | api, egress-proxy | Shared secret (`>= 32` chars) |
+| `EGRESS_AUTHORIZER_TOKEN` | api, egress-proxy | Shared secret (`>= 32` chars). The api refuses to start on the compose file's local-stack default (except with `INSTALLATION_PROFILE=test`) |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | api, checkpoint GC, session archive | Only when `secrets.objectStoreKeys: true` (`false` uses IRSA) |
 | `PLATFORM_SECRET_KEY` / `PLATFORM_SECRET_KEY_FILE` | api, slack | Required `64`-char hex master key (must match if both set) |
 
@@ -261,7 +261,6 @@ Key env mappings generated by the Helm chart ([Kubernetes install](/run-server/s
 | `secrets.objectStoreKeys: false`, `serviceAccounts.api.annotations` | IRSA instead of static AWS keys (static keys win if both present) |
 | `secrets.externalSecret` | Sync Secrets Manager secret via External Secrets Operator |
 | `ingress` / `ingress.console.enabled` | `internal` ALB, `/readyz` healthcheck, `300`s SSE idle timeout |
-| `config.egress.credentialAllowlist` | Replaces defaults (list GitHub, S3, providers, and registries) |
 | `worker.storageClass`, `worker.nodeSelector`, `worker.tolerations` | Worker node group and PVC StorageClass (`gp3`) |
 | `networkPolicy.enabled` | Requires VPC CNI network policy agent |
 
@@ -346,5 +345,5 @@ Conversation runtime (`apps/worker/src/conversation/main.ts`) is a single proces
 Model connections and repositories live in PostgreSQL and can be managed in bulk via a settings document (`{"version": 1, "connections": {…}, "repositories": {…}}`). Import is additive (`add`, `unchanged`, `inactive`, `needs_value`) and aborts on conflicts (`409 REVISION_CONFLICT`) or invalid schema (`400 BAD_REQUEST`).
 
 - **Compose / Kubernetes CLI**: `bun run settings export > settings.json`, `bun run settings import --document - --dry-run < settings.json` (`bun run settings:k8s …` on Kubernetes).
-- **API**: `GET /v1/installation/settings/export` and `POST /v1/installation/settings/import?dry_run=true` (admin web session only; API keys get `403`).
+- **API**: `GET /v1/installation/settings/export` and `POST /v1/installation/settings/import?dry_run=true` (admin web session only; API keys get `403`). A repository the import adds gets its network (private or public) from what its git host resolves to now. At loopback or one of the installation's own addresses it is `400 address_not_allowed`, and a name that does not resolve is `503`; nothing is written.
 - **Removed legacy settings**: `PLATFORM_CONFIG_DIR`, `PLATFORM_LEGACY_CONFIG_DIR`, `SESSION_CATALOG_JSON`, `SLACK_API_URL`, `SLACK_EVENTS_PUBLIC_URL`, and document `mcp_servers`/`profiles` are no longer used (configure the Slack events URL and workspace MCP servers in the console). Do not roll back a DB containing `auth_kind: "github_app_explicit"` rows to builds that do not understand it.

@@ -182,7 +182,6 @@ export function Releases({
   ].sort((a, b) => b.at.localeCompare(a.at));
   const cards = new Map(detail.versions.map((v) => [v.id, v.card]));
   const at = (iso: string) => <RelativeTime value={iso} locale={locale} />;
-  const preview = confirming ? rollbackPreview(confirming) : null;
 
   return (
     <Section
@@ -426,28 +425,11 @@ export function Releases({
           </GridTable>
         )}
       </div>
-      <ConfirmDialog
-        open={confirming !== null}
-        onOpenChange={(open) => {
-          if (!open) setConfirming(null);
-        }}
-        title={t(
-          confirming && turnsOn(detail, confirming)
-            ? "agent.turnOn.title"
-            : "agent.rollback.title",
-          { release: confirming?.label ?? "" },
-        )}
-        consequence={<RollbackConsequence t={t} preview={preview} />}
-        confirmLabel={
-          confirming && turnsOn(detail, confirming)
-            ? t("agent.releases.turnOn")
-            : t("agent.releases.rollback")
-        }
-        cancelLabel={t("common.cancel")}
-        onConfirm={() => {
-          if (confirming) onActivate(confirming);
-          setConfirming(null);
-        }}
+      <ActivateConfirm
+        detail={detail}
+        release={confirming}
+        onClose={() => setConfirming(null)}
+        onActivate={onActivate}
       />
       <PreviewDialog
         release={previewing}
@@ -455,6 +437,50 @@ export function Releases({
         onClose={() => setPreviewing(null)}
       />
     </Section>
+  );
+}
+
+/**
+ * The question every switch of the current settings asks first, from the
+ * change history or the overview. Null `release` keeps it closed.
+ */
+export function ActivateConfirm({
+  detail,
+  release,
+  onClose,
+  onActivate,
+}: {
+  readonly detail: AgentDetail;
+  readonly release: AgentRelease | null;
+  readonly onClose: () => void;
+  readonly onActivate: (release: AgentRelease) => void;
+}) {
+  const { t } = useI18n();
+  const forward = release !== null && turnsOn(detail, release);
+  return (
+    <ConfirmDialog
+      open={release !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+      title={t(forward ? "agent.turnOn.title" : "agent.rollback.title", {
+        release: release?.label ?? "",
+      })}
+      consequence={
+        <RollbackConsequence
+          t={t}
+          preview={release ? rollbackPreview(release) : null}
+        />
+      }
+      confirmLabel={
+        forward ? t("agent.releases.turnOn") : t("agent.releases.rollback")
+      }
+      cancelLabel={t("common.cancel")}
+      onConfirm={() => {
+        if (release) onActivate(release);
+        onClose();
+      }}
+    />
   );
 }
 

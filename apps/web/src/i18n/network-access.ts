@@ -40,9 +40,11 @@ export const networkAccessKo = {
   "networkAccess.error.host_invalid":
     "주소는 정확한 이름이나 IP 주소 하나입니다. 와일드카드, scheme, 경로, 포트는 넣지 않습니다(포트는 따로 적습니다).",
   "networkAccess.error.credential_route_host":
-    "이 주소와 포트로는 자격 증명이 실려 갑니다(모델 연결, MCP 서버, 패키지 레지스트리, 운영자의 자격 증명 목록). 에이전트는 그 길로만 닿으므로 허용 주소에 넣을 수 없습니다.",
+    "이 주소와 포트로는 자격 증명이 실려 갑니다(모델 연결, 저장소의 Git 호스트, object store, MCP 서버, 패키지 레지스트리). 에이전트는 그 길로만 닿으므로 허용 주소에 넣을 수 없습니다.",
   "networkAccess.error.packages_redirect_host":
     "이 주소와 포트는 실행 설정의 패키지 다운로드 주소 목록에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
+  "networkAccess.error.resolves_to_private":
+    "이 이름은 사설 주소로 풀려서 허용할 수 없습니다. 이름이 가리키는 주소는 나중에 바뀔 수 있기 때문입니다. 사설 목적지는 IP 주소로 적고 사설 주소 허용을 확인하세요.",
   "networkAccess.redirectOverlap":
     "워크스페이스의 허용 주소에도 있는 주소입니다: {hosts}. 그 워크스페이스의 허용 주소에서 지우거나 이 목록에서 빼세요.",
   "networkAccess.redirectOverlapping":
@@ -52,6 +54,8 @@ export const networkAccessKo = {
   "networkAccess.savedRefusal.credential_route_host":
     "자격 증명이 실려 가는 주소",
   "networkAccess.savedRefusal.packages_redirect_host": "패키지 다운로드 주소",
+  "networkAccess.savedRefusal.resolves_to_private":
+    "사설 주소로 풀리는 이름, IP 주소로 다시 더하세요",
   "networkAccess.error.address_not_allowed":
     "이 주소는 metadata, loopback, link-local 같은 열 수 없는 주소나 이 설치 자신의 주소로 풀립니다. 허용할 수 없습니다.",
   "networkAccess.error.unreachable":
@@ -195,9 +199,11 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.host_invalid":
     "An address is one exact name or IP address, with no wildcard, scheme, path or port (the port has its own field).",
   "networkAccess.error.credential_route_host":
-    "A credential is carried to this address and port (a model connection, an MCP server, a package registry or the operator's credential list). Agents reach it only that way, so it cannot be an allowed address.",
+    "A credential is carried to this address and port (a model connection, a repository's Git host, the object store, an MCP server or a package registry). Agents reach it only that way, so it cannot be an allowed address.",
   "networkAccess.error.packages_redirect_host":
     "This address and port is on the package download hosts in Execution settings. It is fetched from only when a package registry redirects there, so it cannot be an allowed address.",
+  "networkAccess.error.resolves_to_private":
+    "This name resolves to a private address, so it cannot be allowed: the address a name points to can change later. Write a private destination as its IP address and confirm allowing a private address.",
   "networkAccess.redirectOverlap":
     "Also an allowed address of a workspace: {hosts}. Remove it from that workspace's allowed addresses, or take it off this list.",
   "networkAccess.redirectOverlapping":
@@ -207,6 +213,8 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.savedRefusal.credential_route_host":
     "a credential is carried there",
   "networkAccess.savedRefusal.packages_redirect_host": "package download host",
+  "networkAccess.savedRefusal.resolves_to_private":
+    "a name that resolves to a private address; add it again as an IP address",
   "networkAccess.error.address_not_allowed":
     "This address resolves to one that cannot be opened, such as a metadata, loopback or link-local address, or to this installation's own. It cannot be allowed.",
   "networkAccess.error.unreachable":
@@ -349,9 +357,11 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.host_invalid":
     "アドレスは正確な名前か IP アドレス1つです。ワイルドカード、scheme、パス、ポートは入れません(ポートは別の欄に入力します)。",
   "networkAccess.error.credential_route_host":
-    "このアドレスとポートには認証情報が付いて送られます(モデル接続、MCP サーバー、パッケージレジストリ、運用者の認証情報リスト)。エージェントはその経路でだけ届くため、許可するアドレスにはできません。",
+    "このアドレスとポートには認証情報が付いて送られます(モデル接続、リポジトリの Git ホスト、object store、MCP サーバー、パッケージレジストリ)。エージェントはその経路でだけ届くため、許可するアドレスにはできません。",
   "networkAccess.error.packages_redirect_host":
     "このアドレスとポートは実行設定のパッケージのダウンロード先にあります。パッケージレジストリがリダイレクトしたときだけ取得する場所のため、許可するアドレスにはできません。",
+  "networkAccess.error.resolves_to_private":
+    "この名前はプライベートアドレスに解決されるため、許可できません。名前が指すアドレスは後で変わることがあるためです。プライベートな宛先は IP アドレスで入力し、プライベートアドレスの許可を確認してください。",
   "networkAccess.redirectOverlap":
     "ワークスペースの許可するアドレスにもあります: {hosts}。そのワークスペースの許可するアドレスから消すか、この一覧から外してください。",
   "networkAccess.redirectOverlapping":
@@ -361,6 +371,8 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.savedRefusal.credential_route_host": "認証情報が送られる宛先",
   "networkAccess.savedRefusal.packages_redirect_host":
     "パッケージのダウンロード先",
+  "networkAccess.savedRefusal.resolves_to_private":
+    "プライベートアドレスに解決される名前。IP アドレスで追加し直してください",
   "networkAccess.error.address_not_allowed":
     "このアドレスは metadata、loopback、link-local など開けないアドレスか、このインストール自身のアドレスに解決されます。許可できません。",
   "networkAccess.error.unreachable":

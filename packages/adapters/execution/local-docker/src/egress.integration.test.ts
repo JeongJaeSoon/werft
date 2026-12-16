@@ -602,13 +602,12 @@ console.log("TLS " + response.status + " " + (await response.text()));
         // its token (`allowedProxy`).
         `WORKER_GATEWAY_URL=http://${allowedName}:8080`,
         "EGRESS_PROXY_PORT=3128",
-        // The object store is an upstream of the credential routes only:
-        // LocalStack takes any signature, so the forward proxy must not
-        // reach it.
+        // The object store is an upstream of the credential routes only,
+        // opened by its grant's private mark: LocalStack takes any
+        // signature, so the forward proxy must not reach it.
         `EGRESS_AUTHORIZER_URL=http://${authorizerName}:3100`,
         `EGRESS_AUTHORIZER_TOKEN=${fixture.authorizerToken}`,
         "EGRESS_CREDENTIAL_PORT=3129",
-        `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST=${localstackName}:4566`,
       ],
       HostConfig: {
         Binds: [`${PROXY_SOURCE}:/app:ro`],
@@ -1778,6 +1777,7 @@ const { startObjectRouteFixture } = await import("/app/tests/object-route-fixtur
 const fixture = await startObjectRouteFixture({
   hostname: "0.0.0.0",
   objectStore: JSON.parse(process.env.OBJECT_STORE),
+  objectStoreNetwork: "private",
   port: 3100,
 });
 const sessions = new Map();

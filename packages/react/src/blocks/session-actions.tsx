@@ -56,13 +56,21 @@ import {
 } from "../sessions.ts";
 import { useBlockText } from "./text.ts";
 
-/** What a reader can do to a session from these blocks. */
-export type SessionAction = "answer" | "control" | "send";
+/**
+ * What a reader can do to a session from these blocks: `control` is every
+ * header command, a command's own name that command alone.
+ */
+export type SessionAction =
+  | "answer"
+  | "control"
+  | "send"
+  | SessionControl["action"];
 
 export interface SessionActionProps {
   /**
    * Why the reader may not take an action, by action. A named one is drawn
-   * disabled with that reason; the server refuses it either way.
+   * disabled with that reason. A host may withhold what the server still
+   * takes, such as pause during a stop it has no use in.
    */
   readonly unavailable?: Partial<Record<SessionAction, string>> | undefined;
   /** The host's words for a command the server refused. */
@@ -1074,6 +1082,8 @@ const MOVING: ReadonlySet<SessionDetailData["admission_state"]> = new Set([
 export function actionsFor(
   session: SessionDetailData,
 ): readonly ControlAction[] {
+  // An admin's stop is not resumed or restarted: only a new session goes on.
+  if (session.admin_termination) return [];
   switch (session.admission_state) {
     case "active":
       return session.current_turn_id === null
@@ -1255,6 +1265,7 @@ export function SessionControls({
   };
 
   const buttons = actions.map((action) => {
+    const why = unavailable?.[action] ?? reason;
     const label = t(`session.control.${action}`);
     const Icon = CONTROL_ICON[action];
     const button = (
@@ -1265,7 +1276,7 @@ export function SessionControls({
         // Not `disabled`: Chrome takes focus off a disabled button, and the
         // keyboard would lose its place while a command runs; a withheld one
         // still takes hover and focus to say why.
-        aria-disabled={reason !== undefined || control.isPending || undefined}
+        aria-disabled={why !== undefined || control.isPending || undefined}
         size="sm"
         className={cn(
           "aria-disabled:opacity-50 max-xl:w-[var(--werft-control-height-sm)] max-xl:px-0",
@@ -1274,9 +1285,9 @@ export function SessionControls({
         // The ui Tooltip opens on a press too, which a command cannot share;
         // the native one names the icon where the label is hidden. A
         // withheld command has nothing to press, so it shows the reason.
-        title={reason === undefined ? label : undefined}
+        title={why === undefined ? label : undefined}
         onClick={() => {
-          if (reason !== undefined || control.isPending) return;
+          if (why !== undefined || control.isPending) return;
           if (CONFIRMED.has(action)) {
             setConfirmingFor({
               id: session.id,
@@ -1292,9 +1303,9 @@ export function SessionControls({
     );
     // One tree either way, so a reason that clears keeps the focus.
     return (
-      <Tooltip key={action} {...(reason === undefined && { open: false })}>
+      <Tooltip key={action} {...(why === undefined && { open: false })}>
         <TooltipTrigger asChild={true}>{button}</TooltipTrigger>
-        <TooltipContent side="top">{reason}</TooltipContent>
+        <TooltipContent side="top">{why}</TooltipContent>
       </Tooltip>
     );
   });
@@ -1374,7 +1385,11 @@ export function SessionComposer({
   const inactive = session.admission_state !== "active" && !parked;
   const reason =
     unavailable?.send ??
-    (inactive ? t("session.composer.inactive") : undefined);
+    (session.admin_termination
+      ? t("session.composer.adminStopped")
+      : inactive
+        ? t("session.composer.inactive")
+        : undefined);
   const rootRef = useRef<HTMLDivElement>(null);
   const noticeRef = useRef<HTMLOutputElement>(null);
 

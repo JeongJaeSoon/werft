@@ -677,6 +677,18 @@ export function createPostgresSessionControl(
             now,
           });
         }
+        // Also over a session already stopped: the admin's stop is what
+        // keeps its requester from resuming it.
+        if (input.adminReason !== undefined) {
+          const adminStop = {
+            at: now.toISOString(),
+            reason: input.adminReason,
+          };
+          await tx
+            .update(sessions)
+            .set({ adminStop })
+            .where(eq(sessions.id, sessionId));
+        }
 
         const receiptId = randomUUID();
         const response: ControlAcceptedResponse = {

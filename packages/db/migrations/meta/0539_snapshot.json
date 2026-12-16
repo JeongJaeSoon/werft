@@ -1,6 +1,6 @@
 {
-  "id": "7374f406-9c83-4b03-970e-af62c711ab07",
-  "prevId": "1d529c85-2e8d-45a5-abf1-123c1979a381",
+  "id": "0f6a6082-0df6-41d4-92be-46286450500d",
+  "prevId": "20b0b3c2-efff-48ea-9f2b-ea2fd22bc3dc",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2972,12 +2972,6 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
-        },
-        "new_session_share_scope": {
-          "name": "new_session_share_scope",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false
         }
       },
       "indexes": {
@@ -3029,10 +3023,6 @@
         "memberships_role_check": {
           "name": "memberships_role_check",
           "value": "\"memberships\".\"role\" IN ('admin', 'member')"
-        },
-        "memberships_new_session_share_scope_check": {
-          "name": "memberships_new_session_share_scope_check",
-          "value": "\"memberships\".\"new_session_share_scope\" IN ('private', 'workspace')"
         }
       },
       "isRLSEnabled": false
@@ -18081,9 +18071,21 @@
           "primaryKey": false,
           "notNull": false
         },
+        "execution_revoked_by": {
+          "name": "execution_revoked_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "source_deleted_at": {
           "name": "source_deleted_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "admin_stop": {
+          "name": "admin_stop",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -18538,7 +18540,7 @@
         },
         "sessions_execution_revoked_check": {
           "name": "sessions_execution_revoked_check",
-          "value": "(\"sessions\".\"execution_revoked_at\" IS NULL) = (\"sessions\".\"execution_revoked_reason\" IS NULL)"
+          "value": "(\"sessions\".\"execution_revoked_at\" IS NULL) = (\"sessions\".\"execution_revoked_reason\" IS NULL) AND (\"sessions\".\"execution_revoked_by\" IS NULL OR (\"sessions\".\"execution_revoked_at\" IS NOT NULL AND \"sessions\".\"execution_revoked_by\" IN ('operator', 'admin')))"
         },
         "sessions_task_closed_reason_check": {
           "name": "sessions_task_closed_reason_check",

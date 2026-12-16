@@ -55,12 +55,14 @@ function sessionsAnswering(
   call: StoreCall,
   result: unknown,
   authorization: AuthorizationPolicy = allowAll,
+  seen: unknown[] = [],
 ): Sessions {
   const store = Object.fromEntries(
     STORE_CALLS.map((name) => [
       name,
-      async () => {
+      async (input: unknown) => {
         if (name !== call) throw new Error(`${name} must not be reached`);
+        seen.push(input);
         return result;
       },
     ]),
@@ -294,6 +296,12 @@ const REVOKED = error(
   "FORBIDDEN",
   "An operator revoked this session's execution authority; it cannot run again until the operator restores it",
   403,
+);
+const ADMIN_TERMINATED = error(
+  "FORBIDDEN",
+  "An admin terminated this session, so it cannot be resumed; start a new session to carry on",
+  403,
+  { reason_code: "admin_terminated" },
 );
 const credentialUnbound = (receiptId: string) =>
   error(
@@ -667,6 +675,7 @@ const ROWS: Row[] = [
   ["recover", { outcome: "execution_revoked" }, REVOKED],
   ["recover", { outcome: "source_deleted" }, SESSION_SOURCE_DELETED],
   ["recover", { outcome: "emergency_stopped" }, EMERGENCY_STOPPED],
+  ["recover", { outcome: "admin_terminated" }, ADMIN_TERMINATED],
   [
     "recover",
     { outcome: "not_restore_failed", admissionState: "stopped" },
@@ -757,6 +766,7 @@ const ROWS: Row[] = [
   ["resume", { outcome: "pin_required" }, PIN_NO_RUN],
   ["resume", { outcome: "execution_revoked" }, REVOKED],
   ["resume", { outcome: "source_deleted" }, SESSION_SOURCE_DELETED],
+  ["resume", { outcome: "admin_terminated" }, ADMIN_TERMINATED],
   [
     "resume",
     { outcome: "pending_requests_open", waitingFor: 2 },
@@ -801,4 +811,41 @@ describe("each store outcome keeps its code, words, status and details byte for 
       });
     }
   }
+});
+
+describe("only a terminate with a justification is an admin's stop", () => {
+  const ACCEPTED = { outcome: "accepted", response: RESPONSE };
+
+  test("a requester's terminate carries no admin reason", async () => {
+    const seen: unknown[] = [];
+    await sessionsAnswering(
+      "terminateAtomic",
+      ACCEPTED,
+      allowAll,
+      seen,
+    ).terminateSession(caller, SESSION, {
+      idempotencyKey: KEY,
+      body: { expected_revision: 1, reason: "done here" },
+    });
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).not.toHaveProperty("adminReason");
+  });
+
+  test("an admin's terminate carries the justification as the admin reason", async () => {
+    const seen: unknown[] = [];
+    await sessionsAnswering(
+      "terminateAtomic",
+      ACCEPTED,
+      allowAll,
+      seen,
+    ).terminateSession(caller, SESSION, {
+      idempotencyKey: KEY,
+      body: { expected_revision: 1 },
+      justification: "Leaked a customer list",
+    });
+    expect(seen[0]).toMatchObject({
+      reason: "Leaked a customer list",
+      adminReason: "Leaked a customer list",
+    });
+  });
 });

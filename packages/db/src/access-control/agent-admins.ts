@@ -14,6 +14,7 @@ import { and, asc, desc, eq, exists, inArray, isNull, sql } from "drizzle-orm";
 import {
   agentOf,
   audienceLimited,
+  emergencyStopperName,
   managingTeamName,
   ownerlessNow,
 } from "../agents/agents.ts";
@@ -296,12 +297,19 @@ async function agentRow(tx: Database, agentId: string) {
       agent: agents,
       teamName: managingTeamName,
       audienceLimited,
+      stopperName: emergencyStopperName,
       ownerless: ownerlessNow(tx),
     })
     .from(agents)
     .where(eq(agents.id, agentId));
   if (!row) throw new Error(`agent ${agentId} vanished under its lock`);
-  return agentOf(row.agent, row.teamName, row.ownerless, row.audienceLimited);
+  return agentOf(
+    row.agent,
+    row.teamName,
+    row.ownerless,
+    row.audienceLimited,
+    row.stopperName,
+  );
 }
 
 async function listAdmins(
@@ -812,6 +820,7 @@ async function listOwnerless(
       agent: agents,
       teamName: managingTeamName,
       audienceLimited,
+      stopperName: emergencyStopperName,
       hasRows,
       count: sql<number>`(count(*) over ())::int`,
     })
@@ -821,7 +830,13 @@ async function listOwnerless(
     .limit(limit);
   return {
     items: rows.map((row) => ({
-      agent: agentOf(row.agent, row.teamName, true, row.audienceLimited),
+      agent: agentOf(
+        row.agent,
+        row.teamName,
+        true,
+        row.audienceLimited,
+        row.stopperName,
+      ),
       reason: row.hasRows
         ? ("admins_inactive" as const)
         : ("no_admin" as const),
@@ -870,6 +885,7 @@ export function createPostgresAgentAdminStore(db: Database): AgentAdminStore {
           agent: agents,
           teamName: managingTeamName,
           audienceLimited,
+          stopperName: emergencyStopperName,
           ownerless: ownerlessNow(db),
         })
         .from(agents)
@@ -884,7 +900,13 @@ export function createPostgresAgentAdminStore(db: Database): AgentAdminStore {
         .orderBy(desc(agents.createdAt), desc(agents.id))
         .limit(limit);
       return rows.map((row) =>
-        agentOf(row.agent, row.teamName, row.ownerless, row.audienceLimited),
+        agentOf(
+          row.agent,
+          row.teamName,
+          row.ownerless,
+          row.audienceLimited,
+          row.stopperName,
+        ),
       );
     },
   };

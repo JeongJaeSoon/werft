@@ -673,6 +673,36 @@ export function useSessionControl(id: string) {
   });
 }
 
+/**
+ * An admin's stop of any session in the workspace, with the reason they
+ * give: its requester can no longer resume it.
+ */
+export function useAdminTerminateSession(id: string) {
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  return useMutation<
+    TerminateSessionResponse,
+    ApiError,
+    { readonly revision: number; readonly justification: string }
+  >({
+    onMutate: newCommand,
+    mutationFn: ({ revision, justification }, context) =>
+      unwrap(
+        client.POST("/v1/admin/sessions/{id}/terminate", {
+          params: commandParams(id, context),
+          body: { expected_revision: revision, justification },
+        }),
+      ) as Promise<TerminateSessionResponse>,
+    onSuccess: () =>
+      refreshSession(queryClient, client, id, [
+        "list",
+        "detail",
+        "pending",
+        "turns",
+      ]),
+  });
+}
+
 /** A recovery decision the web offers whoever may write to the session. */
 export type RecoveryChoice =
   | {

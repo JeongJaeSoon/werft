@@ -297,6 +297,7 @@ const SEEN = [
   "EXECUTION_INSTALLATION_ID",
   "EXECUTION_K8S_IMAGE_PULL_SECRETS",
   "EXECUTION_K8S_NAMESPACE",
+  "EXECUTION_K8S_PREVIOUS_NAMESPACE",
   "EXECUTION_K8S_STORAGE_CLASS",
   "EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB",
   "EXECUTION_K8S_WORKER_NODE_SELECTOR",
@@ -491,6 +492,8 @@ const UNSEEN: Readonly<Record<string, string>> = {
 const ADDED: Readonly<Record<string, string>> = {
   GIT_HTTP_PROXY_AUTHMETHOD:
     "git's own variable, written into the engine's environment and the worker's own git's, and never read: it makes that git send the egress report token to the proxy with its first request. Its value is a code constant, and no operator sets it",
+  PGPASSWORD:
+    "pg's own variable, which the driver sends when DATABASE_URL names no password. The api reads it only to refuse compose.core.yml's public app password, as it does the one in the URL; it sets nothing of Werft's",
 };
 
 /**

@@ -9,7 +9,9 @@
 # over the API's second listener, which only the proxy is given.
 # The same value on both sides. The default serves the local stack only:
 # anything that can present it gets the catalog's provider and repository
-# credentials back, so set your own in ../.env anywhere else.
+# credentials back, so set your own in ../.env anywhere else. The API
+# refuses to start on it, and on the default POSTGRES_APP_PASSWORD below,
+# unless INSTALLATION_PROFILE is test; scripts/local.sh passes values of its own.
 x-egress-authorizer-token: &egress-authorizer-token ${EGRESS_AUTHORIZER_TOKEN:-local-egress-authorizer-token-0123456789}
 
 # Docker's json-file default never rotates; a long-lived stack fills the
@@ -234,22 +236,6 @@ services:
       # http://host.docker.internal:3100.
       EGRESS_CREDENTIAL_PORT: *egress-credential-port
       EGRESS_AUTHORIZER_URL: *proxy-authorizer-url
-      # Upstreams only the credential routes reach, never a worker directly
-      # the provider, the repository and the object store, which
-      # the object store route sends the API-signed request to.
-      # On the forward proxy each would be a way round its route: the
-      # provider with a key of the worker's own, outside cost accounting;
-      # the git host without a token; test-ops LocalStack accepts any signature,
-      # while local SeaweedFS still needs the route's session authorization.
-      # fake-messages:4010 and fake-mcp:4020 are
-      # the fake-model settings' Messages API and remote MCP server.
-      # The four package hosts are the packages route's public registries
-      # (npm, RubyGems, the Go module proxy and its checksum database, PyPI
-      # and its files); dropping one closes that registry for every session.
-      EGRESS_CREDENTIAL_ALLOWLIST: ${EGRESS_CREDENTIAL_ALLOWLIST:-api.anthropic.com:443,api.openai.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,pypi.org:443,files.pythonhosted.org:443}
-      # Private upstreams belong to the installation: the local layer names
-      # its own, test-ops on LocalStack requires one.
-      EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: ${EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST:-}
       EGRESS_AUTHORIZER_TOKEN: *egress-authorizer-token
       LOG_LEVEL: ${LOG_LEVEL:-info}
     extra_hosts:
@@ -399,10 +385,11 @@ services:
       # Read by this release's API no more: migrate carries it into the
       # console once. Kept for the release before, which a rollback starts.
       PACKAGES_MIN_RELEASE_AGE_DAYS: ${PACKAGES_MIN_RELEASE_AGE_DAYS:-7}
-      # The egress proxy's credential lists, the same defaults: the console
-      # warns when a connection's endpoint is on neither. Only a warning;
-      # the proxy is what refuses.
-      EGRESS_CREDENTIAL_ALLOWLIST: ${EGRESS_CREDENTIAL_ALLOWLIST:-api.anthropic.com:443,api.openai.com:443,registry.npmjs.org:443,rubygems.org:443,proxy.golang.org:443,sum.golang.org:443,pypi.org:443,files.pythonhosted.org:443}
+      # Read by this release's API only as it starts, to keep a connection,
+      # repository or MCP server from before its network was written down
+      # as private when its host:port is named here; it opens nothing. The
+      # local stack's fake servers are kept so. The next release reads it no
+      # more.
       EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: ${EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST:-fake-git:3000,fake-messages:4010,fake-mcp:4020,localstack:4566}
       # Hosts a model connection registered as on the internal network is
       # never sent to, beside the ones the API finds by itself (its own
