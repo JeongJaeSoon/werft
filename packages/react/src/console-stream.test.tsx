@@ -227,7 +227,10 @@ describe("the console stream's frames draw into the cache", () => {
       createApiClient({ baseUrl: "https://console.test" }),
       otherScope,
     );
-    const queryClient = new QueryClient();
+    // Outside a browser the cache keeps entries forever by default.
+    const queryClient = new QueryClient({
+      defaultOptions: { queries: { gcTime: 5 * 60 * 1000 } },
+    });
     const id = randomUUID();
     applyConsoleChanges(queryClient, client, [answered(id)]);
     applyConsoleChanges(queryClient, other, [answered(id)]);
