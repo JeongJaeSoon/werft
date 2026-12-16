@@ -7,6 +7,7 @@ import {
   type EgressDestinationList,
   parseEgressDestinationId,
 } from "@werft-ai/contracts";
+import { classifyAddress } from "@werft-ai/system";
 import {
   ACTOR_INACTIVE,
   type AuthorizationPolicy,
@@ -93,13 +94,19 @@ const REFUSED: Record<EgressAddressRefusal, () => SessionServiceError> = {
       "A credential is carried to this address (a model endpoint, an MCP server, a package registry or a host on the operator's credential list), so agents reach it only through that route; it cannot be an allowed address",
     ),
   packages_redirect_host: packagesRedirectHostRefused,
+  resolves_to_private: () =>
+    refused(
+      "resolves_to_private",
+      "This name resolves to a private address, so it cannot be an allowed address. Write a private destination as its IP address and send acknowledge_private: true",
+    ),
 };
 
 export type EgressAddressRefusal =
   | "host_invalid"
   | "trace_collector_host"
   | "credential_route_host"
-  | "packages_redirect_host";
+  | "packages_redirect_host"
+  | "resolves_to_private";
 
 export type EgressAddressRules = Pick<
   EgressDestinationServiceDeps,
@@ -119,7 +126,7 @@ export type EgressAddressRules = Pick<
 async function credentialAddress(
   rules: EgressAddressRules,
   workspaceId: string,
-  address: string,
+  addresses: readonly string[],
   port: number,
 ): Promise<boolean> {
   const hosts = await rules.credentialHosts(workspaceId, port);
@@ -128,11 +135,39 @@ async function credentialAddress(
       isIP(host) !== 0 ? [host] : rules.resolve(host).catch(() => []),
     ),
   );
-  const arrival = egressArrivalOf(address);
+  const arrivals = new Set(
+    addresses.map((address) => egressArrivalOf(egressHostOf(address) ?? "")),
+  );
   return answers.flat().some((answer) => {
     const kept = egressHostOf(answer);
-    return kept !== null && egressArrivalOf(kept) === arrival;
+    return kept !== null && arrivals.has(egressArrivalOf(kept));
   });
+}
+
+/**
+ * Why a name is refused by what it resolves to: an answer that is not public
+ * and reaches a credential host at the port, as the proxy refuses it, or a
+ * private answer, since only an address literal is allowed as private. A
+ * public answer is left to the proxy's TLS name binding; a name that does
+ * not resolve is left to the network judgment that follows.
+ */
+async function nameRefusal(
+  rules: EgressAddressRules,
+  workspaceId: string,
+  host: string,
+  port: number,
+): Promise<EgressAddressRefusal | null> {
+  const answers = await rules.resolve(host).catch(() => null);
+  const hidden = (answers ?? []).filter(
+    (answer) => classifyAddress(answer) !== "public",
+  );
+  if (hidden.length === 0) return null;
+  if (await credentialAddress(rules, workspaceId, hidden, port)) {
+    return "credential_route_host";
+  }
+  return hidden.some((answer) => classifyAddress(answer) === "private")
+    ? "resolves_to_private"
+    : null;
 }
 
 /**
@@ -152,9 +187,10 @@ export function egressArrivalOf(address: string): string {
 }
 
 /**
- * Every judgment an address of the workspace passes before what it resolves
- * to, whoever allows it, the console or a carry of an old list: its form,
- * the trace collector, the credential routes and the package download hosts.
+ * Every judgment an address of the workspace passes before the network it
+ * resolves to, whoever allows it, the console or a carry of an old list: its
+ * form, the trace collector, the credential routes, the package download
+ * hosts, and a name's private answers.
  */
 export async function egressAddressRefusal(
   rules: EgressAddressRules,
@@ -170,7 +206,7 @@ export async function egressAddressRefusal(
   if (
     (await rules.credentialRoute(workspaceId, host, port)) ||
     (isIP(host) !== 0 &&
-      (await credentialAddress(rules, workspaceId, host, port)))
+      (await credentialAddress(rules, workspaceId, [host], port)))
   ) {
     return { refused: "credential_route_host" };
   }
@@ -180,7 +216,9 @@ export async function egressAddressRefusal(
   ) {
     return { refused: "packages_redirect_host" };
   }
-  return { host };
+  const byAnswers =
+    isIP(host) === 0 ? await nameRefusal(rules, workspaceId, host, port) : null;
+  return byAnswers === null ? { host } : { refused: byAnswers };
 }
 
 /**
@@ -365,7 +403,14 @@ export function createEgressDestinationService(
     acknowledgedPrivate: boolean,
   ): Promise<{ host: string; network: "public" | "private" }> {
     const rule = await egressAddressRefusal(deps, workspaceId, text, port);
-    if ("refused" in rule) throw REFUSED[rule.refused]();
+    if ("refused" in rule) {
+      // A name no IP address of it could stand in for is told so first.
+      const host = egressHostOf(text);
+      if (rule.refused === "resolves_to_private" && host !== null) {
+        await judged(host, port, true);
+      }
+      throw REFUSED[rule.refused]();
+    }
     return {
       host: rule.host,
       network: await judged(rule.host, port, acknowledgedPrivate),
