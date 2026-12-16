@@ -263,7 +263,7 @@ export function rawUiValues(
 export function rawCssValues(text: string): Partial<Record<RawUiRule, number>> {
   const counts: Partial<Record<RawUiRule, number>> = {};
   const css = text.replace(/\/\*[\s\S]*?\*\//g, " ");
-  for (const [, segment, end] of css.matchAll(/([^{};]*)([{};])/g)) {
+  for (const [, segment = "", end] of css.matchAll(/([^{};]*)([{};])/g)) {
     const trimmed = segment.trim();
     if (end === "{" && !trimmed.startsWith("@")) continue;
     for (const rule of rawIn(trimmed)) counts[rule] = (counts[rule] ?? 0) + 1;
