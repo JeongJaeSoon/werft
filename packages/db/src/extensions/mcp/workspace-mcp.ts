@@ -1,6 +1,7 @@
 import type { SecretPurpose, UserId, WorkspaceRole } from "@werft-ai/contracts";
 import {
   MANAGEMENT_ROLES,
+  type ManagerCheck,
   type Principal,
   type SecretKey,
   type SecretOwnerRef,
@@ -15,9 +16,10 @@ import {
   type WorkspaceMcpSubject,
   workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNull, like, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import { lockedRole } from "../../access-control/index.ts";
+import { lockAgentToChange } from "../../agents/index.ts";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
 import {
@@ -44,6 +46,8 @@ import { toolsReadOnlyOf } from "./tool-rules.ts";
 // carries a credential.
 
 const SUBJECT = "workspace";
+const AGENT_MANAGERS: readonly WorkspaceRole[] =
+  MANAGEMENT_ROLES["agent.manage"] ?? [];
 const MANAGERS: readonly WorkspaceRole[] =
   MANAGEMENT_ROLES["workspace.manage"] ?? [];
 /** The person's: they go on disconnect and on a new client. */
@@ -88,16 +92,18 @@ async function stillManager(
 }
 
 /**
- * Whether `actorUserId` may still write `subject`'s connection, under the
- * lock on their membership: the workspace's, a manager; a person's, that
- * person while still a member. An agent's has no writer yet.
+ * Whether the actor may still write `subject`'s connection, under the lock
+ * on their membership: the workspace's, a manager; a person's, that person
+ * while still a member; an agent's, whoever manages that agent, with the
+ * agent's row held so its delete waits for the write and then drops it.
  */
 async function stillWriter(
   tx: Database,
   workspaceId: string,
-  actorUserId: string,
+  check: ManagerCheck,
   subject: WorkspaceMcpSubject,
 ): Promise<boolean> {
+  const { actorUserId } = check;
   switch (subject.kind) {
     case "workspace":
       return stillManager(tx, workspaceId, actorUserId);
@@ -107,7 +113,19 @@ async function stillWriter(
         (await lockedRole(tx, workspaceId, actorUserId)) !== null
       );
     case "agent":
-      return false;
+      return (
+        check.principal.actor?.userId === actorUserId &&
+        "agent" in
+          (await lockAgentToChange(
+            tx,
+            {
+              principal: check.principal,
+              workspaceId,
+              managerRoles: AGENT_MANAGERS,
+            },
+            subject.agentId.toLowerCase(),
+          ))
+      );
   }
 }
 
@@ -127,10 +145,15 @@ async function writeReceipt(
     | "disconnect_workspace_mcp_server"
     | "set_workspace_mcp_tools",
   result: Record<string, unknown>,
+  on: WorkspaceMcpSubject = WORKSPACE_MCP_WORKSPACE,
 ): Promise<void> {
   await writeSucceededReceipt(tx, principal, {
     operation,
-    resource: { kind: "workspace", id: workspaceId },
+    // An agent's connection is a change to that agent.
+    resource:
+      on.kind === "agent"
+        ? { kind: "agent", id: on.agentId.toLowerCase() }
+        : { kind: "workspace", id: workspaceId },
     workspaceId,
     result,
   });
@@ -418,10 +441,10 @@ export async function dropWorkspaceMcpConnectionsOf(
 }
 
 /**
- * Disconnects every connection `userId` made, in one workspace or (null) all of
- * them, when their membership or account is disabled. The tokens are
- * dropped without revocation: there is no outbound call inside the
- * offboarding transaction.
+ * Disconnects every connection `userId` made, the workspace's and agents',
+ * in one workspace or (null) all of them, when their membership or account
+ * is disabled. The tokens are dropped without revocation: there is no
+ * outbound call inside the offboarding transaction.
  */
 export async function disconnectWorkspaceMcpOf(
   tx: Database,
@@ -431,6 +454,7 @@ export async function disconnectWorkspaceMcpOf(
   const held = await tx
     .select({
       serverId: workspaceMcpConnections.serverId,
+      subject: workspaceMcpConnections.subject,
       workspaceId: workspaceMcpServers.workspaceId,
     })
     .from(workspaceMcpConnections)
@@ -440,7 +464,10 @@ export async function disconnectWorkspaceMcpOf(
     )
     .where(
       and(
-        eq(workspaceMcpConnections.subject, SUBJECT),
+        or(
+          eq(workspaceMcpConnections.subject, SUBJECT),
+          like(workspaceMcpConnections.subject, "agent:%"),
+        ),
         or(
           and(
             eq(workspaceMcpConnections.connectedByUserId, userId),
@@ -454,36 +481,42 @@ export async function disconnectWorkspaceMcpOf(
         notDeleted(workspaceMcpServers),
       ),
     )
-    .orderBy(asc(workspaceMcpConnections.serverId))
+    .orderBy(
+      asc(workspaceMcpConnections.serverId),
+      asc(workspaceMcpConnections.subject),
+    )
     .for("update", { of: workspaceMcpConnections });
   let disconnected = 0;
   for (const row of held) {
     const [connection] = await tx
       .select()
       .from(workspaceMcpConnections)
-      .where(connectionOf(row.serverId));
+      .where(connectionOf(row.serverId, row.subject));
     if (!connection) continue;
     if (
       connection.connectedByUserId === userId &&
       connection.state !== "none"
     ) {
-      await deleteSecrets(tx, row.workspaceId, row.serverId, [
-        ...PERSON_PURPOSES,
-        "mcp_bearer_token",
-      ]);
+      await deleteSecrets(
+        tx,
+        row.workspaceId,
+        row.serverId,
+        [...PERSON_PURPOSES, "mcp_bearer_token"],
+        row.subject,
+      );
       await tx
         .update(workspaceMcpConnections)
         .set({
           ...DISCONNECTED,
           generation: sql`${workspaceMcpConnections.generation} + 1`,
         })
-        .where(connectionOf(row.serverId));
+        .where(connectionOf(row.serverId, row.subject));
       disconnected += 1;
     } else {
       // Only a sign-in they started: it can no longer finish anyway.
       await deleteSecretInTx(
         tx,
-        slotOf(row.workspaceId, row.serverId, "mcp_pkce_verifier"),
+        slotOf(row.workspaceId, row.serverId, "mcp_pkce_verifier", row.subject),
       );
       await tx
         .update(workspaceMcpConnections)
@@ -493,7 +526,7 @@ export async function disconnectWorkspaceMcpOf(
           pendingStartedByUserId: null,
           pendingExpiresAt: null,
         })
-        .where(connectionOf(row.serverId));
+        .where(connectionOf(row.serverId, row.subject));
     }
   }
   // Their own connections go with them, not only the ones they made.
@@ -669,7 +702,7 @@ export function createPostgresWorkspaceMcpStore(
       const own = (ws: string, id: string, purpose: SecretPurpose) =>
         slotOf(ws, id, purpose, ref);
       return db.transaction(async (tx) => {
-        if (!(await stillWriter(tx, workspaceId, input.actorUserId, subject))) {
+        if (!(await stillWriter(tx, workspaceId, input, subject))) {
           return { outcome: "actor_inactive" as const };
         }
         const server = await heldServer(tx, workspaceId, input.serverId);
@@ -707,6 +740,7 @@ export function createPostgresWorkspaceMcpStore(
             ...subjectOfReceipt(ref),
             credential: "bearer_token",
           },
+          subject,
         );
         const record = await readRecord(tx, workspaceId, server.id, ref);
         if (record === null) throw new Error("the server is not readable");
@@ -783,7 +817,7 @@ export function createPostgresWorkspaceMcpStore(
       const subject = input.subject ?? WORKSPACE_MCP_WORKSPACE;
       const ref = workspaceMcpSubjectRef(subject);
       return db.transaction(async (tx) => {
-        if (!(await stillWriter(tx, workspaceId, input.actorUserId, subject))) {
+        if (!(await stillWriter(tx, workspaceId, input, subject))) {
           return { outcome: "actor_inactive" as const };
         }
         const server = await heldServer(tx, workspaceId, input.serverId);
@@ -909,7 +943,7 @@ export function createPostgresWorkspaceMcpStore(
       return db.transaction(async (tx) => {
         // The person before the server and connection, the order every
         // writer here and the offboarding in members.ts take.
-        if (!(await stillWriter(tx, workspaceId, input.actorUserId, subject))) {
+        if (!(await stillWriter(tx, workspaceId, input, subject))) {
           return { outcome: "actor_inactive" as const };
         }
         const server = await heldServer(tx, workspaceId, input.serverId);
@@ -982,6 +1016,7 @@ export function createPostgresWorkspaceMcpStore(
             generation,
             granted_scope: tokens.scope,
           },
+          subject,
         );
         const record = await readRecord(tx, workspaceId, server.id, ref);
         if (record === null) throw new Error("the server is not readable");
@@ -995,7 +1030,7 @@ export function createPostgresWorkspaceMcpStore(
       const subject = input.subject ?? WORKSPACE_MCP_WORKSPACE;
       const ref = workspaceMcpSubjectRef(subject);
       return db.transaction(async (tx) => {
-        if (!(await stillWriter(tx, workspaceId, input.actorUserId, subject))) {
+        if (!(await stillWriter(tx, workspaceId, input, subject))) {
           return { outcome: "actor_inactive" as const };
         }
         const server = await heldServer(tx, workspaceId, input.serverId);
@@ -1044,6 +1079,7 @@ export function createPostgresWorkspaceMcpStore(
             name: server.name,
             generation,
           },
+          subject,
         );
         const record = await readRecord(tx, workspaceId, server.id, ref);
         if (record === null) throw new Error("the server is not readable");

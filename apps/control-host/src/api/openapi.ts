@@ -1456,7 +1456,7 @@ const EXAMPLE_AGENT_WORKSPACE_MCP_SERVER = {
   },
 };
 const AGENT_MCP_CONNECTION_MANAGERS =
-  "Admins and the agent's admins signed in to the console as a person; never an API key, and not the members of its managing team.";
+  "Agent managers signed in to the console as a person; never an API key.";
 const AGENT_MCP_CONNECTION_UNUSED =
   "The agent's calls do not use this connection yet: they go on with the workspace's.";
 const WORKSPACE_MCP_MANAGERS =
