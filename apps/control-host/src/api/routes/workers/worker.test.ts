@@ -34,6 +34,7 @@ import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import {
   formatTraceparent,
   MemoryLogSink,
+  PARAMS_WITHHELD,
   StructuredLogger,
   turnTraceId,
 } from "@werft-ai/observability";
@@ -1504,14 +1505,16 @@ describe("/internal/worker bundles", () => {
 });
 
 describe("/internal/worker over storage that fails a query", () => {
-  test("answers a retryable 503 that carries none of the failed query's parameters", async () => {
+  test("answers a retryable 503 that carries none of the failed query's parameters, and logs its statement alone", async () => {
     const planted = `planted-${crypto.randomUUID()}`;
     const failing = async (): Promise<never> => {
       await db.execute(sql`select ${planted}::text, ${INT4_MAX + 1}::int4`);
       throw new Error("the query was meant to fail");
     };
     await expect(failing()).rejects.toBeInstanceOf(DrizzleQueryError);
+    const sink = new MemoryLogSink();
     const failingApp = createApiApp({
+      logger: new StructuredLogger({ sinks: [sink] }),
       registerInternalRoutes: (router) =>
         registerWorkerRoutes(
           router,
@@ -1573,5 +1576,20 @@ describe("/internal/worker over storage that fails a query", () => {
       "The session's cost and token limits could not be read",
       "Checkpoint storage could not be read",
     ]);
+    // Every line the app wrote, the request lines beside the causes.
+    expect(JSON.stringify(sink.records)).not.toContain(planted);
+    const causes = sink.records.filter(
+      (record) => record.message === "API request answered without its cause",
+    );
+    expect(causes.map(({ level, error }) => ({ level, error }))).toEqual(
+      Array.from({ length: 2 }, () => ({
+        level: "warn",
+        error: {
+          kind: "DrizzleQueryError",
+          message: `Failed query: select $1::text, $2::int4\nparams: ${PARAMS_WITHHELD}`,
+          code: "22003",
+        },
+      })),
+    );
   });
 });

@@ -161,12 +161,20 @@ export async function migrateWorkspaces(
   );
 }
 
-if (import.meta.main) {
-  setLogIdentity({ service: LOG_SERVICES.cli });
+/** The command's exit code; a failure it did not count is on stderr, exit 2. */
+export async function runMigrateWorkspace(
+  argv: string[],
+  migrate = migrateWorkspaces,
+): Promise<number> {
   try {
-    process.exitCode = await migrateWorkspaces(process.argv.slice(2));
+    return await migrate(argv);
   } catch (error) {
     console.error(withheldParams(messageOf(error)));
-    process.exitCode = 2;
+    return 2;
   }
+}
+
+if (import.meta.main) {
+  setLogIdentity({ service: LOG_SERVICES.cli });
+  process.exitCode = await runMigrateWorkspace(process.argv.slice(2));
 }

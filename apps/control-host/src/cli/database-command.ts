@@ -1,5 +1,9 @@
 import type { Database } from "@werft-ai/db";
-import { createLogger, setLogIdentity } from "@werft-ai/observability";
+import {
+  createLogger,
+  setLogIdentity,
+  withheldParams,
+} from "@werft-ai/observability";
 import { messageOf, UsageError } from "@werft-ai/platform";
 import { openJobDatabase, withJobDatabase } from "../job-database.ts";
 import { LOG_SERVICES } from "../role-start.ts";
@@ -59,6 +63,17 @@ export async function runDatabaseCommand<C>(
 }
 
 /**
+ * What a command did not catch, on stderr with exit 1 as an uncaught throw
+ * would, but without what the runtime prints of it: a failed query's
+ * parameter values, and every property of the error beside them.
+ */
+export function reportUncaught(error: unknown): void {
+  const text = error instanceof Error ? (error.stack ?? error.message) : error;
+  console.error(withheldParams(String(text)));
+  process.exitCode = 1;
+}
+
+/**
  * Runs `main` on this process's arguments, environment and console, with a
  * job pool named `name`, and leaves its result as the exit code.
  */
@@ -68,16 +83,24 @@ export async function runIoCommand<E extends object = object>(
   extra?: E,
 ): Promise<void> {
   setLogIdentity({ service: LOG_SERVICES.cli });
-  process.exitCode = await main(Bun.argv.slice(2), {
-    env: process.env,
-    out: (line) => console.log(line),
-    err: (line) => console.error(line),
-    async openDatabase(databaseUrl) {
-      const { db, close } = openJobDatabase(name, databaseUrl, createLogger());
-      return { db, close };
-    },
-    ...(extra as E),
-  });
+  try {
+    process.exitCode = await main(Bun.argv.slice(2), {
+      env: process.env,
+      out: (line) => console.log(line),
+      err: (line) => console.error(line),
+      async openDatabase(databaseUrl) {
+        const { db, close } = openJobDatabase(
+          name,
+          databaseUrl,
+          createLogger(),
+        );
+        return { db, close };
+      },
+      ...(extra as E),
+    });
+  } catch (error) {
+    reportUncaught(error);
+  }
 }
 
 /**
@@ -89,6 +112,7 @@ export async function runParsedDatabaseCommand<C>(
   name: string,
   parse: (argv: string[]) => C,
   work: (command: C, db: Database) => Promise<void>,
+  withDatabase: typeof withJobDatabase = withJobDatabase,
 ): Promise<void> {
   setLogIdentity({ service: LOG_SERVICES.cli });
   let command: C;
@@ -105,7 +129,11 @@ export async function runParsedDatabaseCommand<C>(
     process.exitCode = 1;
     return;
   }
-  await withJobDatabase(name, databaseUrl, createLogger(), ({ db }) =>
-    work(command, db),
-  );
+  try {
+    await withDatabase(name, databaseUrl, createLogger(), ({ db }) =>
+      work(command, db),
+    );
+  } catch (error) {
+    reportUncaught(error);
+  }
 }
