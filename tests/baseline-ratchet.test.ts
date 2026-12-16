@@ -555,4 +555,68 @@ describe("baseline ratchet", () => {
     },
     30_000,
   );
+
+  // A PR that moves a list file or renames its export while it raises an entry
+  // would otherwise leave the ratchet nothing to compare.
+  const lists = [
+    ["rawUiValuesAllowlist", "tests/raw-ui-values-allowlist.ts"],
+    ["webUiAllowlist", "tests/web-ui-allowlist.ts"],
+    ["baseline", "tests/architecture.baseline.ts"],
+  ] as const;
+  const listText = (name: string, exportName: string, count: number) =>
+    `export const ${exportName} = ${
+      name === "baseline"
+        ? "{ lineCap: {} }"
+        : JSON.stringify({ "a.tsx": { rule: count } })
+    };\n`;
+
+  test.each(lists)(
+    "fails when the %s list file is moved, its export renamed, or its file deleted, in GitHub's merge of the head",
+    (name, path) => {
+      const message = `::error::${path} no longer exports ${name}, a list on the base`;
+      const run = (pr: Tree) =>
+        ratchetMerged({ ...caps({}), [path]: listText(name, name, 2) }, {}, pr);
+
+      const moved = run({
+        [path]: null,
+        [path.replace(".ts", "-moved.ts")]: listText(name, name, 3),
+      });
+      expect(moved.code).toBe(1);
+      expect(moved.out).toContain(message);
+
+      const renamed = run({ [path]: listText(name, `${name}Renamed`, 3) });
+      expect(renamed.code).toBe(1);
+      expect(renamed.out).toContain(message);
+
+      const deleted = run({ [path]: null });
+      expect(deleted.code).toBe(1);
+      expect(deleted.out).toContain(message);
+
+      // The same list, kept where it was, is judged by its size alone.
+      expect(run({ [path]: listText(name, name, 2) + "// edited\n" }).code).toBe(
+        0,
+      );
+    },
+    60_000,
+  );
+
+  test.each(lists.slice(0, 2))(
+    "skips the %s list when the base had no file or no export for it, in GitHub's merge of the head",
+    (name, path) => {
+      const none = ratchetMerged(caps({}), {}, { "pr.txt": "pr" });
+      expect(none).toMatchObject({ code: 0 });
+      expect(none.out).toContain("No baseline grew.");
+
+      const other = (count: number) => `export const other = ${count};\n`;
+      const unexported = ratchetMerged(
+        { ...caps({}), [path]: other(1) },
+        {},
+        { [path]: other(2) },
+      );
+      expect(unexported).toMatchObject({ code: 0 });
+      expect(unexported.out).toContain("No baseline grew.");
+      expect(unexported.out).not.toContain(name);
+    },
+    30_000,
+  );
 });

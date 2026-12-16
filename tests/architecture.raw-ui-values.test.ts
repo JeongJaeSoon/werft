@@ -5,6 +5,14 @@
  * What it does not see, so a green run does not claim more:
  * - A number kept in a constant and used in a style (`const W = 260;
  *   width: W`): only literals in the style are read.
+ * - A style constant imported from another file: only objects written in
+ *   this file are read.
+ * - A style object a function returns (`st()`, `useMemo(() => ({ … }))`):
+ *   its literals sit in the function body, not in the `style` value.
+ * - A named object of this file spread into a style (`{ ...b, opacity: 1 }`):
+ *   the spread's own keys are read, the named object's are not.
+ * - An object declared with `let` and assigned again: only a `const`
+ *   declaration is followed, as a `let`'s value at the style may be another.
  * - A colour inside a string that also holds a length or other words
  *   (`"1px solid #e5e5e5"`): only a string that is one colour counts. A
  *   length in that string does.
