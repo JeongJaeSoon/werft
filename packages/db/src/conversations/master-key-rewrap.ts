@@ -10,7 +10,7 @@ import {
   type MasterKeyRewrapSource,
   rewrapMasterKey,
   secretValueRewrapSource,
-} from "../secrets/index.ts";
+} from "../secrets/master-key-rewrap.ts";
 import {
   CONVERSATION_TURN_QUEUE_KEY_USE,
   conversationTurnQueueAad,

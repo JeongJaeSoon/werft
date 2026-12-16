@@ -118,19 +118,19 @@ describe("master-key-rewrap as an operator runs it", () => {
   const OLD_PATH = `/run/keys/${randomUUID()}-old`;
   const NEW_PATH = `/run/keys/${randomUUID()}-new`;
 
-  /** A database with one stored secret, `value`, sealed under `sealedUnder`. */
-  async function scene(sealedUnder: SecretKey, value: string) {
-    const pool = await migratedPGlite();
-    const db = drizzle(pool, { schema }) as unknown as Database;
-    const workspaceId = randomUUID();
-    await db
-      .insert(workspaces)
-      .values({ id: workspaceId, slug: "rewrap", name: "rewrap" });
+  /** A stored secret, `value`, sealed under `sealedUnder`; its row id. */
+  async function insertSecret(
+    db: Database,
+    workspaceId: string,
+    purpose: string,
+    sealedUnder: SecretKey,
+    value: string,
+  ): Promise<string> {
     const fields = {
       id: randomUUID(),
       workspaceId,
       ownerRef: "workspace" as const,
-      purpose: "slack_config_token",
+      purpose,
       secretVersion: 1,
       keyVersion: 1,
     };
@@ -141,18 +141,79 @@ describe("master-key-rewrap as an operator runs it", () => {
       ciphertext: sealed.ciphertext,
       last4: value.slice(-4),
     });
-    return { pool, db, rowId: fields.id };
+    return fields.id;
   }
 
-  async function run(sealedUnder: "old" | "stray") {
+  /** A database with one stored secret, `value`, sealed under `sealedUnder`. */
+  async function scene(sealedUnder: SecretKey, value: string) {
+    const pool = await migratedPGlite();
+    const db = drizzle(pool, { schema }) as unknown as Database;
+    const workspaceId = randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, slug: "rewrap", name: "rewrap" });
+    const rowId = await insertSecret(
+      db,
+      workspaceId,
+      "slack_config_token",
+      sealedUnder,
+      value,
+    );
+    return { pool, db, workspaceId, rowId };
+  }
+
+  /**
+   * `db`, where a second secret is sealed under `oldKey` right after the
+   * first row's transaction, the last of the run: an api left running.
+   */
+  function withLateRow(
+    db: Database,
+    workspaceId: string,
+    oldKey: SecretKey,
+    value: string,
+  ) {
+    const late = { id: "" };
+    let transactions = 0;
+    const proxy = new Proxy(db, {
+      get(target, property) {
+        const field = Reflect.get(target, property);
+        if (property !== "transaction") {
+          return typeof field === "function" ? field.bind(target) : field;
+        }
+        return async (work: (tx: Database) => Promise<unknown>) => {
+          const done = await target.transaction(work);
+          transactions += 1;
+          if (transactions === 1) {
+            late.id = await insertSecret(
+              target,
+              workspaceId,
+              "slack_signing_secret",
+              oldKey,
+              value,
+            );
+          }
+          return done;
+        };
+      },
+    });
+    return { db: proxy, late };
+  }
+
+  async function run(sealedUnder: "old" | "stray" | "late") {
     const oldHex = hexKey();
     const newHex = hexKey();
     const value = randomBytes(24).toString("base64url");
     const key = (hex: string) => SecretKey.fromHex(hex, "test");
-    const { pool, db, rowId } = await scene(
-      sealedUnder === "old" ? key(oldHex) : key(hexKey()),
+    const scened = await scene(
+      sealedUnder === "stray" ? key(hexKey()) : key(oldHex),
       value,
     );
+    const { pool } = scened;
+    const late =
+      sealedUnder === "late"
+        ? withLateRow(scened.db, scened.workspaceId, key(oldHex), value)
+        : null;
+    const db = late?.db ?? scened.db;
     const out: string[] = [];
     const err: string[] = [];
     try {
@@ -171,6 +232,7 @@ describe("master-key-rewrap as an operator runs it", () => {
       const leaks = [oldHex, newHex, OLD_PATH, NEW_PATH, value].filter((text) =>
         printed.includes(text.toLowerCase()),
       ).length;
+      const rowId = late === null ? scened.rowId : late.late.id;
       return { exit, out, err, leaks, rowId };
     } finally {
       await pool.close();
@@ -209,6 +271,24 @@ describe("master-key-rewrap as an operator runs it", () => {
     expect(err).toHaveLength(1);
     expect(err[0]).toStartWith(
       `master-key-rewrap: stopped at secret_values row ${rowId}: neither key opens it.`,
+    );
+  }, 60_000);
+
+  test("[보안] a row that does not open under the new key at the end check: exit 1, its table and id alone, with no key, key file path or value in anything printed", async () => {
+    const { exit, out, err, leaks, rowId } = await run("late");
+    expect(leaks).toBe(0);
+    expect(exit).toBe(1);
+    expect(JSON.parse(out[0] as string)).toMatchObject({
+      done: false,
+      stopped: {
+        table: "secret_values",
+        id: rowId,
+        reason: "does_not_open_with_new_key",
+      },
+    });
+    expect(err).toHaveLength(1);
+    expect(err[0]).toStartWith(
+      `master-key-rewrap: secret_values row ${rowId} does not open under the new key;`,
     );
   }, 60_000);
 });

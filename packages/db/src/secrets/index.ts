@@ -1,12 +1,4 @@
 export {
-  derivedRewrapRow,
-  egressCaRewrapSource,
-  type MasterKeyRewrap,
-  type MasterKeyRewrapSource,
-  rewrapMasterKey,
-  secretValueRewrapSource,
-} from "./master-key-rewrap.ts";
-export {
   createPostgresSecretStore,
   deleteSecretInTx,
   describeSecret,

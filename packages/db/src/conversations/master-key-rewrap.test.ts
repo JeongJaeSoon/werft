@@ -357,4 +357,37 @@ describe("sealing the database again under a new master key", () => {
       reason: "does_not_open_with_new_key",
     });
   }, 60_000);
+
+  test("[보안] a turn queued under the old key after the queue was passed, by an API left running, fails the end check", async () => {
+    await queuedTurn(oldKey);
+    let transactions = 0;
+    let lateTurn: ConversationTurnId | undefined;
+    const late = new Proxy(db, {
+      get(target, property) {
+        const value = Reflect.get(target, property);
+        if (property !== "transaction") {
+          return typeof value === "function" ? value.bind(target) : value;
+        }
+        return async (work: (tx: Database) => Promise<unknown>) => {
+          const done = await target.transaction(work);
+          transactions += 1;
+          // The one queued turn's transaction is the last of the run.
+          if (transactions === 1) {
+            lateTurn = (await queuedTurn(oldKey)).turn_id;
+          }
+          return done;
+        };
+      },
+    });
+
+    const result = await rewrapInstallationMasterKey(late, oldKey, newKey);
+
+    expect(result.tables.conversation_turn_queue.rewrapped).toBe(1);
+    expect(result.skippedTurnIds).toEqual([]);
+    expect(result.stopped).toEqual({
+      table: "conversation_turn_queue",
+      id: lateTurn as string,
+      reason: "does_not_open_with_new_key",
+    });
+  }, 60_000);
 });
