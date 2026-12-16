@@ -45,6 +45,7 @@ export {
   type OperationsTab,
   type QueueFlowMessages,
   type SessionCountsMessages,
+  type TeamBudgetsMessages,
   type ToolCallSort,
   type ToolCallsMessages,
   type ToolDetailMessages,
@@ -94,6 +95,14 @@ export {
   type SlotUseFigures,
   type SlotUseProps,
 } from "./operations/slot-use.tsx";
+export {
+  type TeamBudget,
+  type TeamBudgetFigures,
+  type TeamBudgetOut,
+  TeamBudgets,
+  type TeamBudgetsProps,
+  teamBudgetFigures,
+} from "./operations/team-budgets.tsx";
 export { ToolCalls, type ToolCallsProps } from "./operations/tool-calls.tsx";
 export {
   TOOL_DETAIL_CALLS,

@@ -13,6 +13,7 @@ import {
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
   CountSessionsResponse,
+  ListTeamBudgetsResponse,
   MemberLimitsResponse,
   UsageBreakdownBy,
   UsageBreakdownResponse,
@@ -47,6 +48,7 @@ import {
   QueueHistoryChart,
   SessionCounts,
   sortTools,
+  TeamBudgets,
   TOOL_DETAIL_CALLS,
   type ToolCallSort,
   ToolDetail,
@@ -857,8 +859,74 @@ export function OperationsToolsScreen() {
   );
 }
 
+// The API's largest page, so a few calls read every team.
+const TEAM_BUDGETS_PAGE = 100;
+
+/**
+ * Every team's budget, page after page, for those who manage teams. An api
+ * from before the list answers 404 and a refused read 403: the section is
+ * left out, as for one who may not read it.
+ */
+function TeamBudgetsSection() {
+  const { client } = useWerft();
+  const budgets = useQuery({
+    queryKey: scopedKey(client, "team-budgets"),
+    queryFn: async () => {
+      const items: ListTeamBudgetsResponse["items"][number][] = [];
+      let cursor: string | undefined;
+      do {
+        const page = (await unwrap(
+          client.GET("/v1/team-budgets", {
+            params: {
+              query: {
+                limit: TEAM_BUDGETS_PAGE,
+                ...(cursor ? { cursor } : {}),
+              },
+            },
+          }),
+        )) as ListTeamBudgetsResponse;
+        items.push(...page.items);
+        cursor = page.next_cursor ?? undefined;
+      } while (cursor);
+      return items;
+    },
+    retry: false,
+  });
+  if (
+    budgets.isError &&
+    (isApiError(budgets.error, "NOT_FOUND") ||
+      isApiError(budgets.error, "FORBIDDEN"))
+  )
+    return null;
+  return (
+    <TeamBudgets
+      budgets={budgets.data}
+      teamLink={(teamId, name) => (
+        <Link
+          to="/members/teams/$teamId"
+          params={{ teamId }}
+          className={linkVariants()}
+        >
+          {name}
+        </Link>
+      )}
+      error={
+        budgets.isError ? (
+          <Card className="py-0">
+            <LoadFailure
+              error={budgets.error}
+              onRetry={() => void budgets.refetch()}
+            />
+          </Card>
+        ) : undefined
+      }
+    />
+  );
+}
+
 export function OperationsLimitsScreen() {
   const { client } = useWerft();
+  const managesTeams = useHasPermission("team.manage");
   const operator = useHasPermission("usage.installation_read");
   const installation = useInstallationLimits(operator);
   const own = useQuery({
@@ -872,19 +940,22 @@ export function OperationsLimitsScreen() {
   });
   const limits = operator ? installation : own;
   return (
-    <InstallationLimits
-      scope={operator ? "installation" : "me"}
-      limits={limits.data}
-      error={
-        limits.isError ? (
-          <Card className="py-0">
-            <LoadFailure
-              error={limits.error}
-              onRetry={() => void limits.refetch()}
-            />
-          </Card>
-        ) : undefined
-      }
-    />
+    <div className="flex min-w-0 flex-col gap-8">
+      {managesTeams ? <TeamBudgetsSection /> : null}
+      <InstallationLimits
+        scope={operator ? "installation" : "me"}
+        limits={limits.data}
+        error={
+          limits.isError ? (
+            <Card className="py-0">
+              <LoadFailure
+                error={limits.error}
+                onRetry={() => void limits.refetch()}
+              />
+            </Card>
+          ) : undefined
+        }
+      />
+    </div>
   );
 }

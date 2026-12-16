@@ -22,6 +22,7 @@ const { findTools, sortTools, TOOL_SEARCH_DEBOUNCE_MS, ToolsFilter } =
 const { InstallationCapacity, InstallationLimits } = await import(
   "./installation-limits.tsx"
 );
+const { TeamBudgets, teamBudgetFigures } = await import("./team-budgets.tsx");
 const { OperationsHead } = await import("./operations-head.tsx");
 const { UsageFilters } = await import("./usage-filters.tsx");
 const { UsageKpis } = await import("./usage-kpis.tsx");
@@ -1080,6 +1081,188 @@ describe("InstallationCapacity", () => {
     expect(getByText("읽지 못했습니다")).toBeTruthy();
     expect(getByRole("heading", { name: "실행 용량" })).toBeTruthy();
     expect(queryAllByRole("meter")).toHaveLength(0);
+  });
+});
+
+function teamBudget(
+  name: string,
+  cost: number | null,
+  spent: number,
+  stopped: { cost?: boolean; tokens?: boolean } = {},
+) {
+  const part = (
+    amount: number,
+    stop: boolean | undefined,
+    limited: boolean,
+  ) => ({
+    spent: amount,
+    reserved: 0,
+    agent_stopped: limited ? (stop ?? false) : null,
+  });
+  return {
+    team_id: crypto.randomUUID(),
+    name,
+    limit: { cost_usd: cost, tokens: stopped.tokens ? 1000 : null },
+    revision: null,
+    usage: {
+      period_start: "2026-12-01",
+      agent_stop_percent: 80,
+      estimated_call_count: 0,
+      cost_usd: part(spent, stopped.cost, cost !== null),
+      tokens: part(0, stopped.tokens, stopped.tokens === true),
+    },
+    days: [],
+  };
+}
+
+describe("teamBudgetFigures", () => {
+  test("하루 평균은 오늘까지의 날 수로 나누고, 그 속도로 예산에 닿는 날을 이번 달 안에서만 적는다", () => {
+    const platform = teamBudgetFigures(
+      teamBudget("플랫폼 팀", 250, 205),
+      "2026-12-16",
+    );
+    expect(platform).toEqual({
+      limit: 250,
+      spent: 205,
+      left: 45,
+      percent: 82,
+      pace: 205 / 16,
+      out: { kind: "day", month: 12, day: 20 },
+    });
+    expect(
+      teamBudgetFigures(teamBudget("고객지원 팀", 300, 151.2), "2026-12-16")
+        .out,
+    ).toEqual({ kind: "notThisMonth" });
+    // The last day of the month is still this month.
+    expect(
+      teamBudgetFigures(teamBudget("끝날", 310, 150), "2026-12-15").out,
+    ).toEqual({ kind: "day", month: 12, day: 31 });
+    expect(
+      teamBudgetFigures(teamBudget("다 쓴 팀", 100, 100.5), "2026-12-16"),
+    ).toMatchObject({ left: -0.5, percent: 100, out: { kind: "spentAll" } });
+    expect(
+      teamBudgetFigures(teamBudget("안 쓴 팀", 100, 0), "2026-12-16").out,
+    ).toEqual({ kind: "notThisMonth" });
+    expect(
+      teamBudgetFigures(teamBudget("한도 없는 팀", null, 30), "2026-12-01"),
+    ).toEqual({
+      limit: null,
+      spent: 30,
+      left: null,
+      percent: null,
+      pace: 30,
+      out: null,
+    });
+  });
+});
+
+describe("TeamBudgets", () => {
+  const rowsOf = (table: HTMLElement) =>
+    [...table.querySelectorAll("[role=row]")].slice(1).map((row) =>
+      [...row.querySelectorAll("[role=cell]")].map((cell) =>
+        // Phone card labels are aria-hidden; the cell's own text follows.
+        [...cell.childNodes]
+          .filter(
+            (node) =>
+              !(node instanceof HTMLElement) ||
+              node.getAttribute("aria-hidden") !== "true",
+          )
+          .map((node) => node.textContent)
+          .join(""),
+      ),
+    );
+
+  test("팀마다 예산·쓴 돈·남은 돈·쓴 정도·하루 평균·다 쓰는 날을 한 줄에 쓰고, 이름은 받은 링크로 그린다", () => {
+    const budgets = [
+      teamBudget("플랫폼 팀", 250, 205),
+      teamBudget("고객지원 팀", 300, 151.2),
+      teamBudget("문서 팀", null, 12.5),
+      teamBudget("멈춘 팀", null, 3, { tokens: true }),
+    ];
+    const { getByRole, getAllByRole } = withPlatform(
+      <TeamBudgets
+        budgets={budgets}
+        today="2026-12-16"
+        teamLink={(teamId, name) => <a href={`/teams/${teamId}`}>{name}</a>}
+      />,
+    );
+    expect(getByRole("heading", { name: "팀의 월 예산" })).toBeTruthy();
+    expect(document.body.textContent).toContain("12월 · 16일째");
+    expect(rowsOf(getByRole("table", { name: "팀의 월 예산" }))).toEqual([
+      [
+        "플랫폼 팀",
+        "$250.00",
+        "$205.00",
+        "$45.00",
+        "82%",
+        "$12.81",
+        "12월 20일",
+      ],
+      [
+        "고객지원 팀",
+        "$300.00",
+        "$151.20",
+        "$148.80",
+        "50%",
+        "$9.45",
+        "이번 달 안에는 다 쓰지 않음",
+      ],
+      // The "—" is aria-hidden; a screen reader hears the words after it.
+      [
+        "문서 팀",
+        "한도 없음",
+        "$12.50",
+        "한도 없음",
+        "한도 없음",
+        "$0.78",
+        "한도 없음",
+      ],
+      [
+        "멈춘 팀",
+        "한도 없음",
+        "$3.00",
+        "한도 없음",
+        "한도 없음",
+        "$0.19",
+        "에이전트 스스로 하는 작업 멈춤",
+      ],
+    ]);
+    expect(
+      getAllByRole("link").map((a) => [a.textContent, a.getAttribute("href")]),
+    ).toEqual(budgets.map((b) => [b.name, `/teams/${b.team_id}`]));
+    // At the stop share the bar turns to the caution tone.
+    expect(
+      getAllByRole("meter").map((meter) => [
+        meter.getAttribute("aria-label"),
+        meter
+          .querySelector("[data-slot=meter-mark]")
+          ?.className.includes("caution"),
+      ]),
+    ).toEqual([
+      ["플랫폼 팀 예산을 쓴 정도", true],
+      ["고객지원 팀 예산을 쓴 정도", false],
+    ]);
+    expect(document.body.textContent).toContain(
+      "비용이나 토큰이 예산의 80%에 닿으면",
+    );
+  });
+
+  test("읽는 동안 막대 없이 한 번만 알리고, 팀이 없으면 그렇다고 쓰며, 실패는 받은 오류만 보인다", () => {
+    const loading = withPlatform(<TeamBudgets budgets={undefined} />);
+    expect(loading.queryAllByRole("meter")).toHaveLength(0);
+    expect(loading.getAllByRole("status").map((s) => s.textContent)).toEqual([
+      "팀 예산을 읽는 중",
+    ]);
+    loading.unmount();
+    const empty = withPlatform(<TeamBudgets budgets={[]} />);
+    expect(empty.getByText("팀이 없습니다.")).toBeTruthy();
+    expect(empty.queryByRole("table") === null).toBe(true);
+    empty.unmount();
+    const failed = withPlatform(
+      <TeamBudgets budgets={undefined} error={<p>읽지 못했습니다</p>} />,
+    );
+    expect(failed.getByText("읽지 못했습니다")).toBeTruthy();
+    expect(failed.queryByRole("table") === null).toBe(true);
   });
 });
 

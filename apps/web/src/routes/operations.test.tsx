@@ -2214,6 +2214,124 @@ describe("사용량·한도", () => {
     expect(await within(table).findByText("$25.00")).toBeTruthy();
     expect(calls).toBe(2);
   });
+
+  const budgetRow = (name: string, cost: number | null, spent: number) => ({
+    team_id: crypto.randomUUID(),
+    name,
+    limit: { cost_usd: cost, tokens: null },
+    revision: null,
+    usage: {
+      period_start: "2026-10-01",
+      agent_stop_percent: 80,
+      estimated_call_count: 0,
+      cost_usd: {
+        spent,
+        reserved: 0,
+        agent_stopped: cost === null ? null : false,
+      },
+      tokens: { spent: 0, reserved: 0, agent_stopped: null },
+    },
+    days: [],
+  });
+
+  test("팀 예산 탭: owner는 쪽을 끝까지 넘겨 모든 팀의 월 예산을 보고, 팀 이름은 팀 상세로 간다", async () => {
+    setSystemTime(NOW);
+    const first = [budgetRow("가 팀", 100, 50), budgetRow("나 팀", null, 3)];
+    const second = [budgetRow("다 팀", 200, 190)];
+    const cursor = crypto.randomUUID();
+    const { api } = renderAt("/operations/limits", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      "GET /v1/team-budgets": (request) =>
+        new URL(request.url).searchParams.get("cursor") === cursor
+          ? json(200, { items: second, next_cursor: null })
+          : json(200, { items: first, next_cursor: cursor }),
+    });
+    const table = await screen.findByRole("table", { name: "팀의 월 예산" });
+    await within(table).findByText("다 팀");
+    expect(
+      within(table)
+        .getAllByRole("link")
+        .map((a) => [a.textContent, a.getAttribute("href")]),
+    ).toEqual(
+      [...first, ...second].map((row) => [
+        row.name,
+        `/members/teams/${row.team_id}`,
+      ]),
+    );
+    expect(
+      api.calls
+        .filter((call) => call.path === "/v1/team-budgets")
+        .map((call) => new URLSearchParams(call.search).get("cursor")),
+    ).toEqual([null, cursor]);
+    // The budgets come first, the limits under them.
+    const limits = screen.getByRole("table", { name: "적용 중인 한도" });
+    expect(
+      table.compareDocumentPosition(limits) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByText("10월 · 24일째")).toBeTruthy();
+  });
+
+  test("팀 예산 탭: 팀을 관리하지 못하는 member는 팀 예산을 읽지도 보지도 않는다", async () => {
+    setSystemTime(NOW);
+    const { api } = renderAt("/operations/limits", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/limits?scope=me": () => json(200, MEMBER_LIMITS),
+      "GET /v1/team-budgets": () =>
+        json(200, { items: [budgetRow("가 팀", 100, 50)], next_cursor: null }),
+    });
+    await screen.findByRole("table", { name: "적용 중인 한도" });
+    expect(screen.queryByRole("heading", { name: "팀의 월 예산" })).toBeNull();
+    expect(api.calls.some((call) => call.path === "/v1/team-budgets")).toBe(
+      false,
+    );
+  });
+
+  for (const [status, code] of [
+    [403, "FORBIDDEN"],
+    [404, "NOT_FOUND"],
+  ] as const) {
+    test(`팀 예산 탭: 목록이 ${status}이면 팀 예산 절을 빼고 한도 표만 보인다`, async () => {
+      setSystemTime(NOW);
+      renderAt("/operations/limits", {
+        "GET /v1/auth/me": () => json(200, me()),
+        "GET /v1/limits": () => json(200, LIMITS),
+        "GET /v1/team-budgets": () => apiError(status, code, "x"),
+      });
+      const limits = await screen.findByRole("table", {
+        name: "적용 중인 한도",
+      });
+      await within(limits).findByText("7 / 10");
+      await waitFor(() =>
+        expect(
+          screen.queryByRole("heading", { name: "팀의 월 예산" }),
+        ).toBeNull(),
+      );
+      expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
+    });
+  }
+
+  test("팀 예산 탭: 팀 예산 읽기가 실패하면 다시 시도할 수 있는 실패를 보인다", async () => {
+    setSystemTime(NOW);
+    let calls = 0;
+    renderAt("/operations/limits", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      "GET /v1/team-budgets": () =>
+        ++calls === 1
+          ? apiError(500, "INTERNAL", "x")
+          : json(200, {
+              items: [budgetRow("가 팀", 100, 50)],
+              next_cursor: null,
+            }),
+    });
+    const retry = await screen.findByRole("button", { name: "다시 시도" });
+    expect(screen.queryByRole("table", { name: "팀의 월 예산" })).toBeNull();
+    const user = await setupUser();
+    await user.click(retry);
+    const table = await screen.findByRole("table", { name: "팀의 월 예산" });
+    expect(await within(table).findByText("가 팀")).toBeTruthy();
+  });
 });
 
 describe("사용량 탭: 관리자가 0원으로 바꾼 모델", () => {

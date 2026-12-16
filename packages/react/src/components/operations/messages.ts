@@ -136,6 +136,30 @@ export interface InstallationLimitsMessages {
   readonly noFigure: string;
 }
 
+export interface TeamBudgetsMessages {
+  readonly title: string;
+  /** This month and how far into it, UTC: "12월 · 16일째". */
+  readonly monthDay: (month: number, day: number) => string;
+  readonly team: string;
+  readonly budget: string;
+  readonly spent: string;
+  readonly left: string;
+  readonly used: string;
+  readonly usedMeter: (team: string) => string;
+  readonly pace: string;
+  readonly out: string;
+  /** A day of this month, UTC: "12월 20일". */
+  readonly day: (month: number, day: number) => string;
+  readonly notThisMonth: string;
+  readonly spentAll: string;
+  /** The server stopped the agents' own work on this team's budget. */
+  readonly stopped: string;
+  readonly noLimit: string;
+  readonly note: (stopPercent: number) => string;
+  readonly empty: string;
+  readonly loading: string;
+}
+
 export interface UsageCostTableMessages {
   readonly sessions: string;
   readonly tokens: string;
@@ -374,6 +398,7 @@ export interface OperationsMessages {
   readonly usageFilters: UsageFiltersMessages;
   readonly usageKpis: UsageKpisMessages;
   readonly installationLimits: InstallationLimitsMessages;
+  readonly teamBudgets: TeamBudgetsMessages;
   readonly usageCostTable: UsageCostTableMessages;
   readonly usageInitiatorSplit: UsageInitiatorSplitMessages;
   readonly usageOutcomes: UsageOutcomesMessages;
@@ -381,6 +406,21 @@ export interface OperationsMessages {
   readonly usageTokenMix: UsageTokenMixMessages;
   readonly usageBasis: UsageBasisMessages;
 }
+
+const EN_MONTHS = [
+  "January",
+  "February",
+  "March",
+  "April",
+  "May",
+  "June",
+  "July",
+  "August",
+  "September",
+  "October",
+  "November",
+  "December",
+] as const;
 
 function format(
   locale: Locale,
@@ -665,6 +705,27 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         notMeasured: "미계측",
         noFigure: "제공 안 됨",
       },
+      teamBudgets: {
+        title: "팀의 월 예산",
+        monthDay: (month, day) => `${month}월 · ${day}일째`,
+        team: "팀",
+        budget: "예산",
+        spent: "쓴 돈",
+        left: "남은 돈",
+        used: "쓴 정도",
+        usedMeter: (team) => `${team} 예산을 쓴 정도`,
+        pace: "하루 평균",
+        out: "이 속도면 다 쓰는 날",
+        day: (month, day) => `${month}월 ${day}일`,
+        notThisMonth: "이번 달 안에는 다 쓰지 않음",
+        spentAll: "다 씀",
+        stopped: "에이전트 스스로 하는 작업 멈춤",
+        noLimit: "한도 없음",
+        note: (stopPercent) =>
+          `팀 예산은 사람이나 API 키가 시키지 않고 에이전트가 스스로 연 작업에 매깁니다. 비용이나 토큰이 예산의 ${stopPercent}%에 닿으면 그 작업이 멈추고, 다음 달 1일(UTC)이나 관리자가 예산을 올리면 다시 시작합니다.`,
+        empty: "팀이 없습니다.",
+        loading: "팀 예산을 읽는 중",
+      },
       usageCostTable: {
         sessions: "세션",
         tokens: "토큰",
@@ -935,6 +996,27 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         memberOutputsNote: "メンバーごとの成果物の容量は数えません",
         notMeasured: "未計測",
         noFigure: "提供なし",
+      },
+      teamBudgets: {
+        title: "チームの月間予算",
+        monthDay: (month, day) => `${month}月 · ${day}日目`,
+        team: "チーム",
+        budget: "予算",
+        spent: "使った額",
+        left: "残り",
+        used: "使った割合",
+        usedMeter: (team) => `${team}の予算を使った割合`,
+        pace: "1日平均",
+        out: "このペースで使い切る日",
+        day: (month, day) => `${month}月${day}日`,
+        notThisMonth: "今月中には使い切らない",
+        spentAll: "使い切り",
+        stopped: "エージェントが自ら行う作業を停止中",
+        noLimit: "上限なし",
+        note: (stopPercent) =>
+          `チーム予算は、人や API キーの指示ではなくエージェントが自ら開いた作業にかかります。コストかトークンが予算の${stopPercent}%に達すると、その作業は止まり、翌月1日(UTC)か、管理者が予算を上げると再開します。`,
+        empty: "チームがありません。",
+        loading: "チーム予算を読み込み中",
       },
       usageCostTable: {
         sessions: "セッション",
@@ -1210,6 +1292,27 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         memberOutputsNote: "Outputs are not counted per member",
         notMeasured: "Not measured",
         noFigure: "Not provided",
+      },
+      teamBudgets: {
+        title: "Monthly team budgets",
+        monthDay: (month, day) => `${EN_MONTHS[month - 1]} · day ${day}`,
+        team: "Team",
+        budget: "Budget",
+        spent: "Spent",
+        left: "Left",
+        used: "Used",
+        usedMeter: (team) => `Share of ${team}'s budget used`,
+        pace: "Daily average",
+        out: "Runs out at this pace",
+        day: (month, day) => `${EN_MONTHS[month - 1]} ${day}`,
+        notThisMonth: "Not this month",
+        spentAll: "Used up",
+        stopped: "Agents' own work stopped",
+        noLimit: "No limit",
+        note: (stopPercent) =>
+          `A team budget is charged for work an agent opens on its own, not for work a person or an API key asks for. When cost or tokens reach ${stopPercent}% of the budget, that work stops until the 1st of next month (UTC), or until an admin raises the budget.`,
+        empty: "No teams.",
+        loading: "Loading team budgets",
       },
       usageCostTable: {
         sessions: "Sessions",
