@@ -311,8 +311,13 @@ export function NewSessionButton({
   const [open, setOpen] = useState(false);
   const [message, setMessage] = useState("");
   // The person's last choice here, until they pick in this dialog; a server
-  // before `session_defaults` reads as the workspace default.
-  const remembered = useMe()?.session_defaults?.share_scope ?? "workspace";
+  // before `session_defaults`, or one sending a value this build does not
+  // know, reads as the workspace default.
+  const saved: string | undefined = useMe()?.session_defaults?.share_scope;
+  const remembered: NewSessionShareScope =
+    saved !== undefined && Object.hasOwn(SHARE_SCOPES, saved)
+      ? (saved as NewSessionShareScope)
+      : "workspace";
   const [picked, setPicked] = useState<NewSessionShareScope | null>(null);
   const shareScope = picked ?? (continuing ? "workspace" : remembered);
   const [blank, setBlank] = useState(false);

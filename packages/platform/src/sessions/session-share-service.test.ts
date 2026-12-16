@@ -83,4 +83,22 @@ describe("startShareOf: how a new session starts shared", () => {
       shareScope: "private",
     });
   });
+
+  test("a body's workspace or private never wins over the place's scope, for a key or a person", () => {
+    for (const place of ["private", "private_channel"] as const) {
+      for (const sent of ["workspace", "private"] as const) {
+        for (const signedIn of [false, true]) {
+          expect({
+            place,
+            sent,
+            signedIn,
+            scope: startShareOf(
+              { shareScope: place, body: { share_scope: sent } },
+              signedIn,
+            ).shareScope,
+          }).toEqual({ place, sent, signedIn, scope: place });
+        }
+      }
+    }
+  });
 });

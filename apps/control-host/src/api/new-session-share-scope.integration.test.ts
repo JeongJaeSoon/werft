@@ -100,6 +100,7 @@ for (const engine of ENGINES) {
     const workspaceId = randomUUID();
     const otherWorkspaceId = randomUUID();
     let releaseId = "";
+    let storageLimitBytes = 1e15;
 
     beforeAll(async () => {
       if (engine === "PGlite") {
@@ -136,11 +137,12 @@ for (const engine of ENGINES) {
       });
       const service = createSessionService({
         place: { observe: async () => {} },
-        limits: {
-          storageLimitBytes: 1e15,
+        // Read on every start, so a test can fill the installation's storage.
+        limits: async () => ({
+          storageLimitBytes,
           sessionCostLimitUsd: 1_000,
           sessionTokenLimit: null,
-        },
+        }),
         authorization,
         inputs: createPostgresSessionUnitOfWork(db),
         controls: createPostgresSessionControl(db),
@@ -424,6 +426,22 @@ for (const engine of ENGINES) {
       expect(await stored(ada)).toBe("workspace");
       // Another scope under that key is another body.
       expect((await start(ada.web, "workspace", key)).status).toBe(409);
+    });
+
+    test("a start the installation's full storage refuses, inside the transaction, keeps no choice", async () => {
+      const ada = await person();
+      await started(await start(ada.web, "private"));
+      expect(await stored(ada)).toBe("private");
+      storageLimitBytes = 1;
+      try {
+        const refused = await start(ada.web, "workspace");
+        expect(refused.status).toBe(413);
+        expect(await stored(ada)).toBe("private");
+      } finally {
+        storageLimitBytes = 1e15;
+      }
+      await started(await start(ada.web, "workspace"));
+      expect(await stored(ada)).toBe("workspace");
     });
 
     test("changing a session's share later leaves the kept choice as it was", async () => {
