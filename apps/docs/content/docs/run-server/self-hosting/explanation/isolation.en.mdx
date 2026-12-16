@@ -169,7 +169,7 @@ Once a request acquires a slot, its body is accounted in one of three buckets—
 ### Redaction in logs and events
 
 - **Events and approval requests**: The worker replaces sensitive keys (`authorization`, `cookie`, `secret`, `password`, `api_key`, etc.) and patterns (`Bearer …`, `sk-ant-…`) in tool event and approval `input` with `[REDACTED]` (`api_key=value` redacts only the value when bounded, else the whole string; file paths remain visible for approvers). The worker also scrubs exact copies of its own secrets (launch nonce, session credential, egress token) as `<redacted>` (re-encoded values such as base64 are not caught).
-- **Process logs**: Stdout logs from API, worker, and egress proxy redact `authorization`, `token`, `secret`, `password`, `credential`, and `api_key` values, `Bearer …`, `sk-…`, `gh?_…`, and `AKIA…` patterns, `token=…` substrings (`[REDACTED]`), and URL credentials (`https://user:pass@host`) line by line (collapsing consecutive redacted lines; applies to logs only, not stored events).
+- **Process logs**: Stdout logs from API, worker, and egress proxy replace the values of `authorization`, `token`, `secret`, `password`, `credential`, and `api_key` with `[REDACTED]`. The same goes for `Bearer …`, `sk-…`, `gh?_…`, and `AKIA…` patterns and for any string that contains `token=…`. In URL credentials (`https://user:pass@host`) only the credential part is hidden. Multi-line output is redacted line by line and then collapsed. This applies to logs only, not to stored events.
 
 <a id="github-packages사설-npmgem" />
 ### GitHub Packages (private npm and gem)

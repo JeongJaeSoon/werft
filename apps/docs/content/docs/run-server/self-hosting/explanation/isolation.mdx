@@ -157,7 +157,7 @@ credential route에서 자리를 기다리는 요청은 엔진이 `60`초 안에
 ### 로그와 이벤트의 가림
 
 - **이벤트와 승인 요청**: worker는 tool event와 승인 요청의 `input`에서 `authorization`·`cookie`·`secret`·`password`·`api_key` 등 민감 키 값과 `Bearer …`·`sk-ant-…` 패턴을 `[REDACTED]`로 가린다(`api_key=값`은 끝이 분명하면 값만, 아니면 문자열 전체 가림; 승인 판단을 위해 파일 경로는 유지). worker가 보유한 비밀(launch nonce, session credential, egress token)도 원문 그대로 찾아 `<redacted>`로 치환한다(base64 재인코딩 값은 미차단).
-- **프로세스 로그**: API·worker·egress proxy의 stdout 로그는 `authorization`·`token`·`secret`·`password`·`credential`·`api_key` 값, `Bearer …`·`sk-…`·`gh?_…`·`AKIA…` 패턴, `token=…` 포함 문자열을 `[REDACTED]`로 가리고, URL 로그인(`https://user:pass@host`)은 자격 부분만 가린다(여러 줄은 줄 단위 가림 후 병합; 로그 전용이며 저장 이벤트에는 미적용).
+- **프로세스 로그**: API·worker·egress proxy의 stdout 로그에서 `authorization`·`token`·`secret`·`password`·`credential`·`api_key` 값을 `[REDACTED]`로 가린다. `Bearer …`·`sk-…`·`gh?_…`·`AKIA…` 패턴과 `token=…`이 들어 있는 문자열도 같다. URL 로그인(`https://user:pass@host`)은 자격 부분만 가린다. 여러 줄은 줄 단위로 가린 뒤 병합한다. 이 가림은 로그에만 적용하고 저장 이벤트에는 적용하지 않는다.
 
 ### GitHub Packages(사설 npm·gem)
 
