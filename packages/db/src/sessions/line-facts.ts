@@ -239,7 +239,7 @@ export function lineEntries(
  * truth table: the sessions a read keeps are the ones `planLaunches` picks
  * first, by the same answer.
  */
-const LINE_ORDER = sql.raw(
+export const LINE_ORDER = sql.raw(
   `CASE ${[true, false]
     .flatMap((long) =>
       [true, false].flatMap((carriesYield) =>

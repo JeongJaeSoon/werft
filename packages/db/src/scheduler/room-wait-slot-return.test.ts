@@ -9,6 +9,7 @@ import {
   type ExecutionRef,
   hashWorkerToken,
   type LaunchIntent,
+  lineOrderOf,
   runScheduler,
   type SchedulerLogger,
   type SchedulerRunSummary,
@@ -21,6 +22,7 @@ import {
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
 import * as schema from "../schema.ts";
+import { LINE_ORDER } from "../sessions/line-facts.ts";
 import {
   attempts,
   checkpoints,
@@ -938,6 +940,39 @@ describe("one slot, a short session whose Pod never places, long work in line", 
     expect(await heldLaunch(l2)).toBeUndefined();
     expect(await launchesOf(x)).toHaveLength(2);
   }, 120_000);
+});
+
+describe("LINE_ORDER", () => {
+  test("gives lineOrderOf's answer for every long_work, carries_yield and returned_for_room, a null returned_for_room as never returned", async () => {
+    const cells = [true, false].flatMap((long) =>
+      [true, false].flatMap((carriesYield) =>
+        [true, false, null].map((returnedForRoom) => ({
+          long,
+          carriesYield,
+          returnedForRoom,
+        })),
+      ),
+    );
+    const rows = await db.execute<{ order: number }>(sql`
+      SELECT ${LINE_ORDER} AS "order"
+      FROM (VALUES ${sql.join(
+        cells.map(
+          (c, i) =>
+            sql`(${i}::int, ${c.long}::boolean, ${c.carriesYield}::boolean, ${c.returnedForRoom}::boolean)`,
+        ),
+        sql`, `,
+      )}) AS cell(i, long_work, carries_yield, returned_for_room)
+      ORDER BY i`);
+    expect(rows.rows.map((row) => Number(row.order))).toEqual(
+      cells.map((c) =>
+        lineOrderOf({
+          long: c.long,
+          carriesYield: c.carriesYield,
+          returnedForRoom: c.returnedForRoom === true,
+        }),
+      ),
+    );
+  });
 });
 
 /** A turn of `sessionId`'s claimed worker that has run `minutes`. */
