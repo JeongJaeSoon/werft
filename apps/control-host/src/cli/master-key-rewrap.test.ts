@@ -1,0 +1,214 @@
+import { describe, expect, test } from "bun:test";
+import { randomBytes, randomUUID } from "node:crypto";
+import * as schema from "@werft-ai/db";
+import { type Database, secretValues, workspaces } from "@werft-ai/db";
+import { SecretKey, sealSecret, UsageError } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
+import { UNREADABLE_ARGS } from "./cli-args.ts";
+import {
+  masterKeyRewrapMain,
+  parseMasterKeyRewrap,
+} from "./master-key-rewrap.ts";
+
+// A key's text is never handed to expect() as a value: a failing match would
+// print it. Each check asks a yes or no of the text instead.
+
+const hexKey = () => randomBytes(32).toString("hex");
+
+/** Files by path; a path not in it cannot be read. */
+const filesOf =
+  (files: Record<string, string>) =>
+  (path: string): string => {
+    const text = files[path];
+    if (text === undefined) throw new Error("ENOENT");
+    return text;
+  };
+
+const ARGS = ["--old-key-file", "/keys/old", "--new-key-file", "/keys/new"];
+
+function refusal(argv: string[], files: Record<string, string>): string {
+  try {
+    parseMasterKeyRewrap(argv, filesOf(files));
+  } catch (error) {
+    expect(error).toBeInstanceOf(UsageError);
+    return (error as Error).message;
+  }
+  throw new Error("expected a refusal");
+}
+
+describe("master-key-rewrap arguments", () => {
+  test("two different keys, each with a trailing newline, are read from their files", () => {
+    const oldHex = hexKey();
+    const newHex = hexKey();
+    const command = parseMasterKeyRewrap(
+      ARGS,
+      filesOf({ "/keys/old": `${oldHex}\n`, "/keys/new": `${newHex}\r\n` }),
+    );
+    expect(command.oldKey.bytes().equals(Buffer.from(oldHex, "hex"))).toBe(
+      true,
+    );
+    expect(command.newKey.bytes().equals(Buffer.from(newHex, "hex"))).toBe(
+      true,
+    );
+    const printed = JSON.stringify(command);
+    expect(printed.includes(oldHex) || printed.includes(newHex)).toBe(false);
+  });
+
+  test("the same key in both files, in upper and lower case, is refused without its text", () => {
+    const hex = hexKey();
+    const message = refusal(ARGS, {
+      "/keys/old": hex,
+      "/keys/new": `${hex.toUpperCase()}\n`,
+    });
+    expect(message).toStartWith(
+      "--old-key-file and --new-key-file hold the same key",
+    );
+    expect(message.toLowerCase().includes(hex)).toBe(false);
+  });
+
+  test.each([
+    ["the old", "--old-key-file", "/keys/old"],
+    ["the new", "--new-key-file", "/keys/new"],
+  ])(
+    "%s file holding a key one character short is refused without its text",
+    (_name, option, path) => {
+      const files = { "/keys/old": hexKey(), "/keys/new": hexKey() };
+      const short = (files[path as keyof typeof files] as string).slice(1);
+      files[path as keyof typeof files] = short;
+      const message = refusal(ARGS, files);
+      expect(message).toStartWith(
+        `the file ${option} names must be 64 hexadecimal characters`,
+      );
+      expect(message.toLowerCase().includes(short)).toBe(false);
+    },
+  );
+
+  test("a file that cannot be read is named by its option", () => {
+    const message = refusal(ARGS, { "/keys/new": hexKey() });
+    expect(message).toStartWith(
+      "--old-key-file names a file this process cannot read",
+    );
+  });
+
+  test.each([
+    ["no options", []],
+    ["only the old file", ["--old-key-file", "/keys/old"]],
+    ["only the new file", ["--new-key-file", "/keys/new"]],
+  ])("%s: both files are required", (_name, argv) => {
+    expect(refusal(argv, {})).toStartWith(
+      "--old-key-file and --new-key-file are both required",
+    );
+  });
+
+  test.each([
+    ["a key on the command line", ["--old-key", hexKey()]],
+    ["a positional", [...ARGS, "extra"]],
+    ["an option without its value", ["--old-key-file"]],
+  ])("%s is refused as unreadable, without what was typed", (_name, argv) => {
+    const message = refusal(argv, {});
+    expect(message).toStartWith(UNREADABLE_ARGS);
+    expect(
+      argv.some((word) => word.length > 20 && message.includes(word)),
+    ).toBe(false);
+  });
+});
+
+describe("master-key-rewrap as an operator runs it", () => {
+  const OLD_PATH = `/run/keys/${randomUUID()}-old`;
+  const NEW_PATH = `/run/keys/${randomUUID()}-new`;
+
+  /** A database with one stored secret, `value`, sealed under `sealedUnder`. */
+  async function scene(sealedUnder: SecretKey, value: string) {
+    const pool = await migratedPGlite();
+    const db = drizzle(pool, { schema }) as unknown as Database;
+    const workspaceId = randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, slug: "rewrap", name: "rewrap" });
+    const fields = {
+      id: randomUUID(),
+      workspaceId,
+      ownerRef: "workspace" as const,
+      purpose: "slack_config_token",
+      secretVersion: 1,
+      keyVersion: 1,
+    };
+    const sealed = sealSecret(sealedUnder, fields, value);
+    await db.insert(secretValues).values({
+      ...fields,
+      nonce: sealed.nonce,
+      ciphertext: sealed.ciphertext,
+      last4: value.slice(-4),
+    });
+    return { pool, db, rowId: fields.id };
+  }
+
+  async function run(sealedUnder: "old" | "stray") {
+    const oldHex = hexKey();
+    const newHex = hexKey();
+    const value = randomBytes(24).toString("base64url");
+    const key = (hex: string) => SecretKey.fromHex(hex, "test");
+    const { pool, db, rowId } = await scene(
+      sealedUnder === "old" ? key(oldHex) : key(hexKey()),
+      value,
+    );
+    const out: string[] = [];
+    const err: string[] = [];
+    try {
+      const exit = await masterKeyRewrapMain(
+        ["--old-key-file", OLD_PATH, "--new-key-file", NEW_PATH],
+        {
+          env: { DATABASE_URL: "postgres://unused" },
+          out: (line) => out.push(line),
+          err: (line) => err.push(line),
+          openDatabase: async () => ({ db, close: async () => {} }),
+          readFile: filesOf({ [OLD_PATH]: oldHex, [NEW_PATH]: newHex }),
+          now: () => new Date("2026-12-16T05:00:00.000Z"),
+        },
+      );
+      const printed = [...out, ...err].join("\n").toLowerCase();
+      const leaks = [oldHex, newHex, OLD_PATH, NEW_PATH, value].filter((text) =>
+        printed.includes(text.toLowerCase()),
+      ).length;
+      return { exit, out, err, leaks, rowId };
+    } finally {
+      await pool.close();
+    }
+  }
+
+  test("[보안] done: exit 0 and one summary line of counts and a time, with no key, key file path or value in anything printed", async () => {
+    const { exit, out, err, leaks } = await run("old");
+    expect(leaks).toBe(0);
+    expect(exit).toBe(0);
+    expect(err).toEqual([]);
+    expect(out.map((line) => JSON.parse(line))).toEqual([
+      {
+        at: "2026-12-16T05:00:00.000Z",
+        done: true,
+        tables: {
+          egress_cas: { rewrapped: 0, already_new: 0, skipped: 0 },
+          secret_values: { rewrapped: 1, already_new: 0, skipped: 0 },
+          conversation_turn_queue: { rewrapped: 0, already_new: 0, skipped: 0 },
+        },
+        skipped_turn_ids: [],
+        stopped: null,
+      },
+    ]);
+  }, 60_000);
+
+  test("[보안] stopped at a row neither key opens: exit 1, its table and id alone, with no key, key file path or value in anything printed", async () => {
+    const { exit, out, err, leaks, rowId } = await run("stray");
+    expect(leaks).toBe(0);
+    expect(exit).toBe(1);
+    expect(JSON.parse(out[0] as string).stopped).toEqual({
+      table: "secret_values",
+      id: rowId,
+      reason: "opens_with_neither_key",
+    });
+    expect(err).toHaveLength(1);
+    expect(err[0]).toStartWith(
+      `master-key-rewrap: stopped at secret_values row ${rowId}: neither key opens it.`,
+    );
+  }, 60_000);
+});

@@ -15,6 +15,7 @@ outcome: "停止したセッションを復旧するか、SSO・ログイン障�
 
 - **セッション復旧**: セッション詳細、worker・scheduler・reconciler のログ、`sessions:recover` スコープの API key（`abandon`・`start_fresh` は `sessions:write` 権限のユーザーも実行可能）、最新 checkpoint と外部ツールの副作用確認。ストレージ復旧後も `outcome_unknown` turn は自動再実行されません。
 - **ログイン復旧**: API コンテナでのコマンド実行権限（コンテナの `DATABASE_URL` のみ使用し、`PLATFORM_SECRET_KEY` や IdP 設定は不要）、対象 admin のメールアドレス（リセット token 発行時）。
+- **マスターキーの変更**: バックアップしてある現在のキー、api と slack を止められるメンテナンス時間、`maintenance` コンテナ（Compose）または reconciler Pod（Kubernetes）でのコマンド実行権限。
 
 ## 手順 [#단계]
 
@@ -151,6 +152,77 @@ unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 
 5. ログイン後に IdP 設定を修正し、テストログインが通ったらプロバイダーを再びオンにします。パスワードログインを閉じ直す手順は [SSO ログイン設定](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자) に従います。
 
+### 3. マスターキーを変える [#3-마스터-키-바꾸기]
+
+`PLATFORM_SECRET_KEY` が漏れた、または漏れたおそれがあるときは新しいキーに変えます。`master-key-rewrap.ts` は、古いキーで封じた DB の値を新しいキーで封じ直します。対象は保存した連携シークレット（`secret_values`）、設置 CA の秘密鍵（`egress_cas`）、会話キューに並んだ turn（`conversation_turn_queue`）です。キーの版番号は変わりません。
+
+キーを変えると次もやり直しになります。すでにログインしているコンソールのセッションはキーに関係なく、そのまま残ります。
+
+- 進行中の SSO ログインと Slack・GitHub のアカウント連携は最初からやり直しです。
+- ログイン失敗回数の窓が新しく始まります。
+
+1. **api と slack が止まっていることを確認します。** コマンドの実行中に古いキーを持つ api や slack が値を書くと、その値は失われます。先にバックアップを取り（`scripts/test-ops.sh backup`）、api と slack を止めて、どちらも動いていないことを確かめます。
+
+```bash
+docker stop '<api-container>' '<slack-container>'
+docker ps --format '{{.Names}}' | grep -E -- '-(api|slack)-[0-9]+$' || echo 'api and slack stopped'
+```
+
+```bash
+kubectl -n werft get deploy werft-api werft-slack   # note READY before scaling down
+kubectl -n werft scale deploy/werft-api deploy/werft-slack --replicas=0
+kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack)'   # expect no pods
+```
+
+`slack.enabled: false` の設置では slack を除き、api だけを止めます。api の HorizontalPodAutoscaler は replica が 0 の Deployment を増やし直しません。
+
+2. 古いキーと新しいキーをそれぞれ 1 つのファイル（64 文字の hex、末尾の改行 1 つまで可）に用意します。キーをコマンドライン引数で受け取ることはありません。古いキーはバックアップしてある現在のキーです。
+
+```bash
+(umask 077; openssl rand -hex 32 > new-master-key)
+```
+
+3. キーを持たないコンテナ（Compose は `maintenance`、Kubernetes は reconciler）に 2 つのファイルを入れてコマンドを実行し、すぐに消します。
+
+```bash
+MAINTENANCE='<maintenance-container>'
+docker exec -i "$MAINTENANCE" sh -c 'umask 077; cat > /tmp/old-master-key' < old-master-key
+docker exec -i "$MAINTENANCE" sh -c 'umask 077; cat > /tmp/new-master-key' < new-master-key
+docker exec "$MAINTENANCE" bun run apps/control-host/src/cli/master-key-rewrap.ts \
+  --old-key-file /tmp/old-master-key --new-key-file /tmp/new-master-key
+docker exec "$MAINTENANCE" rm -f /tmp/old-master-key /tmp/new-master-key
+```
+
+```bash
+kubectl -n werft exec -i deploy/werft-reconciler -- sh -c 'umask 077; cat > /tmp/old-master-key' < old-master-key
+kubectl -n werft exec -i deploy/werft-reconciler -- sh -c 'umask 077; cat > /tmp/new-master-key' < new-master-key
+kubectl -n werft exec deploy/werft-reconciler -- bun run apps/control-host/src/cli/master-key-rewrap.ts \
+  --old-key-file /tmp/old-master-key --new-key-file /tmp/new-master-key
+kubectl -n werft exec deploy/werft-reconciler -- rm -f /tmp/old-master-key /tmp/new-master-key
+```
+
+stdout に JSON が 1 行出ます。`at`（終わった時刻）、表ごとの `rewrapped`（封じ直した数）・`already_new`（すでに新しいキー）・`skipped`（飛ばした数）、`skipped_turn_ids`、`stopped` が入ります。キー、キーファイルのパス、値は出しません。**この行をインシデント記録に残します。**
+
+- 行ごとに 1 つのトランザクションで書き、新しいキーですでに開ける行は飛ばします。途中で切れたら同じコマンドをもう一度実行すれば、残りの行から続きます。
+- 保存したシークレットや CA キーのうち、古いキーでも新しいキーでも開けない行があると、その場で止まり終了コード 1 を返します。`stopped` には表名と行 id だけが出ます。それより前の行は新しいキー、後の行は古いキーのままです。api と slack を止めたまま原因（別のキーで封じた行など）を直し、もう一度実行します。
+- 会話キューの turn がどちらのキーでも開けないときは飛ばし、数と turn id だけを書きます。キーを変える前から開けなかった turn なので、api もその turn を受け取らずに終わらせます。
+- 最後に、すべての行が新しいキーで開けるかをもう一度確かめます（飛ばしたキューの turn は除く）。開けない行があれば `stopped.reason` は `does_not_open_with_new_key`、終了コードは 1 です。たいていは api か slack が動いていました。
+
+| `master-key-rewrap.ts` 終了コード | 意味 |
+| --- | --- |
+| 0 | すべての行が新しいキーで開ける |
+| 1 | 開けない行で停止、または予期しないエラー（DB 接続など） |
+| 2 | 使い方の誤り、キーファイルが読めない・形式が違う、2 つのキーが同じ、または `DATABASE_URL` がない |
+
+4. 終了コード 0 を確認した後でだけ、設置の `PLATFORM_SECRET_KEY` を新しいキーに変え、api と slack を起動し直します。Compose では env ファイル（または `PLATFORM_SECRET_KEY_FILE` が指すファイル）を直してから `scripts/test-ops.sh start` を実行します。Kubernetes では Secret `werft` の `PLATFORM_SECRET_KEY` を変えて（External Secrets を使う場合は元のストアで）から、手順 1 で控えた数に戻します。
+
+```bash
+kubectl -n werft scale deploy/werft-api --replicas=<api-replicas>
+kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
+```
+
+5. コンソールで連携（Slack アプリ、GitHub App、モデル接続）がそのまま使えることを確かめてから、古いキーと新しいキーのファイルを消します。新しいキーは DB バックアップと一緒に別に保管します。
+
 ## 確認 [#확인]
 
 - **セッション復旧**: 決定 receipt の状態とセッションの `revision`・`admission_state`・`resumable` を確認し、再開後の新 turn が checkpoint の文脈を引き継いだかを別途確認します。
@@ -177,6 +249,7 @@ unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 
 - **セッション復旧**: 外部ファイル書き込み・push・呼び出しは復旧決定で戻らず、`close` も元に戻せません。原因を直す前に決定を繰り返して上書きしないでください。
 - **ログイン復旧**: 設定を変えずにオフにしたプロバイダーはコンソールから直接オンに戻せます。設定を変えた場合はテストログイン通過後にオンにします。未使用リセット token は 60 分で自動失効し、同じ admin へ再発行すると旧 token は無効になります。
+- **マスターキーの変更**: `PLATFORM_SECRET_KEY` を変える前に、api と slack を古いキーで起動し直してはいけません。封じ直した行は新しいキーでしか開けません。古いキーに戻すには、`--old-key-file` に新しいキー、`--new-key-file` に古いキーを渡して同じコマンドを実行します。
 
 ## 次に読む [#다음에-읽을-곳]
 

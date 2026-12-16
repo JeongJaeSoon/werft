@@ -15,6 +15,7 @@ Diagnose stalled sessions (restore failures, startup failures, or unknown turn o
 
 - **Session recovery**: Session details, worker/scheduler/reconciler logs, an API key with `sessions:recover` (`abandon` and `start_fresh` are also allowed for users with `sessions:write`), and verification of the latest checkpoint and external tool side effects. Even after storage recovers, Werft never auto-retries an `outcome_unknown` turn.
 - **Sign-in recovery**: Permission to exec into the API container (uses only `DATABASE_URL`; `PLATFORM_SECRET_KEY` and IdP config are not needed) and the target admin email if issuing a reset token.
+- **Changing the master key**: The current key you backed up, a maintenance window in which the api and slack can be stopped, and permission to exec into the `maintenance` container (Compose) or the reconciler Pod (Kubernetes).
 
 ## Steps [#단계]
 
@@ -151,6 +152,77 @@ unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 
 5. Sign in, fix the IdP configuration, and re-enable it after test sign-in passes. To close password sign-in again, follow [Configure SSO sign-in](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자).
 
+### 3. Change the master key [#3-마스터-키-바꾸기]
+
+Change `PLATFORM_SECRET_KEY` when it leaked or may have leaked. `master-key-rewrap.ts` seals again under the new key what the old key sealed in the database: stored integration secrets (`secret_values`), the installation CA's private keys (`egress_cas`), and turns waiting in the conversation queue (`conversation_turn_queue`). The key version does not change.
+
+Changing the key also starts these over. Console sessions already signed in do not depend on the key and stay.
+
+- An SSO sign-in or a Slack or GitHub account link in progress has to start again.
+- The sign-in failure windows start again.
+
+1. **Confirm the api and slack are stopped.** An api or slack holding the old key that writes while the command runs loses what it wrote. Take a backup first (`scripts/test-ops.sh backup`), stop the api and slack, and check neither is running.
+
+```bash
+docker stop '<api-container>' '<slack-container>'
+docker ps --format '{{.Names}}' | grep -E -- '-(api|slack)-[0-9]+$' || echo 'api and slack stopped'
+```
+
+```bash
+kubectl -n werft get deploy werft-api werft-slack   # note READY before scaling down
+kubectl -n werft scale deploy/werft-api deploy/werft-slack --replicas=0
+kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack)'   # expect no pods
+```
+
+On an installation with `slack.enabled: false`, leave slack out and stop the api alone. The api's HorizontalPodAutoscaler does not scale a Deployment at 0 replicas back up.
+
+2. Put the old key and the new key each in a file of its own (64 hex characters, one trailing newline allowed). Keys are never taken as command-line arguments. The old key is the current key you backed up.
+
+```bash
+(umask 077; openssl rand -hex 32 > new-master-key)
+```
+
+3. Copy both files into a container that holds no key (`maintenance` on Compose, the reconciler on Kubernetes), run the command, and delete them right after.
+
+```bash
+MAINTENANCE='<maintenance-container>'
+docker exec -i "$MAINTENANCE" sh -c 'umask 077; cat > /tmp/old-master-key' < old-master-key
+docker exec -i "$MAINTENANCE" sh -c 'umask 077; cat > /tmp/new-master-key' < new-master-key
+docker exec "$MAINTENANCE" bun run apps/control-host/src/cli/master-key-rewrap.ts \
+  --old-key-file /tmp/old-master-key --new-key-file /tmp/new-master-key
+docker exec "$MAINTENANCE" rm -f /tmp/old-master-key /tmp/new-master-key
+```
+
+```bash
+kubectl -n werft exec -i deploy/werft-reconciler -- sh -c 'umask 077; cat > /tmp/old-master-key' < old-master-key
+kubectl -n werft exec -i deploy/werft-reconciler -- sh -c 'umask 077; cat > /tmp/new-master-key' < new-master-key
+kubectl -n werft exec deploy/werft-reconciler -- bun run apps/control-host/src/cli/master-key-rewrap.ts \
+  --old-key-file /tmp/old-master-key --new-key-file /tmp/new-master-key
+kubectl -n werft exec deploy/werft-reconciler -- rm -f /tmp/old-master-key /tmp/new-master-key
+```
+
+stdout gets one line of JSON: `at` (when it ended), per table `rewrapped`, `already_new` and `skipped`, `skipped_turn_ids`, and `stopped`. No key, key file path or value is printed. **Keep this line in the incident record.**
+
+- Each row is written in a transaction of its own, and a row the new key already opens is left. If a run was cut off, run the same command again and it goes on with the rows left.
+- At a stored secret or CA key that neither the old nor the new key opens, it stops and exits 1. `stopped` names the table and the row id alone. Rows before it are under the new key, rows after it under the old. Keep the api and slack stopped, fix the cause (such as a row sealed under another key), and run it again.
+- A conversation queue turn that neither key opens is skipped, and only its count and turn id are written. It could not be opened before the change either, so the api ends it without taking it.
+- At the end it checks again that every row opens under the new key (skipped queue turns aside). If one does not, `stopped.reason` is `does_not_open_with_new_key` and the exit code is 1. Usually the api or slack was running.
+
+| `master-key-rewrap.ts` exit code | Meaning |
+| --- | --- |
+| 0 | Every row opens under the new key |
+| 1 | Stopped at a row that does not open, or an unexpected error (database connection, etc.) |
+| 2 | Usage error, a key file that cannot be read or holds no valid key, the same key twice, or missing `DATABASE_URL` |
+
+4. Only after exit code 0, change the installation's `PLATFORM_SECRET_KEY` to the new key and start the api and slack again. On Compose, edit the env file (or the file `PLATFORM_SECRET_KEY_FILE` names) and run `scripts/test-ops.sh start`. On Kubernetes, change `PLATFORM_SECRET_KEY` in the Secret `werft` (at its source if you use External Secrets), then scale back to the counts noted in step 1.
+
+```bash
+kubectl -n werft scale deploy/werft-api --replicas=<api-replicas>
+kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
+```
+
+5. In the console, check the integrations (Slack app, GitHub App, model connections) still work, then delete the old and new key files. Keep the new key apart, with the database backup.
+
 ## Verify [#확인]
 
 - **Session recovery**: Check the decision receipt along with session `revision`, `admission_state`, and `resumable`, then verify the next turn actually resumed checkpoint context.
@@ -177,6 +249,7 @@ unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 
 - **Session recovery**: External file writes, pushes, and tool calls are not undone by recovery decisions, and `close` is irreversible. Fix the root cause before issuing further decisions.
 - **Sign-in recovery**: A provider disabled without edits can be re-enabled directly; edited providers require a passing test sign-in first. Unused reset tokens expire after 60 minutes, and issuing a new token for the same admin invalidates the previous one.
+- **Changing the master key**: Until `PLATFORM_SECRET_KEY` is changed, do not start the api and slack again with the old key: rows already sealed again open under the new key only. To go back to the old key, run the same command with the new key in `--old-key-file` and the old key in `--new-key-file`.
 
 ## Next steps [#다음에-읽을-곳]
 

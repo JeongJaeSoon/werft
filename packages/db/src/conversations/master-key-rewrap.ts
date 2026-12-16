@@ -1,0 +1,75 @@
+import type { ConversationTurnId } from "@werft-ai/contracts";
+import type { SecretKey } from "@werft-ai/platform";
+import { asc, eq, isNotNull } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { conversationTurnQueue } from "../schema.ts";
+import {
+  derivedRewrapRow,
+  egressCaRewrapSource,
+  type MasterKeyRewrap,
+  type MasterKeyRewrapSource,
+  rewrapMasterKey,
+  secretValueRewrapSource,
+} from "../secrets/index.ts";
+import {
+  CONVERSATION_TURN_QUEUE_KEY_USE,
+  conversationTurnQueueAad,
+} from "./conversation-turn-queue.ts";
+
+/**
+ * Turns waiting in the queue, and the input a turn keeps for its task. One
+ * neither key opens is skipped: it did not open before the change either,
+ * and the queue ends it untaken.
+ */
+const queueRewrapSource: MasterKeyRewrapSource = {
+  table: "conversation_turn_queue",
+  skipsUnopenable: true,
+  ids: async (db) =>
+    (
+      await db
+        .select({ id: conversationTurnQueue.turnId })
+        .from(conversationTurnQueue)
+        .where(isNotNull(conversationTurnQueue.turnCiphertext))
+        .orderBy(asc(conversationTurnQueue.turnId))
+    ).map((row) => row.id),
+  async read(tx, id, lock) {
+    const query = tx
+      .select({
+        nonce: conversationTurnQueue.turnNonce,
+        ciphertext: conversationTurnQueue.turnCiphertext,
+      })
+      .from(conversationTurnQueue)
+      .where(eq(conversationTurnQueue.turnId, id as ConversationTurnId));
+    const [row] = lock ? await query.for("update") : await query;
+    if (row?.nonce == null || row.ciphertext == null) return null;
+    return derivedRewrapRow(
+      CONVERSATION_TURN_QUEUE_KEY_USE,
+      conversationTurnQueueAad(id),
+      row.nonce,
+      row.ciphertext,
+    );
+  },
+  async write(tx, id, sealed) {
+    await tx
+      .update(conversationTurnQueue)
+      .set({ turnNonce: sealed.nonce, turnCiphertext: sealed.ciphertext })
+      .where(eq(conversationTurnQueue.turnId, id as ConversationTurnId));
+  },
+};
+
+/**
+ * Every table the master key seals in, in this order: an authority's key or
+ * a stored secret that does not open stops the run before any queued turn
+ * is touched.
+ */
+export function rewrapInstallationMasterKey(
+  db: Database,
+  oldKey: SecretKey,
+  newKey: SecretKey,
+): Promise<MasterKeyRewrap> {
+  return rewrapMasterKey(db, oldKey, newKey, [
+    egressCaRewrapSource,
+    secretValueRewrapSource,
+    queueRewrapSource,
+  ]);
+}

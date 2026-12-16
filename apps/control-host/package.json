@@ -16,6 +16,7 @@
     "grants": "bun run src/cli/grants.ts",
     "slack-install": "bun run src/cli/slack-install.ts",
     "slack-app": "bun run src/cli/slack-app.ts",
+    "master-key-rewrap": "bun run src/cli/master-key-rewrap.ts",
     "openapi:generate": "bun run scripts/generate-openapi.ts",
     "migrate-workspace": "bun run src/scheduler/migrate-workspace.ts"
   },

@@ -24,6 +24,7 @@ import type { Database } from "../queries.ts";
 import { attempts, egressCas } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { EGRESS_CA_KEY_USE, egressCaKeyAad } from "./egress-ca-seal.ts";
 import { stillManager } from "./egress-destinations.ts";
 import { secretOwnerWorkspace } from "./installation-settings.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
@@ -32,8 +33,7 @@ import { insertSystemReceipt } from "./receipt-writes.ts";
 // one place their private keys are sealed, opened and signed with: no key
 // leaves this file, in a return value, a receipt or an error.
 
-/** What the master key is derived under for an authority's private key. */
-export const EGRESS_CA_KEY_USE = "egress-ca";
+export { EGRESS_CA_KEY_USE };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const CA_LIFETIME_MS = 2 * 365 * DAY_MS;
@@ -82,9 +82,7 @@ const recordsOf = (rows: readonly Row[]): EgressCaRecord[] =>
     )
     .map(recordOf);
 
-// Bound to the row and its certificate: a sealed key moved to another row
-// does not open there.
-const aadOf = (row: Brief) => Buffer.from(`${row.id}|${row.fingerprint}`);
+const aadOf = egressCaKeyAad;
 
 function newAuthority(key: SecretKey, state: "current" | "next", at: Date) {
   const id = randomUUID();
