@@ -439,19 +439,19 @@ describe("에이전트 상세 탭", () => {
         "배포 점검0f8b6a52",
         "작업 상태: 작업 중",
         "세션 상태: 열림",
-        "릴리스: 2026-10-30_14:30:28",
+        "설정: 2026-10-30_14:30:28",
       ],
       [
         "1a2b3c4d",
         "작업 상태: 쉬는 중",
         "세션 상태: 일시 정지됨",
-        "릴리스: 버전 2",
+        "설정: 버전 2",
       ],
       [
         "2b3c4d5e",
         "작업 상태: 중단됨",
         "세션 상태: 열림",
-        "릴리스: 2026-10-30_14:30:28",
+        "설정: 2026-10-30_14:30:28",
       ],
     ]);
     expect(
@@ -823,13 +823,13 @@ describe("에이전트 상세 탭", () => {
     expect(api.calls.some((call) => call.path === "/v1/agents")).toBe(false);
   });
 
-  test("머리 태그는 릴리스한 에이전트를 목록과 같은 상태 이름으로 부른다", async () => {
+  test("머리 태그는 지금 설정이 있는 에이전트를 목록과 같은 상태 이름으로 부른다", async () => {
     const server = agentServer();
     await released(server);
     renderAt(DETAIL, { ...meOk, ...server.routes });
     const heading = await screen.findByRole("heading", { level: 1 });
     await waitFor(() =>
-      expect(heading.nextElementSibling?.textContent).toBe("릴리스"),
+      expect(heading.nextElementSibling?.textContent).toBe("활성"),
     );
   });
 
@@ -866,7 +866,7 @@ describe("에이전트 상세 탭", () => {
       within(section).queryByRole("button", { name: "변경 이력 탭으로" }),
     ).toBeNull();
     expect(section.textContent).not.toContain(
-      "새 세션은 최신 버전으로 시작합니다",
+      "지금 설정이 최신 버전입니다",
     );
     const user = await setupUser();
     await user.click(screen.getByRole("tab", { name: "상세 설정" }));
@@ -876,7 +876,7 @@ describe("에이전트 상세 탭", () => {
     expect(
       within(summary).getByText(/일시 정지 상태라 새 세션은 쓰지 않습니다/),
     ).toBeDefined();
-    expect(within(summary).queryByText(/새 세션에 쓰이는/)).toBeNull();
+    expect(within(summary).queryByText(/지금 설정의 버전입니다/)).toBeNull();
   });
 
   for (const [status, label] of [
@@ -914,7 +914,7 @@ describe("에이전트 상세 탭", () => {
       await waitFor(() =>
         expect(section.textContent).toContain(`${label} 상태라 새 세션이`),
       );
-      expect(section.textContent).not.toContain("로 시작합니다");
+      expect(section.textContent).not.toContain("지금 설정은 버전");
     });
   }
 
@@ -1084,7 +1084,7 @@ describe("에이전트 상세 탭", () => {
     renderAt(`${DETAIL}?tab=release`, { ...meOk, ...server.routes });
     const heading = await screen.findByRole("heading", { level: 1 });
     await waitFor(() =>
-      expect(heading.nextElementSibling?.textContent).toBe("릴리스"),
+      expect(heading.nextElementSibling?.textContent).toBe("활성"),
     );
     const table = await screen.findByRole("table");
     expect(
@@ -1130,7 +1130,7 @@ describe("에이전트 상세 탭", () => {
     );
     const heading = await screen.findByRole("heading", { level: 1 });
     await waitFor(() =>
-      expect(heading.nextElementSibling?.textContent).toBe("릴리스"),
+      expect(heading.nextElementSibling?.textContent).toBe("활성"),
     );
     const table = await screen.findByRole("table");
     expect(

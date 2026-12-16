@@ -44,7 +44,7 @@ Do not change code, because the owning team reviews every change.
 | `rules` | | List of `{id, text, source}` (`source`: `user` or `correction`; not sent to model) |
 
 - **Name & description**: `name` (1–120 chars) and `description` (0–2,000 chars) are agent fields on `POST /v1/agents` and `PATCH /v1/agents/{id}`, not card fields.
-- **Reply language**: Defaults to `follow-user`. `ko`, `en`, or `ja` passes `settings.language` to Claude Agent SDK (not the system prompt) and takes effect from the next release.
+- **Reply language**: Defaults to `follow-user`. `ko`, `en`, or `ja` passes `settings.language` to Claude Agent SDK (not the system prompt) and takes effect once those settings are in use: at once for new sessions, and from the next turn for sessions under way.
 - **Tools & MCP**: Releases pin every built-in runtime tool ([Permissions](/agents/permissions)). Manage MCP servers under [workspace MCP servers](/agents/permissions#workspace-mcp-servers) and disable per agent on its access tab.
 - **Compatibility keys**: `role`, `instructions`, `agent_instructions` (not stored), `capabilities.tools`, `tool_policy.default`, built-in names in `tool_policy.per_tool`, and empty or built-in-only `capabilities.forbidden` are ignored; MCP tool names in `capabilities.forbidden` return `400`.
 

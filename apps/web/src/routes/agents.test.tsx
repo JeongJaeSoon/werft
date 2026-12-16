@@ -2712,7 +2712,7 @@ describe("에이전트 상세", () => {
     await user.click(screen.getByRole("button", { name: "저장" }));
     expect(
       await screen.findByText(
-        /저장했습니다 — 버전 2\. 새 세션에는 적용하지 못했습니다/,
+        /저장했습니다 — 버전 2\. 지금 설정으로 쓰지 못했습니다/,
       ),
     ).toBeDefined();
     expect(screen.queryByText(/다른 곳에서 카드를 저장해/)).toBeNull();
@@ -3850,7 +3850,7 @@ describe("편집 중 다른 곳의 저장", () => {
     await openCardEditor(user);
     await user.selectOptions(await screen.findByLabelText("답변 언어"), "en");
     await user.click(screen.getByRole("button", { name: "저장" }));
-    const refusal = await screen.findByText(/적용하지 못했습니다/);
+    const refusal = await screen.findByText(/지금 설정으로 쓰지 못했습니다/);
     expect(refusal.textContent).toContain("연결이 제공하지 않는 모델입니다");
     expect(document.body.textContent).not.toContain("model_not_in_connection");
     expect(api.calls.some((c) => c.method === "PATCH")).toBe(true);
