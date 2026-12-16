@@ -1036,17 +1036,17 @@ describe("ApprovalInbox", () => {
 
 describe("수신함에서 내가 누른 답", () => {
   /**
-   * Five sessions, each waiting on one request. An answer waits for the
-   * test's word: `refuse` sends a refusal, `take` a receipt, after which the
-   * server no longer lists the request, nor the next `alsoClosed` sessions.
-   * Reads after an answer wait for `take` or `answerReads`, so what the page
-   * shows before then is its own doing.
+   * Five sessions, each waiting on one request. Each session's answer waits
+   * for the test's word: `refuse` sends a refusal, `take` a receipt for the
+   * first, after which the server no longer lists the request, nor the next
+   * `alsoClosed` sessions. Reads after the first answer wait for `take` or
+   * `answerReads`, so what the page shows before then is its own doing.
    */
   function renderFive() {
     const ids = Array.from({ length: 5 }, (): string => crypto.randomUUID());
     const open = new Map(ids.map((id) => [id, [permission("req_1", "Bash")]]));
     let waitingReads = 0;
-    let answer: ((response: Response) => void) | undefined;
+    const answers = new Map<string, (response: Response) => void>();
     let readsHeld: Promise<void> | undefined;
     let answerReads = () => {};
     const fakeFetch = async (request: Request) => {
@@ -1068,13 +1068,12 @@ describe("수신함에서 내가 누른 답", () => {
       if (list !== undefined) {
         return json(200, { answerable: true, items: open.get(list) ?? [] });
       }
-      if (/^POST \/v1\/sessions\/[\w-]+\/answers$/.test(route)) {
-        readsHeld = new Promise((resolve) => {
+      const post = /^POST \/v1\/sessions\/([\w-]+)\/answers$/.exec(route)?.[1];
+      if (post !== undefined) {
+        readsHeld ??= new Promise((resolve) => {
           answerReads = resolve;
         });
-        return new Promise<Response>((resolve) => {
-          answer = resolve;
-        });
+        return new Promise<Response>((resolve) => answers.set(post, resolve));
       }
       return json(404, { error: { code: "NOT_FOUND", message: route } });
     };
@@ -1093,13 +1092,21 @@ describe("수신함에서 내가 누른 답", () => {
         </WerftProvider>
       </QueryClientProvider>,
     );
-    const first = ids[0] as string;
+    const allowOf = (index: number) =>
+      view.findByRole("button", {
+        name: `Allow: Bash · ${(ids[index] as string).slice(0, 8)}`,
+      });
+    const reply = async (index: number, response: Response) => {
+      const id = ids[index] as string;
+      await waitFor(() => expect(answers.get(id)).toBeDefined());
+      answers.get(id)?.(response);
+    };
+    const receipt = () =>
+      json(202, { receipt_id: "rcpt_1", receipt_status: "accepted" });
     return {
       ...view,
-      allowFirst: () =>
-        view.findByRole("button", {
-          name: `Allow: Bash · ${first.slice(0, 8)}`,
-        }),
+      allowFirst: () => allowOf(0),
+      allowOf,
       /** The waiting list the shell's badge counts. */
       badge: () =>
         queryClient.getQueryData<{ items: unknown[] }>(
@@ -1107,9 +1114,9 @@ describe("수신함에서 내가 누른 답", () => {
         )?.items.length,
       waitingReads: () => waitingReads,
       answerReads: () => act(async () => answerReads()),
-      refuse: async () => {
-        await waitFor(() => expect(answer).toBeDefined());
-        answer?.(
+      refuse: (index = 0) =>
+        reply(
+          index,
           json(400, {
             error: {
               code: "BAD_REQUEST",
@@ -1117,15 +1124,16 @@ describe("수신함에서 내가 누른 답", () => {
               details: { reason_code: "something_else" },
             },
           }),
-        );
-      },
+        ),
       take: async (alsoClosed: number) => {
-        await waitFor(() => expect(answer).toBeDefined());
         for (const id of ids.slice(0, 1 + alsoClosed)) open.set(id, []);
-        answer?.(
-          json(202, { receipt_id: "rcpt_1", receipt_status: "accepted" }),
-        );
+        await reply(0, receipt());
         answerReads();
+      },
+      /** The server takes the answer from the session at `index`. */
+      takeOf: async (index: number) => {
+        open.set(ids[index] as string, []);
+        await reply(index, receipt());
       },
     };
   }
@@ -1195,5 +1203,58 @@ describe("수신함에서 내가 누른 답", () => {
     expect(view.badge()).toBe(3);
     expect(view.waitingReads()).toBeGreaterThan(reads);
     expect(allow.isConnected).toBe(false);
+  });
+
+  /** A's answer, then B's while A's is on its way, then A is refused. */
+  async function refusedUnderAnother() {
+    const user = await setupUser();
+    const view = renderFive();
+    await view.findByText("5 sessions waiting for an answer");
+    const allowA = await view.allowOf(0);
+    const allowB = await view.allowOf(1);
+    await user.click(allowA);
+    await view.findByText("4 sessions waiting for an answer");
+    // B writes the waiting list after A did.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    await user.click(allowB);
+    await view.findByText("3 sessions waiting for an answer");
+    await view.refuse(0);
+    return { view, allowA, allowB };
+  }
+  const shown = (node: HTMLElement) =>
+    node.isConnected && node.closest("[hidden]") === null;
+
+  test("A의 답이 가는 사이 B에 답한 뒤 A가 거절되면, 읽기 전에 A 줄이 거절 글귀와 돌아오고 키보드는 보낸 버튼에 온다", async () => {
+    const { view, allowA, allowB } = await refusedUnderAnother();
+    await view.findByText("The request was refused.");
+    expect(
+      view
+        .queryAllByText(/sessions waiting for an answer/)
+        .map((node) => node.textContent),
+    ).toEqual(["4 sessions waiting for an answer"]);
+    expect(view.badge()).toBe(4);
+    expect(shown(allowA)).toBe(true);
+    expect(shown(allowB)).toBe(false);
+    expect(document.activeElement === allowA).toBe(true);
+    await view.takeOf(1);
+    await view.answerReads();
+  });
+
+  test("A가 거절된 뒤 B가 가는 동안 읽어도 B는 돌아오지 않고, B가 끝나고 다시 읽은 뒤에도 A 줄과 거절 글귀가 남는다", async () => {
+    const { view, allowB } = await refusedUnderAnother();
+    await view.findByText("The request was refused.");
+    await view.answerReads();
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(
+      view
+        .queryAllByText(/sessions waiting for an answer/)
+        .map((node) => node.textContent),
+    ).toEqual(["4 sessions waiting for an answer"]);
+    expect(shown(allowB)).toBe(false);
+    await view.takeOf(1);
+    await waitFor(() => expect(allowB.isConnected).toBe(false));
+    expect(view.badge()).toBe(4);
+    expect(view.getByText("4 sessions waiting for an answer")).toBeTruthy();
+    expect(view.getByText("The request was refused.")).toBeTruthy();
   });
 });

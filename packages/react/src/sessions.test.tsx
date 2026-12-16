@@ -30,6 +30,7 @@ import {
   WerftProvider,
 } from "./index.ts";
 import {
+  ANSWER_WAIT_MS,
   eventToolCallId,
   useRecheckSessionReads,
   useSessionEgressDenials,
@@ -645,6 +646,288 @@ describe("useAnswer", () => {
     for (const key of [s.h.keys.waiting, s.h.keys.pending, s.answerableKey]) {
       expect(s.h.queryClient.getQueryState(key)?.isInvalidated).toBe(true);
     }
+  });
+
+  test("답이 가는 사이 읽기가 이미 되돌려 놓은 세션과 요청은 거절 뒤 두 번 들어가지 않는다", async () => {
+    const s = seeded(["req_1"]);
+    act(() => s.result.current.mutate(allow));
+    await waitFor(() => expect(s.waiting()?.items).toHaveLength(4));
+    act(() => {
+      s.h.queryClient.setQueryData(s.h.keys.waiting, s.before.waiting as never);
+      s.h.queryClient.setQueryData(
+        s.answerableKey,
+        s.before.answerable as never,
+      );
+    });
+    s.release(serverError());
+    await waitFor(() => expect(s.result.current.isError).toBe(true));
+    expect(s.waiting()).toEqual(s.before.waiting);
+    expect(s.answerable()).toEqual(s.before.answerable);
+  });
+
+  test("답이 ANSWER_WAIT_MS 안에 끝나지 않으면 거절처럼 되돌리고 다시 읽으며, 다시 보내지 않는다", async () => {
+    // A spy would read to the DOM helpers as fake timers.
+    const realSetTimeout = globalThis.setTimeout;
+    let late: (() => void) | undefined;
+    globalThis.setTimeout = ((run: () => void, ms?: number) => {
+      if (ms === ANSWER_WAIT_MS) late = run;
+      return realSetTimeout(run, ms);
+    }) as typeof setTimeout;
+    try {
+      const s = seeded(["req_1"]);
+      act(() => s.result.current.mutate(allow));
+      await waitFor(() => expect(s.waiting()?.items).toHaveLength(4));
+      await waitFor(() => expect(late).toBeDefined());
+      act(() => late?.());
+      await waitFor(() => expect(s.result.current.isError).toBe(true));
+      expect(s.result.current.error?.code).toBe("NETWORK_ERROR");
+      expect(s.waiting()).toEqual(s.before.waiting);
+      expect(s.pending()).toEqual(s.before.pending);
+      expect(s.answerable()).toEqual(s.before.answerable);
+      expect(s.h.invalidated()).toEqual([
+        [s.h.keys.detail, true],
+        [s.h.keys.pending, false],
+        [s.h.keys.waiting, true],
+        [s.answerableKey, true],
+      ]);
+      expect(s.h.sent).toHaveLength(1);
+    } finally {
+      globalThis.setTimeout = realSetTimeout;
+    }
+  });
+
+  /**
+   * Five waiting sessions, each on one request; each session's answer waits
+   * for the test's word, and reads after the first answer wait for
+   * `openReads`.
+   */
+  function fiveWaiting() {
+    const ids = Array.from({ length: 5 }, (): string => crypto.randomUUID());
+    const open = new Map(ids.map((id) => [id, [request("req_1")]]));
+    const answers = new Map<string, (response: Response) => void>();
+    let readsHeld: Promise<void> | undefined;
+    let openReads = () => {};
+    const fakeFetch = async (sent: Request) => {
+      const url = new URL(sent.url);
+      const route = `${sent.method} ${url.pathname}${url.search}`;
+      if (sent.method === "GET") await readsHeld;
+      if (route === "GET /v1/sessions?status=needs_input") {
+        return json(200, {
+          items: ids
+            .filter((id) => open.get(id)?.length)
+            .map((id) => ({ id, title: null, status: "needs_input" })),
+          next_cursor: null,
+        });
+      }
+      const list = /^GET \/v1\/sessions\/([\w-]+)\/pending-requests$/.exec(
+        route,
+      )?.[1];
+      if (list !== undefined) {
+        return json(200, { answerable: true, items: open.get(list) ?? [] });
+      }
+      const post = /^POST \/v1\/sessions\/([\w-]+)\/answers$/.exec(route)?.[1];
+      if (post !== undefined) {
+        readsHeld ??= new Promise((resolve) => {
+          openReads = resolve;
+        });
+        return new Promise<Response>((resolve) => answers.set(post, resolve));
+      }
+      return json(404, { error: { code: "NOT_FOUND", message: route } });
+    };
+    const client = withQueryScope(
+      createApiClient({
+        baseUrl: "https://console.test",
+        fetch: fakeFetch as unknown as NonNullable<ApiClientOptions["fetch"]>,
+      }),
+      { actor: "user:u-1", workspace: "w-1" },
+    );
+    const queryClient = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }) => (
+      <QueryClientProvider client={queryClient}>
+        <WerftProvider client={client} locale="en" renderLink={() => null}>
+          {children}
+        </WerftProvider>
+      </QueryClientProvider>
+    );
+    const waitingKey = queryKeysOf(client).waitingSessions;
+    queryClient.setQueryData(waitingKey, {
+      items: ids.map((id) => ({ id, status: "needs_input" })),
+      next_cursor: null,
+    } as never);
+    return {
+      ids,
+      client,
+      queryClient,
+      waitingKey,
+      /** Seeds `id`'s own list as a read of it left it. */
+      listed: (id: string) =>
+        queryClient.setQueryData(pendingRequestsQuery(client, id).queryKey, {
+          answerable: true,
+          items: [request("req_1")],
+        } as never),
+      answering: (id: string) =>
+        renderHook(() => useAnswer(id), { wrapper }).result,
+      waitingIds: () =>
+        queryClient
+          .getQueryData<{ items: { id: string }[] }>(waitingKey)
+          ?.items.map((session) => session.id),
+      answer: async (id: string, response: Response) => {
+        await waitFor(() => expect(answers.get(id)).toBeDefined());
+        answers.get(id)?.(response);
+      },
+      holdReads: () => {
+        readsHeld = new Promise((resolve) => {
+          openReads = resolve;
+        });
+      },
+      openReads: () => act(async () => openReads()),
+    };
+  }
+
+  const refusal = () =>
+    json(400, {
+      error: {
+        code: "BAD_REQUEST",
+        message: "refused",
+        details: { reason_code: "something_else" },
+      },
+    });
+
+  test("A의 답이 가는 사이 B에 답한 뒤 A가 거절되면, 읽기 전에 A만 배지에 돌아온다", async () => {
+    const s = fiveWaiting();
+    const [a, b] = s.ids as [string, string];
+    s.listed(a);
+    s.listed(b);
+    const answerA = s.answering(a);
+    const answerB = s.answering(b);
+    act(() => answerA.current.mutate(allow));
+    await waitFor(() => expect(s.waitingIds()).toHaveLength(4));
+    // B writes the waiting list after A did.
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    act(() => answerB.current.mutate(allow));
+    await waitFor(() => expect(s.waitingIds()).toHaveLength(3));
+    await s.answer(a, refusal());
+    await waitFor(() => expect(answerA.current.isError).toBe(true));
+    expect(s.waitingIds()).toEqual(s.ids.filter((id) => id !== b));
+    // B is still on its way: a read now would bring it back.
+    expect(s.queryClient.getQueryState(s.waitingKey)?.isInvalidated).toBe(
+      false,
+    );
+    await s.answer(b, receipt());
+    await waitFor(() => expect(answerB.current.isSuccess).toBe(true));
+    expect(s.queryClient.getQueryState(s.waitingKey)?.isInvalidated).toBe(true);
+    await s.openReads();
+  });
+
+  test("답을 누를 때 이미 가던 대기 목록 읽기는 답한 세션을 배지에 되돌리지 않는다", async () => {
+    const s = fiveWaiting();
+    const [a] = s.ids as [string];
+    s.listed(a);
+    s.holdReads();
+    const answer = s.answering(a);
+    void s.queryClient
+      .fetchQuery({
+        queryKey: s.waitingKey,
+        queryFn: () =>
+          s.client
+            .GET("/v1/sessions", {
+              params: { query: { status: "needs_input" } },
+            })
+            .then((read) => read.data),
+        staleTime: 0,
+      })
+      .catch(() => {});
+    await new Promise((resolve) => setTimeout(resolve, 5));
+    act(() => answer.current.mutate(allow));
+    await waitFor(() => expect(s.waitingIds()).toHaveLength(4));
+    await s.openReads();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(s.waitingIds()).toEqual(s.ids.filter((id) => id !== a));
+    await s.answer(a, receipt());
+  });
+
+  test("첫째가 아닌 세션에 답하면 그 세션이 배지에서 빠진다", async () => {
+    const s = fiveWaiting();
+    const c = s.ids[2] as string;
+    s.listed(c);
+    const answer = s.answering(c);
+    act(() => answer.current.mutate(allow));
+    await waitFor(() => expect(s.waitingIds()).toHaveLength(4));
+    expect(s.waitingIds()).toEqual(s.ids.filter((id) => id !== c));
+    await s.answer(c, receipt());
+    await s.openReads();
+  });
+
+  test("네트워크 오류 하나로도 배지와 목록이 되돌아온다", async () => {
+    const s = fiveWaiting();
+    const [a] = s.ids as [string];
+    s.listed(a);
+    const answer = s.answering(a);
+    act(() => answer.current.mutate(allow));
+    await waitFor(() => expect(s.waitingIds()).toHaveLength(4));
+    await s.answer(a, Response.error());
+    await waitFor(() => expect(answer.current.isError).toBe(true));
+    expect(s.waitingIds()).toEqual(s.ids);
+    expect(
+      s.queryClient.getQueryData<{ items: unknown[] }>(
+        pendingRequestsQuery(s.client, a).queryKey,
+      )?.items,
+    ).toHaveLength(1);
+    await s.openReads();
+  });
+
+  test("Home(answerable 목록)에서 답하면 세션별 목록 없이도 배지가 바로 준다", async () => {
+    const s = fiveWaiting();
+    const [a, b] = s.ids as [string, string];
+    const answerableKey = queryKeysOf(s.client).answerablePendingRequests;
+    s.queryClient.setQueryData(answerableKey, {
+      items: [a, b].map((id) => ({
+        session_id: id,
+        session_title: null,
+        agent_name: null,
+        request: request("req_1"),
+      })),
+      more: false,
+    } as never);
+    const answer = s.answering(a);
+    act(() => answer.current.mutate(allow));
+    await waitFor(() =>
+      expect(
+        s.queryClient.getQueryData<{ items: { session_id: string }[] }>(
+          answerableKey,
+        )?.items,
+      ).toEqual([expect.objectContaining({ session_id: b })]),
+    );
+    expect(s.waitingIds()).toEqual(s.ids.filter((id) => id !== a));
+    await s.answer(a, receipt());
+    await s.openReads();
+  });
+
+  test("Home에서 같은 세션의 다른 요청이 answerable 목록에 남으면, 옛 세션별 목록이 비어 있어도 배지는 그대로다", async () => {
+    const s = fiveWaiting();
+    const [a] = s.ids as [string];
+    const answerableKey = queryKeysOf(s.client).answerablePendingRequests;
+    s.queryClient.setQueryData(answerableKey, {
+      items: ["req_1", "req_2"].map((requestId) => ({
+        session_id: a,
+        session_title: null,
+        agent_name: null,
+        request: request(requestId),
+      })),
+      more: false,
+    } as never);
+    // An old read of the session's own list, from before req_2 came.
+    s.listed(a);
+    const answer = s.answering(a);
+    act(() => answer.current.mutate(allow));
+    await waitFor(() =>
+      expect(
+        s.queryClient.getQueryData<{ items: unknown[] }>(answerableKey)?.items,
+      ).toHaveLength(1),
+    );
+    expect(s.waitingIds()).toEqual(s.ids);
+    await s.answer(a, receipt());
+    await s.openReads();
   });
 });
 

@@ -1,6 +1,7 @@
 import {
   type MutationFunctionContext,
   type QueryClient,
+  type QueryKey,
   useInfiniteQuery,
   useMutation,
   useMutationState,
@@ -209,15 +210,70 @@ type Body = components["schemas"];
 // the command; a refused one leaves every query as it was and hands the
 // caller the error.
 
-/**
- * What the cache held before an answer took its request out, each with when
- * the answer wrote over it.
- */
-type BeforeAnswer = readonly {
-  readonly key: ReturnType<QueryClient["getQueriesData"]>[number][0];
-  readonly data: unknown;
+type PendingItem = ListPendingRequestsResponse["items"][number];
+type AnswerableItem = ListAnswerablePendingRequestsResponse["items"][number];
+type WaitingItem = ListSessionsResponse["items"][number];
+
+/** An item an answer took out of a list, and where it stood. */
+interface Taken<T> {
+  readonly item: T;
+  readonly index: number;
+  /** What the list held once the item was out. */
+  readonly left: readonly T[];
   readonly writtenAt: number | undefined;
-}[];
+}
+
+/** What an answer took out of the cache as it went. */
+interface AnswerTaken {
+  readonly pending: Taken<PendingItem> | undefined;
+  readonly answerable: Taken<AnswerableItem> | undefined;
+  readonly waiting: Taken<WaitingItem> | undefined;
+}
+
+const answerLists = (client: ApiClient, id: string) => ({
+  pending: pendingRequestsQuery(client, id).queryKey,
+  answerable: answerablePendingRequestsQuery(client).queryKey,
+  waiting: waitingSessionsQuery(client).queryKey,
+});
+
+function takeOut<T>(
+  queryClient: QueryClient,
+  key: QueryKey,
+  match: (item: T) => boolean,
+): Taken<T> | undefined {
+  const list = queryClient.getQueryData<{ items: T[] }>(key);
+  const index = list?.items.findIndex(match) ?? -1;
+  if (list === undefined || index < 0) return undefined;
+  const left = list.items.filter((_, at) => at !== index);
+  queryClient.setQueryData(key, { ...list, items: left });
+  return {
+    item: list.items[index] as T,
+    index,
+    left,
+    writtenAt: queryClient.getQueryState(key)?.dataUpdatedAt,
+  };
+}
+
+/** Puts a taken item back where it stood, unless the list holds it again. */
+function putBack<T>(
+  queryClient: QueryClient,
+  key: QueryKey,
+  taken: Taken<T> | undefined,
+  match: (item: T) => boolean,
+) {
+  const list = queryClient.getQueryData<{ items: T[] }>(key);
+  if (taken === undefined || list === undefined || list.items.some(match)) {
+    return;
+  }
+  const items = [...list.items];
+  items.splice(Math.min(taken.index, items.length), 0, taken.item);
+  queryClient.setQueryData(key, { ...list, items });
+}
+
+const isRequest =
+  (id: string, requestId: string) =>
+  (item: AnswerableItem): boolean =>
+    item.session_id === id && item.request.request_id === requestId;
 
 /**
  * Takes the answered request out of the lists that show it, and its session
@@ -228,52 +284,56 @@ async function takeAnswered(
   client: ApiClient,
   id: string,
   requestId: string,
-): Promise<BeforeAnswer> {
-  const pending = { ...pendingRequestsQuery(client, id), exact: true };
-  const answerable = {
-    ...answerablePendingRequestsQuery(client),
-    exact: true,
-  };
-  const waiting = { ...waitingSessionsQuery(client), exact: true };
-  const lists = [pending, answerable, waiting];
+): Promise<AnswerTaken> {
+  const keys = answerLists(client, id);
   // A read on its way would put the request back.
-  await Promise.all(lists.map((list) => queryClient.cancelQueries(list)));
-  const before = lists.flatMap((list) => queryClient.getQueriesData(list));
-  const [left] = queryClient.setQueriesData<ListPendingRequestsResponse>(
+  await Promise.all(
+    Object.values(keys).map((queryKey) =>
+      queryClient.cancelQueries({ queryKey, exact: true }),
+    ),
+  );
+  const pending = takeOut<PendingItem>(
+    queryClient,
+    keys.pending,
+    (request) => request.request_id === requestId,
+  );
+  const answerable = takeOut(
+    queryClient,
+    keys.answerable,
+    isRequest(id, requestId),
+  );
+  // The list the page reads says whether another request keeps the session
+  // waiting: the session's own while something reads it, else the
+  // workspace's that an answer from Home came from, beside which an unread
+  // copy of the session's own may be old.
+  const ownRead =
+    queryClient
+      .getQueryCache()
+      .find({ queryKey: keys.pending, exact: true })
+      ?.isActive() ?? false;
+  const last =
+    answerable !== undefined && !ownRead
+      ? !answerable.left.some((item) => item.session_id === id)
+      : pending?.left.length === 0;
+  return {
     pending,
-    (list) =>
-      list && {
-        ...list,
-        items: list.items.filter((item) => item.request_id !== requestId),
-      },
-  );
-  queryClient.setQueriesData<ListAnswerablePendingRequestsResponse>(
     answerable,
-    (list) =>
-      list && {
-        ...list,
-        items: list.items.filter(
-          (item) => item.request.request_id !== requestId,
-        ),
-      },
-  );
-  // Only the session's own list knows no other request keeps it waiting.
-  if (left?.[1]?.items.length === 0) {
-    queryClient.setQueriesData<ListSessionsResponse>(
-      waiting,
-      (page) =>
-        page && {
-          ...page,
-          items: page.items.filter((session) => session.id !== id),
-        },
-    );
-  }
-  return before.map(([key, data]) => ({
-    key,
-    data,
-    writtenAt: queryClient.getQueryState(key)?.dataUpdatedAt,
-  }));
+    waiting: last
+      ? takeOut<WaitingItem>(
+          queryClient,
+          keys.waiting,
+          (session) => session.id === id,
+        )
+      : undefined,
+  };
 }
+
+/**
+ * How long an answer may go without a reply. Past it the answer counts as
+ * failed: its card comes back and the reads say whether it went. It is not
+ * sent again.
+ */
+export const ANSWER_WAIT_MS = 30_000;
 
 const answerKey = (client: ApiClient, id: string) =>
   scopedKey(client, "answer", id);
@@ -301,31 +361,75 @@ export function useAnswer(id: string) {
     PostSessionAnswerResponse,
     ApiError,
     Body["PostSessionAnswerRequest"],
-    BeforeAnswer
+    AnswerTaken
   >({
     mutationKey: answerKey(client, id),
     onMutate: (body, context) => {
       newCommand(body, context);
       return takeAnswered(queryClient, client, id, body.request_id);
     },
-    mutationFn: (body, context) =>
-      unwrap(
-        client.POST("/v1/sessions/{id}/answers", {
-          params: commandParams(id, context),
-          body,
-        }),
-      ) as Promise<PostSessionAnswerResponse>,
-    // A list read since the answer went already says what the server holds.
-    onError: (_error, _body, before) => {
-      for (const { key, data, writtenAt } of before ?? []) {
-        if (queryClient.getQueryState(key)?.dataUpdatedAt === writtenAt) {
-          queryClient.setQueryData(key, data);
-        }
+    mutationFn: async (body, context) => {
+      const late = new AbortController();
+      const timer = setTimeout(() => late.abort(), ANSWER_WAIT_MS);
+      try {
+        return await Promise.race([
+          unwrap(
+            client.POST("/v1/sessions/{id}/answers", {
+              params: commandParams(id, context),
+              body,
+              signal: late.signal,
+            }),
+          ) as Promise<PostSessionAnswerResponse>,
+          // A fetch that does not heed the signal still lets go here.
+          new Promise<never>((_, reject) =>
+            late.signal.addEventListener("abort", () =>
+              reject(
+                new ApiError(0, "NETWORK_ERROR", "The answer got no reply."),
+              ),
+            ),
+          ),
+        ]);
+      } finally {
+        clearTimeout(timer);
       }
+    },
+    onError: (_error, body, taken) => {
+      const keys = answerLists(client, id);
+      // A read of the session's own list since the answer went says what the
+      // server holds. The shared lists are written by other sessions' answers
+      // and frames too, so there only the item itself tells.
+      if (
+        taken?.pending !== undefined &&
+        queryClient.getQueryState(keys.pending)?.dataUpdatedAt ===
+          taken.pending.writtenAt
+      ) {
+        putBack<PendingItem>(
+          queryClient,
+          keys.pending,
+          taken.pending,
+          (request) => request.request_id === body.request_id,
+        );
+      }
+      putBack(
+        queryClient,
+        keys.answerable,
+        taken?.answerable,
+        isRequest(id, body.request_id),
+      );
+      putBack<WaitingItem>(
+        queryClient,
+        keys.waiting,
+        taken?.waiting,
+        (session) => session.id === id,
+      );
     },
     // Someone else may have answered first, or the request lapsed.
     onSettled: () => {
       refreshSession(queryClient, client, id, ["detail", "pending"]);
+      // A read of the shared lists would bring back what another answer still
+      // on its way took out; the last answer to settle reads them.
+      const answers = { mutationKey: scopedKey(client, "answer") };
+      if (queryClient.isMutating(answers) > 1) return;
       for (const query of [
         waitingSessionsQuery(client),
         answerablePendingRequestsQuery(client),
