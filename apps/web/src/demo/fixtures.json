@@ -1,5 +1,5 @@
 {
-  "recorded_at": "2026-10-27T00:00:00.000Z",
+  "recorded_at": "2026-12-16T05:06:00.000Z",
   "responses": {
     "/v1/auth/me": {
       "status": 200,
@@ -9,30 +9,260 @@
           "id": "00000000-0000-4000-8000-000000000001",
           "workspace_id": "00000000-0000-4000-8000-000000000002",
           "role": "admin",
-          "scopes": ["sessions:read"]
+          "scopes": ["sessions:read","sessions:write","sessions:approve","sessions:control","sessions:recover"]
         },
         "user": {
           "id": "00000000-0000-4000-8000-000000000001",
-          "email": "placeholder@example.test",
-          "display_name": "Placeholder",
+          "email": "seoyun@hanbit.example",
+          "display_name": "정서윤",
           "locale": null
         },
         "workspace": {
           "id": "00000000-0000-4000-8000-000000000002",
-          "slug": "placeholder",
-          "name": "Placeholder",
-          "settings": {
-            "dispatch_model": null,
-            "kill_switch": false,
-            "daily_cost_limit_usd": null,
-            "idle_pause_minutes": 30,
-            "audit_retention_days": 90,
-            "slack_guest_enabled": false
-          },
-          "created_at": "2026-10-27T00:00:00.000Z"
+          "slug": "hanbit",
+          "name": "한빛랩",
+          "settings": {"dispatch_model":null,"kill_switch":false,"daily_cost_limit_usd":null,"idle_pause_minutes":30,"audit_retention_days":90,"slack_guest_enabled":false,"web_fetch_preflight":true,"achievement_judge":{"connection_id":"anthropic","threshold":0.9,"on_evidence":true,"every_n_turns":null,"on_idle":false,"transcript":"recent","daily_budget_usd":1,"max_per_session":20}},
+          "created_at": "2026-10-01T00:00:00.000Z"
         },
-        "scopes": ["sessions:read"],
-        "permissions": ["member.manage", "team.manage"]
+        "scopes": ["sessions:read","sessions:write","sessions:approve","sessions:control","sessions:recover"],
+        "permissions": [
+          "api_key.manage_own",
+          "account.link",
+          "agent.create",
+          "workspace.manage",
+          "member.manage",
+          "team.manage",
+          "api_key.manage",
+          "agent.manage",
+          "agent.emergency_stop",
+          "agent.admin.manage",
+          "agent.ownerless.manage",
+          "credential.bind",
+          "binding.manage",
+          "achievement_rule.manage",
+          "achievement.review",
+          "usage.installation_read",
+          "usage.people_read",
+          "audit_retention.manage",
+          "audit_log.read",
+          "agent.restore",
+          "installation.settings.manage"
+        ]
+      }
+    },
+    "/v1/sessions?limit=15": {
+      "status": 200,
+      "json": {
+        "items": [
+          {"id":"3bb67940-0000-4000-8000-000000000000","title":"결제 웹훅 재시도 고치기","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000002","display_name":"김도현"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"needs_input","input_wait":{"state":"waiting"},"waiting_since":"2026-12-16T04:54:00.000Z","runtime":null,"model":"claude-opus-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":780000,"last_turn_cut_off":false,"cost_usd":"0.84","last_event_at":"2026-12-16T05:05:00.000Z","created_at":"2026-12-16T04:52:00.000Z","updated_at":"2026-12-16T05:05:00.000Z"},
+          {"id":"3c54b0b9-0000-4000-8000-000000000000","title":"12월 릴리스 노트 초안","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000003","name":"문서 지기","release_version_no":6,"release_label":"2026-11-27_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000000000001","display_name":"정서윤"},"channel":"web","slack_permalink":null,"revision":1,"admission_state":"active","status":"needs_input","input_wait":{"state":"waiting"},"waiting_since":"2026-12-16T04:32:00.000Z","runtime":null,"model":"claude-sonnet-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":2460000,"last_turn_cut_off":false,"cost_usd":"0.52","last_event_at":"2026-12-16T04:47:00.000Z","created_at":"2026-12-16T04:06:00.000Z","updated_at":"2026-12-16T04:47:00.000Z"},
+          {"id":"3cf2e832-0000-4000-8000-000000000000","title":"주문 테이블에 환불 사유 칸 추가","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000003","display_name":"박하린"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"needs_input","input_wait":{"state":"waiting"},"waiting_since":"2026-12-16T04:01:00.000Z","runtime":null,"model":"claude-opus-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":4320000,"last_turn_cut_off":false,"cost_usd":"1.37","last_event_at":"2026-12-16T04:47:00.000Z","created_at":"2026-12-16T03:35:00.000Z","updated_at":"2026-12-16T04:47:00.000Z"},
+          {"id":"3e2f5724-0000-4000-8000-000000000000","title":"온보딩 문서 정리","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000003","name":"문서 지기","release_version_no":6,"release_label":"2026-11-27_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000000000001","display_name":"정서윤"},"channel":"web","slack_permalink":null,"revision":1,"admission_state":"active","status":"needs_input","input_wait":{"state":"waiting"},"waiting_since":"2026-12-16T03:06:00.000Z","runtime":null,"model":"claude-sonnet-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":7620000,"last_turn_cut_off":false,"cost_usd":"0.96","last_event_at":"2026-12-16T04:47:00.000Z","created_at":"2026-12-16T02:40:00.000Z","updated_at":"2026-12-16T04:47:00.000Z"},
+          {"id":"3d911fab-0000-4000-8000-000000000000","title":"주간 문의 요약","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000004","name":"문의 분류","release_version_no":21,"release_label":"2026-12-11_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":null,"channel":null,"slack_permalink":null,"revision":1,"admission_state":"active","status":"running","runtime":null,"model":"claude-haiku-5-5","repository_id":null,"repository":null,"current_turn_id":"3d911fab-turn","queued_turn_count":0,"turn_time_ms":360000,"last_turn_cut_off":false,"cost_usd":"0.18","last_event_at":"2026-12-16T05:06:00.000Z","created_at":"2026-12-16T05:00:00.000Z","updated_at":"2026-12-16T05:06:00.000Z"},
+          {"id":"3ecd8e9d-0000-4000-8000-000000000000","title":"야간 빌드 실패 원인","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000001","name":"리뷰 도우미","release_version_no":9,"release_label":"2026-12-02_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000004","display_name":"이준우"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"closed","status":"stopped","runtime":null,"model":"claude-sonnet-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":1080000,"last_turn_cut_off":false,"cost_usd":"0.61","last_event_at":"2026-12-15T14:20:00.000Z","created_at":"2026-12-15T14:02:00.000Z","updated_at":"2026-12-15T14:20:00.000Z"},
+          {"id":"41466c81-0000-4000-8000-000000000000","title":"배포 창 목요일로 옮기기","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000000000001","display_name":"정서윤"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"closed","status":"stopped","runtime":null,"model":"claude-opus-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":540000,"last_turn_cut_off":false,"cost_usd":"0.33","last_event_at":"2026-12-13T01:23:00.000Z","created_at":"2026-12-13T01:14:00.000Z","updated_at":"2026-12-13T01:23:00.000Z"},
+          {"id":"3a17c2d0-0000-4000-8000-000000000000","title":"3.20 되돌리기 점검","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000006","display_name":"한지우"},"channel":"web","slack_permalink":null,"revision":1,"admission_state":"active","status":"failed","runtime":null,"model":"claude-opus-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":240000,"last_turn_cut_off":false,"cost_usd":"0.12","last_event_at":"2026-12-12T07:52:00.000Z","created_at":"2026-12-12T07:48:00.000Z","updated_at":"2026-12-12T07:52:00.000Z"},
+          {"id":"38a1f04c-0000-4000-8000-000000000000","title":"스테이징 인증서 갱신 점검","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000003","display_name":"박하린"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-opus-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":1320000,"last_turn_cut_off":false,"cost_usd":"0.47","last_event_at":"2026-12-09T00:24:00.000Z","created_at":"2026-12-09T00:02:00.000Z","updated_at":"2026-12-09T00:24:00.000Z"},
+          {"id":"37c9d2e1-0000-4000-8000-000000000000","title":"PR #482 리뷰","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000001","name":"리뷰 도우미","release_version_no":9,"release_label":"2026-12-02_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000002","display_name":"김도현"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-sonnet-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":540000,"last_turn_cut_off":false,"cost_usd":"0.29","last_event_at":"2026-12-15T08:40:00.000Z","created_at":"2026-12-15T08:31:00.000Z","updated_at":"2026-12-15T08:40:00.000Z"},
+          {"id":"36f4b7aa-0000-4000-8000-000000000000","title":"환불 문의 묶음 정리","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000004","name":"문의 분류","release_version_no":21,"release_label":"2026-12-11_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000005","display_name":"최민서"},"channel":"web","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-haiku-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":2040000,"last_turn_cut_off":false,"cost_usd":"0.71","last_event_at":"2026-12-15T02:49:00.000Z","created_at":"2026-12-15T02:15:00.000Z","updated_at":"2026-12-15T02:49:00.000Z"},
+          {"id":"35e02c19-0000-4000-8000-000000000000","title":"API 문서 전면 개편 초안","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000003","name":"문서 지기","release_version_no":6,"release_label":"2026-11-27_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000006","display_name":"한지우"},"channel":"web","slack_permalink":null,"revision":1,"admission_state":"closed","status":"stopped","runtime":null,"model":"claude-sonnet-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":5160000,"last_turn_cut_off":false,"cost_usd":"7.61","last_event_at":"2026-12-04T06:46:00.000Z","created_at":"2026-12-04T05:20:00.000Z","updated_at":"2026-12-04T06:46:00.000Z"},
+          {"id":"2a000000-0000-4000-8000-000000000000","title":"배포 기록 정리 1","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000000000001","display_name":"정서윤"},"channel":"web","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-opus-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":180000,"last_turn_cut_off":false,"cost_usd":"0.10","last_event_at":"2026-12-03T00:03:00.000Z","created_at":"2026-12-03T00:00:00.000Z","updated_at":"2026-12-03T00:03:00.000Z"},
+          {"id":"2a02f1d3-0000-4000-8000-000000000000","title":"오류 알림 묶기 2","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000003","name":"문서 지기","release_version_no":6,"release_label":"2026-11-27_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000002","display_name":"김도현"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-sonnet-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":240000,"last_turn_cut_off":false,"cost_usd":"0.23","last_event_at":"2026-12-03T01:11:00.000Z","created_at":"2026-12-03T01:07:00.000Z","updated_at":"2026-12-03T01:11:00.000Z"},
+          {"id":"2a05e3a6-0000-4000-8000-000000000000","title":"문의 답변 초안 3","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000004","name":"문의 분류","release_version_no":21,"release_label":"2026-12-11_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000003","display_name":"박하린"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-haiku-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":300000,"last_turn_cut_off":false,"cost_usd":"0.36","last_event_at":"2026-12-03T02:19:00.000Z","created_at":"2026-12-03T02:14:00.000Z","updated_at":"2026-12-03T02:19:00.000Z"}
+        ],
+        "next_cursor": null
+      }
+    },
+    "/v1/sessions?status=needs_input": {
+      "status": 200,
+      "json": {
+        "items": [
+          {"id":"3bb67940-0000-4000-8000-000000000000","title":"결제 웹훅 재시도 고치기","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000002","display_name":"김도현"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"needs_input","input_wait":{"state":"waiting"},"waiting_since":"2026-12-16T04:54:00.000Z","runtime":null,"model":"claude-opus-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":780000,"last_turn_cut_off":false,"cost_usd":"0.84","last_event_at":"2026-12-16T05:05:00.000Z","created_at":"2026-12-16T04:52:00.000Z","updated_at":"2026-12-16T05:05:00.000Z"},
+          {"id":"3c54b0b9-0000-4000-8000-000000000000","title":"12월 릴리스 노트 초안","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000003","name":"문서 지기","release_version_no":6,"release_label":"2026-11-27_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000000000001","display_name":"정서윤"},"channel":"web","slack_permalink":null,"revision":1,"admission_state":"active","status":"needs_input","input_wait":{"state":"waiting"},"waiting_since":"2026-12-16T04:32:00.000Z","runtime":null,"model":"claude-sonnet-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":2460000,"last_turn_cut_off":false,"cost_usd":"0.52","last_event_at":"2026-12-16T04:47:00.000Z","created_at":"2026-12-16T04:06:00.000Z","updated_at":"2026-12-16T04:47:00.000Z"},
+          {"id":"3cf2e832-0000-4000-8000-000000000000","title":"주문 테이블에 환불 사유 칸 추가","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000003","display_name":"박하린"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"needs_input","input_wait":{"state":"waiting"},"waiting_since":"2026-12-16T04:01:00.000Z","runtime":null,"model":"claude-opus-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":4320000,"last_turn_cut_off":false,"cost_usd":"1.37","last_event_at":"2026-12-16T04:47:00.000Z","created_at":"2026-12-16T03:35:00.000Z","updated_at":"2026-12-16T04:47:00.000Z"},
+          {"id":"3e2f5724-0000-4000-8000-000000000000","title":"온보딩 문서 정리","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000003","name":"문서 지기","release_version_no":6,"release_label":"2026-11-27_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000000000001","display_name":"정서윤"},"channel":"web","slack_permalink":null,"revision":1,"admission_state":"active","status":"needs_input","input_wait":{"state":"waiting"},"waiting_since":"2026-12-16T03:06:00.000Z","runtime":null,"model":"claude-sonnet-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":7620000,"last_turn_cut_off":false,"cost_usd":"0.96","last_event_at":"2026-12-16T04:47:00.000Z","created_at":"2026-12-16T02:40:00.000Z","updated_at":"2026-12-16T04:47:00.000Z"}
+        ],
+        "next_cursor": null
+      }
+    },
+    "/v1/sessions?status=running": {
+      "status": 200,
+      "json": {
+        "items": [
+          {"id":"3d911fab-0000-4000-8000-000000000000","title":"주간 문의 요약","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000004","name":"문의 분류","release_version_no":21,"release_label":"2026-12-11_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":null,"channel":null,"slack_permalink":null,"revision":1,"admission_state":"active","status":"running","runtime":null,"model":"claude-haiku-5-5","repository_id":null,"repository":null,"current_turn_id":"3d911fab-turn","queued_turn_count":0,"turn_time_ms":360000,"last_turn_cut_off":false,"cost_usd":"0.18","last_event_at":"2026-12-16T05:06:00.000Z","created_at":"2026-12-16T05:00:00.000Z","updated_at":"2026-12-16T05:06:00.000Z"}
+        ],
+        "next_cursor": null
+      }
+    },
+    "/v1/sessions?status=idle": {
+      "status": 200,
+      "json": {
+        "items": [
+          {"id":"38a1f04c-0000-4000-8000-000000000000","title":"스테이징 인증서 갱신 점검","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000003","display_name":"박하린"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-opus-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":1320000,"last_turn_cut_off":false,"cost_usd":"0.47","last_event_at":"2026-12-09T00:24:00.000Z","created_at":"2026-12-09T00:02:00.000Z","updated_at":"2026-12-09T00:24:00.000Z"},
+          {"id":"37c9d2e1-0000-4000-8000-000000000000","title":"PR #482 리뷰","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000001","name":"리뷰 도우미","release_version_no":9,"release_label":"2026-12-02_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000002","display_name":"김도현"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-sonnet-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":540000,"last_turn_cut_off":false,"cost_usd":"0.29","last_event_at":"2026-12-15T08:40:00.000Z","created_at":"2026-12-15T08:31:00.000Z","updated_at":"2026-12-15T08:40:00.000Z"},
+          {"id":"36f4b7aa-0000-4000-8000-000000000000","title":"환불 문의 묶음 정리","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000004","name":"문의 분류","release_version_no":21,"release_label":"2026-12-11_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000005","display_name":"최민서"},"channel":"web","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-haiku-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":2040000,"last_turn_cut_off":false,"cost_usd":"0.71","last_event_at":"2026-12-15T02:49:00.000Z","created_at":"2026-12-15T02:15:00.000Z","updated_at":"2026-12-15T02:49:00.000Z"},
+          {"id":"2a000000-0000-4000-8000-000000000000","title":"배포 기록 정리 1","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000000000001","display_name":"정서윤"},"channel":"web","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-opus-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":180000,"last_turn_cut_off":false,"cost_usd":"0.10","last_event_at":"2026-12-03T00:03:00.000Z","created_at":"2026-12-03T00:00:00.000Z","updated_at":"2026-12-03T00:03:00.000Z"},
+          {"id":"2a02f1d3-0000-4000-8000-000000000000","title":"오류 알림 묶기 2","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000003","name":"문서 지기","release_version_no":6,"release_label":"2026-11-27_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000002","display_name":"김도현"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-sonnet-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":240000,"last_turn_cut_off":false,"cost_usd":"0.23","last_event_at":"2026-12-03T01:11:00.000Z","created_at":"2026-12-03T01:07:00.000Z","updated_at":"2026-12-03T01:11:00.000Z"},
+          {"id":"2a05e3a6-0000-4000-8000-000000000000","title":"문의 답변 초안 3","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000004","name":"문의 분류","release_version_no":21,"release_label":"2026-12-11_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000003","display_name":"박하린"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-haiku-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":300000,"last_turn_cut_off":false,"cost_usd":"0.36","last_event_at":"2026-12-03T02:19:00.000Z","created_at":"2026-12-03T02:14:00.000Z","updated_at":"2026-12-03T02:19:00.000Z"},
+          {"id":"2a08d579-0000-4000-8000-000000000000","title":"의존성 올리기 4","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000001","name":"리뷰 도우미","release_version_no":9,"release_label":"2026-12-02_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000004","display_name":"이준우"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-sonnet-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":360000,"last_turn_cut_off":false,"cost_usd":"0.49","last_event_at":"2026-12-03T03:27:00.000Z","created_at":"2026-12-03T03:21:00.000Z","updated_at":"2026-12-03T03:27:00.000Z"},
+          {"id":"2a0bc74c-0000-4000-8000-000000000000","title":"릴리스 점검표 갱신 5","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000005","display_name":"최민서"},"channel":"web","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-opus-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":420000,"last_turn_cut_off":false,"cost_usd":"0.62","last_event_at":"2026-12-03T04:35:00.000Z","created_at":"2026-12-03T04:28:00.000Z","updated_at":"2026-12-03T04:35:00.000Z"},
+          {"id":"2a0eb91f-0000-4000-8000-000000000000","title":"주간 지표 요약 6","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000003","name":"문서 지기","release_version_no":6,"release_label":"2026-11-27_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000006","display_name":"한지우"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-sonnet-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":480000,"last_turn_cut_off":false,"cost_usd":"0.75","last_event_at":"2026-12-03T05:43:00.000Z","created_at":"2026-12-03T05:35:00.000Z","updated_at":"2026-12-03T05:43:00.000Z"},
+          {"id":"2a11aaf2-0000-4000-8000-000000000000","title":"온보딩 글 고치기 7","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000004","name":"문의 분류","release_version_no":21,"release_label":"2026-12-11_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000000000001","display_name":"정서윤"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-haiku-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":540000,"last_turn_cut_off":false,"cost_usd":"0.88","last_event_at":"2026-12-02T06:51:00.000Z","created_at":"2026-12-02T06:42:00.000Z","updated_at":"2026-12-02T06:51:00.000Z"},
+          {"id":"2a149cc5-0000-4000-8000-000000000000","title":"API 문서 예제 고치기 8","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000001","name":"리뷰 도우미","release_version_no":9,"release_label":"2026-12-02_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000002","display_name":"김도현"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-sonnet-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":600000,"last_turn_cut_off":false,"cost_usd":"0.11","last_event_at":"2026-12-02T07:59:00.000Z","created_at":"2026-12-02T07:49:00.000Z","updated_at":"2026-12-02T07:59:00.000Z"},
+          {"id":"2a178e98-0000-4000-8000-000000000000","title":"배포 기록 정리 9","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000002","name":"배포 지기","release_version_no":14,"release_label":"2026-12-09_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000003","display_name":"박하린"},"channel":"web","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-opus-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":660000,"last_turn_cut_off":false,"cost_usd":"0.24","last_event_at":"2026-12-02T09:07:00.000Z","created_at":"2026-12-02T08:56:00.000Z","updated_at":"2026-12-02T09:07:00.000Z"},
+          {"id":"2a1a806b-0000-4000-8000-000000000000","title":"오류 알림 묶기 10","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000003","name":"문서 지기","release_version_no":6,"release_label":"2026-11-27_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000004","display_name":"이준우"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-sonnet-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":720000,"last_turn_cut_off":false,"cost_usd":"0.37","last_event_at":"2026-12-02T00:15:00.000Z","created_at":"2026-12-02T00:03:00.000Z","updated_at":"2026-12-02T00:15:00.000Z"},
+          {"id":"2a1d723e-0000-4000-8000-000000000000","title":"문의 답변 초안 11","title_deleted_at":null,"agent":{"id":"00000000-0000-4000-8000-000200000004","name":"문의 분류","release_version_no":21,"release_label":"2026-12-11_10:00:00","release_is_active":true,"release_unapplied_reason":null,"archived":false},"preview":false,"agent_hidden":false,"created_by":{"user_id":"00000000-0000-4000-8000-000100000005","display_name":"최민서"},"channel":"slack","slack_permalink":null,"revision":1,"admission_state":"active","status":"idle","runtime":null,"model":"claude-haiku-5-5","repository_id":null,"repository":null,"current_turn_id":null,"queued_turn_count":0,"turn_time_ms":780000,"last_turn_cut_off":false,"cost_usd":"0.50","last_event_at":"2026-12-02T01:23:00.000Z","created_at":"2026-12-02T01:10:00.000Z","updated_at":"2026-12-02T01:23:00.000Z"}
+        ],
+        "next_cursor": null
+      }
+    },
+    "/v1/sessions/counts": {
+      "status": 200,
+      "json": {
+        "counts": {"queued":0,"running":1,"needs_input":4,"idle":14,"failed":18,"stopped":275,"cut_off":0},
+        "total": 312
+      }
+    },
+    "/v1/workspace/skills": {"status":200,"json":{"items":[]}},
+    "/v1/workspace/skill-repositories": {"status":200,"json":{"items":[]}},
+    "/v1/workspace/egress-allow-requests?limit=1&state=open": {"status":200,"json":{"items":[],"next_cursor":null,"open_count":0}},
+    "/v1/lost-checkpoint-notices": {"status":200,"json":{"notices":[]}},
+    "/v1/console/stream": {"status":200,"sse":""},
+    "/v1/usage/series?scope=installation&since=2026-11-17T00%3A00%3A00.000Z&until=2026-12-17T00%3A00%3A00.000Z": {
+      "status": 200,
+      "json": {
+        "period": {"since":"2026-11-17T00:00:00.000Z","until":"2026-12-17T00:00:00.000Z"},
+        "refreshed_at": "2026-12-16T05:06:00.000Z",
+        "unknown_price": {"call_count":0,"token_count":0},
+        "buckets": [
+          {"date":"2026-11-17","session_count":12,"cost_usd":"19.884710","cost_complete":true,"token_count":1119073,"run_seconds":6064,"conversation_cost_usd":"0.351008","conversation_cost_complete":true},
+          {"date":"2026-11-18","session_count":13,"cost_usd":"16.921549","cost_complete":true,"token_count":952312,"run_seconds":5160,"conversation_cost_usd":"0.535665","conversation_cost_complete":true},
+          {"date":"2026-11-19","session_count":15,"cost_usd":"19.411212","cost_complete":true,"token_count":1092426,"run_seconds":5919,"conversation_cost_usd":"0.425380","conversation_cost_complete":true},
+          {"date":"2026-11-20","session_count":12,"cost_usd":"20.043638","cost_complete":true,"token_count":1128017,"run_seconds":6112,"conversation_cost_usd":"0.455348","conversation_cost_complete":true},
+          {"date":"2026-11-21","session_count":4,"cost_usd":"6.459522","cost_complete":true,"token_count":363529,"run_seconds":1970,"conversation_cost_usd":"0.109075","conversation_cost_complete":true},
+          {"date":"2026-11-22","session_count":4,"cost_usd":"5.458821","cost_complete":true,"token_count":307212,"run_seconds":1665,"conversation_cost_usd":"0.168185","conversation_cost_complete":true},
+          {"date":"2026-11-23","session_count":12,"cost_usd":"21.212643","cost_complete":true,"token_count":1193807,"run_seconds":6468,"conversation_cost_usd":"0.459596","conversation_cost_complete":true},
+          {"date":"2026-11-24","session_count":11,"cost_usd":"20.210321","cost_complete":true,"token_count":1137398,"run_seconds":6163,"conversation_cost_usd":"0.360125","conversation_cost_complete":true},
+          {"date":"2026-11-25","session_count":12,"cost_usd":"18.040782","cost_complete":true,"token_count":1015300,"run_seconds":5501,"conversation_cost_usd":"0.543145","conversation_cost_complete":true},
+          {"date":"2026-11-26","session_count":13,"cost_usd":"21.077984","cost_complete":true,"token_count":1186228,"run_seconds":6427,"conversation_cost_usd":"0.619732","conversation_cost_complete":true},
+          {"date":"2026-11-27","session_count":13,"cost_usd":"19.095411","cost_complete":true,"token_count":1074653,"run_seconds":5823,"conversation_cost_usd":"0.589523","conversation_cost_complete":true},
+          {"date":"2026-11-28","session_count":3,"cost_usd":"7.850997","cost_complete":true,"token_count":441839,"run_seconds":2394,"conversation_cost_usd":"0.108367","conversation_cost_complete":true},
+          {"date":"2026-11-29","session_count":3,"cost_usd":"6.379691","cost_complete":true,"token_count":359037,"run_seconds":1945,"conversation_cost_usd":"0.110627","conversation_cost_complete":true},
+          {"date":"2026-11-30","session_count":13,"cost_usd":"19.919494","cost_complete":true,"token_count":1121031,"run_seconds":6074,"conversation_cost_usd":"0.634287","conversation_cost_complete":true},
+          {"date":"2026-12-01","session_count":13,"cost_usd":"19.057853","cost_complete":true,"token_count":1072539,"run_seconds":5811,"conversation_cost_usd":"0.492737","conversation_cost_complete":true},
+          {"date":"2026-12-02","session_count":13,"cost_usd":"16.790168","cost_complete":true,"token_count":944918,"run_seconds":5120,"conversation_cost_usd":"0.577405","conversation_cost_complete":true},
+          {"date":"2026-12-03","session_count":12,"cost_usd":"18.434448","cost_complete":true,"token_count":1037455,"run_seconds":5621,"conversation_cost_usd":"0.597535","conversation_cost_complete":true},
+          {"date":"2026-12-04","session_count":14,"cost_usd":"19.060557","cost_complete":true,"token_count":1072691,"run_seconds":5812,"conversation_cost_usd":"0.565110","conversation_cost_complete":true},
+          {"date":"2026-12-05","session_count":3,"cost_usd":"6.936930","cost_complete":true,"token_count":390397,"run_seconds":2115,"conversation_cost_usd":"0.119276","conversation_cost_complete":true},
+          {"date":"2026-12-06","session_count":4,"cost_usd":"7.158767","cost_complete":true,"token_count":402882,"run_seconds":2183,"conversation_cost_usd":"0.196702","conversation_cost_complete":true},
+          {"date":"2026-12-07","session_count":13,"cost_usd":"19.061875","cost_complete":true,"token_count":1072766,"run_seconds":5813,"conversation_cost_usd":"0.599776","conversation_cost_complete":true},
+          {"date":"2026-12-08","session_count":11,"cost_usd":"18.184899","cost_complete":true,"token_count":1023411,"run_seconds":5545,"conversation_cost_usd":"0.650069","conversation_cost_complete":true},
+          {"date":"2026-12-09","session_count":15,"cost_usd":"23.023199","cost_complete":true,"token_count":1295701,"run_seconds":7021,"conversation_cost_usd":"0.473896","conversation_cost_complete":true},
+          {"date":"2026-12-10","session_count":13,"cost_usd":"20.479068","cost_complete":true,"token_count":1152523,"run_seconds":6245,"conversation_cost_usd":"0.665934","conversation_cost_complete":true},
+          {"date":"2026-12-11","session_count":12,"cost_usd":"20.697860","cost_complete":true,"token_count":1164836,"run_seconds":6312,"conversation_cost_usd":"0.528692","conversation_cost_complete":true},
+          {"date":"2026-12-12","session_count":5,"cost_usd":"7.445920","cost_complete":true,"token_count":419042,"run_seconds":2271,"conversation_cost_usd":"0.135598","conversation_cost_complete":true},
+          {"date":"2026-12-13","session_count":4,"cost_usd":"5.977687","cost_complete":true,"token_count":336413,"run_seconds":1823,"conversation_cost_usd":"0.159674","conversation_cost_complete":true},
+          {"date":"2026-12-14","session_count":14,"cost_usd":"20.354828","cost_complete":true,"token_count":1145531,"run_seconds":6207,"conversation_cost_usd":"0.368482","conversation_cost_complete":true},
+          {"date":"2026-12-15","session_count":13,"cost_usd":"20.252398","cost_complete":true,"token_count":1139766,"run_seconds":6176,"conversation_cost_usd":"0.380756","conversation_cost_complete":true},
+          {"date":"2026-12-16","session_count":13,"cost_usd":"21.316768","cost_complete":true,"token_count":1199667,"run_seconds":6500,"conversation_cost_usd":"0.498295","conversation_cost_complete":true}
+        ]
+      }
+    },
+    "/v1/usage/breakdown?by=agent&scope=installation&since=2026-11-17T00%3A00%3A00.000Z&until=2026-12-17T00%3A00%3A00.000Z": {
+      "status": 200,
+      "json": {
+        "rows": [
+          {"key":"00000000-0000-4000-8000-000200000004","label":"문의 분류","session_count":89,"input_tokens":852134,"output_tokens":723739,"cache_read_input_tokens":7853062,"cache_creation_input_tokens":1043294,"token_count":10472229,"cost_usd":"185.750000","unknown_price":{"call_count":0,"token_count":0},"conversation":{"call_count":159,"cost_usd":"4.767914","cost_complete":true,"by_class":{"judgment_usd":"1.287337","turn_usd":"2.956107","summary_usd":"0.524470","other_usd":"0.000000"},"by_requester":{"person_usd":"3.671294","agent_usd":"1.096620"}}},
+          {"key":"00000000-0000-4000-8000-000200000002","label":"배포 지기","session_count":74,"input_tokens":1104100,"output_tokens":360579,"cache_read_input_tokens":5559033,"cache_creation_input_tokens":438052,"token_count":7461764,"cost_usd":"132.750000","unknown_price":{"call_count":0,"token_count":0},"conversation":{"call_count":114,"cost_usd":"3.407487","cost_complete":true,"by_class":{"judgment_usd":"0.920021","turn_usd":"2.112642","summary_usd":"0.374824","other_usd":"0.000000"},"by_requester":{"person_usd":"2.623765","agent_usd":"0.783722"}}},
+          {"key":"00000000-0000-4000-8000-000200000001","label":"리뷰 도우미","session_count":88,"input_tokens":826806,"output_tokens":413916,"cache_read_input_tokens":3900887,"cache_creation_input_tokens":272636,"token_count":5414245,"cost_usd":"96.400000","unknown_price":{"call_count":0,"token_count":0},"conversation":{"call_count":82,"cost_usd":"2.474439","cost_complete":true,"by_class":{"judgment_usd":"0.668099","turn_usd":"1.534152","summary_usd":"0.272188","other_usd":"0.000000"},"by_requester":{"person_usd":"1.905318","agent_usd":"0.569121"}}},
+          {"key":"00000000-0000-4000-8000-000200000003","label":"문서 지기","session_count":61,"input_tokens":445723,"output_tokens":252960,"cache_read_input_tokens":2989919,"cache_creation_input_tokens":325560,"token_count":4014162,"cost_usd":"71.300000","unknown_price":{"call_count":0,"token_count":0},"conversation":{"call_count":61,"cost_usd":"1.830160","cost_complete":true,"by_class":{"judgment_usd":"0.494143","turn_usd":"1.134699","summary_usd":"0.201318","other_usd":"0.000000"},"by_requester":{"person_usd":"1.409223","agent_usd":"0.420937"}}}
+        ],
+        "totals": {
+          "session_count": 312,
+          "input_tokens": 3228763,
+          "output_tokens": 1751194,
+          "cache_read_input_tokens": 20302901,
+          "cache_creation_input_tokens": 2079542,
+          "token_count": 27362400,
+          "cost_usd": "486.200000",
+          "unknown_price": {"call_count":0,"token_count":0},
+          "conversation": {"call_count":416,"cost_usd":"12.480000","cost_complete":true,"by_class":{"judgment_usd":"3.369600","turn_usd":"7.737600","summary_usd":"1.372800","other_usd":"0.000000"},"by_requester":{"person_usd":"9.609600","agent_usd":"2.870400"}}
+        }
+      }
+    },
+    "/v1/usage/breakdown?by=model&scope=installation&since=2026-11-17T00%3A00%3A00.000Z&until=2026-12-17T00%3A00%3A00.000Z": {
+      "status": 200,
+      "json": {
+        "rows": [
+          {"key":"claude-haiku-5-5","label":"claude-haiku-5-5","session_count":89,"input_tokens":852134,"output_tokens":723739,"cache_read_input_tokens":7853062,"cache_creation_input_tokens":1043294,"token_count":10472229,"cost_usd":"185.750000","unknown_price":{"call_count":0,"token_count":0}},
+          {"key":"claude-sonnet-5-5","label":"claude-sonnet-5-5","session_count":149,"input_tokens":1272529,"output_tokens":666876,"cache_read_input_tokens":6890806,"cache_creation_input_tokens":598196,"token_count":9428407,"cost_usd":"167.700000","unknown_price":{"call_count":0,"token_count":0}},
+          {"key":"claude-opus-5-5","label":"claude-opus-5-5","session_count":74,"input_tokens":1104100,"output_tokens":360579,"cache_read_input_tokens":5559033,"cache_creation_input_tokens":438052,"token_count":7461764,"cost_usd":"132.750000","unknown_price":{"call_count":0,"token_count":0}}
+        ],
+        "totals": {
+          "session_count": 312,
+          "input_tokens": 3228763,
+          "output_tokens": 1751194,
+          "cache_read_input_tokens": 20302901,
+          "cache_creation_input_tokens": 2079542,
+          "token_count": 27362400,
+          "cost_usd": "486.200000",
+          "unknown_price": {"call_count":0,"token_count":0}
+        }
+      }
+    },
+    "/v1/usage/summary?scope=installation&since=2026-11-17T00%3A00%3A00.000Z&until=2026-12-17T00%3A00%3A00.000Z": {
+      "status": 200,
+      "json": {
+        "scope": "installation",
+        "period": {"since":"2026-11-17T00:00:00.000Z","until":"2026-12-17T00:00:00.000Z"},
+        "refreshed_at": "2026-12-16T05:06:00.000Z",
+        "session_count": 312,
+        "cost_usd": "486.200000",
+        "cost_complete": true,
+        "token_count": 27362400,
+        "unknown_price": {"call_count":0,"token_count":0},
+        "run_seconds": 148260,
+        "basis": {
+          "sessions": "created_in_period",
+          "cost": "provider_usage_estimate",
+          "run_time": "turn_wall_clock"
+        }
+      }
+    },
+    "/v1/usage/outcomes?scope=installation&since=2026-11-17T00%3A00%3A00.000Z&until=2026-12-17T00%3A00%3A00.000Z": {
+      "status": 200,
+      "json": {
+        "session_count": 312,
+        "cost_usd": "486.200000",
+        "cost_complete": true,
+        "token_count": 27362400,
+        "sessions_with_pr": 21,
+        "sessions_with_merged_pr": 21,
+        "pr_count": 21,
+        "merged_pr_count": 21,
+        "closed_pr_count": 0,
+        "cost_of_merged_sessions_usd": "32.725000",
+        "cost_per_merged_pr_usd": "23.746667",
+        "conversation_cost_usd": "12.480000",
+        "conversation_cost_complete": true,
+        "scope": "installation",
+        "period": {"since":"2026-11-17T00:00:00.000Z","until":"2026-12-17T00:00:00.000Z"},
+        "refreshed_at": "2026-12-16T05:06:00.000Z"
+      }
+    },
+    "/v1/usage/people?since=2026-11-17T00%3A00%3A00.000Z&until=2026-12-17T00%3A00%3A00.000Z": {
+      "status": 200,
+      "json": {
+        "period": {"since":"2026-11-17T00:00:00.000Z","until":"2026-12-17T00:00:00.000Z"},
+        "refreshed_at": "2026-12-16T05:06:00.000Z",
+        "agent_id": null,
+        "people": [
+          {"call_count":114,"cost_usd":"3.407040","cost_complete":true,"user_id":"00000000-0000-4000-8000-000000000001","label":"정서윤"},
+          {"call_count":89,"cost_usd":"2.670720","cost_complete":true,"user_id":"00000000-0000-4000-8000-000100000002","label":"김도현"},
+          {"call_count":67,"cost_usd":"2.021760","cost_complete":true,"user_id":"00000000-0000-4000-8000-000100000003","label":"박하린"},
+          {"call_count":50,"cost_usd":"1.510080","cost_complete":true,"user_id":"00000000-0000-4000-8000-000100000004","label":"이준우"}
+        ],
+        "totals": {"call_count":320,"cost_usd":"9.609600","cost_complete":true}
       }
     }
   }
