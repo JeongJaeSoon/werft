@@ -273,6 +273,25 @@ curl -s -o /dev/null -w '%{http_code}\n' https://<host>/readyz
 curl -s -o /dev/null -w '%{http_code} %{content_type}\n' https://<host>/internal/x
 ```
 
+3. Read the worker isolation verdict. With the scheduler on, the hook Job `werft-isolation-check` runs once after every install and upgrade. It starts a Pod carrying the worker labels, with the worker's `worker.nodeSelector`, `worker.tolerations` and `worker.runtimeClassName`, tries only the api's three ports (`3000`, `3100`, `3200`; `3200` is left out with `networkPolicy.worker.allowDirectGateway: true`) and the cluster DNS (TCP 53 at the resolver's address, and a name lookup), and leaves its verdict on the last line of its log. It does not try the internet, the cloud metadata address (`169.254.169.254`) or the database. No verdict stops an install or upgrade, but a Pod that does not finish within 240 seconds (a slow image pull, Pending, a quota) fails the hook, and the release with it. Turn it off with `isolationCheck.enabled: false`.
+   - To learn the addresses, this Pod runs unlike a worker. A worker has no cluster resolver (`dnsPolicy: None`), gets no Service environment variables (`enableServiceLinks: false`), and gets the egress proxy's name through `hostAliases`. This Pod takes its addresses from the cluster resolver and the Service variables. So the DNS probe does not test the worker's DNS settings: it tests whether a worker that knows the address could reach the cluster DNS directly, that is, whether the NetworkPolicy blocks that path.
+   - The hook adds about 37 seconds to every upgrade, so an upgrade runs longer, and in that time a permission request nobody answers more easily passes its park time (`pending_request_park_after_sec`, 300 seconds by default), and a worker waiting with no input its idle time (`worker_idle_sec`, 120 seconds by default). A parked request resumes when answered; the session of a worker that ended idle goes on in a new worker at its next input.
+
+```bash
+kubectl -n werft logs job/werft-isolation-check
+```
+
+| Verdict | Meaning | What to do |
+| --- | --- | --- |
+| `isolated` | The Pod with the worker labels reached the egress proxy, and none of the api ports tried or the cluster DNS | Nothing |
+| `reachable` | It reached the api or DNS (the `FAIL` lines name the addresses). Workers are not isolated | Check that the cluster CNI enforces NetworkPolicy (on EKS, enable the VPC CNI network policy agent). Check that `networkPolicy.enabled` is `true`. After the fix, run the step 4 command again with the same `VERSION`; the Job runs again |
+| `unproven` | It did not reach the egress proxy either, or got no Service address, so it cannot tell | Check that the egress proxy Pods are ready and run the step 4 command again |
+
+4. Check the worker nodes. These two values are node settings: neither the Job above nor Werft checks them, and workers run silently when they are wrong. Check every node workers run on (the node pool `worker.nodeSelector` picks).
+
+- **`kernel.yama.ptrace_scope` is `1` or higher**: at 0, or without Yama, a tool command in a worker can read the engine's memory in the same worker, model token included. Read it on the node with `cat /proc/sys/kernel/yama/ptrace_scope`.
+- **The kubelet's `podPidsLimit` is set**: a worker Pod has no field for a PID count, so only the node kubelet's `podPidsLimit` bounds one worker's processes. Unset, one worker can use up the node's PIDs. Set it in the node pool's kubelet configuration (on EKS, the kubelet arguments of the launch template; on a managed node pool, its kubelet settings).
+
 ## Troubleshooting [#자주-막히는-곳]
 
 - **Day-one checks**: Immediately after install, 1 hour later, and before end of day, inspect `kubectl -n werft get job,deploy,pods,pvc`, api/scheduler/reconciler logs, each `--health`, and disk/inode/PVC headroom; also verify backup alerts, checkpoint GC schedule, key revocation contacts, and provider cost limits (adjust names if release or namespace differ).

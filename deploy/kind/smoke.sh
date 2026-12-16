@@ -158,6 +158,8 @@ fi
 if [ "$KIND_MODEL" = fake ]; then
   k rollout status "deploy/${fullname}-conversation-runtime" --timeout=300s
 fi
+# The install's hook: kindnet enforces the worker NetworkPolicy.
+isolation_verdict isolated
 pass
 
 # One session reaches turn 1 completed in a worker Pod the scheduler launched,
@@ -331,6 +333,7 @@ helm upgrade "$RELEASE" "$root/deploy/helm/werft" \
   --namespace "$NAMESPACE" -f "$STATE_DIR/smoke-release-values.json" --timeout 10m
 [ "$(helm_status)" = deployed ] || fail "the upgrade left the release $(helm_status)"
 upgrade_check_verdict '.verdict == "proceed" and .deployedWorker == .targetWorker'
+isolation_verdict isolated
 k rollout status "deploy/${fullname}-api" --timeout=300s
 # The values did not change, so no Pod did and the forward still holds.
 curl -sS --fail-with-body "$API/readyz" | jq -c .
