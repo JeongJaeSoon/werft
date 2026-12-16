@@ -70,6 +70,7 @@ describe("scripts/local.sh", () => {
 printf '%s\\n' "$*" | head -n 1 >> "${dir}/docker-calls"
 # Whether the master key reached docker, and how long: never the value.
 echo "\${PLATFORM_SECRET_KEY-unset}" | awk '{ print ($0 == "unset" ? $0 : length($0)) }' >> "${dir}/key-env"
+printf '%s %s\\n' "\${#EGRESS_AUTHORIZER_TOKEN}" "\${#POSTGRES_APP_PASSWORD}" >> "${dir}/stack-secrets-env"
 case "$*" in
   *" exec -T fake-git bun -e "*) echo "__Host-werft_session=stub-cookie" ;;
   *" logs -f --no-log-prefix"*) printf '%s\\n' "$STUB_LOGS" ;;
@@ -172,6 +173,8 @@ echo '{"status":"ready"}'
         STUB_VOLUMES: "",
         STUB_PG_VOLUME: "",
         LOCAL_DEMO_ACCOUNTS: "",
+        EGRESS_AUTHORIZER_TOKEN: undefined,
+        POSTGRES_APP_PASSWORD: undefined,
         ...env,
       }),
       stderr: "pipe",
@@ -825,6 +828,103 @@ echo "$VITE_API_TARGET $*" >> "${dir}/bun-calls"
     expect(await stat(given).catch(() => null)).toBeNull();
   });
 
+  // Lengths docker saw on the last `up -d`: the authorizer token's, then
+  // the apps' database password's.
+  const upSecrets = async () => {
+    const docker = await calls("docker-calls");
+    const up = docker.map((call) => / up -d\b/.test(call)).lastIndexOf(true);
+    expect(up).toBeGreaterThan(-1);
+    return (await calls("stack-secrets-env"))[up];
+  };
+
+  test.each(["up", "reset", "dev"])(
+    "%s passes compose a random authorizer token and apps' database password kept per project, never printed",
+    async (command) => {
+      await writeFile(config, rendered("local"));
+      const state = join(dir, "stack-secrets-state");
+      const env = {
+        AGENT_PLATFORM_STATE_DIR: state,
+        COMPOSE_PROJECT_NAME: "ap-secrets",
+        STUB_API: "127.0.0.1:43123",
+      };
+      const token = join(state, "ap-secrets.EGRESS_AUTHORIZER_TOKEN");
+      const password = join(state, "ap-secrets.POSTGRES_APP_PASSWORD");
+      const first = await run([command, "--fake-model"], env);
+      expect(first.exitCode).toBe(0);
+      const made = [
+        await readFile(token, "utf8"),
+        await readFile(password, "utf8"),
+      ];
+      expect(made[0]).toMatch(/^[0-9a-f]{48}\n$/);
+      expect(made[1]).toMatch(/^[0-9a-f]{32}\n$/);
+      for (const file of [token, password])
+        expect((await stat(file)).mode & 0o777).toBe(0o600);
+      expect(await upSecrets()).toBe("48 32");
+
+      const again = await run([command, "--fake-model"], env);
+      expect(again.exitCode).toBe(0);
+      expect([
+        await readFile(token, "utf8"),
+        await readFile(password, "utf8"),
+      ]).toEqual(made);
+      expect(await upSecrets()).toBe("48 32");
+      for (const output of [first, again])
+        for (const value of made)
+          expect(`${output.stdout}${output.stderr}`).not.toContain(
+            value.trim(),
+          );
+
+      const other = { ...env, COMPOSE_PROJECT_NAME: "ap-secrets-other" };
+      expect((await run([command, "--fake-model"], other)).exitCode).toBe(0);
+      expect(
+        await readFile(
+          join(state, "ap-secrets-other.EGRESS_AUTHORIZER_TOKEN"),
+          "utf8",
+        ),
+      ).not.toBe(made[0]);
+    },
+  );
+
+  test("a token or password from the shell or .env is passed as given, and none is made for it", async () => {
+    await writeFile(config, rendered("local"));
+    const state = join(dir, "given-secrets-state");
+    const env = {
+      AGENT_PLATFORM_STATE_DIR: state,
+      COMPOSE_PROJECT_NAME: "ap-given-secrets",
+      STUB_API: "127.0.0.1:43123",
+    };
+    const token = join(state, "ap-given-secrets.EGRESS_AUTHORIZER_TOKEN");
+    const password = join(state, "ap-given-secrets.POSTGRES_APP_PASSWORD");
+    const shell = await run(["up", "--fake-model"], {
+      ...env,
+      EGRESS_AUTHORIZER_TOKEN: "t".repeat(40),
+      POSTGRES_APP_PASSWORD: "p".repeat(20),
+    });
+    expect(shell.exitCode).toBe(0);
+    expect(await upSecrets()).toBe("40 20");
+    expect(await stat(token).catch(() => null)).toBeNull();
+    expect(await stat(password).catch(() => null)).toBeNull();
+
+    // compose reads .env itself; an export here would override it.
+    const dotenv = join(dir, "secrets.env");
+    await writeFile(dotenv, `EGRESS_AUTHORIZER_TOKEN=${"u".repeat(40)}\n`);
+    const fromDotenv = await run(["up", "--fake-model"], {
+      ...env,
+      AGENT_PLATFORM_DOTENV: dotenv,
+    });
+    expect(fromDotenv.exitCode).toBe(0);
+    expect(await upSecrets()).toBe("0 32");
+    expect(await stat(token).catch(() => null)).toBeNull();
+    expect(await readFile(password, "utf8")).toMatch(/^[0-9a-f]{32}\n$/);
+
+    // Empty is unset to compose, so it gets a value made like any other.
+    expect(
+      (await run(["up", "--fake-model"], { ...env, EGRESS_AUTHORIZER_TOKEN: "" }))
+        .exitCode,
+    ).toBe(0);
+    expect(await upSecrets()).toBe("48 32");
+  });
+
   test.each(["up", "reset"])(
     "%s makes no master key for a stack whose api names a key file, and exports the variable empty",
     async (command) => {
@@ -851,7 +951,9 @@ echo "$VITE_API_TARGET $*" >> "${dir}/bun-calls"
         return (await calls("key-env"))[up];
       };
       expect((await run([command, "--fake-model"], env)).exitCode).toBe(0);
-      expect(await stat(state).catch(() => null)).toBeNull();
+      expect(
+        await stat(join(state, "ap-file.secret-key")).catch(() => null),
+      ).toBeNull();
       expect(await upKey()).toBe("0");
 
       await writeFile(config, rendered("local"));
@@ -885,7 +987,10 @@ echo "$VITE_API_TARGET $*" >> "${dir}/bun-calls"
         ...env,
         STUB_CONFIG_FAIL_AT: String(at),
       });
-      expect({ at, key: await stat(state).catch(() => null) }).toEqual({
+      expect({
+        at,
+        key: await stat(join(state, "ap-flaky.secret-key")).catch(() => null),
+      }).toEqual({
         at,
         key: null,
       });

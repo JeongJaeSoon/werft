@@ -70,6 +70,12 @@
 # stack whose api names PLATFORM_SECRET_KEY_FILE gets none: it is set empty. With no
 # key file but the project's postgres-data volume present it makes none and stops.
 #
+# EGRESS_AUTHORIZER_TOKEN and POSTGRES_APP_PASSWORD, whose compose.core.yml
+# fallbacks are public, come the same way: from the shell or .env, failing
+# both one random value each per project in that directory, kept and never
+# printed. migrate sets the apps' role password on every start, so a value
+# made for a project whose database already exists takes as well.
+#
 # COMPOSE_PROJECT_NAME, COMPOSE_FILE and EXECUTION_INSTALLATION_ID are
 # compose's to resolve: the ports checked, the /readyz waited on
 # and the worker label `down` deletes all come from the stack compose
@@ -156,6 +162,29 @@ secret_key() {
   fi
   PLATFORM_SECRET_KEY=$(cat "$file")
   export PLATFORM_SECRET_KEY
+}
+
+stack_secrets() {
+  local stack project name bytes file
+  stack=$(rendered) || die "cannot render the compose stack; nothing was started"
+  project=$(jq -r '.name // empty' <<<"$stack") && [ -n "$project" ] ||
+    die "cannot read the compose project name; nothing was started"
+  local dir="${AGENT_PLATFORM_STATE_DIR:-$HOME/.local/state/werft}"
+  for name in EGRESS_AUTHORIZER_TOKEN:24 POSTGRES_APP_PASSWORD:16; do
+    bytes=${name#*:}
+    name=${name%:*}
+    # compose.core.yml takes an empty value as unset.
+    [ -z "${!name:-}" ] || continue
+    if [ -f "${AGENT_PLATFORM_DOTENV:-.env}" ] &&
+      grep -q "^$name=" "${AGENT_PLATFORM_DOTENV:-.env}"; then
+      continue
+    fi
+    file="$dir/${project}.${name}"
+    [ -s "$file" ] ||
+      (umask 077 && mkdir -p "$dir" && openssl rand -hex "$bytes" >"$file") ||
+      die "cannot keep $name in $dir; nothing was started"
+    export "$name=$(cat "$file")"
+  done
 }
 
 # The mode `up` and `reset` take, settled before either touches Docker.
@@ -254,6 +283,7 @@ readyz() {
 up() {
   preflight
   secret_key
+  stack_secrets
   if ! compose up -d --build; then
     echo "local.sh: the stack did not start; last API log lines:" >&2
     compose logs --no-color --tail 20 api >&2 || true
@@ -537,7 +567,7 @@ case "${1:-}" in
   down) shift; down "$@" ;;
   # Checked before down too, so a reset that cannot start deletes nothing.
   # Not `down && up`: errexit would not hold inside down.
-  reset) shift; mode "$@"; preflight; secret_key; down; up ;;
+  reset) shift; mode "$@"; preflight; secret_key; stack_secrets; down; up ;;
   status) status ;;
   logs) shift; logs "$@" ;;
   key) shift; key "$@" ;;
