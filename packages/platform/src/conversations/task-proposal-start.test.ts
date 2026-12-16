@@ -842,4 +842,22 @@ describe("the repository places the proposal's turn read", () => {
       },
     ]);
   });
+
+  test("counted in UTF-8 bytes, not characters: multi-byte words that leave the place under the limit in characters still drop it", async () => {
+    const commit = sha();
+    proposal.repositoryReads = [
+      { kind: "file", repository: REPO, path: "a.ts", number: null, commit },
+    ];
+    const head = `${proposal.draft.goal}\n\n${STARTER_WORDS_LABEL}\n`;
+    const room = MESSAGE_MAX_BYTES - 10 - bytes(head);
+    const text = "가".repeat(Math.floor(room / 3)) + "w".repeat(room % 3);
+    const message = `${head}${text}`;
+    expect(bytes(message)).toBe(MESSAGE_MAX_BYTES - 10);
+    expect(message.length).toBeLessThan(MESSAGE_MAX_BYTES / 2);
+    expect(await run(press(), { text, ts: "1761300000.000300" })).toBe(
+      "started",
+    );
+    expect(opened[0]?.opening.message).toBe(message);
+    expect(opened[0]?.opening.task?.requestText).toBe(message);
+  });
 });
