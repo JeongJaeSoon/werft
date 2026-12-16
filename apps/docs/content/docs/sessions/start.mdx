@@ -5,7 +5,7 @@ description: 저장소 지정·생략, 미리보기 세션, Idempotency-Key, 목
 
 SDK·HTTP API 개발자와 웹 콘솔 사용자가 저장소 유무, 모델, 미리보기 조건에 맞춰 세션을 시작하고 조회·공유하는 방법을 안내한다.
 
-세션은 에이전트의 활성 release로 실행되는 대화다. 세션을 만들면 첫 메시지가 turn 1로 접수되고 scheduler가 작업용 worker 컨테이너를 띄운다(필요 scope: `sessions:write`). 아래 SDK 예제는 [SDK 설치](/getting-started/quickstart#create-a-client)에서 만든 `werft` 클라이언트를, HTTP API 예제는 `API`·`KEY` 셸 변수와 `WERFT_AGENT_RELEASE_ID` 환경 변수를 사용한다([에이전트 만들기와 배포](/agents/create)).
+세션은 에이전트의 활성 release로 실행되는 대화다. 세션을 만들면 첫 메시지가 turn 1로 접수되고 scheduler가 작업용 worker 컨테이너를 띄운다(필요 scope: `sessions:write`). 아래 SDK 예제는 [SDK 설치](/getting-started/quickstart#create-a-client)에서 만든 `werft` 클라이언트를, HTTP API 예제는 `API`·`KEY` 셸 변수와 `WERFT_AGENT_RELEASE_ID` 환경 변수를 사용한다([에이전트 만들기와 설정](/agents/create)).
 
 <Callout>
 예제의 `GATE-SPEC {…}` 문자열은 [개발용 서버](/run-server/dev-server)의 fake 모델이 읽는 대본이다. 실제 모델로 띄운 서버에서는 일반 지시 문장을 보낸다.
