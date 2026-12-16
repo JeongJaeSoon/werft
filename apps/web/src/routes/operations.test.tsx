@@ -321,6 +321,57 @@ describe("사용량·한도", () => {
     );
   });
 
+  test("owner: '지금'은 /v1/limits의 설치 전체 수이고, null은 1,000+, 1,000 넘는 1분 값은 그대로 쓴다", async () => {
+    setSystemTime(NOW);
+    renderAt("/operations", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () =>
+        json(200, {
+          ...LIMITS,
+          usage: {
+            ...LIMITS.usage,
+            sessions: {
+              queued: 2,
+              running: 1_500,
+              needs_input: 3,
+              idle: null,
+              failed: 1,
+              stopped: 1_412_003,
+              total: null,
+            },
+          },
+        }),
+      ...usageRoutes,
+    });
+    expect(await screen.findByText("지금 · 설치 전체 세션")).toBeTruthy();
+    const cell = (status: string) =>
+      document.querySelector(`a[href="/sessions?status=${status}"]`)
+        ?.textContent;
+    await waitFor(() => expect(cell("idle")).toBe("쉬는 중1,000+"));
+    expect(cell("running")).toBe("작업 중1,500");
+    expect(cell("stopped")).toBe("멈춤1,412,003");
+    expect(screen.queryByText("지금 · 내가 볼 수 있는 세션")).toBeNull();
+  });
+
+  test("member: '지금'은 내가 볼 수 있는 수이고, 쌓이는 수가 1,000을 넘으면 1,000+, 살아 있는 수는 그대로다", async () => {
+    setSystemTime(NOW);
+    renderAt("/operations", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...usageRoutes,
+      "GET /v1/sessions/counts": () =>
+        json(200, {
+          ...COUNTS,
+          counts: { ...COUNTS.counts, running: 1_500, idle: 1_001 },
+        }),
+    });
+    expect(await screen.findByText("지금 · 내가 볼 수 있는 세션")).toBeTruthy();
+    const cell = (status: string) =>
+      document.querySelector(`a[href="/sessions?status=${status}"]`)
+        ?.textContent;
+    await waitFor(() => expect(cell("idle")).toBe("쉬는 중1,000+"));
+    expect(cell("running")).toBe("작업 중1,500");
+  });
+
   test("KPI 4개는 summary를 부르지 않고 같은 series 버킷의 합이다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations", {

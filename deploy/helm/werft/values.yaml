@@ -211,8 +211,9 @@ api:
   replicas: 2
   # workspaceEnforce is set in the console now (the setting above); a value
   # set here goes to the migrate Job only, the same way.
-  # Above SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS (35s + 5s).
-  terminationGracePeriodSeconds: 45
+  # The api's preStop sleep (5s) plus SHUTDOWN_DRAIN_MS + SHUTDOWN_CLOSE_MS
+  # (35s + 5s) and 5s to spare.
+  terminationGracePeriodSeconds: 50
   # 2 bundle verifications x (git fetch + index-pack) x gitMemoryMb + 512 MiB.
   resources:
     requests: {cpu: 250m, memory: 512Mi}
@@ -220,6 +221,27 @@ api:
   nodeSelector: {}
   tolerations: []
   affinity: {}
+  # A HorizontalPodAutoscaler (autoscaling/v2) on the api's CPU, against
+  # api.resources.requests.cpu; the cluster needs a metrics API (metrics-server).
+  # On, the Deployment leaves replicas to it and api.replicas is not read: the
+  # upgrade that turns it on can drop the api to one Pod until the autoscaler
+  # raises it to minReplicas. Each api Pod opens up to 15 database connections,
+  # so check maxReplicas x 15 against the database's max_connections.
+  autoscaling:
+    enabled: false
+    minReplicas: 2
+    maxReplicas: 4
+    targetCPUUtilizationPercentage: 70
+  # A PodDisruptionBudget: a node drain or a cluster autoscaler evicts at most
+  # this many api Pods at once. It does not hold back a rollout or a scale-down.
+  podDisruptionBudget:
+    enabled: false
+    maxUnavailable: 1
+  # Spreads the api Pods over zones and nodes (topology.kubernetes.io/zone,
+  # kubernetes.io/hostname), skew 1, as a preference: a Pod still schedules
+  # where it cannot be spread.
+  topologySpread:
+    enabled: false
   # Plain environment variables for the api, name: value. CONSOLE_ORIGIN is
   # the console's public origin; Slack's redirect and events addresses are
   # computed from it. Unset, Slack accounts cannot be linked and an install
@@ -264,9 +286,11 @@ scheduler:
   # true also creates a PodDisruptionBudget that allows no eviction of worker
   # Pods, so a node drain, or a Cluster Autoscaler or Karpenter scale-down,
   # waits until the node's workers exit on their own instead of cutting a turn.
-  # Worker Pods have no controller, so `kubectl drain` then also needs --force
-  # and stalls until the node is emptied by hand; see the Kubernetes upgrade
-  # page. false creates none.
+  # Worker Pods have no controller, so `kubectl drain` needs --force whatever
+  # this value is; with it true, even --force evicts none, so the PDB blocks it
+  # and the drain stalls until the node is emptied by hand; see the Kubernetes
+  # upgrade page. disruptionsAllowed stays 0, so some cluster alerts (a PDB is
+  # blocking eviction) can keep firing while it is on. false creates none.
   workerDisruptionBudget:
     enabled: false
 
@@ -332,6 +356,13 @@ egressProxy:
   nodeSelector: {}
   tolerations: []
   affinity: {}
+  # As api.podDisruptionBudget and api.topologySpread. An evicted proxy Pod
+  # does not wait for the worker connections through it; they end with it.
+  podDisruptionBudget:
+    enabled: false
+    maxUnavailable: 1
+  topologySpread:
+    enabled: false
   extraEnv: {}
 
 # The conversation runtime: one Pod of the worker image (the newest Claude

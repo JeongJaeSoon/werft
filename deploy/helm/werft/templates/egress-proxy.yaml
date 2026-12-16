@@ -85,6 +85,10 @@ spec:
       affinity:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+      {{- if .Values.egressProxy.topologySpread.enabled }}
+      topologySpreadConstraints:
+        {{- include "ap.topologySpread" (dict "root" . "component" "egress-proxy") | trim | nindent 8 }}
+      {{- end }}
 ---
 apiVersion: v1
 kind: Service
@@ -126,3 +130,4 @@ spec:
     - name: credential
       port: 3129
       targetPort: credential
+{{- include "ap.podDisruptionBudget" (dict "root" . "component" "egress-proxy" "name" (include "ap.proxyHost" .) "label" "egressProxy" "values" .Values.egressProxy.podDisruptionBudget) }}

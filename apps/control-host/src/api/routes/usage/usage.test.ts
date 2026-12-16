@@ -40,6 +40,13 @@ const app = createApiApp({
             outputsComplete: true,
             archivedEventsBytes: 0,
             archivedEventsUpdatedAt: null,
+            sessions: {
+              queued: 0,
+              running: 0,
+              needsInput: 0,
+              counted: { idle: 0, failed: 0, stopped: 0, total: 0 },
+              sampled: { idle: null, failed: null, stopped: null, total: null },
+            },
           }),
           executionQueueFlow: async () => {
             throw new Error("not read in these tests");
