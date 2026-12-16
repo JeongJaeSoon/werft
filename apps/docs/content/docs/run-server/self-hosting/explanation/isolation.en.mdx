@@ -77,6 +77,11 @@ On startup, the worker process calls `prctl(PR_SET_DUMPABLE, 0)` to mark itself 
 
 The engine is not non-dumpable, so what keeps tool commands from reading its memory (model token included) is the host kernel's `kernel.yama.ptrace_scope`. Keep it at 1 or higher. When it is 0 or Yama is absent, the Docker backend scheduler logs a warning on startup.
 
+<a id="단일-서버-설치의-한계" />
+### Limit of a single-server install
+
+On a single-server install started with Compose, the scheduler runs as root and mounts the host's Docker socket. A process that holds the Docker socket is root on the daemon host, so a compromised scheduler means host root. The socket's group id differs per daemon, so running the scheduler as an ordinary user would not narrow this boundary. Worker containers have no Docker socket, so a compromised worker cannot reach the host this way. That a single host offers no stronger isolation boundary than this is the limit of a single-server install. An install that needs stronger isolation, such as one shared by several organizations or one whose host runs other work, should use the Kubernetes backend.
+
 <a id="docker-네트워크와-credential-경계" />
 ## Docker network and credential boundaries
 

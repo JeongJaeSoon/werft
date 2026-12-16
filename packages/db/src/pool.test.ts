@@ -11,14 +11,18 @@ import {
   createEnforcedPool,
   EvictOnReadTimeoutClient,
   enforcedConfig,
+  goesFirstInLine,
   IDLE_IN_TRANSACTION_MS,
   isConnectionFailure,
   JOB_POOL_TIMEOUTS,
   LINE_STALL_MS,
+  type LinePlace,
+  type LineRank,
   LookupEveryTimeSocket,
   RequestDeadline,
   RequestDeadlineExceededError,
   runWithDeadline,
+  runWithLineRank,
   runWithRequestSignal,
 } from "./pool.ts";
 
@@ -670,6 +674,127 @@ describe("the line in front of the pool", () => {
     }
   });
 
+  test("behind fifty of the rest, what finishes work goes next, then what a person waits on, and each rank in order of arrival", async () => {
+    const { pool, close } = await fakePostgres(1);
+    try {
+      const holder = await pool.connect();
+      const order: string[] = [];
+      const take = (rank: LineRank, name: string) =>
+        runWithLineRank(rank, () => pool.connect()).then((client) => {
+          order.push(name);
+          client.release();
+        });
+      const lined = [
+        ...Array.from({ length: 50 }, (_, i) => take("other", `other-${i}`)),
+        take("person", "person-0"),
+        take("finishing", "finishing-0"),
+        take("person", "person-1"),
+        take("finishing", "finishing-1"),
+      ];
+      expect(pool.waitingCount).toBe(54);
+      holder.release();
+      await Promise.all(lined);
+      expect(order).toEqual([
+        "finishing-0",
+        "finishing-1",
+        "person-0",
+        "person-1",
+        ...Array.from({ length: 50 }, (_, i) => `other-${i}`),
+      ]);
+    } finally {
+      close();
+    }
+  });
+
+  test("the line's order is rank first, then when each is read to have lined up", () => {
+    const at = (rank: LineRank, since: number) => ({ rank, since });
+    // Read at a fixed time, so no one of the rest has waited past the stall
+    // and the order does not depend on how long this process has been running.
+    const now = 10_000;
+    const goesFirst = (a: LinePlace, b: LinePlace) =>
+      goesFirstInLine(a, b, now);
+    // A higher rank goes first however much later it lined up.
+    expect(goesFirst(at("finishing", 9_000), at("person", 5_000))).toBe(true);
+    expect(goesFirst(at("person", 9_000), at("other", 5_000))).toBe(true);
+    expect(goesFirst(at("other", 5_000), at("person", 9_000))).toBe(false);
+    // Within a rank, the earlier time goes first, wherever it stands.
+    expect(goesFirst(at("other", 5_001), at("other", 5_002))).toBe(true);
+    expect(goesFirst(at("other", 5_002), at("other", 5_001))).toBe(false);
+    // Neither of two equal places goes ahead: arrival decides.
+    expect(goesFirst(at("person", 5_005), at("person", 5_005))).toBe(false);
+  });
+
+  test("one of the rest behind people who keep the line moving goes ahead of them once it has waited past 5 seconds, and not a millisecond sooner", async () => {
+    const { pool, close } = await fakePostgres(1);
+    let current = await pool.connect();
+    jest.useFakeTimers();
+    try {
+      const other = watched(runWithLineRank("other", () => pool.connect()));
+      // Which of the two the freed client went to; the other keeps waiting.
+      const letIn = (person: ReturnType<typeof watched>) =>
+        Promise.race([
+          person.result.then(() => "person"),
+          other.result.then(() => "other"),
+        ]);
+      // A person lines up each second and is let in ahead of it, through 5 s.
+      for (let second = 1; second <= 5; second++) {
+        const person = watched(runWithLineRank("person", () => pool.connect()));
+        jest.advanceTimersByTime(1_000);
+        current.release();
+        expect(await letIn(person)).toBe("person");
+        const admitted = await person.result;
+        expect(admitted.error).toBeNull();
+        current = admitted.client as PoolClient;
+      }
+      const person = watched(runWithLineRank("person", () => pool.connect()));
+      jest.advanceTimersByTime(1);
+      current.release();
+      expect(await letIn(person)).toBe("other");
+      const aged = await other.result;
+      expect(aged.error).toBeNull();
+      await drain();
+      expect(person.done).toBe(false);
+      aged.client?.release();
+      const last = await person.result;
+      expect(last.error).toBeNull();
+      last.client?.release();
+    } finally {
+      jest.useRealTimers();
+      close();
+    }
+  });
+
+  test("one of the rest moved up stands among people by when it arrived: behind the person before it, ahead of the one after", async () => {
+    const { pool, close } = await fakePostgres(1);
+    let current = await pool.connect();
+    jest.useFakeTimers();
+    try {
+      const order: string[] = [];
+      const passThrough = (rank: LineRank, name: string) =>
+        runWithLineRank(rank, () => pool.connect()).then((client) => {
+          order.push(name);
+          client.release();
+        });
+      const before = passThrough("person", "person-before");
+      jest.advanceTimersByTime(1);
+      const other = passThrough("other", "other");
+      // Work that finishes what is running keeps the line moving past 5 s.
+      for (let second = 1; second <= 6; second++) {
+        const finishing = runWithLineRank("finishing", () => pool.connect());
+        jest.advanceTimersByTime(1_000);
+        current.release();
+        current = await finishing;
+      }
+      const after = passThrough("person", "person-after");
+      current.release();
+      await Promise.all([before, other, after]);
+      expect(order).toEqual(["person-before", "other", "person-after"]);
+    } finally {
+      jest.useRealTimers();
+      close();
+    }
+  });
+
   test("waiters joining a stalled line do not move its 5 seconds", async () => {
     const { pool, close } = await fakePostgres(1);
     const holder = await pool.connect();
@@ -705,6 +830,64 @@ describe("the line in front of the pool", () => {
     } finally {
       jest.useRealTimers();
       holder.release();
+      close();
+    }
+  });
+
+  test("one of the rest moved up goes ahead of a person who lined up after it but before it had waited 5 seconds", async () => {
+    const { pool, close } = await fakePostgres(1);
+    let current = await pool.connect();
+    jest.useFakeTimers();
+    try {
+      const order: string[] = [];
+      const passThrough = (rank: LineRank, name: string) =>
+        runWithLineRank(rank, () => pool.connect()).then((client) => {
+          order.push(name);
+          client.release();
+        });
+      const other = passThrough("other", "other");
+      let person: Promise<void> | undefined;
+      // Work that finishes what is running keeps the line moving for 6 s; the
+      // person lines up at 3 s, when the one of the rest has not yet waited 5.
+      for (let second = 0; second < 6; second++) {
+        if (second === 3) person = passThrough("person", "person");
+        const finishing = runWithLineRank("finishing", () => pool.connect());
+        jest.advanceTimersByTime(1_000);
+        current.release();
+        current = await finishing;
+      }
+      current.release();
+      await Promise.all([other, person]);
+      expect(order).toEqual(["other", "person"]);
+    } finally {
+      jest.useRealTimers();
+      close();
+    }
+  });
+
+  test("a checkout outside any request lines up with the rest", async () => {
+    const { pool, close } = await fakePostgres(1);
+    try {
+      const holder = await pool.connect();
+      const order: string[] = [];
+      const lined = [
+        pool.connect().then((client) => {
+          order.push("unranked");
+          client.release();
+        }),
+        runWithLineRank("other", () => pool.connect()).then((client) => {
+          order.push("other");
+          client.release();
+        }),
+        runWithLineRank("person", () => pool.connect()).then((client) => {
+          order.push("person");
+          client.release();
+        }),
+      ];
+      holder.release();
+      await Promise.all(lined);
+      expect(order).toEqual(["person", "unranked", "other"]);
+    } finally {
       close();
     }
   });

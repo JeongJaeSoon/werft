@@ -6,16 +6,23 @@ import { Client, Pool, type PoolClient, type PoolConfig } from "pg";
 import { parse, parseIntoClientConfig } from "pg-connection-string";
 import {
   currentDeadline,
+  currentLineRank,
   currentRequestSignal,
+  LINE_RANKS,
+  type LineRank,
   type RequestDeadline,
   RequestDeadlineExceededError,
 } from "./request-deadline.ts";
 
 export {
   currentDeadline,
+  currentLineRank,
+  LINE_RANKS,
+  type LineRank,
   RequestDeadline,
   RequestDeadlineExceededError,
   runWithDeadline,
+  runWithLineRank,
   runWithRequestSignal,
 } from "./request-deadline.ts";
 
@@ -235,7 +242,36 @@ export class ConnectionLineStalledError extends AppError {
   }
 }
 
-interface Waiter {
+export interface LinePlace {
+  readonly rank: LineRank;
+  // When it is read to have lined up, on performance.now()'s clock.
+  readonly since: number;
+}
+
+// The rank a place is read at `now`. One of the rest that has waited longer
+// than a line may stand still is read as a person's, so people who keep the
+// line moving cannot hold it back for good; it still never goes ahead of
+// the work that finishes what is running.
+function rankAt(place: LinePlace, now: number): LineRank {
+  return place.rank === "other" && now - place.since > LINE_STALL_MS
+    ? "person"
+    : place.rank;
+}
+
+// The line's one order: by rank as read at `now`, then by when each lined
+// up. The line is searched with it each time a place comes free, never kept
+// sorted. Equal places keep arrival order.
+export function goesFirstInLine(
+  a: LinePlace,
+  b: LinePlace,
+  now: number,
+): boolean {
+  const byRank =
+    LINE_RANKS.indexOf(rankAt(a, now)) - LINE_RANKS.indexOf(rankAt(b, now));
+  return byRank !== 0 ? byRank < 0 : a.since < b.since;
+}
+
+interface Waiter extends LinePlace {
   readonly admit: () => void;
   readonly refuse: (error: Error) => void;
 }
@@ -320,6 +356,8 @@ class DeadlinePool extends Pool {
         signal?.removeEventListener("abort", out);
       };
       const waiter: Waiter = {
+        rank: currentLineRank(),
+        since: performance.now(),
         admit: () => {
           done();
           resolve();
@@ -364,8 +402,21 @@ class DeadlinePool extends Pool {
   private handBack(): void {
     this.admitted -= 1;
     let moved = false;
+    const now = performance.now();
     while (this.line.length > 0 && this.admitted < this.options.max) {
-      const next = this.line.shift() as Waiter;
+      let first = 0;
+      for (let at = 1; at < this.line.length; at++) {
+        if (
+          goesFirstInLine(
+            this.line[at] as Waiter,
+            this.line[first] as Waiter,
+            now,
+          )
+        ) {
+          first = at;
+        }
+      }
+      const [next] = this.line.splice(first, 1) as [Waiter];
       this.admitted += 1;
       moved = true;
       next.admit();
