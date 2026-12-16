@@ -1800,7 +1800,7 @@ esac
     };
     const workflows = Object.fromEntries(
       readdirSync(join(root, ".github/workflows"))
-        .filter((file) => file.endsWith(".yml"))
+        .filter((file) => /\.ya?ml$/.test(file))
         .sort()
         .map((file) => [
           file,
@@ -1817,7 +1817,9 @@ esac
       Object.entries(all)
         .filter(([, workflow]) =>
           eventsOf(workflow.on).some((event) =>
-            ["pull_request", "pull_request_target"].includes(event),
+            ["pull_request", "pull_request_target", "workflow_run"].includes(
+              event,
+            ),
           ),
         )
         .map(([file]) => file);
@@ -1940,6 +1942,10 @@ esac
         signer.test(
           san("refs/heads/main").replace("JeongJaeSoon", "someone-else"),
         ),
+      ).toBe(false);
+      expect(signer.test(`x${san("refs/heads/main")}`)).toBe(false);
+      expect(
+        signer.test(san("refs/heads/main").replace("images.yml", "imagesXyml")),
       ).toBe(false);
     });
 
