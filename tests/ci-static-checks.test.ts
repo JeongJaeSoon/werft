@@ -132,7 +132,8 @@ test("unit parts isolate slow Slack fixtures and reject every empty part", async
       "packages-db-sessions": "packages/db/src/sessions/a.test.ts",
       "worker-web": "apps/web/a.test.ts",
       "control-slack": "apps/control-host/src/slack/a.test.ts",
-      rest: "tests/a.test.ts",
+      rest: "apps/egress-proxy/a.test.ts",
+      tests: "tests/a.test.ts",
     };
     return paths[unit];
   });

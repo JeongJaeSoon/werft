@@ -12,6 +12,7 @@ export const PARTS = [
   "worker-web",
   "control-slack",
   "rest",
+  "tests",
 ] as const;
 export type Part = (typeof PARTS)[number];
 
@@ -31,6 +32,9 @@ export function partOf(path: string): Part {
     return "worker-web";
   }
   if (path.startsWith("apps/control-host/src/slack/")) return "control-slack";
+  // The repository tests and the remaining apps took about 8 minutes each of
+  // the 16 the two took as one part.
+  if (path.startsWith("tests/")) return "tests";
   return "rest";
 }
 
@@ -48,7 +52,8 @@ export const LABELS: Record<Part, string> = {
   "packages-db-sessions": "unit: db sessions, conversations, scheduler",
   "worker-web": "unit: worker, web",
   "control-slack": "unit: control Slack",
-  rest: "unit: other apps, tests",
+  rest: "unit: other apps",
+  tests: "unit: tests",
 };
 
 export function withoutSurface(files: string[], declaration: string): string[] {
