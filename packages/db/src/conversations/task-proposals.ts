@@ -6,6 +6,7 @@ import type {
   TaskProposalId,
   TaskProposalState,
 } from "@werft-ai/contracts";
+import type { RepositoryReadLocation } from "@werft-ai/contracts/repository-reads";
 import {
   type ClosedTaskProposal,
   type ConversationTaskDraft,
@@ -335,10 +336,18 @@ export function createPostgresTaskProposalStore(
           thread_ts: string | null;
           binding_id: string | null;
           surface_kind: SurfaceChannelKind | null;
+          repository_reads: RepositoryReadLocation[];
         }
       >(
         await db.execute(sql`
           SELECT p.*, t.sources,
+            (SELECT coalesce(json_agg(json_build_object(
+                'kind', r.kind, 'repository', r.repository, 'path', r.path,
+                'number', r.number, 'commit', r.commit_sha)
+              ORDER BY r.read_at, r.repository, r.kind, r.path, r.number,
+                r.commit_sha), '[]'::json)
+              FROM conversation_turn_repository_reads r
+              WHERE r.turn_id = p.turn_id) AS repository_reads,
             coalesce(t.release_id, (SELECT a.active_release_id FROM agents a
               WHERE a.id = p.agent_id)) AS release_id,
             t.slack_installation_id AS installation_id,
@@ -381,6 +390,7 @@ export function createPostgresTaskProposalStore(
         sourceTs: row.source_ts,
         sources: row.sources,
         sourcesOverflow: row.sources_overflow,
+        repositoryReads: row.repository_reads,
         releaseId: row.release_id,
         thread: {
           installationId: row.installation_id,
