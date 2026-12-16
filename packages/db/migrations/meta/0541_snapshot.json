@@ -1,6 +1,6 @@
 {
-  "id": "239c7738-d739-47b2-97e7-a50d2005a864",
-  "prevId": "0f6a6082-0df6-41d4-92be-46286450500d",
+  "id": "f7d554d0-3949-49bd-b1b2-aee87ed8c368",
+  "prevId": "239c7738-d739-47b2-97e7-a50d2005a864",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -28201,6 +28201,98 @@
           "value": "\"task_thread_mirrors\".\"rev\" >= 1"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.slack_people_kinds": {
+      "name": "slack_people_kinds",
+      "schema": "",
+      "columns": {
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slack_user_id": {
+          "name": "slack_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seen_at": {
+          "name": "seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "slack_people_kinds_installation_fk": {
+          "name": "slack_people_kinds_installation_fk",
+          "tableFrom": "slack_people_kinds",
+          "tableTo": "slack_installations",
+          "columnsFrom": ["installation_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "slack_people_kinds_pk": {
+          "name": "slack_people_kinds_pk",
+          "columns": ["installation_id", "slack_user_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "slack_people_kinds_kind_check": {
+          "name": "slack_people_kinds_kind_check",
+          "value": "\"slack_people_kinds\".\"kind\" IN ('member','guest','external')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.slack_people_reads": {
+      "name": "slack_people_reads",
+      "schema": "",
+      "columns": {
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "read_at": {
+          "name": "read_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "slack_people_reads_installation_fk": {
+          "name": "slack_people_reads_installation_fk",
+          "tableFrom": "slack_people_reads",
+          "tableTo": "slack_installations",
+          "columnsFrom": ["installation_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.agent_usage_targets": {

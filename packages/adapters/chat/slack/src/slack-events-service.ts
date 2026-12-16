@@ -4,15 +4,19 @@ import {
   SLACK_CHANNEL_CONVERSION_SUBTYPES,
   SLACK_INBOUND_EVENT_TYPES,
   SLACK_INPUT_MIRROR_EVENT_TYPE,
+  SLACK_PEOPLE_EVENT_TYPES,
   SLACK_SIGNATURE_WINDOW_SECONDS,
   type SlackEventCallback,
   type SlackInboundDropFields,
   type SlackInboundDropReason,
   type SlackInboundEventStatus,
+  type SlackPeopleEventCallback,
   slackEventCallbackSchema,
   slackEventEnvelopeSchema,
   slackMirrorCorrelationIdSchema,
+  slackPeopleEventCallbackSchema,
   slackUrlVerificationSchema,
+  slackUserKindOf,
 } from "@werft-ai/contracts";
 import type {
   AgentIdentityStore,
@@ -22,6 +26,7 @@ import type {
   SurfaceInboundEventInput,
   SurfaceInboundEventStore,
   SurfaceMirrorEchoes,
+  SurfacePeopleKindStore,
 } from "@werft-ai/platform";
 import {
   agentForSlackEvent,
@@ -256,7 +261,8 @@ export type SlackEventsOutcome =
   | { kind: "challenge"; challenge: string }
   | {
       kind: "ack";
-      result: "recorded" | "duplicate" | "ignored";
+      /** `applied`: a person's kind taken where it arrived, nothing kept. */
+      result: "recorded" | "duplicate" | "ignored" | "applied";
       eventId?: string;
       teamId?: string;
       status?: SlackInboundEventStatus;
@@ -475,6 +481,26 @@ function fromAnotherBot(body: unknown, appId: string): boolean {
   );
 }
 
+const PEOPLE_EVENT_TYPES = new Set<string>(SLACK_PEOPLE_EVENT_TYPES);
+
+/**
+ * A `user_change` or `team_join`, which a signed request brings past the
+ * gate's count: Slack sends one per profile change of anyone in the team, a
+ * burst of which would push people's mentions to 429, and bounds them itself
+ * per app and team. Taking one is a store write, never a call to Slack.
+ */
+function isPeopleEvent(body: unknown): boolean {
+  const envelope = body as { type?: unknown; event?: unknown } | undefined;
+  const event = envelope?.event as { type?: unknown } | undefined;
+  return (
+    envelope?.type === "event_callback" &&
+    typeof event === "object" &&
+    event !== null &&
+    typeof event.type === "string" &&
+    PEOPLE_EVENT_TYPES.has(event.type)
+  );
+}
+
 export function createSlackEventsService(deps: {
   signingSecrets: Pick<SlackSigningSecrets, "forAgent" | "known">;
   gate: SlackEventsGate;
@@ -489,6 +515,8 @@ export function createSlackEventsService(deps: {
   sourceMarks: SlackSourceMarkStore;
   /** Links an uncertain mirror to its post when Slack sends the post back. */
   mirrorEchoes: SurfaceMirrorEchoes;
+  /** Takes a person's kind from `user_change` and `team_join`. */
+  people: Pick<SurfacePeopleKindStore, "applyChange">;
   ackDeadlineMs?: number;
   now?: () => Date;
 }) {
@@ -520,6 +548,35 @@ export function createSlackEventsService(deps: {
       correlationId: slackMirrorCorrelationIdSchema.parse(correlationId),
       channelId: channel,
       ts,
+    });
+  }
+
+  // The person's kind for the agent's install; the rest of the profile was
+  // dropped when the envelope was parsed, and nothing of it is stored.
+  async function applyPeopleEvent(
+    agentId: string,
+    app: SlackEventsAppRef,
+    envelope: SlackPeopleEventCallback,
+    go: () => void,
+  ): Promise<void> {
+    if (envelope.api_app_id !== app.appId) return;
+    go();
+    const resolved = await agentForSlackEvent(deps.identities, {
+      appId: envelope.api_app_id,
+      teamId: envelope.team_id,
+      agentId,
+    });
+    if (resolved.status !== "resolved") return;
+    const { user } = envelope.event;
+    go();
+    await deps.people.applyChange({
+      installationId: resolved.installationId,
+      slackUserId: user.id,
+      kind: slackUserKindOf(user, envelope.team_id),
+      seenAt:
+        envelope.event_time === undefined
+          ? now()
+          : new Date(envelope.event_time * 1000),
     });
   }
 
@@ -756,6 +813,23 @@ export function createSlackEventsService(deps: {
     if (parsed.data.type !== "event_callback") {
       return { kind: "ack", result: "ignored" };
     }
+    // Ahead of the general schema, which refuses their `user` object; no
+    // row is recorded, so a retry is taken again to the same end.
+    const people = slackPeopleEventCallbackSchema.safeParse(parsed.data);
+    if (people.success) {
+      next("classify");
+      await applyPeopleEvent(agentId, app, people.data, () =>
+        run?.signal.throwIfAborted(),
+      );
+      return {
+        kind: "ack",
+        result: "applied",
+        eventId: people.data.event_id,
+        teamId: people.data.team_id,
+      };
+    }
+    // One without its user object has nothing to take, and is not stored.
+    if (isPeopleEvent(parsed.data)) return { kind: "bad_request" };
     // A malformed callback also matches the catch-all envelope member.
     const callback = slackEventCallbackSchema.safeParse(parsed.data);
     if (!callback.success) return { kind: "bad_request" };
@@ -890,10 +964,12 @@ export function createSlackEventsService(deps: {
       const { signingSecret: _, ...app } = verified.app;
       const body = jsonOf(request.rawBody);
       // Only a signed request is counted, so a forged one takes no one's room.
-      const admitted = await deps.gate.admit({
-        agentId: verified.agentId,
-        bot: fromAnotherBot(body, app.appId),
-      });
+      const admitted = isPeopleEvent(body)
+        ? { ok: true as const }
+        : await deps.gate.admit({
+            agentId: verified.agentId,
+            bot: fromAnotherBot(body, app.appId),
+          });
       if (!admitted.ok) {
         return { kind: "rate_limited", retryAfter: admitted.retryAfter };
       }

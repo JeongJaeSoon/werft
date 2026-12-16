@@ -288,6 +288,7 @@ export interface SlackServicesStageDeps {
   inbox: Param<typeof createSlackEventsService>["inbox"];
   sourceMarks: Param<typeof createSlackEventsService>["sourceMarks"];
   mirrorEchoes: Param<typeof createSlackEventsService>["mirrorEchoes"];
+  people: Param<typeof createSlackEventsService>["people"];
   eventsGate: Param<typeof createSlackEventsService>["gate"];
   identities: AgentIdentityStore;
   installs: SurfaceInstallStore;
@@ -375,6 +376,7 @@ export function wireSlackServices(
     inbox: inboxWithRequestTrace(deps.inbox),
     sourceMarks: deps.sourceMarks,
     mirrorEchoes: deps.mirrorEchoes,
+    people: deps.people,
     apps: appStore,
     identities: deps.identities,
     installs: deps.installs,

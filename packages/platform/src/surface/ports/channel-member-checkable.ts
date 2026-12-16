@@ -1,3 +1,5 @@
+import type { SlackUserKind } from "@werft-ai/contracts";
+
 /**
  * Whether a Werft user is, right now, a member of a channel the agent's Slack
  * install can see. False whenever that cannot be told: no live install or Slack
@@ -91,4 +93,45 @@ export interface ChannelMemberStore {
   ): Promise<"kept" | "overtaken" | "stale">;
   /** Voids the channel's list: someone joined or left it. */
   forget(installationId: string, channelId: string): Promise<void>;
+}
+
+/** What one person of an install's team is to it, as Slack last said. */
+export type SurfacePersonKind = { slackUserId: string; kind: SlackUserKind };
+
+/**
+ * Who each person of an install's Slack team is to it, from a whole
+ * `users.list` read and the `user_change` and `team_join` events since. Ids
+ * and kinds only, never a name or the rest of a profile.
+ */
+export interface SurfacePeopleKindStore {
+  /**
+   * The kinds the store knows of `slackUserIds`, and when the install's
+   * latest whole read began (null before one). `checkedAt` is the database's
+   * clock, and what a whole read begun now passes to `rememberRead`.
+   */
+  kindsOf(
+    installationId: string,
+    slackUserIds: readonly string[],
+  ): Promise<{
+    readAt: Date | null;
+    checkedAt: Date;
+    kinds: ReadonlyMap<string, SlackUserKind>;
+  }>;
+  /**
+   * Keeps a whole read that began at `startedAt`, past a kind an event told
+   * later. `overtaken` when the install was revoked or verified again since;
+   * `stale` when the read took longer than `SLACK_PEOPLE_KINDS_MAX_AGE_MS`.
+   */
+  rememberRead(
+    installationId: string,
+    people: readonly SurfacePersonKind[],
+    startedAt: Date,
+  ): Promise<"kept" | "overtaken" | "stale">;
+  /**
+   * One person's kind as an event at `seenAt` told it, for an install that
+   * has had a whole read; a kind told later stays.
+   */
+  applyChange(
+    input: SurfacePersonKind & { installationId: string; seenAt: Date },
+  ): Promise<void>;
 }
