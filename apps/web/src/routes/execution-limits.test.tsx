@@ -1885,6 +1885,64 @@ describe("설정 › 실행 설정의 패키지 다운로드 주소", () => {
     expect(described).toContain(warning);
   });
 
+  test("[보안] 콘솔이 지금은 받지 않을 허용 주소가 저장되어 있으면 까닭과 함께 경고 한 줄을 두고, 겹침 줄은 그 안에 든다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => ({
+        ...withHosts(["cdn.example.com:443"]),
+        packages_redirect_overlaps: ["cdn.example.com:443"],
+        allowed_address_refusals: [
+          { host: "cdn.example.com:443", reason: "packages_redirect_host" },
+          { host: "github.com:443", reason: "credential_route_host" },
+        ],
+      })),
+    );
+    const area = await hostsSection();
+    const warning =
+      "지금은 허용 주소로 받지 않는 주소가 워크스페이스의 허용 주소에 저장되어 있습니다: cdn.example.com:443 (패키지 다운로드 주소), github.com:443 (자격 증명이 실려 가는 주소). 예전 목록에서 옮겨졌거나 그렇게 되기 전에 더한 주소라 그대로 남아 있습니다. 그 워크스페이스의 허용 주소에서 지우세요. 패키지 다운로드 주소는 이 목록에서 빼도 됩니다.";
+    expect(within(area).getByRole("status").textContent).toBe(warning);
+    expect(area.textContent).not.toContain("두 목록 중 한쪽에서 지우세요");
+    const described = (hosts(area).getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent);
+    expect(described).toContain(warning);
+  });
+
+  test("콘솔이 받지 않을 저장 주소가 없다고 답하면 경고가 없다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => ({
+        ...withHosts(["cdn.example.com:443"]),
+        packages_redirect_overlaps: [],
+        allowed_address_refusals: [],
+      })),
+    );
+    const area = await hostsSection();
+    expect(within(area).queryByRole("status")).toBe(null);
+  });
+
+  test("[보안] 계약에 없는 까닭이 와도 화면은 서 있고 경고 줄에 주소와 까닭 글자가 그대로 보인다", async () => {
+    renderAt(
+      PAGE,
+      routes(
+        () =>
+          ({
+            ...withHosts(["cdn.example.com:443"]),
+            allowed_address_refusals: [
+              { host: "c.example.com:443", reason: "trace_collector_host" },
+              { host: "d.example.com:443", reason: "toString" },
+            ],
+          }) as unknown as InstallationConfig,
+      ),
+      "ko",
+      "warn",
+    );
+    const area = await hostsSection();
+    const warning = within(area).getByRole("status").textContent ?? "";
+    expect(warning).toContain("c.example.com:443 (trace_collector_host)");
+    expect(warning).toContain("d.example.com:443 (toString)");
+  });
+
   test("겹친 주소가 없으면 경고가 없다", async () => {
     renderAt(
       PAGE,
