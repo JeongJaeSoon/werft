@@ -30,6 +30,7 @@ integration("the role the apps connect as, on a real server", () => {
   const role = `app_role_${randomBytes(4).toString("hex")}`;
   const first = randomBytes(12).toString("hex");
   const second = randomBytes(12).toString("hex");
+  const third = `third_${randomBytes(4).toString("hex")}`;
 
   const prepare = async (password: string) => {
     const client = await migrating.connect();
@@ -76,6 +77,7 @@ integration("the role the apps connect as, on a real server", () => {
     const admin = new Pool({ connectionString: testDatabaseUrl(), max: 1 });
     try {
       await admin.query(`DROP ROLE IF EXISTS ${role}`);
+      await admin.query(`DROP ROLE IF EXISTS ${third}`);
     } finally {
       await admin.end();
     }
@@ -263,6 +265,65 @@ integration("the role the apps connect as, on a real server", () => {
       );
       expect(left.rows).toEqual([{ id: kept }]);
     });
+  });
+
+  describe("a right a hand gave that the run's REVOKEs cannot take back", () => {
+    // The statement the refusal tells the administrator to run, between its
+    // "run" and the "before" that follows.
+    const toRun = (error: Error | null) =>
+      /have a database administrator run (.*) before the apps connect/.exec(
+        error?.message ?? "",
+      )?.[1] ?? "";
+    const refused = () =>
+      prepare(second).then(
+        () => null,
+        (thrown: Error) => thrown,
+      );
+
+    test("with nothing given past the grants, the run goes through", async () => {
+      expect(await refused()).toBeNull();
+    });
+
+    test.each([
+      [
+        "a third role's TRUNCATE on the authorization decisions",
+        (_database: string) => [
+          `CREATE ROLE ${third}`,
+          `GRANT TRUNCATE ON public.authz_decisions TO ${third} WITH GRANT OPTION`,
+          `SET ROLE ${third}`,
+          `GRANT TRUNCATE ON public.authz_decisions TO ${role}`,
+          "RESET ROLE",
+        ],
+        "public.authz_decisions TRUNCATE",
+      ],
+      [
+        "a write to the migration journal",
+        (_database: string) => [
+          `GRANT INSERT ON drizzle.__drizzle_migrations TO ${role}`,
+        ],
+        "drizzle.__drizzle_migrations INSERT",
+      ],
+      [
+        "CREATE on the database",
+        (name: string) => [`GRANT CREATE ON DATABASE "${name}" TO ${role}`],
+        "CREATE",
+      ],
+    ])(
+      "%s stops the run, and what it tells the administrator to run lets the next one through",
+      async (_what, give, named) => {
+        const name = (
+          await migrating.query<{ name: string }>(
+            "SELECT current_database()::text AS name",
+          )
+        ).rows[0]?.name;
+        await migrating.query(give(name ?? "").join("; "));
+        const error = await refused();
+        expect(error?.message).toContain(`role ${role} holds more than`);
+        expect(error?.message).toContain(named);
+        await migrating.query(toRun(error));
+        expect(await refused()).toBeNull();
+      },
+    );
   });
 
   test("prepared again with another password, the first no longer logs in and the new one does", async () => {

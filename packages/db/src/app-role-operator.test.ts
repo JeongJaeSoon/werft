@@ -284,6 +284,80 @@ describe("what werft_app was given before the run", () => {
   });
 });
 
+describe("what a hand gave werft_app that the run's REVOKEs cannot take back", () => {
+  const THIRD = "third_grantor";
+
+  /** Run `statements` as the superuser, then as the migrating role again. */
+  const asAdmin = async (db: PGlite, statements: string) => {
+    await db.query("RESET ROLE");
+    await db.exec(statements);
+    await db.query(`SET ROLE ${MIGRATOR}`);
+  };
+
+  test.each([
+    [
+      "a third role's TRUNCATE on the authorization decisions",
+      `CREATE ROLE ${THIRD}; GRANT TRUNCATE ON public.authz_decisions TO ${THIRD} WITH GRANT OPTION`,
+      `SET ROLE ${THIRD}; GRANT TRUNCATE ON public.authz_decisions TO ${APP_ROLE}`,
+      "public.authz_decisions TRUNCATE",
+      `SET ROLE "${THIRD}"; REVOKE TRUNCATE ON "public"."authz_decisions" FROM ${APP_ROLE}; RESET ROLE`,
+    ],
+    [
+      "a write to the migration journal",
+      "",
+      `GRANT INSERT ON drizzle.__drizzle_migrations TO ${APP_ROLE}`,
+      "drizzle.__drizzle_migrations INSERT",
+      `REVOKE INSERT ON "drizzle"."__drizzle_migrations" FROM ${APP_ROLE}`,
+    ],
+    [
+      "CREATE on the drizzle schema",
+      "",
+      `GRANT CREATE ON SCHEMA drizzle TO ${APP_ROLE}`,
+      "schema drizzle CREATE",
+      `REVOKE CREATE ON SCHEMA "drizzle" FROM ${APP_ROLE}`,
+    ],
+    [
+      "CREATE on the database",
+      "",
+      `GRANT CREATE ON DATABASE "$DATABASE" TO ${APP_ROLE}`,
+      "database $DATABASE CREATE",
+      `REVOKE CREATE ON DATABASE "$DATABASE" FROM ${APP_ROLE}`,
+    ],
+    [
+      "a table it owns",
+      "",
+      `CREATE TABLE public.made_by_hand (id int); ALTER TABLE public.made_by_hand OWNER TO ${APP_ROLE}`,
+      "relation public.made_by_hand",
+      `REASSIGN OWNED BY ${APP_ROLE} TO "${MIGRATOR}"`,
+    ],
+  ])(
+    "%s stops the run, with what to revoke, and the apps are granted nothing",
+    async (_what, setup, give, named, statement) => {
+      const db = await owned("LOGIN");
+      const name = String(
+        (await row(db, "SELECT current_database()::text AS name")).name,
+      );
+      const here = (text: string) => text.replaceAll("$DATABASE", name);
+      // Made as the administrator, as a hand on a managed database makes it.
+      await asAdmin(db, setup === "" ? "SELECT 1" : setup);
+      await asAdmin(db, here(give));
+      const error = await run(db);
+      expect(error).toBeInstanceOf(AppRoleError);
+      expect(error?.message).toContain(here(named));
+      expect(error?.message).toContain(here(statement));
+      // The whole run is undone: the grants it made are not left behind.
+      expect(await rights(db)).toEqual({
+        audit_delete: false,
+        rows_delete: false,
+        rows_insert: false,
+      });
+      // What the message says to run is what lets the next run through.
+      await asAdmin(db, here(statement));
+      expect(await run(db)).toBeNull();
+    },
+  );
+});
+
 describe("the migrate Job's key check, before any migration", () => {
   const ROOT = join(import.meta.dir, "../../..");
   const ROLE_STEP = join(import.meta.dir, "app-role.ts");
@@ -419,11 +493,26 @@ describe("the migrate Job's key check, before any migration", () => {
   }, 30_000);
 
   test.each([
-    ["a bracket host that never closes", (s: string) => `migrator:${s}@[::1/sessions`],
-    ["a port of letters", (s: string) => `migrator:${s}@127.0.0.1:abc/sessions`],
-    ["a space in the host", (s: string) => `migrator:${s}@127.0.0.1 x:1/sessions`],
-    ["a # the password does not escape", (s: string) => `migrator:${s}#x@127.0.0.1:1/sessions`],
-    ["a / the password does not escape", (s: string) => `migrator:${s}/x@127.0.0.1:1/sessions`],
+    [
+      "a bracket host that never closes",
+      (s: string) => `migrator:${s}@[::1/sessions`,
+    ],
+    [
+      "a port of letters",
+      (s: string) => `migrator:${s}@127.0.0.1:abc/sessions`,
+    ],
+    [
+      "a space in the host",
+      (s: string) => `migrator:${s}@127.0.0.1 x:1/sessions`,
+    ],
+    [
+      "a # the password does not escape",
+      (s: string) => `migrator:${s}#x@127.0.0.1:1/sessions`,
+    ],
+    [
+      "a / the password does not escape",
+      (s: string) => `migrator:${s}/x@127.0.0.1:1/sessions`,
+    ],
   ])(
     "a DATABASE_URL with %s is refused by --check without its password in either stream",
     async (_what, authority) => {

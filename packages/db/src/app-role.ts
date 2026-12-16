@@ -109,11 +109,13 @@ export function scramVerifier(
 // Functions are granted whole: every one in public is the platform's own,
 // and one a migration keeps from PUBLIC is still the apps' to call.
 const grants = (role: string): readonly string[] => [
-  // What an earlier run, a release before or a hand gave on the tables and
+  // What an earlier run or a release before gave on the tables and
   // sequences of public, and CREATE on public, goes first; this runs in the
-  // grants' transaction, so the apps never see the table without them. Not
-  // taken back: rights on the drizzle schema, CREATE on the database,
-  // default privileges, and anything another grantor gave.
+  // grants' transaction, so the apps never see the table without them. What
+  // a hand gave that these cannot take back (another grantor's rights, the
+  // drizzle schema, the database, what the role owns) is looked for last by
+  // refuseOtherRights, which stops the run. Default privileges are not
+  // looked for: the next run takes back the tables they give.
   `REVOKE ALL ON ALL TABLES IN SCHEMA public FROM ${role}`,
   `REVOKE ALL ON ALL SEQUENCES IN SCHEMA public FROM ${role}`,
   `REVOKE CREATE ON SCHEMA public FROM ${role}`,
@@ -143,6 +145,148 @@ export function checkAppRoleOptions(options: AppRoleOptions): void {
   if (password === options.migratingPassword)
     throw new AppRoleError(
       `${passwordFrom} must differ from the migrating role's password: an app that holds that one can connect as the migrating role`,
+    );
+}
+
+const quoted = (name: string) => `"${name.replaceAll('"', '""')}"`;
+const TABLE_RIGHTS = [
+  "INSERT",
+  "UPDATE",
+  "DELETE",
+  "TRUNCATE",
+  "TRIGGER",
+  "REFERENCES",
+] as const;
+
+/**
+ * Ends the run, naming what to take back, when the role holds more than the
+ * grants above give it. The REVOKEs above take back only what the migrating
+ * role gave; a right another role gave with its grant option, one on the
+ * drizzle schema or the database, stays. So it is looked for by what the
+ * server answers for the role, and left for a database administrator.
+ */
+async function refuseOtherRights(
+  db: AppRoleSession,
+  role: string,
+  deleteRevoked: readonly string[],
+): Promise<void> {
+  const found: { what: string; fix: string }[] = [];
+  // A REVOKE by the owner takes back only what the owner gave, so a right
+  // another role gave is revoked as that role.
+  const others = (
+    await db.query(
+      "SELECT 'table' AS kind, n.nspname::text || '.' || c.relname::text AS object, a.privilege_type::text AS privilege, g.rolname::text AS grantor FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles g ON g.oid = a.grantor WHERE a.grantee = $1::regrole AND a.grantor <> c.relowner AND c.relkind IN ('r', 'p') AND n.nspname IN ('public', 'drizzle') UNION ALL SELECT 'schema', n.nspname::text, a.privilege_type::text, g.rolname::text FROM pg_namespace n CROSS JOIN LATERAL aclexplode(n.nspacl) a JOIN pg_roles g ON g.oid = a.grantor WHERE a.grantee = $1::regrole AND a.grantor <> n.nspowner AND n.nspname IN ('public', 'drizzle') UNION ALL SELECT 'database', d.datname::text, a.privilege_type::text, g.rolname::text FROM pg_database d CROSS JOIN LATERAL aclexplode(d.datacl) a JOIN pg_roles g ON g.oid = a.grantor WHERE a.grantee = $1::regrole AND a.grantor <> d.datdba AND d.datname = current_database()",
+      [role],
+    )
+  ).rows as {
+    kind: string;
+    object: string;
+    privilege: string;
+    grantor: string;
+  }[];
+  const revoke = (
+    kind: string,
+    object: string,
+    privileges: readonly string[],
+    target: string,
+  ) => {
+    const statement = `REVOKE ${privileges.join(", ")} ON ${target} FROM ${role}`;
+    const grantors = new Set(
+      others
+        .filter(
+          (other) =>
+            other.kind === kind &&
+            other.object === object &&
+            privileges.includes(other.privilege),
+        )
+        .map((other) => other.grantor),
+    );
+    return [
+      statement,
+      ...[...grantors].map(
+        (grantor) => `SET ROLE ${quoted(grantor)}; ${statement}; RESET ROLE`,
+      ),
+    ].join("; ");
+  };
+  const tables = (
+    await db.query(
+      `SELECT n.nspname::text AS schema, c.relname::text AS name, ${TABLE_RIGHTS.map((right) => `has_table_privilege($1::name, c.oid, '${right}') AS ${right}`).join(", ")} FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p') AND n.nspname IN ('public', 'drizzle') ORDER BY 1, 2`,
+      [role],
+    )
+  ).rows as ({ schema: string; name: string } & Record<string, unknown>)[];
+  for (const table of tables) {
+    // The journal is read, and nothing else of the drizzle schema is written.
+    const never: readonly string[] =
+      table.schema === "drizzle"
+        ? TABLE_RIGHTS
+        : [
+            "TRUNCATE",
+            "TRIGGER",
+            "REFERENCES",
+            ...(deleteRevoked.includes(table.name) ? ["DELETE"] : []),
+          ];
+    const held = TABLE_RIGHTS.filter(
+      (right) => never.includes(right) && table[right.toLowerCase()],
+    );
+    if (held.length > 0)
+      found.push({
+        what: `${table.schema}.${table.name} ${held.join(", ")}`,
+        fix: revoke(
+          "table",
+          `${table.schema}.${table.name}`,
+          held,
+          `${quoted(table.schema)}.${quoted(table.name)}`,
+        ),
+      });
+  }
+  const schemas = await db.query(
+    "SELECT nspname::text AS name FROM pg_namespace WHERE nspname IN ('public', 'drizzle') AND has_schema_privilege($1::name, oid, 'CREATE') ORDER BY 1",
+    [role],
+  );
+  for (const { name } of schemas.rows as { name: string }[])
+    found.push({
+      what: `schema ${name} CREATE`,
+      fix: revoke("schema", name, ["CREATE"], `SCHEMA ${quoted(name)}`),
+    });
+  const database = await db.query(
+    "SELECT current_database()::text AS name WHERE has_database_privilege($1::name, current_database(), 'CREATE')",
+    [role],
+  );
+  for (const { name } of database.rows as { name: string }[])
+    found.push({
+      what: `database ${name} CREATE`,
+      fix: revoke("database", name, ["CREATE"], `DATABASE ${quoted(name)}`),
+    });
+  refuse(role, found);
+}
+
+/** Before the grants: the migrating role cannot grant on what the role owns. */
+async function refuseOwned(
+  db: AppRoleSession,
+  role: string,
+  migrating: string,
+): Promise<void> {
+  const owned = await db.query(
+    "SELECT 'relation ' || n.nspname::text || '.' || c.relname::text AS name FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relowner = $1::regrole UNION ALL SELECT 'schema ' || nspname::text FROM pg_namespace WHERE nspowner = $1::regrole UNION ALL SELECT 'function ' || n.nspname::text || '.' || p.proname::text FROM pg_proc p JOIN pg_namespace n ON n.oid = p.pronamespace WHERE p.proowner = $1::regrole UNION ALL SELECT 'database ' || datname::text FROM pg_database WHERE datdba = $1::regrole ORDER BY 1",
+    [role],
+  );
+  refuse(
+    role,
+    owned.rows.length === 0
+      ? []
+      : [
+          {
+            what: `owns ${(owned.rows as { name: string }[]).map(({ name }) => name).join(", ")}`,
+            fix: `REASSIGN OWNED BY ${role} TO ${quoted(migrating)}`,
+          },
+        ],
+  );
+}
+
+function refuse(role: string, found: { what: string; fix: string }[]): void {
+  if (found.length > 0)
+    throw new AppRoleError(
+      `role ${role} holds more than the apps may (${found.map(({ what }) => what).join("; ")}); have a database administrator run ${found.map(({ fix }) => fix).join("; ")} before the apps connect as it (a right PUBLIC holds is taken back FROM PUBLIC)`,
     );
 }
 
@@ -220,7 +364,9 @@ export async function ensureAppRole(
           `role ${role} stores settings (${(settings.rows as { name: string }[]).map(({ name }) => name).join(", ")}); have a database administrator run ${resets.join("; ")} before the apps connect as it`,
         );
     } else for (const reset of resets) await db.query(reset);
+    await refuseOwned(db, role, found.migrating);
     for (const statement of grants(role)) await db.query(statement);
+    const noDelete: string[] = [];
     for (const { table, expire } of AUDIT_TABLES) {
       // The release before deletes expired rows itself, and until its
       // successor's migration has made the function the right stays: this
@@ -233,6 +379,7 @@ export async function ensureAppRole(
         if (!(made.rows[0] as { made: boolean }).made) continue;
       }
       await db.query(`REVOKE DELETE ON public.${table} FROM ${role}`);
+      noDelete.push(table);
     }
     // Taking UPDATE off the table takes it off every column too, so a column
     // granted before and no longer listed does not stay.
@@ -240,6 +387,7 @@ export async function ensureAppRole(
     await db.query(
       `GRANT UPDATE (${RECEIPT_SETTLE_COLUMNS.join(", ")}) ON public.receipts TO ${role}`,
     );
+    await refuseOtherRights(db, role, noDelete);
     await db.query("COMMIT");
   } catch (error) {
     await db.query("ROLLBACK").catch(() => {});
