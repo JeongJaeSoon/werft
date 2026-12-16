@@ -18,6 +18,15 @@ export interface SessionEventWakeup {
   wait(sessionId: string, signal: AbortSignal): Promise<void>;
 }
 
+export interface SessionEventFeed {
+  /**
+   * Calls `listener` with every id told on the channel, and with null each
+   * time the listening connection is (re)established, since what was told
+   * while it was down is not known. Returns the way to stop listening.
+   */
+  listen(listener: (id: string | null) => void): () => void;
+}
+
 export interface PostgresSessionNotifierOptions {
   reconnectDelayMs?: number;
   connect?: () => Client;
@@ -26,8 +35,11 @@ export interface PostgresSessionNotifierOptions {
 // One dedicated connection, outside the API pool, holds LISTEN for every
 // stream in the process; the pool's statement_timeout and query_timeout
 // would otherwise cut a connection that by design never answers a query.
-export class PostgresSessionNotifier implements SessionEventWakeup {
+export class PostgresSessionNotifier
+  implements SessionEventWakeup, SessionEventFeed
+{
   readonly #waiters = new Map<string, Set<() => void>>();
+  readonly #listeners = new Set<(id: string | null) => void>();
   readonly #connect: () => Client;
   readonly #reconnectDelayMs: number;
   readonly #logger: StructuredLogger;
@@ -66,6 +78,7 @@ export class PostgresSessionNotifier implements SessionEventWakeup {
     client.on("notification", (message) => {
       if (message.channel === SESSION_EVENTS_CHANNEL && message.payload) {
         this.#wake(message.payload);
+        this.#tell(message.payload);
       }
     });
     client.on("error", (error) => this.#lost(client, error));
@@ -78,6 +91,7 @@ export class PostgresSessionNotifier implements SessionEventWakeup {
         channel: SESSION_EVENTS_CHANNEL,
       });
       this.#wakeAll();
+      this.#tell(null);
     } catch (error) {
       this.#lost(client, error);
     }
@@ -112,6 +126,23 @@ export class PostgresSessionNotifier implements SessionEventWakeup {
       waiters.add(done);
       signal.addEventListener("abort", done, { once: true });
     });
+  }
+
+  listen(listener: (id: string | null) => void): () => void {
+    this.#listeners.add(listener);
+    return () => this.#listeners.delete(listener);
+  }
+
+  #tell(id: string | null): void {
+    for (const listener of [...this.#listeners]) {
+      try {
+        listener(id);
+      } catch (error) {
+        this.#logger.warn("Session event listener failed", {
+          error_name: error instanceof Error ? error.name : "Error",
+        });
+      }
+    }
   }
 
   #wake(sessionId: string): void {
