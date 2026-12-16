@@ -111,8 +111,10 @@ export type EgressAddressRules = Pick<
 >;
 
 /**
- * Whether an address literal is one a credential host answers at the same
- * port. A host that does not resolve answers nothing.
+ * Whether an address literal reaches a credential host at the same port: an
+ * address the host's name answers, or the host itself when it is one, in
+ * whatever form a connection to it arrives at. A host that does not resolve
+ * answers nothing.
  */
 async function credentialAddress(
   rules: EgressAddressRules,
@@ -122,11 +124,31 @@ async function credentialAddress(
 ): Promise<boolean> {
   const hosts = await rules.credentialHosts(workspaceId, port);
   const answers = await Promise.all(
-    hosts
-      .filter((host) => isIP(host) === 0)
-      .map((host) => rules.resolve(host).catch(() => [])),
+    hosts.map((host) =>
+      isIP(host) !== 0 ? [host] : rules.resolve(host).catch(() => []),
+    ),
   );
-  return answers.flat().some((answer) => egressHostOf(answer) === address);
+  const arrival = egressArrivalOf(address);
+  return answers.flat().some((answer) => {
+    const kept = egressHostOf(answer);
+    return kept !== null && egressArrivalOf(kept) === arrival;
+  });
+}
+
+/**
+ * The address a connection to a kept address arrives at, as the proxy holds
+ * it to the credential hosts: the IPv4 address an IPv4-mapped
+ * (::ffff:0:0/96) or NAT64 (64:ff9b::/96) address carries, else the
+ * address itself. Reads the spelling `egressHostOf` keeps.
+ */
+export function egressArrivalOf(address: string): string {
+  const carried =
+    /^::ffff:([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(address) ??
+    /^64:ff9b::(?:([0-9a-f]{1,4}):)?([0-9a-f]{1,4})?$/.exec(address);
+  if (carried === null) return address;
+  const high = Number.parseInt(carried[1] ?? "0", 16);
+  const low = Number.parseInt(carried[2] ?? "0", 16);
+  return [high >> 8, high & 0xff, low >> 8, low & 0xff].join(".");
 }
 
 /**
@@ -175,7 +197,9 @@ export function egressHostOf(text: string): string | null {
   const literal = isIP(bare);
   if (literal === 4) return bare;
   if (literal === 6) {
-    return new URL(`http://[${bare}]/`).hostname.slice(1, -1);
+    // isIP takes some spellings the URL parser refuses, such as
+    // "0:0::0:0:0.0.0.1": no host either can open.
+    return URL.parse(`http://[${bare}]/`)?.hostname.slice(1, -1) ?? null;
   }
   if (bare.includes(":") || bare !== text) return null;
   let host: string;

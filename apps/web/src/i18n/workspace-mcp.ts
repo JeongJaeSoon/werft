@@ -232,7 +232,7 @@ export const workspaceMcpKo = {
   "workspaceMcp.toolRules.save": "도구 권한 저장",
   "workspaceMcp.toolRules.saveFor": "{name} 도구 권한 저장",
   "workspaceMcp.toolRules.saved":
-    "{name}의 도구 권한을 저장했습니다. 막은 도구는 실행 중인 세션에서도 다음 호출부터 거절되고, 허용한 도구는 다음에 시작하는 세션부터 씁니다.",
+    "{name}의 도구 권한을 저장했습니다. 막은 도구는 실행 중인 세션에서도 다음 호출부터 거절되고, 허용한 도구는 이미 시작한 세션에서도 다음 턴부터 씁니다.",
   "workspaceMcp.toolRules.unchanged":
     "{name}의 도구 권한은 바뀐 것이 없습니다.",
   "workspaceMcp.toolRules.dropped":
@@ -247,7 +247,7 @@ export const workspaceMcpKo = {
     "서버의 도구 목록에 없는 도구가 있습니다. 도구를 다시 읽은 뒤 저장하세요.",
   "agentWorkspaceMcp.title": "워크스페이스 MCP 서버",
   "agentWorkspaceMcp.description":
-    "워크스페이스의 서버는 모두 기본으로 켜져 있습니다. 끈 서버는 실행 중인 세션에서도 다음 요청부터 거절되고, 다시 켠 서버와 새로 등록된 서버는 다음에 시작하는 세션부터 씁니다.",
+    "워크스페이스의 서버는 모두 기본으로 켜져 있습니다. 끈 서버는 실행 중인 세션에서도 다음 요청부터 거절되고, 다시 켠 서버와 새로 등록된 서버는 이미 시작한 세션에서도 다음 턴부터 씁니다.",
   "agentWorkspaceMcp.empty":
     "워크스페이스에 등록한 서버가 없습니다. 어드민이 설정 > MCP 서버에서 등록합니다.",
   "agentWorkspaceMcp.toggle": "{name} 켜기",
@@ -514,7 +514,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.toolRules.save": "Save tool access",
   "workspaceMcp.toolRules.saveFor": "Save tool access of {name}",
   "workspaceMcp.toolRules.saved":
-    "Saved the tool access of {name}. A blocked tool is refused from its next call, even in a running session; an allowed tool reaches sessions that start after this.",
+    "Saved the tool access of {name}. A blocked tool is refused from its next call, even in a running session; an allowed tool reaches sessions already started from their next turn.",
   "workspaceMcp.toolRules.unchanged":
     "Nothing changed in the tool access of {name}.",
   "workspaceMcp.toolRules.dropped":
@@ -529,7 +529,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "A tool is not in the server's tool list. Read the tools again, then save.",
   "agentWorkspaceMcp.title": "Workspace MCP servers",
   "agentWorkspaceMcp.description":
-    "Every server of the workspace is on by default. One turned off is refused even to a running session at its next request; one turned on again, or newly registered, is there from the next session that starts.",
+    "Every server of the workspace is on by default. One turned off is refused even to a running session at its next request; one turned on again, or newly registered, is there in sessions already started from their next turn.",
   "agentWorkspaceMcp.empty":
     "The workspace has no servers. An admin registers them under Settings > MCP servers.",
   "agentWorkspaceMcp.toggle": "Turn on {name}",
@@ -800,7 +800,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.toolRules.save": "ツールの権限を保存",
   "workspaceMcp.toolRules.saveFor": "{name} のツールの権限を保存",
   "workspaceMcp.toolRules.saved":
-    "{name} のツールの権限を保存しました。ブロックしたツールは実行中のセッションでも次の呼び出しから拒否され、許可したツールは次に始まるセッションから使えます。",
+    "{name} のツールの権限を保存しました。ブロックしたツールは実行中のセッションでも次の呼び出しから拒否され、許可したツールは開始済みのセッションでも次のターンから使えます。",
   "workspaceMcp.toolRules.unchanged":
     "{name} のツールの権限に変更はありません。",
   "workspaceMcp.toolRules.dropped":
@@ -815,7 +815,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "サーバーのツール一覧にないツールがあります。ツールを再読み込みしてから保存してください。",
   "agentWorkspaceMcp.title": "ワークスペースの MCP サーバー",
   "agentWorkspaceMcp.description":
-    "ワークスペースのサーバーは既定ですべてオンです。オフにしたサーバーは実行中のセッションでも次のリクエストから拒否され、もう一度オンにしたサーバーと新しく登録されたサーバーは次に始まるセッションから使えます。",
+    "ワークスペースのサーバーは既定ですべてオンです。オフにしたサーバーは実行中のセッションでも次のリクエストから拒否され、もう一度オンにしたサーバーと新しく登録されたサーバーは開始済みのセッションでも次のターンから使えます。",
   "agentWorkspaceMcp.empty":
     "ワークスペースに登録したサーバーはありません。アドミンが設定 > MCP サーバーで登録します。",
   "agentWorkspaceMcp.toggle": "{name} をオン",

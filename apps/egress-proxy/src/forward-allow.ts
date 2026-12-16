@@ -71,14 +71,15 @@ export type ForwardBindQuestion = { token: string; client: string };
 export type ForwardBound = "bound" | "refused" | "revoked" | "unread";
 
 /**
- * A destination on the proxy's own lists, marked on the asking attempt's
- * open turn. Allowed, it says who marked it: the attempt the token named
- * (`token`), the attempts bound to the peer (`address`), or no one, the lists
- * opening it alone (`none`); `open` when the API's allow does not say (an
- * older API). `stale` when the attempt no longer holds its session;
- * `shared_address` when more than one attempt is bound to the peer, so whose
- * request it is cannot be told; `unread` when no answer that can be acted on
- * came, an older API's refusal of the question among them.
+ * A destination on the proxy's own lists, asked about for whose request it
+ * is; no turn is marked. Allowed, it says whose request it was seen as: the
+ * attempt the token named (`token`), the one attempt bound to the peer
+ * (`address`), or no one, the lists opening it alone (`none`); `open` when
+ * the API's allow does not say (an older API). `stale` when the attempt no
+ * longer holds its session or its token is dead; `shared_address` when more
+ * than one attempt is bound to the peer, so whose request it is cannot be
+ * told; `unread` when no answer that can be acted on came, an older API's
+ * refusal of the question among them.
  */
 export type ForwardMarked =
   | ForwardMarkedBy
@@ -96,13 +97,16 @@ export type ForwardAddressQuestion = Omit<ForwardQuestion, "token">;
 
 export type ForwardAllow = {
   ask(question: ForwardQuestion): Promise<ForwardAnswer>;
-  /** Asked for every connection, never remembered: each turn needs its mark. */
+  /**
+   * Asked for every connection, never remembered: an attempt may be fenced
+   * out of its session between two.
+   */
   mark(question: ForwardQuestion): Promise<ForwardMarked>;
   /**
    * The same for a request without a token: every attempt bound to its peer
-   * is marked. The mark does not depend on the destination, so connections
-   * from one peer that ask while a question is out share its answer; none is
-   * kept once it comes.
+   * is asked about, and nothing is marked. The answer does not depend on the
+   * destination, so connections from one peer that ask while a question is
+   * out share its answer; none is kept once it comes.
    */
   markAt(question: ForwardAddressQuestion): Promise<ForwardMarked>;
   /** Asked once, never remembered: binding is the authorizer's alone. */

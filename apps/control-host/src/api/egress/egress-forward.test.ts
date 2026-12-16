@@ -447,7 +447,7 @@ describe("a worker's bind of its token, sent on by the proxy", () => {
   });
 });
 
-describe("the proxy's mark of a destination on its own lists", () => {
+describe("the proxy's question about a destination on its own lists", () => {
   const bearer = randomBytes(24).toString("base64url");
   const reportToken = randomBytes(24).toString("base64url");
   const marked = {
@@ -486,7 +486,7 @@ describe("the proxy's mark of a destination on its own lists", () => {
     return { ask, asked, records };
   }
 
-  test("is marked by the token's hash at the peer in one spelling, and answered allow", async () => {
+  test("is asked by the token's hash at the peer in one spelling, and answered allow with whose it was seen as", async () => {
     const { ask, asked, records } = markHandler(async () => "token");
     const response = await ask();
     expect([response.status, await response.json()]).toEqual([
@@ -612,7 +612,7 @@ describe("the proxy's mark of a listed destination for a request without a token
     );
   });
 
-  test("a refused mark is answered with one line saying why, naming no peer, attempt or token", async () => {
+  test("a refused question is answered with one line saying why, naming no peer, attempt or token", async () => {
     for (const reason of ["shared_address", "stale"] as const) {
       const refused = markAtHandler(async () => reason);
       const response = await refused.ask();

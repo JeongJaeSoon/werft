@@ -190,8 +190,9 @@ export function createEgressWho(options: {
  * Writes a connection's "Egress allowed" line: at once when there is no one
  * to ask about or nothing to ask with, else once `who` answers or the
  * deadline passes, with the identity that came or, where a proxy that asks
- * got none, why (`identity_missing`). `mark`, who marked a destination on
- * the proxy's own lists, is carried as the API said it, never guessed.
+ * got none, why (`identity_missing`). `mark`, whose request a destination
+ * on the proxy's own lists was seen as (nothing is marked there), is carried
+ * as the API said it, never guessed.
  */
 export function createAllowedLine(
   logger: ProxyLogger,

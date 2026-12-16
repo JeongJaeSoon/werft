@@ -98,7 +98,7 @@ beforeAll(async () => {
     port: 0,
     async fetch(request) {
       const body = (await request.json()) as Asked & { mark?: true };
-      // A listed destination's turn is marked before it opens; these tests
+      // A listed destination is asked about before it opens; these tests
       // are of the line written once it stands (listed-mark.test.ts).
       if (body.mark === true) {
         authority.marked.push(body);
@@ -459,7 +459,7 @@ describe.skipIf(Bun.which("git") === null && process.env.CI === undefined)(
       ]);
     }, 20_000);
 
-    test("git left to its default sends no token until a 407 asks, and is marked by its address", async () => {
+    test("git left to its default sends no token until a 407 asks, and is seen as its address's attempt's", async () => {
       authority.mark = (body) => ({
         decision: "allow",
         marked: body.token === undefined ? "address" : "token",

@@ -530,10 +530,11 @@ describe("an open connection on an allowed row", () => {
   });
 });
 
-describe("a destination on the proxy's own lists, its turn marked first", () => {
+describe("a destination on the proxy's own lists, its attempt asked about first", () => {
   const token = `wed_${crypto.randomUUID()}`;
 
-  test("a tunnel opens once its turn is marked, the mark asked before any dial", async () => {
+  test("a tunnel opens once its attempt is asked about, before any dial, by a question that marks no turn", async () => {
+    // `mark: true` names the question on the wire; the API writes no mark.
     const tunnel = await client(proxy.port);
     expect(await tunnel.send(connect("registry.example.com:443", token))).toBe(
       "HTTP/1.1 200 Connection Established\r\n\r\n",
@@ -553,7 +554,7 @@ describe("a destination on the proxy's own lists, its turn marked first", () => 
     tunnel.socket.end();
   });
 
-  test("a plain request is marked as a tunnel is", async () => {
+  test("a plain request is asked about as a tunnel is", async () => {
     const answer = await (await client(proxy.port)).send(
       `GET http://registry.example.com/ HTTP/1.1\r\nhost: registry.example.com\r\nproxy-authorization: ${basic(token)}`,
     );
@@ -563,7 +564,7 @@ describe("a destination on the proxy's own lists, its turn marked first", () => 
     ]);
   });
 
-  test("a mark that cannot be written, an older API's refusal of it among them, dials nothing and answers 503", async () => {
+  test("a question not answered, an older API's refusal of it among them, dials nothing and answers 503", async () => {
     for (const served of [
       { status: 503 },
       { status: 500 },
