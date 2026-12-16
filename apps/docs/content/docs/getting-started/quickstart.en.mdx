@@ -59,7 +59,7 @@ WERFT_API_KEY=csp_… node check.ts
 
 ## 3. Create a session and read the reply
 
-Every session runs an agent release and inherits the connection, model, runtime, and permission mode pinned by that release. The examples below target the development server's `--fake-model` and read-only `sample-app` repository using `GATE-SPEC {…}` scripts; on a server running real Claude, send plain text.
+Every session runs on the agent's current settings (an agent release in the API) and inherits the connection, model, runtime, and permission mode those settings pin. When the current settings change, new sessions use them at once, and sessions under way from their next turn (preview sessions excepted). The examples below target the development server's `--fake-model` and read-only `sample-app` repository using `GATE-SPEC {…}` scripts; on a server running real Claude, send plain text.
 
 1. Create `first-session.ts` to start a session, wait for turn 1, and stream the assistant's text.
 
