@@ -72,6 +72,9 @@ const MANIFEST_RATE_WAIT_MAX_SECONDS = 120;
 const SLACK_CLEANUP_FAILED_MESSAGE =
   "Werft closed the app, but Slack's side could not be cleaned up: delete the app in Slack's app management page (api.slack.com/apps)";
 
+const BOT_TOKEN_UNREADABLE_MESSAGE =
+  "Werft closed the app, but its bot token did not open under this server's master key, so it was not revoked in Slack: revoke it yourself in the app's settings (api.slack.com/apps, OAuth & Permissions), and delete the app there if it is still listed";
+
 const FORBIDDEN_WEB_ONLY = () =>
   new SessionServiceError(
     "FORBIDDEN",
@@ -855,6 +858,7 @@ export function createSlackAppService(deps: {
         appId,
         maker: begun.app.createdByTokenUser,
         botToken: finished.botToken,
+        botTokenUnreadable: finished.botTokenUnreadable,
       });
       try {
         await apps.recordDeleteCleanup(
@@ -1107,11 +1111,17 @@ export function createSlackAppService(deps: {
   /**
    * After a delete committed: `auth.revoke` with the app's bot token, then
    * `apps.manifest.delete`, each once. A token or app Slack no longer has
-   * counts as done. A failure is named, never tried again.
+   * counts as done. A failure is named, never tried again. A token that did
+   * not open is never sent, and its revoke is named as failed.
    */
   async function cleanUpInSlack(
     workspaceId: string,
-    app: { appId: string; maker: string | null; botToken: string | null },
+    app: {
+      appId: string;
+      maker: string | null;
+      botToken: string | null;
+      botTokenUnreadable: boolean;
+    },
   ): Promise<SlackAppCleanup> {
     const { tokens } = ready();
     const failed: SlackAppCleanupStep[] = [];
@@ -1152,12 +1162,31 @@ export function createSlackAppService(deps: {
             }).catch(() => false))));
       if (!gone) note("apps.manifest.delete", error);
     }
+    if (app.botTokenUnreadable) {
+      failed.unshift("auth.revoke");
+      deps.logger?.warn(
+        "Slack app delete: bot token did not open, not revoked in Slack",
+        { app_id: app.appId },
+      );
+      return {
+        outcome: "failed",
+        failed_steps: failed,
+        message: BOT_TOKEN_UNREADABLE_MESSAGE,
+        bot_token_unreadable: true,
+      };
+    }
     return failed.length === 0
-      ? { outcome: "done", failed_steps: [], message: null }
+      ? {
+          outcome: "done",
+          failed_steps: [],
+          message: null,
+          bot_token_unreadable: false,
+        }
       : {
           outcome: "failed",
           failed_steps: failed,
           message: SLACK_CLEANUP_FAILED_MESSAGE,
+          bot_token_unreadable: false,
         };
   }
 

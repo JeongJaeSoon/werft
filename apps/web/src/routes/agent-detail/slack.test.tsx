@@ -3639,6 +3639,7 @@ describe("Slack management", () => {
             outcome: "failed",
             failed_steps: ["apps.manifest.delete"],
             message: "Slack-side cleanup failed",
+            bot_token_unreadable: false,
           },
         });
       },
@@ -3658,6 +3659,45 @@ describe("Slack management", () => {
       ),
     ).toBeDefined();
     expect(screen.queryByText("Slack 앱을 삭제했습니다.") === null).toBe(true);
+  });
+
+  test("tells to revoke the bot token in Slack when it could not be opened", async () => {
+    let app: typeof APP | null = APP;
+    renderAt(DETAIL, {
+      ...routes(APP),
+      [`GET ${PATH}/slack/app`]: () => json(200, appResponse(app)),
+      [`DELETE /v1/workspaces/${WORKSPACE_ID}/slack/apps/${ID}`]: () => {
+        app = null;
+        return json(200, {
+          slack_app: { ...APP, state: "deleted" },
+          slack_cleanup: {
+            outcome: "failed",
+            failed_steps: ["auth.revoke"],
+            message: "bot token not revoked",
+            bot_token_unreadable: true,
+          },
+        });
+      },
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "Slack 앱 삭제" }),
+    );
+    await user.click(
+      within(await screen.findByRole("dialog")).getByRole("button", {
+        name: "앱 삭제",
+      }),
+    );
+    expect(
+      await screen.findByText(
+        "Werft에서는 Slack 앱을 삭제했지만 봇 토큰을 이 서버의 마스터 키로 열지 못해 Slack에서 철회하지 못했습니다. 앱 설정 화면(api.slack.com/apps의 OAuth & Permissions)에서 직접 철회하고, 앱이 아직 남아 있으면 지워 주세요.",
+      ),
+    ).toBeDefined();
+    expect(
+      screen.queryByText(
+        "Werft에서는 Slack 앱을 삭제했지만 Slack 쪽 정리에 실패했습니다. Slack 앱 관리 화면(api.slack.com/apps)에서 앱을 지워 주세요.",
+      ) === null,
+    ).toBe(true);
   });
 
   test("drops the delete notice once a new app is asked for", async () => {

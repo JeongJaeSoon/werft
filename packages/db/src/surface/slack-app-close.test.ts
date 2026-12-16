@@ -8,6 +8,10 @@ import {
 } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import {
+  SLACK_APP_SECRET_PURPOSE_VALUES,
+  type SlackAppSecretPurpose,
+} from "@werft-ai/contracts";
 import { SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -361,6 +365,7 @@ describe("finishDelete", () => {
     });
     if (finished.outcome !== "deleted") throw new Error("not deleted");
     expect(finished.botToken).toBe(bot);
+    expect(finished.botTokenUnreadable).toBe(false);
     expect(finished.app.state).toBe("deleted");
     expect(finished.closed).toEqual({
       installations: 1,
@@ -373,6 +378,7 @@ describe("finishDelete", () => {
       outcome: "failed",
       failed_steps: ["auth.revoke"],
       message: "clean up in Slack",
+      bot_token_unreadable: false,
     });
     const [receipt] = await rows<{
       operation: string;
@@ -386,6 +392,7 @@ describe("finishDelete", () => {
       app_id: seeded.appId,
       agent_id: AGENT,
       closed: finished.closed,
+      bot_token_unreadable: false,
       slack_cleanup: { outcome: "failed", failed_steps: ["auth.revoke"] },
     });
     expect(JSON.stringify(receipt)).not.toContain(bot);
@@ -394,6 +401,69 @@ describe("finishDelete", () => {
         `%${seeded.slackAppId}%`,
       ]),
     ).toEqual([]);
+  });
+
+  test("secrets sealed under another key drop unopened: deleting becomes deleted and the receipt says the token went unrevoked", async () => {
+    const store = createPostgresSlackAppStore(db, key);
+    const otherKey = SecretKey.fromHex(
+      randomBytes(32).toString("hex"),
+      "OTHER_KEY",
+    );
+    const sealed = Object.fromEntries(
+      SLACK_APP_SECRET_PURPOSE_VALUES.map((purpose) => [
+        purpose,
+        `${purpose}-${randomUUID()}`,
+      ]),
+    );
+    await db.transaction(async (tx) => {
+      for (const [purpose, value] of Object.entries(sealed)) {
+        await writeSecretInTx(
+          tx,
+          otherKey,
+          {
+            workspaceId: WORKSPACE,
+            owner: { kind: "slack_app", id: seeded.slackAppId },
+            purpose: purpose as SlackAppSecretPurpose,
+          },
+          value,
+        );
+      }
+    });
+    const begun = await store.beginDelete({
+      workspaceId: WORKSPACE,
+      slackAppId: seeded.slackAppId,
+      actor: null,
+    });
+    expect(begun.outcome).toBe("begun");
+    const finished = await store.finishDelete({
+      workspaceId: WORKSPACE,
+      slackAppId: seeded.slackAppId,
+      actor: null,
+    });
+    if (finished.outcome !== "deleted") throw new Error("not deleted");
+    expect(finished.botToken).toBeNull();
+    expect(finished.botTokenUnreadable).toBe(true);
+    expect(
+      await rows("SELECT state FROM slack_apps WHERE id = $1", [
+        seeded.slackAppId,
+      ]),
+    ).toEqual([{ state: "deleted" }]);
+    expect(
+      await rows("SELECT 1 FROM secret_values WHERE owner_ref LIKE $1", [
+        `%${seeded.slackAppId}%`,
+      ]),
+    ).toEqual([]);
+    const [receipt] = await rows<{ result: Record<string, unknown> }>(
+      "SELECT result FROM receipts WHERE id = $1",
+      [finished.receiptId],
+    );
+    expect(receipt?.result).toMatchObject({
+      slack_app_id: seeded.slackAppId,
+      bot_token_unreadable: true,
+    });
+    for (const value of Object.values(sealed)) {
+      expect(JSON.stringify(receipt)).not.toContain(value);
+    }
   });
 
   test("a failure partway leaves every row as it was", async () => {
