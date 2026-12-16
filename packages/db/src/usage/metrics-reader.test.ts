@@ -861,15 +861,18 @@ describe("refusals of the last ten minutes", () => {
     const b = await session();
     const attemptA = await attempt(a);
     const attemptB = await attempt(b);
-    for (let i = 0; i < 4; i++) await denial(a, attemptA);
+    // A's later attempt: the session's 5 is both of its attempts', above
+    // B's one attempt's 4.
+    const attemptA2 = await attempt(a);
+    for (let i = 0; i < 3; i++) await denial(a, attemptA);
+    for (let i = 0; i < 2; i++) await denial(a, attemptA2);
     await denial(a, attemptA, 11);
     await denial(a, attemptA, 30);
-    await denial(b, attemptB);
-    await denial(b, attemptB);
+    for (let i = 0; i < 3; i++) await denial(b, attemptB);
     await denial(b, attemptB, 9);
     expect((await read()).recentEgressDenials).toEqual({
-      total: 7,
-      topSession: 4,
+      total: 9,
+      topSession: 5,
     });
   });
 
