@@ -347,7 +347,10 @@ function AgentView({
       actions={
         // The way back ends the row, the command before it.
         <div className="flex flex-1 flex-wrap items-start gap-2">
-          <NewSessionButton start={newSession} />
+          <NewSessionButton
+            start={newSession}
+            audienceLimited={agent.audience_limited}
+          />
           <Link
             to="/agents"
             className={buttonVariants({

@@ -77,6 +77,13 @@ export interface AgentRun {
    * those results marked `not_run`, since none of them ran.
    */
   holdAdmission?(guard: (toolCallId: string) => Promise<void>): AdmissionHold;
+  /**
+   * When the wakeups the engine set for itself are due, as epoch ms in
+   * ascending order: each answers on its own then, with no input sent. They
+   * live in the engine process and go with it. Absent: the runtime sets none
+   * the host can see (`pendingWakeupsOf`).
+   */
+  pendingWakeups?(): readonly number[];
   /** Read-only: the verdict leaseCheckpoint would reach now. */
   prepareCheckpoint(point: CheckpointPoint): Promise<CheckpointPreparation>;
   /**
@@ -87,4 +94,8 @@ export interface AgentRun {
   leaseCheckpoint(point: CheckpointPoint): Promise<CheckpointLeaseGrant>;
   abort(): void;
   close(): Promise<void>;
+}
+
+export function pendingWakeupsOf(run: AgentRun): readonly number[] {
+  return run.pendingWakeups?.() ?? [];
 }

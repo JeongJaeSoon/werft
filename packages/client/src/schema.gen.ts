@@ -1728,7 +1728,7 @@ export interface paths {
         put?: never;
         /**
          * Change who sees the session
-         * @description `private` is the creator alone; `people` and `team` add the people or the current members of the teams named; `workspace` is every member, or only those inside the agent while `audience_limited` holds (GET /v1/sessions/{id}/share). A person's session is changed only by its creator; a session an API key made, by admins and the admins of its agent. Anyone else the session is visible to gets 403; anyone it is not visible to, 404. Open event streams that may no longer see the session end. Writes a `share_session` receipt unless the share was already as asked (`receipt_id` null).
+         * @description `private` is the creator alone; `people` and `team` add the people or the current members of the teams named; `workspace` is every member, or only those inside the agent while `audience_limited` holds (GET /v1/sessions/{id}/share). A person's session is changed only by its creator; a session an API key made, by admins and the admins of its agent. Anyone else the session is visible to gets 403; anyone it is not visible to, 404. A session that is `private` now stays so: any other scope is 409 `REVISION_CONFLICT` with `reason_code` `private_session`, whoever asks, and the team goes on in a new session. Narrowing a shared session to `private` is allowed and is then kept. A preview is 409 with `preview_session`, a private channel's session with `private_channel_session`. Open event streams that may no longer see the session end. Writes a `share_session` receipt unless the share was already as asked (`receipt_id` null).
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -6978,6 +6978,13 @@ export interface components {
             model?: string;
             /** @description Starts a preview: the agent's admin tries `agent_release_id` before publishing it, including a release never activated. Only a person signed in to the console may send it (400 for an API key or Slack), and only one who manages the release's agent (403 `FORBIDDEN` with `reason_code: role`; someone who cannot see the agent gets 404 as for a release that is not there). The session is shared with its creator alone and cannot be widened (409), every later message and answer needs the sender to still manage the agent, and it counts toward no achievement. Omitted, false. */
             preview?: boolean;
+            /**
+             * @description Who sees the session: `private`, its creator alone, or `workspace`. Omitted, `workspace`; the server never fills in the sender's remembered choice. Sent by a person signed in to the console, it also becomes their choice for this workspace, `session_defaults.share_scope` of `GET /v1/auth/me`, in the same write as the session, unless `remember_share_scope` is false; an API key's choice is not remembered. A preview is always `private`.
+             * @enum {string}
+             */
+            share_scope?: "private" | "workspace";
+            /** @description False: `share_scope` opens this session alone and the sender's remembered choice stays as it was, as when the console continues a private session in a team one. Omitted, true. */
+            remember_share_scope?: boolean;
             /** @description How long the session's permission and question requests wait for an answer, in seconds: `park_after_seconds` before the platform parks the turn and frees its worker (0 parks at once), `expire_after_seconds` from the request until it stops taking answers and is denied. Each can only shorten the installation's value; a longer one is taken as the installation's. Omitted, the installation's values apply. A request takes the values in force when it is raised. */
             permission_wait?: {
                 park_after_seconds?: number;
@@ -12928,6 +12935,10 @@ export interface components {
             } | null;
             scopes: ("sessions:read" | "sessions:write" | "sessions:approve" | "sessions:control" | "sessions:recover")[];
             permissions: ("workspace.read" | "workspace.manage" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "credential.bind" | "variable.workspace.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use")[];
+            session_defaults?: {
+                /** @enum {string} */
+                share_scope: "private" | "workspace";
+            };
         };
         UpdateAuthMeRequest: {
             /** @enum {string} */
@@ -13525,6 +13536,7 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
+                audience_limited?: boolean;
                 /**
                  * @description The record's state, as before: a draft that was never switched on is `active` too. Do not read it as switched on; read `activation`.
                  * @enum {string}
@@ -13938,6 +13950,7 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
+                audience_limited?: boolean;
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
                 /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
@@ -14220,6 +14233,7 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
+                audience_limited?: boolean;
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
                 /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
@@ -14891,6 +14905,7 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
+                audience_limited?: boolean;
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
                 /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
@@ -14937,6 +14952,7 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
+                audience_limited?: boolean;
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
                 /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
@@ -14983,6 +14999,7 @@ export interface components {
                     /** Format: uuid */
                     managing_team_id: string;
                     managing_team_name: string;
+                    audience_limited?: boolean;
                     /** @enum {string} */
                     status: "active" | "paused" | "archived";
                     /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
@@ -15032,6 +15049,7 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
+                audience_limited?: boolean;
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
                 /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
