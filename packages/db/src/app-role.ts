@@ -157,6 +157,8 @@ const TABLE_RIGHTS = [
   "TRIGGER",
   "REFERENCES",
 ] as const;
+/** The table rights PostgreSQL also grants on a single column. */
+const COLUMN_RIGHTS: readonly string[] = ["INSERT", "UPDATE", "REFERENCES"];
 
 /**
  * Ends the run, naming what to take back, when the role holds more than the
@@ -175,7 +177,7 @@ async function refuseOtherRights(
   // another role gave is revoked as that role.
   const others = (
     await db.query(
-      "SELECT 'table' AS kind, n.nspname::text || '.' || c.relname::text AS object, a.privilege_type::text AS privilege, g.rolname::text AS grantor FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles g ON g.oid = a.grantor WHERE a.grantee = $1::regrole AND a.grantor <> c.relowner AND c.relkind IN ('r', 'p') AND n.nspname IN ('public', 'drizzle') UNION ALL SELECT 'schema', n.nspname::text, a.privilege_type::text, g.rolname::text FROM pg_namespace n CROSS JOIN LATERAL aclexplode(n.nspacl) a JOIN pg_roles g ON g.oid = a.grantor WHERE a.grantee = $1::regrole AND a.grantor <> n.nspowner AND n.nspname IN ('public', 'drizzle') UNION ALL SELECT 'database', d.datname::text, a.privilege_type::text, g.rolname::text FROM pg_database d CROSS JOIN LATERAL aclexplode(d.datacl) a JOIN pg_roles g ON g.oid = a.grantor WHERE a.grantee = $1::regrole AND a.grantor <> d.datdba AND d.datname = current_database()",
+      "SELECT 'table' AS kind, n.nspname::text || '.' || c.relname::text AS object, a.privilege_type::text AS privilege, g.rolname::text AS grantor, NULL::text AS col FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace CROSS JOIN LATERAL aclexplode(c.relacl) a JOIN pg_roles g ON g.oid = a.grantor WHERE a.grantee = $1::regrole AND a.grantor <> c.relowner AND c.relkind IN ('r', 'p') AND n.nspname IN ('public', 'drizzle') UNION ALL SELECT 'table', n.nspname::text || '.' || c.relname::text, a.privilege_type::text, g.rolname::text, t.attname::text FROM pg_attribute t JOIN pg_class c ON c.oid = t.attrelid JOIN pg_namespace n ON n.oid = c.relnamespace CROSS JOIN LATERAL aclexplode(t.attacl) a JOIN pg_roles g ON g.oid = a.grantor WHERE a.grantee = $1::regrole AND a.grantor <> c.relowner AND c.relkind IN ('r', 'p') AND n.nspname IN ('public', 'drizzle') UNION ALL SELECT 'schema', n.nspname::text, a.privilege_type::text, g.rolname::text, NULL FROM pg_namespace n CROSS JOIN LATERAL aclexplode(n.nspacl) a JOIN pg_roles g ON g.oid = a.grantor WHERE a.grantee = $1::regrole AND a.grantor <> n.nspowner AND n.nspname IN ('public', 'drizzle') UNION ALL SELECT 'database', d.datname::text, a.privilege_type::text, g.rolname::text, NULL FROM pg_database d CROSS JOIN LATERAL aclexplode(d.datacl) a JOIN pg_roles g ON g.oid = a.grantor WHERE a.grantee = $1::regrole AND a.grantor <> d.datdba AND d.datname = current_database()",
       [role],
     )
   ).rows as {
@@ -183,6 +185,7 @@ async function refuseOtherRights(
     object: string;
     privilege: string;
     grantor: string;
+    col: string | null;
   }[];
   const revoke = (
     kind: string,
@@ -190,27 +193,39 @@ async function refuseOtherRights(
     privileges: readonly string[],
     target: string,
   ) => {
-    const statement = `REVOKE ${privileges.join(", ")} ON ${target} FROM ${role}`;
-    const grantors = new Set(
-      others
-        .filter(
-          (other) =>
-            other.kind === kind &&
-            other.object === object &&
-            privileges.includes(other.privilege),
-        )
-        .map((other) => other.grantor),
-    );
+    const statement = (rights: string) =>
+      `REVOKE ${rights} ON ${target} FROM ${role}`;
+    // A role that gave a right on a column alone may not revoke on the whole
+    // table, so what it gave is named column by column.
+    const byGrantor = new Map<string, Set<string>>();
+    for (const other of others) {
+      if (
+        other.kind !== kind ||
+        other.object !== object ||
+        !privileges.includes(other.privilege)
+      )
+        continue;
+      const rights = byGrantor.get(other.grantor) ?? new Set<string>();
+      rights.add(
+        other.col === null
+          ? other.privilege
+          : `${other.privilege} (${quoted(other.col)})`,
+      );
+      byGrantor.set(other.grantor, rights);
+    }
     return [
-      statement,
-      ...[...grantors].map(
-        (grantor) => `SET ROLE ${quoted(grantor)}; ${statement}; RESET ROLE`,
+      statement(privileges.join(", ")),
+      ...[...byGrantor].map(
+        ([grantor, rights]) =>
+          `SET ROLE ${quoted(grantor)}; ${statement([...rights].join(", "))}; RESET ROLE`,
       ),
     ].join("; ");
   };
+  // A right on one column counts as on the table: the owner's REVOKE on the
+  // table takes the columns' back with it.
   const tables = (
     await db.query(
-      `SELECT n.nspname::text AS schema, c.relname::text AS name, ${TABLE_RIGHTS.map((right) => `has_table_privilege($1::name, c.oid, '${right}') AS ${right}`).join(", ")} FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p') AND n.nspname IN ('public', 'drizzle') ORDER BY 1, 2`,
+      `SELECT n.nspname::text AS schema, c.relname::text AS name, ${TABLE_RIGHTS.map((right) => `${COLUMN_RIGHTS.includes(right) ? "has_any_column_privilege" : "has_table_privilege"}($1::name, c.oid, '${right}') AS ${right}`).join(", ")} FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace WHERE c.relkind IN ('r', 'p') AND n.nspname IN ('public', 'drizzle') ORDER BY 1, 2`,
       [role],
     )
   ).rows as ({ schema: string; name: string } & Record<string, unknown>)[];

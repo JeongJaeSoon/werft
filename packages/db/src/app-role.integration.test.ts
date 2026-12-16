@@ -304,6 +304,13 @@ integration("the role the apps connect as, on a real server", () => {
         "drizzle.__drizzle_migrations INSERT",
       ],
       [
+        "an UPDATE of one column of the migration journal",
+        (_database: string) => [
+          `GRANT UPDATE (created_at) ON drizzle.__drizzle_migrations TO ${role}`,
+        ],
+        "drizzle.__drizzle_migrations UPDATE",
+      ],
+      [
         "CREATE on the database",
         (name: string) => [`GRANT CREATE ON DATABASE "${name}" TO ${role}`],
         "CREATE",
