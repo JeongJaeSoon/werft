@@ -915,8 +915,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "agentMcpConnection.connected":
     "{name} にエージェントのアカウントを接続しました。",
   "agentMcpConnection.disconnect": "エージェントのアカウントを切断",
-  "agentMcpConnection.disconnectFor":
-    "{name} のエージェントのアカウントを切断",
+  "agentMcpConnection.disconnectFor": "{name} のエージェントのアカウントを切断",
   "agentMcpConnection.disconnectTitle":
     "{name} のエージェントのアカウントを切断",
   "agentMcpConnection.disconnectConsequence":

@@ -2,15 +2,15 @@ import {
   agentIdParamsSchema,
   agentMcpConnectionResponseSchema,
   agentWorkspaceMcpServerListSchema,
+  agentWorkspaceMcpToolsParamsSchema,
   completeWorkspaceMcpOAuthRequestSchema,
   disconnectAgentMcpConnectionResponseSchema,
-  putWorkspaceMcpBearerTokenRequestSchema,
-  startWorkspaceMcpOAuthResponseSchema,
-  agentWorkspaceMcpToolsParamsSchema,
   putAgentWorkspaceMcpServersRequestSchema,
   putAgentWorkspaceMcpServersResponseSchema,
   putAgentWorkspaceMcpToolsRequestSchema,
   putAgentWorkspaceMcpToolsResponseSchema,
+  putWorkspaceMcpBearerTokenRequestSchema,
+  startWorkspaceMcpOAuthResponseSchema,
 } from "@werft-ai/contracts";
 import type { AgentWorkspaceMcpService } from "@werft-ai/platform";
 import {
