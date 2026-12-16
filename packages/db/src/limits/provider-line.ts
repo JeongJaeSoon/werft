@@ -1,6 +1,7 @@
 import {
   PROVIDER_LINE_ASKING_MS,
   PROVIDER_LINE_CALM_MS,
+  PROVIDER_LINE_OUTS_KEPT_MS,
   PROVIDER_LINE_PLACE_KEPT_MS,
   type ProviderCallGrade,
   type ProviderLineAnswer,
@@ -8,7 +9,11 @@ import {
 } from "@werft-ai/platform";
 import { eq, type SQL, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
-import { providerCallLine, providerThrottles } from "../schema.ts";
+import {
+  providerCallLine,
+  providerLineOuts,
+  providerThrottles,
+} from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 export type ProviderLineCall = {
@@ -21,6 +26,8 @@ export type ProviderLineCall = {
    */
   key: string;
   grade: ProviderCallGrade;
+  /** Whose the turn is, as the execution slots key it; null for none read. */
+  ownerKey?: string | null | undefined;
   /** The proxy's exchange that asks. */
   exchangeId: string;
   /** providerLineAnswer's `uncachedBytes`. */
@@ -30,7 +37,7 @@ export type ProviderLineCall = {
 const ms = (value: number) => sql`${value}::int * interval '1 millisecond'`;
 
 /** Whether the row `l` waits and its caller still asks about it, in SQL. */
-const asking = (l: SQL) => sql`(${l}.passed_at IS NULL
+export const providerLineAsking = (l: SQL) => sql`(${l}.passed_at IS NULL
   AND ${l}.last_asked_at > clock_timestamp() - ${ms(PROVIDER_LINE_ASKING_MS)})`;
 
 /**
@@ -74,17 +81,23 @@ export async function askProviderLine(
       DELETE FROM ${providerCallLine} l
       WHERE ${here(sql`l`)}
         AND l.last_asked_at < clock_timestamp() - ${ms(PROVIDER_LINE_PLACE_KEPT_MS)}`);
+    await tx.execute(sql`
+      DELETE FROM ${providerLineOuts} l
+      WHERE ${here(sql`l`)}
+        AND l.out_at < clock_timestamp() - ${ms(PROVIDER_LINE_OUTS_KEPT_MS)}`);
     // A row its turn left keeps waiting_since. The exchange already let out
     // stays out when it asks again; any other ask of the turn waits anew.
     const sameExchange = sql`l.passed_exchange_id = ${call.exchangeId}::uuid`;
     const [mine] = rowsOf<{ out: boolean }>(
       await tx.execute(sql`
         INSERT INTO ${providerCallLine} AS l
-          (connection_id, model, line_key, grade, waiting_since, last_asked_at)
+          (connection_id, model, line_key, grade, owner_key, waiting_since,
+            last_asked_at)
         VALUES (${call.connectionId}, ${call.model}, ${call.key}, ${call.grade},
-          clock_timestamp(), clock_timestamp())
+          ${call.ownerKey ?? null}, clock_timestamp(), clock_timestamp())
         ON CONFLICT (connection_id, model, line_key) DO UPDATE SET
           grade = excluded.grade,
+          owner_key = excluded.owner_key,
           last_asked_at = GREATEST(l.last_asked_at, excluded.last_asked_at),
           passed_at = CASE WHEN ${sameExchange} THEN l.passed_at END,
           passed_exchange_id = CASE WHEN ${sameExchange} THEN l.passed_exchange_id END
@@ -111,7 +124,7 @@ export async function askProviderLine(
           (SELECT count(*)::int FROM ${providerCallLine} o, ${providerCallLine} me
             WHERE ${here(sql`me`)} AND me.line_key = ${call.key}
               AND ${here(sql`o`)} AND o.line_key <> me.line_key
-              AND ${asking(sql`o`)}
+              AND ${providerLineAsking(sql`o`)}
               AND ((o.grade = 'first' AND me.grade = 'second')
                 OR (o.grade = me.grade
                   AND (o.waiting_since, o.line_key) < (me.waiting_since, me.line_key)))
@@ -139,6 +152,12 @@ export async function askProviderLine(
       UPDATE ${providerCallLine} l
       SET passed_at = clock_timestamp(), passed_exchange_id = ${call.exchangeId}::uuid
       WHERE ${here(sql`l`)} AND l.line_key = ${call.key}`);
+    if (call.grade === "second") {
+      await tx.execute(sql`
+        INSERT INTO ${providerLineOuts} (connection_id, model, owner_key, out_at)
+        VALUES (${call.connectionId}, ${call.model}, ${call.ownerKey ?? null},
+          clock_timestamp())`);
+    }
     // The line's one clock for its send interval: every authorizer reads
     // and writes it here, under the line's lock.
     await tx.execute(sql`

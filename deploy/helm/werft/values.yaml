@@ -134,7 +134,6 @@ config:
   # on production the api refuses to start with it.
   installation:
     profile: production
-  heartbeatTtlSec: 30
   # MiB of overheard Slack message bodies the judgment buffer may hold; the
   # api and the reconciler read it alike. Set it by the database's disk: past
   # half, every channel is caught up into its summary; past all of it, the

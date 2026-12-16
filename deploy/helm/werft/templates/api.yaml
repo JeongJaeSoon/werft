@@ -112,8 +112,6 @@ spec:
             - name: AUTH_MODE
               value: {{ .Values.config.authMode | quote }}
             {{- include "ap.limitsEnv" . | nindent 12 }}
-            - name: HEARTBEAT_TTL_SEC
-              value: {{ .Values.config.heartbeatTtlSec | quote }}
             - name: JUDGMENT_BUFFER_DISK_MB
               value: {{ .Values.config.judgmentBufferDiskMb | quote }}
             - name: LOG_LEVEL
