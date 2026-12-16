@@ -16,7 +16,7 @@ import {
   KeyValueList,
   Text,
 } from "@werft-ai/ui";
-import { useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { agentListsFilter, queryKeysOf } from "../../api/queries.ts";
 import { useRole } from "../../auth/guard.tsx";
 import {
@@ -80,6 +80,18 @@ export function EffectiveBehavior({
   // A published agent's save kept unused, from before every save was used:
   // it is saved again to be used, or discarded.
   const saved = detail.active_release !== null && waiting?.failure === null;
+  const messageId = useId();
+  const result = useRef<HTMLOutputElement>(null);
+  // A resave that clears the alert removes the button that had the keyboard;
+  // it goes to the result instead of the page, unless it went elsewhere
+  // meanwhile.
+  const cleared = useRef(false);
+  useEffect(() => {
+    if (waiting || !cleared.current) return;
+    cleared.current = false;
+    const focused = document.activeElement;
+    if (focused === null || focused === document.body) result.current?.focus();
+  }, [waiting]);
 
   const resave = useMutation<SaveAgentResponse, ApiError, "retry" | "discard">({
     mutationFn: (mode) => {
@@ -106,6 +118,7 @@ export function EffectiveBehavior({
     },
     onMutate: () => setOutcome(null),
     onSuccess: async ({ release, ...updated }) => {
+      cleared.current = updated.draft === null;
       setOutcome(
         release.status === "failed"
           ? t("agent.save.failed", {
@@ -165,7 +178,7 @@ export function EffectiveBehavior({
                   ? t("agent.draftPending.title")
                   : t("agent.draft.pendingTitle")}
             </Heading>
-            <output>
+            <output id={messageId}>
               {waiting.failure
                 ? t("agent.save.failed", {
                     reason: saveFailureText(t, waiting.failure),
@@ -185,6 +198,8 @@ export function EffectiveBehavior({
                 type="button"
                 variant="outline"
                 disabled={resave.isPending}
+                // Told apart from the editor's own save button by what it saves.
+                aria-describedby={messageId}
                 onClick={() => resave.mutate("retry")}
               >
                 {saved ? t("agent.card.save") : t("agent.draft.retry")}
@@ -203,7 +218,9 @@ export function EffectiveBehavior({
           ) : null}
         </Alert>
       ) : outcome ? (
-        <output>{outcome}</output>
+        <output ref={result} tabIndex={-1}>
+          {outcome}
+        </output>
       ) : null}
     </div>
   );

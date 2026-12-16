@@ -2343,7 +2343,9 @@ describe("게시 전 에이전트", () => {
     await user.click(
       await within(card).findByRole("button", { name: "다시 시도" }),
     );
-    await within(card).findByText("이제 이 설정을 씁니다.");
+    const done = await within(card).findByText("이제 이 설정을 씁니다.");
+    // The alert and its button are gone; the keyboard lands on the result.
+    await waitFor(() => expect(document.activeElement === done).toBe(true));
     const patch = api.calls.find((c) => c.method === "PATCH");
     expect(patch?.body).toMatchObject({ card: { ...CARD, language: "en" } });
     expect(patch?.body).not.toHaveProperty("activate");
@@ -2383,7 +2385,15 @@ describe("게시 전 에이전트", () => {
         .getAllByRole("button")
         .map((button) => button.textContent),
     ).toEqual(["저장", "버리기"]);
-    await user.click(within(alert).getByRole("button", { name: "저장" }));
+    const save = within(alert).getByRole("button", { name: "저장" });
+    // Beside the editor's own 저장, it says which settings it saves.
+    expect(
+      document.getElementById(save.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe(
+      "앞서 저장만 해 둔 설정이라 아직 쓰지 않습니다. 저장하거나 버리세요.",
+    );
+    await user.click(save);
     await within(card).findByText("이제 이 설정을 씁니다.");
     expect(
       api.calls.find((c) => c.method === "PATCH")?.body,
