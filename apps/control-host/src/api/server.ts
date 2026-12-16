@@ -1435,7 +1435,7 @@ carryOperatorPrivateOnStart({
   // The same for repositories' git hosts.
   repositories: createRepositoryNetworkCarry(db),
 });
-carryAllowlist(db, workspaceMcpHosts, connectionNetworkJudged, {
+carryAllowlist(db, objectStoreUrl, connectionNetworkJudged, {
   logger,
   stop: carryStop.signal,
 });

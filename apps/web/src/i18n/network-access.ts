@@ -40,7 +40,7 @@ export const networkAccessKo = {
   "networkAccess.error.host_invalid":
     "주소는 정확한 이름이나 IP 주소 하나입니다. 와일드카드, scheme, 경로, 포트는 넣지 않습니다(포트는 따로 적습니다).",
   "networkAccess.error.credential_route_host":
-    "이 주소와 포트로는 자격 증명이 실려 갑니다(모델 연결, MCP 서버, 패키지 레지스트리, 운영자의 자격 증명 목록). 에이전트는 그 길로만 닿으므로 허용 주소에 넣을 수 없습니다.",
+    "이 주소와 포트로는 자격 증명이 실려 갑니다(모델 연결, 저장소의 Git 호스트, object store, MCP 서버, 패키지 레지스트리). 에이전트는 그 길로만 닿으므로 허용 주소에 넣을 수 없습니다.",
   "networkAccess.error.packages_redirect_host":
     "이 주소와 포트는 실행 설정의 패키지 다운로드 주소 목록에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
   "networkAccess.redirectOverlap":
@@ -190,7 +190,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.host_invalid":
     "An address is one exact name or IP address, with no wildcard, scheme, path or port (the port has its own field).",
   "networkAccess.error.credential_route_host":
-    "A credential is carried to this address and port (a model connection, an MCP server, a package registry or the operator's credential list). Agents reach it only that way, so it cannot be an allowed address.",
+    "A credential is carried to this address and port (a model connection, a repository's Git host, the object store, an MCP server or a package registry). Agents reach it only that way, so it cannot be an allowed address.",
   "networkAccess.error.packages_redirect_host":
     "This address and port is on the package download hosts in Execution settings. It is fetched from only when a package registry redirects there, so it cannot be an allowed address.",
   "networkAccess.redirectOverlap":
@@ -339,7 +339,7 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.error.host_invalid":
     "アドレスは正確な名前か IP アドレス1つです。ワイルドカード、scheme、パス、ポートは入れません(ポートは別の欄に入力します)。",
   "networkAccess.error.credential_route_host":
-    "このアドレスとポートには認証情報が付いて送られます(モデル接続、MCP サーバー、パッケージレジストリ、運用者の認証情報リスト)。エージェントはその経路でだけ届くため、許可するアドレスにはできません。",
+    "このアドレスとポートには認証情報が付いて送られます(モデル接続、リポジトリの Git ホスト、object store、MCP サーバー、パッケージレジストリ)。エージェントはその経路でだけ届くため、許可するアドレスにはできません。",
   "networkAccess.error.packages_redirect_host":
     "このアドレスとポートは実行設定のパッケージのダウンロード先にあります。パッケージレジストリがリダイレクトしたときだけ取得する場所のため、許可するアドレスにはできません。",
   "networkAccess.redirectOverlap":

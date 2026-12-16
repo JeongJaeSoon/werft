@@ -1031,7 +1031,7 @@ describe("carrying the installation's EGRESS_PRIVATE_ALLOWLIST at the API's star
         return network(endpoint);
       },
       judge: consoleCarryJudge({
-        listed: { credential: ["github.com:443"], private: [] },
+        objectStoreUrl: null,
         resolve: deps.resolve,
         collectorHost: "collector.corp",
       }),

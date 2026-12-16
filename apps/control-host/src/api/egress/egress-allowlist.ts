@@ -16,7 +16,6 @@ import {
 } from "@werft-ai/platform";
 import { carryListed } from "../installation/connection-network.ts";
 import { freshLookup } from "../installation/installation-hosts.ts";
-import type { WorkspaceMcpHosts } from "../routes/extensions/mcp/workspace-mcp.ts";
 import { egressCredentialRoutesOf } from "./egress-credential-route.ts";
 
 /**
@@ -91,12 +90,12 @@ const OLD_GATEWAY_DEFAULTS = ["api:3200", "host.docker.internal:3200"];
  * download hosts as saved under the carry's lock.
  */
 export function consoleCarryJudge(rules: {
-  listed: WorkspaceMcpHosts | null;
+  objectStoreUrl: string | null;
   resolve: (host: string) => Promise<string[]>;
   collectorHost: string | null;
 }): EgressCarryJudge {
   return (tx) => {
-    const credential = egressCredentialRoutesOf(tx, rules.listed);
+    const credential = egressCredentialRoutesOf(tx, rules.objectStoreUrl);
     let redirect: Promise<string[]> | undefined;
     const judged = {
       credentialRoute: credential.route,
@@ -245,7 +244,7 @@ export async function carryPrivateAllowlist(deps: {
  */
 export function carryAllowlist(
   db: Database,
-  listed: WorkspaceMcpHosts | null,
+  objectStoreUrl: string | null,
   network: (endpoint: string) => Promise<EndpointNetwork>,
   deps: { logger: Pick<StructuredLogger, "warn">; stop: AbortSignal },
 ): void {
@@ -259,7 +258,7 @@ export function carryAllowlist(
     collectorHost,
     network,
     judge: consoleCarryJudge({
-      listed,
+      objectStoreUrl,
       resolve: async (host) =>
         (await freshLookup(host)).map((answer) => answer.address),
       collectorHost,
