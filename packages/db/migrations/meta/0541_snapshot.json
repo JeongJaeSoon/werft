@@ -1,5 +1,5 @@
 {
-  "id": "71f64cdb-cb63-448b-8235-33275e85d884",
+  "id": "64a46b99-f929-445e-b35c-9618af617d9a",
   "prevId": "e737dc5e-6531-4abc-b1a7-6e959b193a59",
   "version": "7",
   "dialect": "postgresql",
@@ -2972,6 +2972,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "new_session_share_scope": {
+          "name": "new_session_share_scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -3023,6 +3029,10 @@
         "memberships_role_check": {
           "name": "memberships_role_check",
           "value": "\"memberships\".\"role\" IN ('admin', 'member')"
+        },
+        "memberships_new_session_share_scope_check": {
+          "name": "memberships_new_session_share_scope_check",
+          "value": "\"memberships\".\"new_session_share_scope\" IN ('private', 'workspace')"
         }
       },
       "isRLSEnabled": false
@@ -24392,18 +24402,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "handover_requested_at": {
-          "name": "handover_requested_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "handover_told_at": {
-          "name": "handover_told_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        },
         "slot_reserved_at": {
           "name": "slot_reserved_at",
           "type": "timestamp with time zone",
@@ -24492,22 +24490,6 @@
           ],
           "isUnique": false,
           "where": "\"worker_launches\".\"slot_released_at\" IS NULL",
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        },
-        "worker_launches_handover_told_idx": {
-          "name": "worker_launches_handover_told_idx",
-          "columns": [
-            {
-              "expression": "slot_released_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "where": "\"worker_launches\".\"handover_told_at\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
