@@ -108,6 +108,7 @@ export {
   type PageBreadcrumbProviderProps,
   PageHeader,
   type PageHeaderProps,
+  usePageBreadcrumb,
 } from "./page-header.tsx";
 export {
   Pagination,

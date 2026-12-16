@@ -33,6 +33,15 @@ export function PageBreadcrumbProvider({
   );
 }
 
+/**
+ * The breadcrumb the shell handed down, for a screen that draws its own head
+ * instead of a `PageHeader`. Put it right above the title: the line brings
+ * its own 8px below.
+ */
+export function usePageBreadcrumb(): ReactNode {
+  return useContext(PageBreadcrumbContext);
+}
+
 export interface PageHeaderProps {
   /** The page's one `h1`; match the sidebar and breadcrumb wording. */
   readonly title: ReactNode;

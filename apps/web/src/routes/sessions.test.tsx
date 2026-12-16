@@ -2903,7 +2903,7 @@ describe("session detail", () => {
     await waitFor(() => expect(stream.requests).toHaveLength(1));
     await act(async () => stream.open());
     await user.click(
-      within(screen.getByRole("navigation", { name: "메뉴 위치" })).getByRole(
+      within(await screen.findByRole("navigation", { name: "위치" })).getByRole(
         "link",
         { name: "세션" },
       ),
@@ -5355,9 +5355,11 @@ describe("세션 상세 레이아웃", () => {
     renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
     const heading = await screen.findByRole("heading", { level: 1 });
     const header = heading.closest("header") as HTMLElement;
-    // The way back is the top bar's trail; the head has no trail of its own.
+    // The way back is the trail right above the head, not inside it.
     expect(within(header).queryByRole("navigation")).toBeNull();
-    const trail = screen.getByRole("navigation", { name: "메뉴 위치" });
+    const trail = screen.getByRole("navigation", { name: "위치" });
+    expect(trail.nextElementSibling).toBe(header);
+    expect(trail.className.split(" ")).toContain("mb-2");
     expect(
       within(trail).getByRole("link", { name: "세션" }).getAttribute("href"),
     ).toBe("/sessions");
@@ -5390,6 +5392,30 @@ describe("세션 상세 레이아웃", () => {
     const progress = await sessionProgress();
     await waitFor(() => expect(progress.textContent).toContain("<$0.01"));
   });
+
+  test.each([
+    ["대화", "", true],
+    ["성과물", "?tab=outputs", false],
+  ] as const)(
+    "%s 탭: 대화 틀만 화면 높이를 쓰고, 768부터는 맨 위 줄 높이를 빼지 않는다",
+    async (_, search, chat) => {
+      renderAt(`/sessions/${SESSION_ID}${search}`, detailRoutes);
+      const heading = await screen.findByRole("heading", { level: 1 });
+      const frame = heading.closest('[data-slot="page-frame"]') as HTMLElement;
+      const classes = frame.className.split(" ");
+      // Below md the menu line is still above the chat.
+      const narrow =
+        "h-[calc(100dvh-var(--werft-topbar-h)-var(--werft-shell-notice-h))]";
+      const wide = "md:h-[calc(100dvh-var(--werft-shell-notice-h))]";
+      expect(classes.includes(narrow)).toBe(chat);
+      expect(classes.includes(wide)).toBe(chat);
+      // The composer keeps 24px under it; a page leaves 64px.
+      expect(classes.includes("md:pb-6")).toBe(chat);
+      expect(classes.includes("md:pb-[var(--werft-space-page-bottom)]")).toBe(
+        !chat,
+      );
+    },
+  );
 
   // happy-dom lays nothing out, so this pins what keeps the boxes still; the
   // positions were measured in a browser at 390 to 1920px.
@@ -6070,41 +6096,56 @@ describe("sessionSearch", () => {
 });
 
 describe("세션 상세 머리 경로", () => {
-  const trail = async () => {
-    const [header] = await screen.findAllByRole("banner");
-    return within(header as HTMLElement);
+  // The way up sits above the session's title: parents only, so the title
+  // is not said twice.
+  const trailAbove = async (title: string) => {
+    const heading = await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(heading.textContent).toContain(title));
+    const trail = await screen.findByRole("navigation", { name: "위치" });
+    expect(
+      trail.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    return trail;
   };
 
-  test("세션 목록으로 가는 링크 다음에 세션 제목이 온다", async () => {
+  test("세션 목록으로 가는 링크가 세션 제목 위에 온다", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
       ...detailRoutes,
       [`GET /v1/sessions/${SESSION_ID}`]: () =>
         json(200, { ...detail, title: "결제 오류 고치기" }),
     });
-    const bar = await trail();
-    expect(await bar.findByText("결제 오류 고치기")).toBeTruthy();
-    expect(bar.getByRole("link", { name: "세션" }).getAttribute("href")).toBe(
-      "/sessions",
-    );
+    const trail = await trailAbove("결제 오류 고치기");
+    expect(trail.textContent).toBe("세션");
+    expect(
+      within(trail).getByRole("link", { name: "세션" }).getAttribute("href"),
+    ).toBe("/sessions");
+    expect(trail.querySelector("[aria-current]")).toBeNull();
+    // One trail, in the page: no line across the top holds another.
+    expect(screen.getAllByRole("navigation", { name: "위치" })).toEqual([
+      trail,
+    ]);
+    expect(screen.getByRole("main").contains(trail)).toBe(true);
   });
 
-  test("주소 끝에 /가 붙어도 세션 제목을 보인다", async () => {
+  test("주소 끝에 /가 붙어도 경로를 보인다", async () => {
     renderAt(`/sessions/${SESSION_ID}/`, {
       ...detailRoutes,
       [`GET /v1/sessions/${SESSION_ID}`]: () =>
         json(200, { ...detail, title: "결제 오류 고치기" }),
     });
-    const bar = await trail();
-    expect(await bar.findByText("결제 오류 고치기")).toBeTruthy();
+    const trail = await trailAbove("결제 오류 고치기");
+    expect(within(trail).getByRole("link", { name: "세션" })).toBeTruthy();
   });
 
-  test("제목이 없으면 머리글처럼 짧은 id를 보인다", async () => {
+  test("제목이 없어 짧은 id가 제목이어도 경로는 세션 목록으로 간다", async () => {
     renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
-    const bar = await trail();
-    expect(await bar.findByText(SESSION_ID.slice(0, 8))).toBeTruthy();
+    const trail = await trailAbove(SESSION_ID.slice(0, 8));
+    expect(
+      within(trail).getByRole("link", { name: "세션" }).getAttribute("href"),
+    ).toBe("/sessions");
   });
 
-  test("열어 둔 세션을 다시 불러오다 실패하면 예전 제목을 지운다", async () => {
+  test("열어 둔 세션을 다시 불러오다 실패하면 경로도 함께 지운다", async () => {
     let visible = true;
     const { services } = renderAt(`/sessions/${SESSION_ID}`, {
       ...detailRoutes,
@@ -6113,8 +6154,7 @@ describe("세션 상세 머리 경로", () => {
           ? json(200, { ...detail, title: "결제 오류 고치기" })
           : apiError(404, "NOT_FOUND", "Resource not found"),
     });
-    const bar = await trail();
-    expect(await bar.findByText("결제 오류 고치기")).toBeTruthy();
+    await trailAbove("결제 오류 고치기");
 
     visible = false;
     await act(() =>
@@ -6124,21 +6164,18 @@ describe("세션 상세 머리 경로", () => {
       }),
     );
     expect(await screen.findByText(/이 세션을 찾을 수 없습니다/)).toBeTruthy();
-    expect(bar.queryByText("결제 오류 고치기")).toBeNull();
-    expect(bar.queryByRole("link")).toBeNull();
+    expect(screen.queryByText("결제 오류 고치기")).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "위치" })).toBeNull();
   });
 
-  test("세션을 불러오지 못하면 빈 이름 앞에 구분선을 남기지 않고 항목 이름만 둔다", async () => {
+  test("세션을 불러오지 못하면 경로를 그리지 않는다", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
       ...detailRoutes,
       [`GET /v1/sessions/${SESSION_ID}`]: () =>
         apiError(404, "NOT_FOUND", "no such session"),
     });
     expect(await screen.findByText(/이 세션을 찾을 수 없습니다/)).toBeTruthy();
-    const bar = await trail();
-    expect(bar.queryByRole("link")).toBeNull();
-    expect(bar.getByText("세션")).toBeTruthy();
-    expect(bar.queryByText("/")).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "위치" })).toBeNull();
   });
 });
 

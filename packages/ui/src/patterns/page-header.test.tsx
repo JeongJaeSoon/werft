@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 
 import { setupDom } from "../test-support/dom.ts";
 import { PageBreadcrumb, PageBreadcrumbLink } from "./page-breadcrumb.tsx";
-import { PageBreadcrumbProvider, PageHeader } from "./page-header.tsx";
+import {
+  PageBreadcrumbProvider,
+  PageHeader,
+  usePageBreadcrumb,
+} from "./page-header.tsx";
 
 const { render } = await setupDom();
 
@@ -207,6 +211,36 @@ describe("PageHeader", () => {
     // One line, never both.
     expect(own.getAllByRole("navigation")).toHaveLength(1);
     expect(own.getByRole("navigation", { name: "자기 경로" })).toBeTruthy();
+  });
+
+  test("자기 머리를 그리는 화면은 usePageBreadcrumb으로 같은 경로를 받고, 넘긴 것이 없으면 아무것도 없다", () => {
+    function OwnHead() {
+      return (
+        <div>
+          {usePageBreadcrumb()}
+          <h1>결제 점검</h1>
+        </div>
+      );
+    }
+    const inherited = render(
+      <PageBreadcrumbProvider
+        breadcrumb={
+          <PageBreadcrumb label="셸 경로">
+            <PageBreadcrumbLink href="/sessions">세션</PageBreadcrumbLink>
+          </PageBreadcrumb>
+        }
+      >
+        <OwnHead />
+      </PageBreadcrumbProvider>,
+    );
+    expect(
+      inherited.getByRole("navigation", { name: "셸 경로" }).nextElementSibling,
+    ).toBe(inherited.getByRole("heading", { level: 1 }));
+    inherited.unmount();
+
+    const alone = render(<OwnHead />);
+    expect(alone.queryByRole("navigation")).toBeNull();
+    expect(alone.getByRole("heading", { level: 1 }).previousSibling).toBeNull();
   });
 
   test("titleAside는 제목 줄에 놓이지만 h1의 이름에는 들지 않는다", () => {

@@ -20,6 +20,7 @@ import {
   TabsList,
   TabsTrigger,
   Text,
+  usePageBreadcrumb,
 } from "@werft-ai/ui";
 import {
   ArrowDown,
@@ -161,10 +162,13 @@ export interface SessionOutputsSummary {
 }
 
 // The chat keeps the composer on screen: the frame takes the screen under
-// the top bar and the shell's notice, and only the chat scrolls. min-content lets a screen too short
-// for that fall back to the page scroll. The outputs tab scrolls the page.
+// the shell's notice, and only the chat scrolls. Below md the shell's menu
+// line is above it too; from md there is no line across the top. min-content
+// lets a screen too short for that fall back to the page scroll. The outputs
+// tab scrolls the page. The composer sits 24px above the screen's end, not
+// the 64px a page leaves under its last section.
 const CHAT_FRAME =
-  "h-[calc(100dvh-var(--werft-topbar-h)-var(--werft-shell-notice-h))] min-h-min pb-4 [&>[data-slot=page-frame-body]]:min-h-0";
+  "h-[calc(100dvh-var(--werft-topbar-h)-var(--werft-shell-notice-h))] min-h-min pb-4 md:h-[calc(100dvh-var(--werft-shell-notice-h))] md:pb-6 [&>[data-slot=page-frame-body]]:min-h-0";
 
 /**
  * When the cleanup of unused sessions hid it: the API says so on the 404, and
@@ -198,6 +202,7 @@ export function SessionDetail({
   refusal,
 }: SessionDetailProps) {
   const { t, locale } = useBlockText();
+  const breadcrumb = usePageBreadcrumb();
   const session = useSession(id);
   const [draft, setDraft] = useState("");
   const [draftFor, setDraftFor] = useState(id);
@@ -471,6 +476,8 @@ export function SessionDetail({
 
   return (
     <PageFrame className={current === "chat" ? CHAT_FRAME : undefined}>
+      {/* The way up, as above every page title; this head is its own. */}
+      {breadcrumb}
       <header className="flex min-w-0 flex-col gap-2">
         {/* Top-aligned, so an outcome under the buttons does not move the
             title down; the title is a button tall to stay level with them. */}
