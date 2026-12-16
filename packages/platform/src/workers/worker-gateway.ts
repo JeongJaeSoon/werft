@@ -370,6 +370,11 @@ export type WorkerGatewayOptions = TurnSettingOptions & {
   sleep?: (ms: number, signal?: AbortSignal) => Promise<void>;
 };
 
+/**
+ * The lease the API's gateway grants on every claim and beat. It must outlast
+ * the worker's safety margin plus one beat interval, or an attempt gives its
+ * lease up at or near its first beat.
+ */
 export const DEFAULT_LEASE_TTL_MS = 30_000;
 
 export const workerTokenHash = (token: string): WorkerTokenHash =>

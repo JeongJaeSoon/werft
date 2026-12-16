@@ -196,6 +196,7 @@ import {
   createWerftMcpServer,
   createWorkerGateway,
   createWorkspaceMcpService,
+  DEFAULT_LEASE_TTL_MS,
   derivedSecretKey,
   messageOf,
   publicUpstreamJudge,
@@ -2083,7 +2084,7 @@ const workers = createWorkerGateway({
     checkpointWorkspaceLimitBytes: () =>
       installationConfig.get("checkpoint_workspace_limit_bytes"),
     ...installationConfig.turnSettings(executionSeats),
-    leaseTtlMs: settings.leaseTtlMs,
+    leaseTtlMs: DEFAULT_LEASE_TTL_MS,
     // How long a permission or question takes answers. The worker waits
     // exactly this long once the request is registered.
     pendingTtlMs: async () =>

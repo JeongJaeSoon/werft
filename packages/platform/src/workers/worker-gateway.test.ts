@@ -4,6 +4,8 @@ import {
   GITHUB_CEILING_NONE,
   GITHUB_FEATURES_NONE,
   runtimeConfigSchema,
+  WORKER_HEARTBEAT_INTERVAL_MS,
+  WORKER_LEASE_SAFETY_MARGIN_MS,
 } from "@werft-ai/contracts";
 import type { SessionAttributionRecord } from "../action/ports/session-attribution.ts";
 import { repositoryBinding } from "../catalog/bindings.ts";
@@ -48,6 +50,7 @@ import { runtimeConfigOfSpec } from "./runtime-config-of-spec.ts";
 import {
   type CheckpointProtocol,
   createWorkerGateway,
+  DEFAULT_LEASE_TTL_MS,
   hashWorkerToken,
   WorkerGatewayError,
   withSettingsNamedFor,
@@ -4520,5 +4523,19 @@ describe("egress and claim through the real GitHub gate", () => {
     await expect(
       gateway.authorizeEgress({ token: "tok", purpose: "repository" }),
     ).rejects.toMatchObject({ status: 409, code: "CATALOG_MISMATCH" });
+  });
+});
+
+describe("the lease the gateway grants", () => {
+  test("is 30 seconds", () => {
+    expect(DEFAULT_LEASE_TTL_MS).toBe(30_000);
+  });
+
+  test("outlasts the worker's safety margin plus one beat interval", () => {
+    // At or under both, every attempt gives its lease up at or near its
+    // first beat.
+    expect(DEFAULT_LEASE_TTL_MS).toBeGreaterThan(
+      WORKER_LEASE_SAFETY_MARGIN_MS + WORKER_HEARTBEAT_INTERVAL_MS,
+    );
   });
 });
