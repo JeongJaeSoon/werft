@@ -485,6 +485,33 @@ describe("a turn boundary that leaves the skills as they are", () => {
     expect(await attemptsOf(sessionId)).toHaveLength(1);
   });
 
+  test("a session holding two skills keeps its worker at the next boundary: the list it holds is the agent's, in the agent's order", async () => {
+    const relA = await makeFixtureRelease(db);
+    const agent = await agentOf(relA);
+    const sessionId = await queuedSession(relA);
+    const first = await claim(sessionId);
+    await runTurn(first.worker);
+    const research = await version(agent, "research");
+    const review = await version(agent, "review");
+    await turnOn(agent, "research");
+    await turnOn(agent, "review");
+    await send(sessionId, "second input");
+    expect(await poll(first.worker)).toMatchObject(DRAINING);
+    const pinned = (await held(sessionId)).extensions as SessionExtension[];
+    expect(pinned).toHaveLength(2);
+    expect(pinned).toEqual(expect.arrayContaining([research, review]));
+    await confirmExecutionGone(db, first.worker.executionId);
+
+    const second = await claim(sessionId);
+    await runTurn(second.worker);
+    await send(sessionId, "third input");
+
+    expect((await poll(second.worker)).input?.message).toBe("third input");
+    expect((await held(sessionId)).extensions).toEqual(pinned);
+    expect(await moves(sessionId)).toHaveLength(1);
+    expect(await attemptsOf(sessionId)).toHaveLength(2);
+  });
+
   test("a preview session keeps the skills it was started with", async () => {
     const relA = await makeFixtureRelease(db);
     const agent = await agentOf(relA);
@@ -587,6 +614,110 @@ describe("a session whose agent's skills cannot be loaded", () => {
       unapplied: null,
       reason: null,
     });
+  });
+});
+
+describe("a session this host cannot run, whose agent's skills changed", () => {
+  /** A host whose connection no longer offers the session's model. */
+  const withoutHeldModel = () =>
+    testWorkerGateway(
+      db,
+      testSessionCatalog({
+        models: [OPUS],
+        repositories: {
+          "sample-app": {
+            url: "https://example.invalid/app.git",
+            branch: "main",
+            auth: { kind: "github_app", registered: true },
+          },
+        },
+        ...READ,
+      }),
+      { skillCalling: SKILL_CALLING },
+    );
+
+  test("is given up on by the first claim, its skills not moved and nothing recorded: a move of the skills alone leaves it as unrunnable here", async () => {
+    const relA = await makeFixtureRelease(db);
+    const agent = await agentOf(relA);
+    const sessionId = await queuedSession(relA);
+    await version(agent, "research");
+    await turnOn(agent, "research");
+    const launch = await launchSession(db, { sessionId });
+
+    await expect(
+      withoutHeldModel().bootstrapClaim(
+        { kind: "bootstrap" },
+        {
+          execution_id: launch.executionId,
+          execution_generation: launch.generation,
+          credential: { kind: "launch_nonce", nonce: launch.nonce },
+        },
+      ),
+    ).rejects.toMatchObject({ code: "CATALOG_MISMATCH" });
+    expect(await held(sessionId)).toEqual({
+      release: relA,
+      model: TEST_MODEL,
+      extensions: [],
+      unapplied: null,
+      reason: null,
+    });
+    expect(await moves(sessionId)).toEqual([]);
+  });
+
+  test("is pinned to an active release this host runs by that claim, with the agent's skills, in one move", async () => {
+    const relA = await makeFixtureRelease(db);
+    const agent = await agentOf(relA);
+    const sessionId = await queuedSession(relA);
+    const research = await version(agent, "research");
+    await turnOn(agent, "research");
+    const relB = await activated(relA, { model: OPUS });
+
+    const { claimed: bound } = await claim(sessionId, withoutHeldModel());
+    expect(bound.runtime_config).toMatchObject({
+      model: OPUS,
+      extensions: [claimed(research)],
+    });
+    expect(await held(sessionId)).toMatchObject({
+      release: relB,
+      model: OPUS,
+      extensions: [research],
+    });
+    expect(await moves(sessionId)).toEqual([
+      { from: relA, to: relB, attemptId: null },
+    ]);
+  });
+});
+
+describe("a config kept with no skills, the session's skills moved since", () => {
+  test("still restores a checkpoint made with none after the skills moved twice: it is offered with none as well as with the skills now", async () => {
+    const relA = await makeFixtureRelease(db);
+    const agent = await agentOf(relA);
+    const sessionId = await queuedSession(relA);
+    const first = await claim(sessionId);
+    await runTurn(first.worker);
+    await confirmExecutionGone(db, first.worker.executionId);
+    const before = await version(agent, "research");
+    await turnOn(agent, "research");
+    await send(sessionId, "second input");
+    const second = await claim(sessionId);
+    expect(second.claimed.runtime_config.extensions).toEqual([claimed(before)]);
+    await runTurn(second.worker);
+    await confirmExecutionGone(db, second.worker.executionId);
+    const after = await version(agent, "research");
+    await send(sessionId, "third input");
+
+    const third = await claim(sessionId);
+    expect(third.claimed.runtime_config.extensions).toEqual([claimed(after)]);
+    const ran = first.claimed.runtime_config;
+    expect(ran.extensions).toBeUndefined();
+    expect(third.claimed.restore_runtime_configs).toContainEqual({
+      ...ran,
+      provider: {
+        ...ran.provider,
+        auth: third.claimed.runtime_config.provider.auth,
+      },
+    });
+    expect(await moves(sessionId)).toHaveLength(2);
   });
 });
 

@@ -6540,24 +6540,28 @@ describe("세션의 릴리스", () => {
     );
   });
 
-  test("활성 릴리스에 이 판이 모르는 이유가 오면 아무것도 덧붙이지 않는다", async () => {
-    renderAt(
-      `/sessions/${SESSION_ID}`,
-      withSession({
-        agent: {
-          ...AGENT,
-          release_is_active: true,
-          release_unapplied_reason: "vl_newer_reason",
-        },
-      }),
-      "ko",
-      "warn",
-    );
-    const { piece } = await agentPiece();
-    expect(piece.textContent).toBe(
-      "에이전트: Release helper· 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2",
-    );
-  });
+  // "toString" is a name every object inherits: only an own key is a reason.
+  test.each(["vl_newer_reason", "toString"])(
+    "활성 릴리스에 이 판이 모르는 이유(%s)가 오면 아무것도 덧붙이지 않는다",
+    async (reason) => {
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        withSession({
+          agent: {
+            ...AGENT,
+            release_is_active: true,
+            release_unapplied_reason: reason,
+          },
+        }),
+        "ko",
+        "warn",
+      );
+      const { piece } = await agentPiece();
+      expect(piece.textContent).toBe(
+        "에이전트: Release helper· 이 세션이 쓰는 릴리스: 2026-10-30_14:30:28-2",
+      );
+    },
+  );
 
   test("이 판이 모르는 이유가 오면 meta 줄이 깨지지 않고 지금 설정이 아니라고만 적는다", async () => {
     renderAt(

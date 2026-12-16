@@ -98,6 +98,12 @@ function pinOnActive(
 export type FollowHost = {
   runnable: ClaimCatalog;
   skillCalling?: SkillCallingOf | undefined;
+  /**
+   * Nothing is followed unless the release moved: what gives up on a
+   * session this host cannot run, which a move of the skills alone leaves
+   * as it is.
+   */
+  releaseMovedOnly?: boolean;
 };
 
 /**
@@ -201,7 +207,12 @@ export async function followActiveRelease(
     .limit(1);
   if (active === undefined) return null;
   const releaseMoved = active.id !== session.agentReleaseId;
-  if (!releaseMoved && host.skillCalling === undefined) return null;
+  if (
+    !releaseMoved &&
+    (host.skillCalling === undefined || host.releaseMovedOnly === true)
+  ) {
+    return null;
+  }
   const [next] = await tx
     .select({ parked: turnContinuations.parkedTurnId })
     .from(turns)
