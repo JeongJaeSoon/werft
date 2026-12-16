@@ -19,6 +19,7 @@ import { guidanceFor } from "@werft-ai/react/components";
 import {
   Button,
   buttonVariants,
+  cn,
   Dialog,
   DialogClose,
   DialogContent,
@@ -444,7 +445,12 @@ export function NewSessionButton({
         <ReasonButton
           className={
             continuing
-              ? buttonVariants({ variant: "link", size: "sm" })
+              ? // As the meta line's other link sits: its size, and flush
+                // with the line's start when it wraps on a narrow screen.
+                cn(
+                  buttonVariants({ variant: "link", size: "sm" }),
+                  "h-auto px-0 text-caption",
+                )
               : buttonVariants()
           }
           reason={reason}
