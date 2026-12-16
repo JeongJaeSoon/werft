@@ -370,6 +370,19 @@ describe("WorkerHost whose mirror lost a batch to a storage outage", () => {
     ],
     ["answered 429", { $metadata: { httpStatusCode: 429 } }, false],
     ["answered 408", { $metadata: { httpStatusCode: 408 } }, false],
+    [
+      "answered 502 itself",
+      { $metadata: { httpStatusCode: 502 }, $response: { headers: {} } },
+      false,
+    ],
+    [
+      "was never reached, as the route's marked 502 says,",
+      {
+        $metadata: { httpStatusCode: 502 },
+        $response: { headers: { "x-werft-upstream-unreached": "1" } },
+      },
+      true,
+    ],
     ["no answer in time", { name: "TimeoutError", $metadata: {} }, true],
     ["connection cut", { code: "ECONNRESET" }, true],
   ] as const)(

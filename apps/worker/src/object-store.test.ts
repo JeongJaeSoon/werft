@@ -14,6 +14,7 @@ import {
   createWorkerObjectStore,
   holdingS3Client,
   isObjectStoreOutage,
+  isObjectStoreUnanswered,
   ObjectStoreToken,
   objectStoreConfigFromEnv,
   resentUntilLeaseEnds,
@@ -301,6 +302,47 @@ describe("createWorkerObjectStore against a route that never answers", () => {
     expect(JSON.stringify(warned)).not.toContain("manifest");
     expect(JSON.stringify(warned)).not.toContain("weo_token");
   }, 40_000);
+});
+
+describe("a 502 from the route, as the worker's S3 client reports it", () => {
+  async function failedThrough(headers: Record<string, string>) {
+    const server = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () =>
+        new Response(
+          '<?xml version="1.0" encoding="UTF-8"?>\n<Error><Code>BadGateway</Code><Message>upstream connection failed</Message></Error>\n',
+          {
+            status: 502,
+            headers: { "content-type": "application/xml", ...headers },
+          },
+        ),
+    });
+    closers.push(() => server.stop(true));
+    const store = createWorkerObjectStore(
+      objectStoreConfigFromEnv(base, `http://127.0.0.1:${server.port}`),
+      () => "weo_token",
+    );
+    return store.get("sessions/s1/manifest").then(
+      () => undefined,
+      (error: unknown) => error,
+    );
+  }
+
+  test("is no answer when the route marked it as its own, and the store's answer otherwise", async () => {
+    const marked = await failedThrough({ "x-werft-upstream-unreached": "1" });
+    const sent = await failedThrough({});
+
+    for (const failure of [marked, sent]) {
+      expect(
+        (failure as { $metadata?: { httpStatusCode?: number } }).$metadata
+          ?.httpStatusCode,
+      ).toBe(502);
+      expect(isObjectStoreOutage(failure)).toBe(true);
+    }
+    expect(isObjectStoreUnanswered(marked)).toBe(true);
+    expect(isObjectStoreUnanswered(sent)).toBe(false);
+  });
 });
 
 describe("createWorkerObjectStore", () => {
