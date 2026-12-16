@@ -121,6 +121,7 @@ test("netpol.sh finds the proxy beside the headless Service of the same label", 
     "bin/kubectl",
     `case "$*" in
   *"get svc -l "*) echo service/werft-egress-proxy; sleep 0.2; echo service/werft-proxy-pods ;;
+  *" logs job/"*) echo '{"verdict":"isolated","reached":[]}' ;;
   *"delete pod netpol-worker --ignore"*) exit 7 ;;
   *) echo 10.0.0.1 ;;
 esac`,

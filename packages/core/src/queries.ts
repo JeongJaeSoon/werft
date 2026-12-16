@@ -227,6 +227,11 @@ export function queryKeysOf(client: ApiClient) {
     connections: [s, "connections"] as const,
     team: (id: string) => [s, "teams", id] as const,
     sessions: [s, "sessions"] as const,
+    // The last console frame about each session; no read fills them. Not
+    // under "sessions", so no session list filter or read reaches them.
+    consoleFrames: [s, "console-frames"] as const,
+    consoleFrame: (sessionId: string) =>
+      [s, "console-frames", sessionId] as const,
     // An object segment, so it never reads as a session id.
     waitingSessions: [s, "sessions", { status: "needs_input" }] as const,
     waitingSessionsBy: (relation: SessionRelation) =>
@@ -765,6 +770,36 @@ export function apiKeysQuery(client: ApiClient) {
   });
 }
 
+/**
+ * Matches every read under "sessions" (each list, tab and page chain, and
+ * each session's detail), for a caller that picks the lists out by the data
+ * they hold.
+ */
+export function sessionListsFilter(client: ApiClient) {
+  return { queryKey: queryKeysOf(client).sessions } as const;
+}
+
+/**
+ * The status a session list's key filters on (`waitingSessions`: needs_input;
+ * the home screen's `[…, "sessions", "home", "running"]`: running).
+ */
+export function sessionListStatusOf(query: {
+  queryKey: readonly unknown[];
+}): string | undefined {
+  const [, segment, home, homeStatus] = query.queryKey;
+  if (
+    segment === "sessions" &&
+    home === "home" &&
+    typeof homeStatus === "string"
+  )
+    return homeStatus;
+  for (const part of query.queryKey) {
+    const status = (part as { status?: unknown } | null)?.status;
+    if (typeof status === "string") return status;
+  }
+  return undefined;
+}
+
 export function sessionsQuery(client: ApiClient) {
   return infiniteQueryOptions({
     queryKey: queryKeysOf(client).sessions,
@@ -1107,4 +1142,33 @@ export function pendingRequestsQuery(client: ApiClient, id: string) {
     retry: false,
     refetchInterval: LIVE_REFETCH_MS,
   });
+}
+
+/**
+ * The lists an answer to one of the session's requests takes it out of: the
+ * session's own, the workspace's answerable ones, and the waiting sessions
+ * the badge counts.
+ */
+export function answerListKeys(client: ApiClient, sessionId: string) {
+  const keys = queryKeysOf(client);
+  return {
+    pending: keys.pendingRequests(sessionId),
+    answerable: keys.answerablePendingRequests,
+    waiting: keys.waitingSessions,
+  } as const;
+}
+
+/** Where the console keeps its last frame about each session. */
+export function consoleFramesKey(client: ApiClient) {
+  return queryKeysOf(client).consoleFrames;
+}
+
+/** Where the console keeps its last frame about a session. */
+export function consoleFrameKey(client: ApiClient, sessionId: string) {
+  return queryKeysOf(client).consoleFrame(sessionId);
+}
+
+/** Matches the console's last frame about a session, and nothing else. */
+export function consoleFrameFilter(client: ApiClient, sessionId: string) {
+  return { queryKey: consoleFrameKey(client, sessionId), exact: true } as const;
 }

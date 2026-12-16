@@ -11,6 +11,7 @@ import type {
   AchievementRuleService,
   AgentAdminService,
   AgentCallerLimitsService,
+  AgentEmergencyStopService,
   AgentGitHubService,
   AgentIdentityService,
   AgentPullRequestService,
@@ -110,6 +111,7 @@ import {
 import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-request.ts";
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerPushRequestRoutes } from "./routes/action/push-requests.ts";
+import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerRoutineRoutes } from "./routes/agents/routines.ts";
@@ -266,6 +268,9 @@ function apiApp() {
       registerMemoryAccessRoutes(router, {} as MemoryAccessService);
       registerDmSettingsRoutes(router, {} as DmSettingsService);
       registerRoutineRoutes(router, {} as RoutineService);
+      registerAgentEmergencyStopRoutes(router, {
+        service: {} as AgentEmergencyStopService,
+      });
       registerSlackInstructionsHeadRoutes(
         router,
         {} as InstructionsHeadService,

@@ -145,7 +145,9 @@ kubectl -n werft exec deploy/werft-api -c api -- \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover
 ```
 
-stdout에 평문 key가 한 번만 나오고 stderr에는 key id가 나온다. 평문은 공개 로그에 저장하지 않고 해당 사용자에게 안전하게 전달한다. 사용자별 key 소유자 식별자와 웹 콘솔 계정은 별개다. API key의 scope를 작업에 필요한 범위로 줄인다.
+stdout에 평문 key가 한 번만 나오고 stderr에는 key id와 만료 시각(`expires_at`)이 나온다. 평문은 공개 로그에 저장하지 않고 해당 사용자에게 안전하게 전달한다. 사용자별 key 소유자 식별자와 웹 콘솔 계정은 별개다. API key의 scope를 작업에 필요한 범위로 줄인다.
+
+key는 발급한 때부터 90일 뒤에 만료된다. 다른 길이는 `--expires-in-days <days>`로 정하고, 그 종류 key의 최대 수명(관리자가 바꾸지 않았으면 365일)까지 받는다. 최대 수명을 넘기면 명령은 key를 만들지 않고 1로 끝난다. [로그인과 키의 최대 수명](#로그인과-키의-최대-수명)을 본다.
 
 ### 3. 폐기 연락과 실행 권한
 
@@ -190,7 +192,7 @@ admin이 로그인 세션으로 `POST /v1/members/{user_id}/disable`(본문 `{}`
 - 그 사람이 요청한 닫히지 않은 세션은 인수 대기가 된다. 돌던 turn까지만 마치고, 새 메시지는 `409 TAKEOVER_REQUIRED`로 거절된다. admin이 `GET /v1/takeovers`로 목록을 보고 `POST /v1/sessions/{id}/takeover`로 인수하면 그 admin이 요청자가 된다.
 - `POST /v1/members/{user_id}/enable`은 membership만 되살린다. 폐기한 로그인 세션, 개인 key, Slack 연결은 돌아오지 않으므로 다시 로그인하고 key를 새로 받는다. 아직 인수하지 않은 세션은 그 사람에게 돌아간다.
 - 계정 전체를 막으려면 `POST /v1/users/{user_id}/disable`·`/enable`을 쓴다. 대상이 호출한 사람이 admin인 workspace에만 속할 때 허용된다.
-- 외부 디렉터리(SCIM)와 동기화하지 않는다. 사내 SSO에서 사람을 내보내도 여기에는 반영되지 않으므로 이 API를 따로 부른다.
+- 외부 디렉터리(SCIM)와 동기화하지 않는다. 사내 SSO에서 사람을 내보내도 여기에는 반영되지 않으므로 이 API를 따로 부른다. 부르기 전까지 그 사람의 로그인은 [로그인의 최대 수명](#로그인과-키의-최대-수명)까지만 가고, Slack 연결은 그대로 듣는다.
 
 ### 6. 감사 기록과 보존 기간
 
@@ -219,6 +221,24 @@ admin에게도 공유 범위 밖 세션은 목록·상세·turn에 보이지 않
 - `DELETE /v1/auth/me/login-sessions/{id}`는 그 로그인 하나를, `POST /v1/auth/me/login-sessions/revoke-others`는 요청한 로그인을 뺀 나머지를 끊는다. 요청한 로그인을 끊으면 그 브라우저의 cookie도 지운다.
 - 끊긴 로그인은 다음 요청부터 `401`이다. 그 로그인으로 열려 있던 세션 화면(이벤트 스트림)은 끊는 즉시 닫히고, 끊은 뒤의 새 이벤트를 받지 않는다. 로그아웃, 비밀번호 재설정, admin 복구로 끊긴 로그인도 같다.
 - 사람이 끊지 않아도 로그인이 끝나는 길이 더 있고, 모두 같다. 멤버나 계정의 비활성화, SSO 끔, 로그인 수단 해제, 비밀번호 로그인 닫기가 끊은 로그인과, 사용자당 10개를 넘어 새 로그인에 밀려난 가장 오래된 로그인이다.
+
+#### 로그인과 키의 최대 수명
+
+설치에는 로그인과 API key 종류마다 날수로 된 최대 수명이 있다. admin이 자기 로그인 세션으로 `GET`·`PATCH /v1/credential-lifetimes`로 읽고 바꾼다. API key로는 할 수 없다(`403`). 환경 변수로는 정하지 않는다.
+
+| 종류 | 필드 | 기본값 | 넣을 수 있는 값 |
+| --- | --- | --- | --- |
+| 로그인(cookie) | `web_session_max_days` | 90 | 1~365, 또는 `null`(제한 없음) |
+| 개인 key | `personal_key_max_days` | 365 | 1~365, 또는 `null` |
+| 에이전트 key | `agent_key_max_days` | 365 | 1~365, 또는 `null` |
+| 운영자 key(key CLI, `<owner_id>`) | `operator_key_max_days` | 365 | 1~365, 또는 `null` |
+| 조직 관리 key(아직 발급하지 않음) | `org_admin_key_max_days` | 90 | 1~365. `null`은 거절한다 |
+
+- **로그인.** 14일 동안 쓰지 않으면 끝나는 것은 그대로다. 여기에 더해, 얼마나 쓰든 로그인한 때부터 센 최대 수명에 이르면 끝난다. 그 사람은 다시 로그인하고, 그동안 에이전트 세션은 서버에서 계속 돈다. 최대 수명은 요청마다 읽으므로 값을 낮추면 바로 듣고, 이미 그보다 오래된 로그인은 다음 요청에서 다시 로그인한다.
+- **key.** 최대 수명은 key를 발급할 때 찍는다. 만료 없이 발급한 key는 90일을, 최대 수명이 더 짧으면 그 값을 받고, 최대 수명보다 긴 만료는 거절한다(`400 BAD_REQUEST`, `details.reason_code: expires_beyond_max`). 이미 있는 key는 최대 수명을 바꿔도 달라지지 않는다. 만료가 있든 없든 같다.
+- **제한 없음.** `null`이면 그 종류에는 따로 끝이 없다. 로그인은 쓰는 동안 계속 밀리고, 만료 없이 발급한 key는 폐기할 때까지 산다.
+- **receipt.** 바꿀 때마다 모든 종류의 앞 값과 뒤 값을 담은 `set_credential_lifetimes` receipt가 남는다.
+- **로그인 최대 수명이 막는 것.** 비밀번호 로그인을 닫은 설치(`emergency_only`)에서는 다시 로그인할 때가 사내 SSO에 그 사람의 계정이 아직 있는지 묻는 때다. 비밀번호가 열려 있으면 SSO에서 빠진 사람도 비밀번호로 다시 들어올 수 있으므로 멤버를 비활성화한다([5단계](#5-멤버-내보내기와-인수)).
 
 ### 9. Slack 운영자 CLI
 

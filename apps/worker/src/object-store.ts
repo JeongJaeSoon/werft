@@ -8,6 +8,7 @@ import {
   type S3ClientLike,
   type S3TimeoutWarn,
   scopedCheckpointObjectStore,
+  UPSTREAM_UNREACHED_HEADER,
 } from "@werft-ai/storage";
 import { notFoundBackoff } from "./heartbeat.ts";
 
@@ -252,14 +253,22 @@ export function isObjectStoreOutage(error: unknown): boolean {
  * failed or was cut, a request past its bound, a body that stalled or ended
  * short. A store that answered with a 5xx, 408 or 429 did answer, with a
  * failure: a transcript batch lost to that is the mirror error it always was.
+ * An answer the route marked as its own because it never reached the store
+ * (`UPSTREAM_UNREACHED_HEADER`) is no answer: the route drops that mark from
+ * whatever the store sends.
  */
 export function isObjectStoreUnanswered(error: unknown): boolean {
   if (!isObjectStoreOutage(error)) return false;
   for (let depth = 0, current = error; depth < 5; depth += 1) {
     if (typeof current !== "object" || current === null) break;
-    const status = (current as { $metadata?: { httpStatusCode?: unknown } })
-      .$metadata?.httpStatusCode;
-    if (typeof status === "number" && status >= 400) return false;
+    const { $metadata, $response } = current as {
+      $metadata?: { httpStatusCode?: unknown };
+      $response?: { headers?: Record<string, string | undefined> };
+    };
+    const status = $metadata?.httpStatusCode;
+    if (typeof status === "number" && status >= 400) {
+      return $response?.headers?.[UPSTREAM_UNREACHED_HEADER] === "1";
+    }
     current = (current as { cause?: unknown }).cause;
   }
   return true;

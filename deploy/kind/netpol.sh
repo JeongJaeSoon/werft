@@ -14,6 +14,8 @@
 #                  reachable at all.
 #   2. mutation    helm upgrade with networkPolicy.enabled=false: what step 1
 #                  blocked now answers. The blocks were the policy's doing.
+#                  The isolation-check hook says reachable, and the upgrade
+#                  still succeeds: the hook only reports.
 #   3. restored    helm upgrade with it back on: step 1's answers again.
 #
 # 169.254.169.254 answers on a CI runner and not on a laptop, with or without
@@ -83,6 +85,7 @@ step install
 "$here/up.sh"
 echo "kind: $(kind version)"
 echo "kindnet image: $(kubectl -n kube-system get ds kindnet -o jsonpath='{.spec.template.spec.containers[0].image}')"
+isolation_verdict isolated
 pass
 
 installation="$(k get "deploy/${fullname}-scheduler" \
@@ -200,6 +203,9 @@ step mutation
 helm upgrade "$RELEASE" "$here/../helm/werft" --namespace "$NAMESPACE" \
   --reuse-values --set networkPolicy.enabled=false --timeout 10m
 [ "$(policy_count)" = 0 ] || fail "NetworkPolicies are left with networkPolicy.enabled=false"
+# The upgrade above succeeded although its hook found workers open: it reports
+# and does not stop the release.
+isolation_verdict reachable
 # The worker's and the unlabelled Pod's answers are now the same: the cluster
 # is open. The authorizer and the proxy answer both.
 matrix open open open open open
@@ -211,6 +217,7 @@ step restored
 helm upgrade "$RELEASE" "$here/../helm/werft" --namespace "$NAMESPACE" \
   --reuse-values --set networkPolicy.enabled=true --timeout 10m
 [ "$(policy_count)" != 0 ] || fail "the NetworkPolicies did not come back"
+isolation_verdict isolated
 matrix open blocked blocked open blocked
 metadata blocked
 [ "$bad" = 0 ] || fail "after restoring the NetworkPolicy a connection is not what it should allow"

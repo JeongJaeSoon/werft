@@ -365,21 +365,22 @@ export const sessions = pgTable(
     usageTeamId: uuid("usage_team_id"),
     requesterKind: text("requester_kind"),
     requesterId: text("requester_id"),
+    // The starter's caller limit and the starts below, taken at the start and
+    // each turn boundary (`sessionStartsNow`); changes between only narrow.
     callerLimit: jsonb("caller_limit").$type<unknown>(),
     callerLimitDigest: text("caller_limit_digest"),
-    // An `agent` session's GitHub settings as they were when it started
-    // (`githubPolicyStartSchema`); later changes can only narrow them for it.
-    // Null on a session without one, which reads the row alone.
+    // An `agent` session's GitHub settings (`githubPolicyStartSchema`). Null
+    // on a session without one, which reads the row alone.
     githubPolicyStart: jsonb("github_policy_start").$type<unknown>(),
     // The agent's MCP settings as they were when the session started
     // (`mcpStartSchema`); later changes can only narrow them for it. Null
     // on a session started without a settings row, which follows its
     // release's card and pins.
     mcpStart: jsonb("mcp_start").$type<unknown>(),
-    // The workspace MCP servers the agent had on when the session started,
-    // with their tools then (`workspaceMcpStartSchema`); later changes can
-    // only narrow them for it. Null on a session started before the column,
-    // which reaches no workspace server.
+    // The workspace MCP servers the agent had on, with their tools then
+    // (`workspaceMcpStartSchema`). Null when it had none, and on a session
+    // that has had no turn boundary since the column, which reaches no
+    // workspace server.
     workspaceMcpStart: jsonb("workspace_mcp_start").$type<unknown>(),
     // The agent's run rules and their revision as a session started while
     // run rules applied. Nothing writes or reads it any more; kept with the

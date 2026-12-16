@@ -48,6 +48,7 @@ describe("the tables read off the action rules", () => {
       ["account.link", ["admin", "member"]],
       ["agent.create", ["admin", "member"]],
       ["agent.manage", ["admin"]],
+      ["agent.emergency_stop", ["admin"]],
       ["agent.restore", ["admin"]],
       ["agent.admin.manage", ["admin"]],
       ["agent.ownerless.manage", ["admin"]],
@@ -89,6 +90,7 @@ describe("the tables read off the action rules", () => {
     expect(sorted(AGENT_ADMIN_ACTIONS)).toEqual([
       "achievement.review",
       "agent.admin.manage",
+      "agent.emergency_stop",
       "agent.manage",
       "agent.usage.manage",
       "api_key.manage",
@@ -129,6 +131,7 @@ describe("the tables read off the action rules", () => {
       "achievement_rule.manage",
       "agent.admin.manage",
       "agent.create",
+      "agent.emergency_stop",
       "agent.manage",
       "agent.ownerless.manage",
       "agent.restore",

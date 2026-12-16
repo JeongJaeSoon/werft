@@ -2,6 +2,9 @@ import {
   CONVERSATION_TURN_PRIORITY_CLASS_VALUES,
   type ConversationTurnPriorityClass,
   ENDED_ADMISSION_STATES,
+  TOOL_AUDIT_BASIS_VALUES,
+  TOOL_AUDIT_BASIS_VERDICT,
+  type ToolAuditBasis,
 } from "@werft-ai/contracts";
 import {
   PROVIDER_LINE_OUTS_KEPT_MS,
@@ -32,6 +35,7 @@ import {
   attempts,
   conversationInputs,
   conversationTurnQueue,
+  egressDenials,
   executions,
   judgmentChannelTallies,
   providerCallLine,
@@ -40,6 +44,7 @@ import {
   queueMessages,
   sessions,
   storageUsage,
+  toolCallAudits,
   turns,
   unassignedSessions,
   workerLaunches,
@@ -64,6 +69,41 @@ async function readOverheardUnlistenedDropped(db: Database) {
     })
     .from(judgmentChannelTallies);
   return row?.count ?? 0;
+}
+
+const withinRecentRefusals = (column: AnyColumn) =>
+  sql`${column} > clock_timestamp() - ${RECENT_REFUSALS_SECONDS}::int * interval '1 second'`;
+
+// By session, never labelled by one: which session it was is read off
+// egress_denials itself.
+async function readRecentEgressDenials(db: Database) {
+  const [row] = rowsOf<{ total: number | string; top: number | string }>(
+    await db.execute(sql`
+    SELECT coalesce(sum(n), 0)::int AS total, coalesce(max(n), 0)::int AS top
+    FROM (
+      SELECT count(*) AS n FROM ${egressDenials}
+      WHERE ${withinRecentRefusals(egressDenials.createdAt)}
+      GROUP BY ${egressDenials.sessionId}
+    ) s`),
+  );
+  return { total: Number(row?.total ?? 0), topSession: Number(row?.top ?? 0) };
+}
+
+// A basis decides the verdict, so the denying bases pick the refused calls.
+// (The report's superRefine in contracts' worker-protocol/tool-call-audit.ts.)
+async function readRecentToolDenials(db: Database) {
+  const rows = await db
+    .select({
+      basis: toolCallAudits.basis,
+      count: sql<number>`count(*)`.mapWith(Number),
+    })
+    .from(toolCallAudits)
+    .where(withinRecentRefusals(toolCallAudits.at))
+    .groupBy(toolCallAudits.basis);
+  return TOOL_DENIAL_BASES.map((basis) => ({
+    basis,
+    count: rows.find((row) => row.basis === basis)?.count ?? 0,
+  }));
 }
 
 // Counted by the endings a turn keeps: outcome_unknown is rewritten by an
@@ -111,7 +151,25 @@ export type ProviderLineOutRow = {
   sent: number;
 };
 
+/**
+ * The window the refusal figures are read over. Their rows go at audit
+ * retention, so a count of all of them would fall and read as a reset.
+ */
+export const RECENT_REFUSALS_SECONDS = 600;
+
+/** The tool-call audit bases that refuse a call, in their list's order. */
+export const TOOL_DENIAL_BASES = TOOL_AUDIT_BASIS_VALUES.filter(
+  (basis) => TOOL_AUDIT_BASIS_VERDICT[basis] === "deny",
+);
+
 export type PlatformMetricsSnapshot = {
+  /**
+   * Destinations the forward proxy refused that were recorded within the
+   * window: all sessions' together, and the most one session recorded.
+   */
+  recentEgressDenials: { total: number; topSession: number };
+  /** Tool calls refused within the window, every denying basis, 0 for none. */
+  recentToolDenials: { basis: ToolAuditBasis; count: number }[];
   /** Stored status and admission, with what an actionable request makes of them. */
   sessions: {
     status: string;
@@ -228,6 +286,8 @@ export async function readPlatformMetrics(
     providerLineWaits,
     providerLineOuts,
     schedulerPasses,
+    recentEgressDenials,
+    recentToolDenials,
   ] = await Promise.all([
     readSessions(db),
     readSettledTurns(db, options.buckets),
@@ -246,8 +306,12 @@ export async function readPlatformMetrics(
     readProviderLineWaits(db),
     readProviderLineOuts(db),
     readSchedulerPassTotals(db),
+    readRecentEgressDenials(db),
+    readRecentToolDenials(db),
   ]);
   return {
+    recentEgressDenials,
+    recentToolDenials,
     sessions: sessionRows,
     settledTurns,
     outcomeUnknownTurns,
