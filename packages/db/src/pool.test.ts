@@ -670,6 +670,82 @@ describe("the line in front of the pool", () => {
     }
   });
 
+  test("waiters joining a stalled line do not move its 5 seconds", async () => {
+    const { pool, close } = await fakePostgres(1);
+    const holder = await pool.connect();
+    jest.useFakeTimers();
+    try {
+      const waiters = [watched(pool.connect())];
+      for (let joined = 0; joined < 3; joined++) {
+        jest.advanceTimersByTime(1_500);
+        waiters.push(watched(pool.connect()));
+      }
+      // 4.5 s in, with the newest waiter only just in.
+      jest.advanceTimersByTime(499);
+      await drain();
+      expect(waiters.map((waiter) => waiter.done)).toEqual([
+        false,
+        false,
+        false,
+        false,
+      ]);
+      jest.advanceTimersByTime(1);
+      await drain();
+      expect(waiters.map((waiter) => waiter.done)).toEqual([
+        true,
+        true,
+        true,
+        true,
+      ]);
+      for (const waiter of waiters) {
+        expect((await waiter.result).error).toBeInstanceOf(
+          ConnectionLineStalledError,
+        );
+      }
+    } finally {
+      jest.useRealTimers();
+      holder.release();
+      close();
+    }
+  });
+
+  test("a client that already hung up does not take a place in the line", async () => {
+    const { pool, close } = await fakePostgres(1);
+    try {
+      const holder = await pool.connect();
+      const hungUp = new AbortController();
+      hungUp.abort();
+      const gone = watched(
+        runWithRequestSignal(hungUp.signal, () => pool.connect()),
+      );
+      await drain();
+      expect(gone.done).toBe(true);
+      expect((await gone.result).error).toBeInstanceOf(
+        RequestDeadlineExceededError,
+      );
+      expect(pool.waitingCount).toBe(0);
+      holder.release();
+    } finally {
+      close();
+    }
+  });
+
+  test("a client that already hung up still gets a free connection", async () => {
+    const { pool, close } = await fakePostgres(1);
+    try {
+      const hungUp = new AbortController();
+      hungUp.abort();
+      const got = await settled(
+        runWithRequestSignal(hungUp.signal, () => pool.connect()),
+      );
+      expect(got.error).toBeNull();
+      expect(pool.waitingCount).toBe(0);
+      got.client?.release();
+    } finally {
+      close();
+    }
+  });
+
   test("a waiter whose deadline passes leaves the line, and the client goes to the one behind it", async () => {
     const { pool, close } = await fakePostgres(1);
     try {

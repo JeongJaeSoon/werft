@@ -296,7 +296,7 @@ class DeadlinePool extends Pool {
 
   private turn(deadline: RequestDeadline | undefined): Promise<void> {
     const signal = currentRequestSignal();
-    if ((deadline && deadline.remainingMs() <= 0) || signal?.aborted) {
+    if (deadline && deadline.remainingMs() <= 0) {
       return Promise.reject(new RequestDeadlineExceededError());
     }
     if (this.ending) {
@@ -305,6 +305,11 @@ class DeadlinePool extends Pool {
     if (this.line.length === 0 && this.admitted < this.options.max) {
       this.admitted += 1;
       return Promise.resolve();
+    }
+    // A client that already hung up is refused only a place in line; a free
+    // connection is still handed out.
+    if (signal?.aborted) {
+      return Promise.reject(new RequestDeadlineExceededError());
     }
     return new Promise((resolve, reject) => {
       let timer: ReturnType<typeof setTimeout> | undefined;
