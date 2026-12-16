@@ -617,6 +617,19 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(services.scheduler?.image).toBe(services.api?.image);
   });
 
+  test("no service is handed a setting that is a code value now", () => {
+    for (const files of [LOCAL_LAYERS, TEST_OPS_LAYERS]) {
+      const passed = Object.entries(
+        layeredServices<ComposeService>(files),
+      ).flatMap(([name, service]) =>
+        REMOVED_TIMER_SETTINGS.filter(
+          (setting) => service.environment?.[setting] !== undefined,
+        ).map((setting) => `${name} ${setting}`),
+      );
+      expect(passed).toEqual([]);
+    }
+  });
+
   test.each(["scheduler", "reconciler", "slack"] as const)(
     "the %s runs as its role's supervised pass loop",
     (role) => {
@@ -899,10 +912,9 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(api?.build?.dockerfile).toBe("apps/control-host/Dockerfile");
     expect(reconciler?.build).toBeUndefined();
     expect(reconciler?.image).toBe(api?.image);
-    // It refuses to start with HEARTBEAT_TTL_SEC set, which an env file
-    // shared with the API would hand it; nor does it listen on anything.
+    // An env file shared with the API would hand it the API's settings; nor
+    // does it listen on anything.
     expect(reconcilerBlock).not.toContain("env_file");
-    expect(reconcilerBlock).not.toContain("HEARTBEAT_TTL_SEC:");
     expect(reconcilerBlock).not.toMatch(/^ {4}ports:/m);
   });
 
@@ -1084,7 +1096,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     const { api, slack } = localStack();
     expect(slack?.build).toBeUndefined();
     expect(slack?.image).toBe(api?.image);
-    // The developer's .env is the api's, HEARTBEAT_TTL_SEC and all.
+    // The developer's .env is the api's.
     expect(slack?.env_file).toBeUndefined();
     for (const files of [LOCAL_LAYERS, [...LOCAL_LAYERS, FAKE_MODEL]])
       expect(
@@ -1096,7 +1108,6 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       ).toEqual([]);
     expect(slackBlock).not.toContain("docker.sock");
     expect(slackBlock).not.toContain("DOCKER_HOST");
-    expect(slackBlock).not.toContain("HEARTBEAT_TTL_SEC:");
     expect(slackBlock).not.toMatch(/^ {4}ports:/m);
   });
 

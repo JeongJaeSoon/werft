@@ -39,6 +39,7 @@ import { fakeWebSessions } from "../../testing/web-session.ts";
 import { createApiApp } from "../app.ts";
 import { connectionNetworkCheck } from "../installation/connection-network.ts";
 import {
+  carryAllowlist,
   carryPrivateAllowlist,
   consoleCarryJudge,
   skillGateHosts,
@@ -1211,6 +1212,89 @@ describe("carrying the installation's EGRESS_PRIVATE_ALLOWLIST at the API's star
     expect(notes).toEqual([
       "EGRESS_PRIVATE_ALLOWLIST entries 1, 2 were not carried into the allowed addresses of the workspaces whose console refuses them (credential_route_host)",
       "EGRESS_PRIVATE_ALLOWLIST was carried into the allowed addresses of 2 workspaces (0 added) as private ones and is no longer read; remove it",
+    ]);
+  });
+
+  test("[보안] the API's start as the server wires it: a model connection's endpoint and a package download host stay out of every workspace, named by place and reason, where the same carry judging nothing takes them", async () => {
+    await pool.query(
+      "INSERT INTO installation_config (key, value) VALUES ('packages_redirect_hosts', $1)",
+      [JSON.stringify(["db.corp:6432"])],
+    );
+    await db.insert(providerConnections).values({
+      id: `conn_${crypto.randomUUID().slice(0, 8)}`,
+      definition: {
+        kind: "anthropic",
+        endpoint: "https://db.corp:5432",
+        auth: { kind: "api_key", stored: "connection:db" },
+      },
+      credentialSource: "stored",
+      origin: "import",
+    });
+    // Names alone: an address written out would send the judge's resolver,
+    // the real one here, after every credential host.
+    const LIST = "db.corp:5432,db.corp:6432,db.corp:7432";
+    const carriedTo = async () =>
+      (await privateRows())
+        .map((row) => `${row.workspace_id === ws.a ? "a" : "b"} ${row.port}`)
+        .sort();
+
+    await carryPrivateAllowlist({
+      env: { ...GATEWAY, EGRESS_PRIVATE_ALLOWLIST: LIST },
+      collectorHost: null,
+      network: deps.network,
+      judge: () => async () => null,
+      store,
+      wait: async () => {},
+    });
+    expect(await carriedTo()).toEqual([
+      "a 5432",
+      "a 6432",
+      "a 7432",
+      "b 5432",
+      "b 6432",
+      "b 7432",
+    ]);
+    await pool.query(
+      "DELETE FROM egress_bundle_entries WHERE source = 'env_import'",
+    );
+    await pool.query(
+      "DELETE FROM installation_config WHERE key = 'egress_private_allowlist_carried'",
+    );
+
+    const warned: string[] = [];
+    let logged = () => {};
+    const done = new Promise<"logged">((resolve) => {
+      logged = () => resolve("logged");
+    });
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const late = new Promise<"late">((resolve) => {
+      timer = setTimeout(() => resolve("late"), 3_000);
+    });
+    const saved = process.env.EGRESS_PRIVATE_ALLOWLIST;
+    process.env.EGRESS_PRIVATE_ALLOWLIST = LIST;
+    try {
+      carryAllowlist(db, null, deps.network, {
+        logger: {
+          warn: (note) => {
+            warned.push(note);
+            logged();
+          },
+        },
+        stop: new AbortController().signal,
+      });
+      // PGlite has one connection: a judge reading beside the carry's locked
+      // transaction instead of on it waits behind that transaction forever.
+      expect(await Promise.race([done, late])).toBe("logged");
+    } finally {
+      clearTimeout(timer);
+      if (saved === undefined) delete process.env.EGRESS_PRIVATE_ALLOWLIST;
+      else process.env.EGRESS_PRIVATE_ALLOWLIST = saved;
+    }
+    expect(await carriedTo()).toEqual(["a 7432", "b 7432"]);
+    expect(warned).toEqual([
+      "EGRESS_PRIVATE_ALLOWLIST entries 1 were not carried into the allowed addresses of the workspaces whose console refuses them (credential_route_host)",
+      "EGRESS_PRIVATE_ALLOWLIST entries 2 were not carried into the allowed addresses of the workspaces whose console refuses them (packages_redirect_host)",
+      "EGRESS_PRIVATE_ALLOWLIST was carried into the allowed addresses of 2 workspaces (2 added) as private ones and is no longer read; remove it",
     ]);
   });
 

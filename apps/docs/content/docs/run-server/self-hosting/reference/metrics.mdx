@@ -38,6 +38,11 @@ scrape마다 DB를 읽어 값을 집계한다. scrape 간격을 짧게 잡을수
 | `werft_provider_cost_usd_total` | counter | `model`, `priced_by` | provider 추정 비용(USD). Kubernetes 인프라 비용이 아니다 |
 | `werft_provider_throttled` | gauge | `connection`, `model` | provider가 마지막으로 바쁘다고 답한 429·529·503의 기다릴 시간이 아직 지나지 않았으면 1, 지났으면 0. `model="other"`에서는 그 상태인 접힌 모델 수. 1인 동안 그 연결과 모델의 호출은 줄에 서서 차례를 기다린다. 한도가 평균 수요에 가깝거나 낮으면 줄이 풀리지 않아 배경 일이 늦거나 실패한다. 모델 회사의 한도 등급을 올려야 한다 |
 | `werft_provider_throttles_total` | counter | `connection`, `model` | provider가 호출에 바쁘다고 답한 429·529·503 수 |
+| `werft_provider_line_waiting` | gauge | `connection`, `model`, `grade` | 그 연결과 모델의 줄에 서서 아직 나가지 않았고 호출한 쪽이 아직 묻고 있는 모델 호출 수를 등급별로. `grade`는 `first`(사람이 기다리는 일)와 `second`(그 밖의 일: 배경 일, 엿들은 글 판단, 요약)다. `werft_provider_throttles_total`에 있는 연결과 모델마다 두 등급이 늘 나오고, 줄이 비면 0이다 |
+| `werft_provider_line_oldest_wait_seconds` | gauge | `connection`, `model`, `grade` | 위 호출 가운데 가장 오래 기다린 호출이 처음 물은 뒤 기다린 초. 다시 보낸 호출도 처음 물은 때부터 잰다. 비면 0 |
+| `werft_provider_line_agent_waiting` | gauge | `connection`, `model`, `grade`, `agent` | `werft_provider_line_waiting`을 에이전트별로. 줄에 호출이 선 에이전트만 나오고, 기다림이 끝나면 그 series는 사라진다. `agent="_none"`은 에이전트가 없는 세션의 호출, `agent="_unknown"`은 에이전트를 되읽지 않는 호출(대화의 판단·요약 호출)이다 |
+| `werft_provider_line_agent_oldest_wait_seconds` | gauge | `connection`, `model`, `grade`, `agent` | `werft_provider_line_oldest_wait_seconds`를 에이전트별로. 나오는 series는 바로 위 지표와 같다 |
+| `werft_provider_line_agent_sent_last_minute` | gauge | `connection`, `model`, `agent` | 줄이 서 있는 동안 그 연결과 모델의 줄이 최근 1분에 내보낸 `second` 등급 호출 가운데 에이전트 자신의 일(예약, 엿들은 글, 판단, 요약, 에이전트 키로 띄운 일 등)의 수를 에이전트별로. 사람이 시킨 일을 이어서 도는 호출과 에이전트가 없는 세션의 호출은 세지 않는다. 모델 회사가 돌려보내 다시 나간 호출은 또 센다. 최근 1분에 내보낸 호출이 있는 에이전트만 나온다. `agent="_unknown"`은 더는 되읽히지 않는 에이전트다 |
 | `werft_launch_queue_sessions` | gauge | 없음 | worker launch를 기다리는 세션 수 |
 | `werft_launch_queue_oldest_wait_seconds` | gauge | 없음 | launch 대기열에서 가장 오래 기다린 세션의 대기 시간. 비면 0 |
 | `werft_scheduler_pass_duration_seconds` | histogram | `le` | scheduler pass 하나의 길이. bucket 0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30, 60, 180초 |
@@ -124,7 +129,8 @@ chart는 경보 규칙을 싣지 않는다. Prometheus 규칙 예시는 [지표 
 ## 라벨 규칙
 
 - 세션 id, turn id, 사용자 id, API key id, 에이전트 id, attempt id는 라벨로 쓰지 않는다. 에이전트별 비용은 `GET /v1/usage/*`로 본다.
-- `state`·`status`·`admission`·`outcome`·`priced_by`·`kind`·`phase`·`le`는 정해진 값만 나온다.
+- `state`·`status`·`admission`·`outcome`·`priced_by`·`kind`·`phase`·`le`·`grade`는 정해진 값만 나온다.
+- `agent`는 에이전트의 slug다. 에이전트 id는 쓰지 않는다. slug는 한 워크스페이스 안에서만 유일하므로, 워크스페이스가 여럿인 설치에서는 다른 워크스페이스의 같은 slug가 한 series로 합쳐진다. 지운 에이전트의 slug를 새 에이전트가 쓰면 같은 series로 이어진다. `_none`과 `_unknown`은 slug가 될 수 없는 값이다(slug는 영소문자나 숫자로 시작한다). 값 수는 같은 때 줄에 호출이 선 에이전트 수만큼이다.
 - `code`는 `200`·`400`·`401`·`408`·`413`·`429`·`500`·`503`·`other`만 나온다. 그 밖의 status는 `other`로 센다.
 - `image`는 설치 설정의 worker 이미지 참조다. 값 수는 아직 세션이 남아 있는 이미지 수로 묶인다.
 - `connection`은 설치 설정의 provider 연결 이름이다. 값 수는 설정한 연결 수로 묶인다.

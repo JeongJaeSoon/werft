@@ -61,6 +61,9 @@ jobs:
       - name: Build the package
         run: bun run --cwd packages/ui build:package
       - name: Install, type-check, build and render in an empty app
+        env:
+          # The runner image's Chrome, handed over as the browser path.
+          CHROME_BIN: /usr/bin/google-chrome
         run: bun scripts/ui-pack-smoke.ts
       - name: Pack
         run: |

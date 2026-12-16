@@ -137,8 +137,7 @@ services:
       context: ..
       dockerfile: apps/egress-proxy/Dockerfile
 
-  # A developer's overrides. Not the reconciler's: it refuses to start with the
-  # API's HEARTBEAT_TTL_SEC.
+  # A developer's overrides, for the API alone.
   api:
     build:
       context: ..

@@ -24,7 +24,7 @@ outcome: "backend별 신뢰 경계와 실패 시 동작을 이해한다"
 
 ### reconciler와 도구 호출 투영
 
-reconciler는 한 번에 한 batch만 처리한다. lease 기한은 스스로 계산하지 않고 API가 heartbeat 수신 시 기록한 `workers.lease_expires_at`을 DB 시계와 비교한다. `HEARTBEAT_TTL_SEC`(기본 `30`, `12` 이하 또는 `86400` 초과 시 기동 거부, [API 설정](/run-server/self-hosting/reference/configuration))은 API만 읽으며, reconciler는 이 변수가 설정되어 있으면 기동을 거부한다.
+reconciler는 한 번에 한 batch만 처리한다. lease 기한은 스스로 계산하지 않고 API가 heartbeat 수신 시 기록한 `workers.lease_expires_at`을 DB 시계와 비교한다. lease 길이는 코드에 고정된 `30`초다([설정 레퍼런스](/run-server/self-hosting/reference/configuration)).
 
 실제 변경 전 대상만 확인하려면 dry-run을 명시한다. reconciler는 미처리 row와 `queued` turn만 자동 재전달하며, 실행 중이거나 상태를 증명할 수 없는 row는 세션을 `failed`로 전환해 명시적 복구 대상으로 남긴다. 루프가 SIGTERM을 받으면 새 pass를 시작하지 않고 진행 중 pass에 SIGTERM을 보낸 뒤 `10`초 후 SIGKILL하며, 쓰기마다 트랜잭션을 쓰므로 중단되어도 데이터가 손실되지 않는다.
 
@@ -89,7 +89,7 @@ forward proxy(포트 `3128`)가 API에 묻지 않고 여는 목적지는 `WORKER
 
 provider, 저장소, object store는 credential route로만 닿고, 각각 연결·저장소·object store 설정에 대한 API의 grant로 열린다. 콘솔은 이들을 허용 주소로 받지 않는다. proxy는 자기 목록을 두지 않으며 표시 없는 grant는 거절한다. 모든 목적지는 link-local(`169.254.0.0/16`, `fe80::/10`), multicast, reserved 주소, IPv4-mapped/NAT64 IPv6(`::ffff:a.b.c.d`, `64:ff9b::/96`)의 비허용 주소, `2000::/3` 밖 IPv6(`2002::/16`, `2001::/23`, `fec0::/10`), 앞자리 `0` IPv4(`010.0.0.1`)를 거부하며, API가 IdP·모델 공급자에 직접 보내는 요청도 같은 판정을 쓴다. 목록 밖 요청은 `403`, `/healthz` 외 non-absolute-form 요청은 `400`, DNS 미조회는 `502`, DNS 시간 초과는 `504`다.
 
-그 둘이 아닌 목적지는 `EGRESS_AUTHORIZER_URL`이 설정된 경우 authorizer(`POST /forward`)에 워크스페이스 [허용 주소](/agents/network-access) 표를 조회한다(에이전트 행 우선). `public` 행은 public unicast만, `private` 행은 사설 주소만 허용하되 metadata 주소, 설치 자신의 주소(`EGRESS_PRIVATE_DENY_HOSTS` 포함), credential route 호스트가 풀리는 주소는 항상 차단한다(`private` 행은 upstream 연결 후 쓰기 전 설치 주소를 재대조, 미응답 시 `503`). authorizer 장애 시 `503 allow list could not be read`(`Retry-After: 1`)로 fail-closed 동작한다. 거절은 `5`초 캐시하고 허용은 캐시하지 않으며, 열린 CONNECT 터널은 `30`초마다 재확인하고 authorizer 미응답이 마지막 허용 후 `90`초를 넘기면 끊는다. 기본 compose에서는 gateway(`api:3200`)도 api 안에 있어 api가 `20`초 넘게 멈추면 lease(`HEARTBEAT_TTL_SEC` 기본 `30`초 - `10`초 여유)로 턴 소유권을 내려놓는다. 평문 포트(`80` 등) 행은 평문으로 열린다.
+그 둘이 아닌 목적지는 `EGRESS_AUTHORIZER_URL`이 설정된 경우 authorizer(`POST /forward`)에 워크스페이스 [허용 주소](/agents/network-access) 표를 조회한다(에이전트 행 우선). `public` 행은 public unicast만, `private` 행은 사설 주소만 허용하되 metadata 주소, 설치 자신의 주소(`EGRESS_PRIVATE_DENY_HOSTS` 포함), credential route 호스트가 풀리는 주소는 항상 차단한다(`private` 행은 upstream 연결 후 쓰기 전 설치 주소를 재대조, 미응답 시 `503`). authorizer 장애 시 `503 allow list could not be read`(`Retry-After: 1`)로 fail-closed 동작한다. 거절은 `5`초 캐시하고 허용은 캐시하지 않으며, 열린 CONNECT 터널은 `30`초마다 재확인하고 authorizer 미응답이 마지막 허용 후 `90`초를 넘기면 끊는다. 기본 compose에서는 gateway(`api:3200`)도 api 안에 있어 api가 `20`초 넘게 멈추면 lease(`30`초 - `10`초 여유)로 턴 소유권을 내려놓는다. 평문 포트(`80` 등) 행은 평문으로 열린다.
 
 proxy 로그에 `Egress allowed` 줄이 `20`초 간격으로 반복되고 필드가 `method: forward`, `host`(Compose에서는 `api`, Helm에서는 `<api 이름>-internal`), `port: 3200`, `scope: private`, `identity_missing: no_token`, `source: unknown`이면 conversation-runtime이 다음 턴을 기다리는 요청이다. runtime은 턴이 없는 동안 api에 `20`초짜리 대기 요청을 이어서 열고, 이 요청에는 proxy 신원 token을 싣지 않으므로 신원이 비어 있다. 정상 동작이므로 조치할 필요가 없다. 턴이 없는 동안에는 20초 간격이다. 턴을 처리하는 동안에는 같은 꼴의 줄이 더 자주 찍히고, runtime이나 api가 다시 시작되면 간격이 끊긴다. worker 자신의 gateway 호출(claim, heartbeat)도 api:3200 no_token 줄을 남기므로, source가 unknown인 api:3200 줄이 모두 runtime의 것은 아니다. 20초마다 되풀이되는 줄이 runtime의 대기 요청이다.
 

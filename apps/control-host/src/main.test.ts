@@ -134,16 +134,6 @@ describe("control host executable", () => {
           "DATABASE_URL or QUEUE_DATABASE_URL is required",
         );
       }
-      // The loop refuses a bad pass setting once at startup rather than
-      // failing every pass until the restart policy gives up. The unused
-      // address shows no connection is needed to find it.
-      const loop = await run(["reconciler"], {
-        DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
-        HEARTBEAT_TTL_SEC: "30",
-      });
-      expect(loop.exitCode).not.toBe(0);
-      expect(loop.stderr).toContain("HEARTBEAT_TTL_SEC");
-      expect(loop.stdout).not.toContain("Reconciler loop started");
     },
     TIMEOUT_MS,
   );
@@ -168,15 +158,17 @@ describe("control host executable", () => {
         ["reconciler"],
         {
           DATABASE_URL: "postgres://nobody@127.0.0.1:1/none",
+          HEARTBEAT_TTL_SEC: "4141",
           RECONCILER_BATCH_SIZE: "4242",
           RECONCILER_INTERVAL_SEC: "4343",
         },
         "Reconciler loop started",
       );
       expect(seen).toContain(
-        "Ignored removed settings: RECONCILER_BATCH_SIZE, RECONCILER_INTERVAL_SEC",
+        "Ignored removed settings: HEARTBEAT_TTL_SEC, RECONCILER_BATCH_SIZE, RECONCILER_INTERVAL_SEC",
       );
       expect(seen).toContain("Reconciler loop started");
+      expect(seen).not.toContain("4141");
       expect(seen).not.toContain("4242");
       expect(seen).not.toContain("4343");
     },
@@ -220,13 +212,15 @@ describe("control host executable", () => {
     "the api warns of the removed timer settings before its own settings, without their values",
     async () => {
       const { stdout, stderr } = await run(["api"], {
+        HEARTBEAT_TTL_SEC: "4747",
         TRACE_FENCED_GRACE_SEC: "4444",
         WORKER_CLAIM_TIMEOUT_SEC: "4545",
       });
       const seen = stdout + stderr;
       expect(seen).toContain(
-        "Ignored removed settings: TRACE_FENCED_GRACE_SEC, WORKER_CLAIM_TIMEOUT_SEC",
+        "Ignored removed settings: HEARTBEAT_TTL_SEC, TRACE_FENCED_GRACE_SEC, WORKER_CLAIM_TIMEOUT_SEC",
       );
+      expect(seen).not.toContain("4747");
       expect(seen).not.toContain("4444");
       expect(seen).not.toContain("4545");
     },
