@@ -716,15 +716,52 @@ describe("i18n·반응형·키보드", () => {
     expect(callsTo(api.calls, "/v1/console/stream").length).toBe(1);
   });
 
+  test("콘솔 스트림이 401로 끝나면 다른 읽기를 기다리지 않고 로그인 화면으로 가고, 다시 로그인하면 스트림을 다시 연다", async () => {
+    let signedIn = true;
+    const { api, history } = renderAt("/", {
+      ...meOk,
+      "GET /v1/auth/me": () => (signedIn ? json(200, me()) : signedOut()),
+      // The sign-in ends while the page is still showing the cached identity:
+      // nothing but the stream's own 401 sends it to the login.
+      "GET /v1/console/stream": () => {
+        if (callsTo(api.calls, "/v1/console/stream").length > 1)
+          return apiError(404, "NOT_FOUND", "refused");
+        signedIn = false;
+        return signedOut();
+      },
+      "POST /v1/auth/login": () => {
+        signedIn = true;
+        return json(200, {
+          user_id: me().user?.id,
+          workspace_id: me().workspace?.id,
+          role: "admin",
+          scopes: me().scopes,
+          expires_at: "2026-10-12T00:00:00.000Z",
+        });
+      },
+    });
+    const streams = () => callsTo(api.calls, "/v1/console/stream").length;
+    await waitFor(() => expect(history.location.pathname).toBe("/login"));
+    expect(streams()).toBe(1);
+    const user = await setupUser();
+    await user.type(
+      await screen.findByLabelText("이메일"),
+      "owner@example.com",
+    );
+    await user.type(screen.getByLabelText("비밀번호"), "long enough to pass");
+    await user.click(screen.getByRole("button", { name: "로그인" }));
+    await screen.findByRole("heading", { name: "홈" });
+    await waitFor(() => expect(streams()).toBe(2));
+  });
+
   test.each([
-    [401, "UNAUTHORIZED"],
     [403, "FORBIDDEN"],
     [404, "NOT_FOUND"],
   ] as const)(
-    "콘솔 스트림이 %d로 끝난 뒤 다시 로그인하면 스트림을 다시 연다",
+    "콘솔 스트림이 %d로 끝나도 로그아웃하지 않고, 다시 로그인하면 스트림을 다시 연다",
     async (status, code) => {
       let signedIn = true;
-      const { api, services } = renderAt("/", {
+      const { api, services, history } = renderAt("/", {
         ...meOk,
         "GET /v1/auth/me": () => (signedIn ? json(200, me()) : signedOut()),
         "GET /v1/console/stream": () => apiError(status, code, "refused"),
@@ -742,6 +779,9 @@ describe("i18n·반응형·키보드", () => {
       const streams = () => callsTo(api.calls, "/v1/console/stream").length;
       await screen.findByRole("heading", { name: "홈" });
       await waitFor(() => expect(streams()).toBe(1));
+      // Past the refusal: a sign-out would have left the home by now.
+      await new Promise((resolve) => setTimeout(resolve, 100));
+      expect(history.location.pathname).toBe("/");
       signedIn = false;
       await services.queryClient.refetchQueries({ queryKey: ["me"] });
       const user = await setupUser();
