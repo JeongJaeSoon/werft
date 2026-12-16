@@ -19,6 +19,7 @@ import {
   RequestDeadline,
   RequestDeadlineExceededError,
   runWithDeadline,
+  runWithRequestSignal,
 } from "./pool.ts";
 
 const url =
@@ -704,6 +705,34 @@ describe("the line in front of the pool", () => {
       );
       expect(pool.waitingCount).toBe(0);
       holder.release();
+    } finally {
+      close();
+    }
+  });
+
+  test("a waiter whose client hangs up leaves the line at once and gets no connection; the one behind it does", async () => {
+    const { pool, close } = await fakePostgres(1);
+    try {
+      const holder = await pool.connect();
+      const hangUp = new AbortController();
+      const gone = watched(
+        runWithRequestSignal(hangUp.signal, () => pool.connect()),
+      );
+      const behind = watched(pool.connect());
+      expect(pool.waitingCount).toBe(2);
+      hangUp.abort();
+      await drain();
+      expect(gone.done).toBe(true);
+      const refused = await gone.result;
+      expect(refused.client).toBeNull();
+      expect(refused.error).toBeInstanceOf(RequestDeadlineExceededError);
+      expect(pool.waitingCount).toBe(1);
+      holder.release();
+      const next = await behind.result;
+      expect(next.error).toBeNull();
+      expect(pool.waitingCount).toBe(0);
+      expect(pool.totalCount).toBe(1);
+      next.client?.release();
     } finally {
       close();
     }

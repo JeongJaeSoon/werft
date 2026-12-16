@@ -6,6 +6,7 @@ import { Client, Pool, type PoolClient, type PoolConfig } from "pg";
 import { parse, parseIntoClientConfig } from "pg-connection-string";
 import {
   currentDeadline,
+  currentRequestSignal,
   type RequestDeadline,
   RequestDeadlineExceededError,
 } from "./request-deadline.ts";
@@ -15,6 +16,7 @@ export {
   RequestDeadline,
   RequestDeadlineExceededError,
   runWithDeadline,
+  runWithRequestSignal,
 } from "./request-deadline.ts";
 
 export interface PoolTimeouts {
@@ -293,7 +295,8 @@ class DeadlinePool extends Pool {
   }
 
   private turn(deadline: RequestDeadline | undefined): Promise<void> {
-    if (deadline && deadline.remainingMs() <= 0) {
+    const signal = currentRequestSignal();
+    if ((deadline && deadline.remainingMs() <= 0) || signal?.aborted) {
       return Promise.reject(new RequestDeadlineExceededError());
     }
     if (this.ending) {
@@ -309,6 +312,7 @@ class DeadlinePool extends Pool {
       const done = () => {
         clearTimeout(timer);
         unhold?.();
+        signal?.removeEventListener("abort", out);
       };
       const waiter: Waiter = {
         admit: () => {
@@ -320,18 +324,20 @@ class DeadlinePool extends Pool {
           reject(error);
         },
       };
+      // Out at the deadline, at once when the request answers without its
+      // handler, and at once when its client hangs up: a connection handed
+      // to a request nobody waits on is one the line behind it waited for.
+      const out = () => {
+        if (this.leave(waiter)) {
+          waiter.refuse(new RequestDeadlineExceededError());
+        }
+      };
       this.line.push(waiter);
       if (this.line.length === 1) {
         this.restartStallClock();
       }
+      signal?.addEventListener("abort", out);
       if (deadline) {
-        // Out at the deadline, or at once when the request answers without
-        // its handler.
-        const out = () => {
-          if (this.leave(waiter)) {
-            waiter.refuse(new RequestDeadlineExceededError());
-          }
-        };
         timer = setTimeout(out, deadline.remainingMs());
         unhold = deadline.hold(out);
       }

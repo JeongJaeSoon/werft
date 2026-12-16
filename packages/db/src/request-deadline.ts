@@ -66,3 +66,19 @@ export function currentDeadline(): RequestDeadline | undefined {
   const deadline = current.getStore();
   return deadline?.active ? deadline : undefined;
 }
+
+// Aborted when the client of the request hangs up before its answer: a
+// worker past its own request timeout, a /v1 caller gone. Carried apart from
+// the deadline because the worker's routes have none.
+const hangUps = new AsyncLocalStorage<AbortSignal | undefined>();
+
+export function runWithRequestSignal<T>(
+  signal: AbortSignal | undefined,
+  fn: () => T,
+): T {
+  return hangUps.run(signal, fn);
+}
+
+export function currentRequestSignal(): AbortSignal | undefined {
+  return hangUps.getStore();
+}
