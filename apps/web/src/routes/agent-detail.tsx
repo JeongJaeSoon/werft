@@ -252,7 +252,6 @@ function AgentView({
           detail={detail}
           toRelease={toRelease}
           releaseLink={releaseLink}
-          activation={activation}
         />
       </TabsContent>
       <TabsContent {...tabPanel("conversations")}>
