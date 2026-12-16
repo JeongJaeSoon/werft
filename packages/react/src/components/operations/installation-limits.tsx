@@ -1,4 +1,7 @@
-import type { LimitsResponse } from "@werft-ai/contracts";
+import type {
+  InstallationLimitsResponse,
+  LimitsResponse,
+} from "@werft-ai/contracts";
 import {
   Badge,
   Card,
@@ -33,11 +36,143 @@ export interface InstallationLimitsProps {
   readonly messages?: Partial<InstallationLimitsMessages> | undefined;
 }
 
+/** "<note> · <clock> 기준", with a placeholder clock while the figures load. */
+function AsOf({
+  limits,
+  note,
+  timeZone,
+  messages: override,
+}: {
+  readonly limits: LimitsResponse | undefined;
+  readonly note: string;
+  readonly timeZone: string | undefined;
+  readonly messages: Partial<InstallationLimitsMessages> | undefined;
+}): ReactNode {
+  const { messages, format } = useOperationsMessages(
+    "installationLimits",
+    override,
+  );
+  return limits ? (
+    `${note} · ${messages.asOf(format.clock(limits.refreshed_at, timeZone))}`
+  ) : (
+    <>
+      {note} ·{" "}
+      <Value loading width="5rem">
+        {null}
+      </Value>
+    </>
+  );
+}
+
+export interface InstallationCapacityProps {
+  /** GET /v1/limits for the whole installation; undefined while it is read. */
+  readonly limits: InstallationLimitsResponse | undefined;
+  /** The zone `refreshed_at` is shown in; the viewer's by default. */
+  readonly timeZone?: string | undefined;
+  /** An ApiErrorState in place of the figures when they cannot be read. */
+  readonly error?: ReactNode;
+  readonly messages?: Partial<InstallationLimitsMessages> | undefined;
+}
+
+/** The installation's execution capacity in use now: slots and stored input. */
+export function InstallationCapacity({
+  limits,
+  timeZone,
+  error,
+  messages: override,
+}: InstallationCapacityProps): JSX.Element {
+  const { messages, format } = useOperationsMessages(
+    "installationLimits",
+    override,
+  );
+  const loading = limits === undefined;
+  const cap = limits?.limits;
+  const use = limits?.usage;
+  if (error) return <Section title={messages.capacity}>{error}</Section>;
+  return (
+    <Section
+      aria-busy={loading || undefined}
+      title={messages.capacity}
+      description={
+        <AsOf
+          limits={limits}
+          note={messages.capacityNote}
+          timeZone={timeZone}
+          messages={override}
+        />
+      }
+    >
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,14rem),1fr))] gap-4">
+        <StatCard
+          label={messages.slotsInUse}
+          value={
+            <Value loading={loading} width="4rem">
+              {use ? format.count(use.execution_slots_used) : null}
+            </Value>
+          }
+          outOf={
+            <Value loading={loading} width="1.5rem">
+              {cap ? format.count(cap.execution_slot_limit) : null}
+            </Value>
+          }
+          chart={
+            cap && use ? (
+              <Meter
+                value={use.execution_slots_used}
+                max={cap.execution_slot_limit}
+                label={messages.slotsMeter}
+              />
+            ) : (
+              <Box height="0.5rem" />
+            )
+          }
+          description={
+            <Value loading={loading} width="5rem">
+              {cap && use
+                ? messages.slotsFree(
+                    format.count(
+                      cap.execution_slot_limit - use.execution_slots_used,
+                    ),
+                  )
+                : null}
+            </Value>
+          }
+        />
+        <StatCard
+          label={messages.storage}
+          value={
+            <Value loading={loading} width="4rem">
+              {use ? format.bytes(use.storage.used_bytes) : null}
+            </Value>
+          }
+          outOf={
+            <Value loading={loading} width="3rem">
+              {cap ? format.bytes(cap.storage_limit_bytes) : null}
+            </Value>
+          }
+          chart={
+            cap && use ? (
+              <Meter
+                value={use.storage.used_bytes}
+                max={cap.storage_limit_bytes}
+                label={messages.storageMeter}
+              />
+            ) : (
+              <Box height="0.5rem" />
+            )
+          }
+          description={messages.storageNote}
+        />
+      </div>
+    </Section>
+  );
+}
+
 /**
- * The installation's execution capacity, slots and stored input, over every
- * limit it sets and the outputs stored without one. The per-session limits have no installation-wide figure.
- * With `scope="me"`, only the limits table: the per-session limits a member
- * runs under, beside the per-member limits that do not exist yet.
+ * Every limit the installation sets and the outputs stored without one; the
+ * per-session limits have no installation-wide figure. With `scope="me"`, the
+ * per-session limits a member runs under, beside the per-member limits that
+ * do not exist yet. The figures in use now are InstallationCapacity's.
  */
 export function InstallationLimits({
   limits,
@@ -139,103 +274,22 @@ export function InstallationLimits({
     ],
   ];
   const rows = [...(member ? memberRows : installationRows), ...sessionRows];
-  if (error) {
-    return (
-      <div className="flex min-w-0 flex-col gap-8">
-        <Section title={member ? messages.limits : messages.capacity}>
-          {error}
-        </Section>
-      </div>
-    );
-  }
-  const asOf = (note: string) =>
-    limits ? (
-      `${note} · ${messages.asOf(format.clock(limits.refreshed_at, timeZone))}`
-    ) : (
-      <>
-        {note} ·{" "}
-        <Value loading width="5rem">
-          {null}
-        </Value>
-      </>
-    );
+  if (error) return <Section title={messages.limits}>{error}</Section>;
   return (
     <div
       aria-busy={loading || undefined}
       className="flex min-w-0 flex-col gap-8"
     >
-      {member ? null : (
-        <Section
-          title={messages.capacity}
-          description={asOf(messages.capacityNote)}
-        >
-          <div className="grid grid-cols-[repeat(auto-fill,minmax(min(100%,14rem),1fr))] gap-4">
-            <StatCard
-              label={messages.slotsInUse}
-              value={
-                <Value loading={loading} width="4rem">
-                  {use ? format.count(use.execution_slots_used) : null}
-                </Value>
-              }
-              outOf={
-                <Value loading={loading} width="1.5rem">
-                  {cap ? format.count(cap.execution_slot_limit) : null}
-                </Value>
-              }
-              chart={
-                cap && use ? (
-                  <Meter
-                    value={use.execution_slots_used}
-                    max={cap.execution_slot_limit}
-                    label={messages.slotsMeter}
-                  />
-                ) : (
-                  <Box height="0.5rem" />
-                )
-              }
-              description={
-                <Value loading={loading} width="5rem">
-                  {cap && use
-                    ? messages.slotsFree(
-                        format.count(
-                          cap.execution_slot_limit - use.execution_slots_used,
-                        ),
-                      )
-                    : null}
-                </Value>
-              }
-            />
-            <StatCard
-              label={messages.storage}
-              value={
-                <Value loading={loading} width="4rem">
-                  {use ? format.bytes(use.storage.used_bytes) : null}
-                </Value>
-              }
-              outOf={
-                <Value loading={loading} width="3rem">
-                  {cap ? format.bytes(cap.storage_limit_bytes) : null}
-                </Value>
-              }
-              chart={
-                cap && use ? (
-                  <Meter
-                    value={use.storage.used_bytes}
-                    max={cap.storage_limit_bytes}
-                    label={messages.storageMeter}
-                  />
-                ) : (
-                  <Box height="0.5rem" />
-                )
-              }
-              description={messages.storageNote}
-            />
-          </div>
-        </Section>
-      )}
       <Section
         title={messages.limits}
-        {...(member ? { description: asOf(messages.memberNote) } : {})}
+        description={
+          <AsOf
+            limits={limits}
+            note={member ? messages.memberNote : messages.capacityNote}
+            timeZone={timeZone}
+            messages={override}
+          />
+        }
       >
         <Card flush>
           <GridTable

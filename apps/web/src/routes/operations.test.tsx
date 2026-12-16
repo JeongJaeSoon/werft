@@ -313,7 +313,7 @@ describe("사용량·한도", () => {
       within(tabs)
         .getAllByRole("link")
         .map((a) => a.textContent),
-    ).toEqual(["개요", "사용량", "도구 활동", "한도"]);
+    ).toEqual(["개요", "사용량", "도구 활동", "팀 예산"]);
     expect(screen.getByRole("group", { name: "집계 범위" })).toBeTruthy();
     const asked = api.calls.find((call) => call.path === "/v1/usage/series");
     expect(asked?.search).toBe(
@@ -469,7 +469,7 @@ describe("사용량·한도", () => {
     );
   });
 
-  test("탭을 오가도 기간·범위가 남고, 한도 탭과 도구의 에이전트는 들고 가지 않는다", async () => {
+  test("탭을 오가도 기간·범위가 남고, 팀 예산 탭과 도구의 에이전트는 들고 가지 않는다", async () => {
     setSystemTime(NOW);
     const { history } = renderAt(
       "/operations/tools?days=7&scope=me&agent_id=00000000-0000-4000-8000-000000000001",
@@ -495,7 +495,7 @@ describe("사용량·한도", () => {
       await waitFor(() => expect(history.location.pathname).toBe(path));
       expect(search()).toEqual({ days: "7", scope: "me" });
     }
-    await user.click(await tab("한도"));
+    await user.click(await tab("팀 예산"));
     await waitFor(() =>
       expect(history.location.pathname).toBe("/operations/limits"),
     );
@@ -514,6 +514,65 @@ describe("사용량·한도", () => {
     expect(
       api.calls.find((call) => call.path === "/v1/usage/series")?.search,
     ).toStartWith("?scope=installation&");
+  });
+
+  test("admin: 실행 용량(사용 중인 슬롯·입력 보관 막대)은 개요에 있고 팀 예산 탭에는 없다", async () => {
+    setSystemTime(NOW);
+    const { api } = renderAt("/operations", {
+      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...usageRoutes,
+    });
+    const capacity = await screen.findByRole("region", { name: "실행 용량" });
+    await waitFor(() =>
+      expect(
+        within(capacity)
+          .getAllByRole("meter")
+          .map((meter) => meter.getAttribute("aria-label")),
+      ).toEqual(["슬롯 사용률", "입력 보관 사용률"]),
+    );
+    expect(capacity.textContent).toContain("빈 슬롯 3개");
+    expect(capacity.textContent).toContain("2 GB");
+    // One read of the limits serves the slot line and the capacity.
+    expect(api.calls.filter((call) => call.path === "/v1/limits")).toHaveLength(
+      1,
+    );
+    const user = await setupUser();
+    await user.click(
+      within(
+        screen.getByRole("navigation", { name: "사용량·한도 탭" }),
+      ).getByRole("link", { name: "팀 예산" }),
+    );
+    await screen.findByRole("table", { name: "적용 중인 한도" });
+    expect(screen.queryByRole("region", { name: "실행 용량" })).toBeNull();
+    expect(screen.queryAllByRole("meter")).toHaveLength(0);
+  });
+
+  test("admin: 개요의 실행 용량 읽기가 실패하면 다시 시도할 수 있는 실패를 보인다", async () => {
+    setSystemTime(NOW);
+    let calls = 0;
+    renderAt("/operations", {
+      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      "GET /v1/limits": () =>
+        ++calls === 1
+          ? json(500, { error: { code: "INTERNAL", message: "x" } })
+          : json(200, LIMITS),
+      ...usageRoutes,
+    });
+    const capacity = await screen.findByRole("region", { name: "실행 용량" });
+    const retry = await within(capacity).findByRole("button", {
+      name: "다시 시도",
+    });
+    expect(within(capacity).queryAllByRole("meter")).toHaveLength(0);
+    const user = await setupUser();
+    await user.click(retry);
+    await waitFor(() =>
+      expect(
+        within(screen.getByRole("region", { name: "실행 용량" })).getAllByRole(
+          "meter",
+        ),
+      ).toHaveLength(2),
+    );
   });
 
   describe("개요의 실행 대기열", () => {
@@ -728,7 +787,7 @@ describe("사용량·한도", () => {
   });
 
   for (const [role, who] of [["member", memberMe]] as const) {
-    test(`${role}: 개요에 설치 전체 범위·slot 줄이 없고 /v1/limits를 읽지 않으며, 한도 탭은 있다`, async () => {
+    test(`${role}: 개요에 설치 전체 범위·slot 줄이 없고 /v1/limits를 읽지 않으며, 팀 예산 탭은 있다`, async () => {
       setSystemTime(NOW);
       const { api } = renderAt("/operations", {
         "GET /v1/auth/me": () => json(200, who()),
@@ -740,7 +799,7 @@ describe("사용량·한도", () => {
         within(tabs)
           .getAllByRole("link")
           .map((a) => a.textContent),
-      ).toEqual(["개요", "사용량", "도구 활동", "한도"]);
+      ).toEqual(["개요", "사용량", "도구 활동", "팀 예산"]);
       expect(screen.queryByRole("group", { name: "집계 범위" })).toBeNull();
       expect(screen.queryByText("동시 실행 슬롯 · 설치 전체")).toBeNull();
       expect(api.calls.some((call) => call.path === "/v1/limits")).toBe(false);
@@ -2058,17 +2117,36 @@ describe("사용량·한도", () => {
     ).toHaveLength(1);
   });
 
-  test("한도 탭: owner는 한도 표를 본다", async () => {
+  test("옛 /operations/limits 주소: owner는 팀 예산 탭에서 설치·세션 한도 표를 읽은 시각과 함께 본다", async () => {
     setSystemTime(NOW);
     renderAt("/operations/limits", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/limits": () => json(200, LIMITS),
     });
-    const table = await screen.findByRole("table", { name: "한도" });
+    const table = await screen.findByRole("table", { name: "적용 중인 한도" });
     // Wait on a figure from the response: the row labels render while loading.
     expect(await within(table).findByText("7 / 10")).toBeTruthy();
+    expect(
+      [...table.querySelectorAll("[role=row]")]
+        .slice(1)
+        .map((row) => row.querySelector("[role=cell]")?.textContent),
+    ).toEqual([
+      "동시 실행 슬롯",
+      "입력 보관",
+      "성과물 저장",
+      "세션 비용",
+      "세션 토큰",
+      "턴 시간",
+    ]);
     const tokens = within(table).getByText("세션 토큰").closest("[role=row]");
     expect(tokens?.textContent).toContain("한도 없음");
+    expect(screen.getByText(/^설치 전체에 적용됩니다 · /)).toBeTruthy();
+    expect(
+      within(screen.getByRole("navigation", { name: "사용량·한도 탭" }))
+        .getByRole("link", { name: "팀 예산" })
+        .getAttribute("aria-current"),
+    ).toBe("page");
+    expect(screen.queryByRole("region", { name: "실행 용량" })).toBeNull();
   });
 
   const MEMBER_LIMITS = {
@@ -2082,13 +2160,15 @@ describe("사용량·한도", () => {
   };
 
   for (const [role, who] of [["member", memberMe]] as const) {
-    test(`한도 탭: ${role}는 /v1/limits?scope=me만 읽어 세션 한도 4개와 정적 행을 본다`, async () => {
+    test(`옛 /operations/limits 주소: ${role}는 팀 예산 탭에서 /v1/limits?scope=me만 읽어 세션 한도 4개와 정적 행을 본다`, async () => {
       setSystemTime(NOW);
       const { api } = renderAt("/operations/limits", {
         "GET /v1/auth/me": () => json(200, who()),
         "GET /v1/limits?scope=me": () => json(200, MEMBER_LIMITS),
       });
-      const table = await screen.findByRole("table", { name: "한도" });
+      const table = await screen.findByRole("table", {
+        name: "적용 중인 한도",
+      });
       await within(table).findByText("$25.00");
       const rows = [...table.querySelectorAll("[role=row]")]
         .slice(1)
@@ -2114,7 +2194,7 @@ describe("사용량·한도", () => {
     });
   }
 
-  test("한도 탭: member의 한도 읽기가 실패하면 0이나 빈 표가 아니라 다시 시도할 수 있는 실패를 보인다", async () => {
+  test("팀 예산 탭: member의 한도 읽기가 실패하면 0이나 빈 표가 아니라 다시 시도할 수 있는 실패를 보인다", async () => {
     let calls = 0;
     renderAt("/operations/limits", {
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -2124,11 +2204,13 @@ describe("사용량·한도", () => {
           : json(200, MEMBER_LIMITS),
     });
     const retry = await screen.findByRole("button", { name: "다시 시도" });
-    expect(screen.queryByRole("table", { name: "한도" }) === null).toBe(true);
+    expect(
+      screen.queryByRole("table", { name: "적용 중인 한도" }) === null,
+    ).toBe(true);
     expect(screen.queryByText("설정 안 됨") === null).toBe(true);
     const user = await setupUser();
     await user.click(retry);
-    const table = await screen.findByRole("table", { name: "한도" });
+    const table = await screen.findByRole("table", { name: "적용 중인 한도" });
     expect(await within(table).findByText("$25.00")).toBeTruthy();
     expect(calls).toBe(2);
   });

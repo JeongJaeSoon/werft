@@ -36,6 +36,7 @@ import { useWerft } from "@werft-ai/react";
 import {
   Findings,
   findTools,
+  InstallationCapacity,
   InstallationLimits,
   MoreLink,
   OPERATIONS_MESSAGES,
@@ -380,6 +381,21 @@ export function OperationsOverviewScreen() {
         }
       />
       {filters.operator ? <ExecutionQueue /> : null}
+      {filters.operator ? (
+        <InstallationCapacity
+          limits={limits.data}
+          error={
+            limits.isError ? (
+              <Card className="py-0">
+                <LoadFailure
+                  error={limits.error}
+                  onRetry={() => void limits.refetch()}
+                />
+              </Card>
+            ) : undefined
+          }
+        />
+      ) : null}
       <div>
         <UsageFilters
           {...(filters.operator

@@ -29,6 +29,8 @@ export {
 } from "./list/load-more-button.tsx";
 export { Findings, type FindingsProps } from "./operations/findings.tsx";
 export {
+  InstallationCapacity,
+  type InstallationCapacityProps,
   InstallationLimits,
   type InstallationLimitsProps,
 } from "./operations/installation-limits.tsx";

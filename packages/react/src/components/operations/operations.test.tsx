@@ -19,7 +19,9 @@ const { ToolDetail } = await import("./tool-detail.tsx");
 const { ToolsSummary } = await import("./tools-summary.tsx");
 const { findTools, sortTools, TOOL_SEARCH_DEBOUNCE_MS, ToolsFilter } =
   await import("./tools-filter.tsx");
-const { InstallationLimits } = await import("./installation-limits.tsx");
+const { InstallationCapacity, InstallationLimits } = await import(
+  "./installation-limits.tsx"
+);
 const { OperationsHead } = await import("./operations-head.tsx");
 const { UsageFilters } = await import("./usage-filters.tsx");
 const { UsageKpis } = await import("./usage-kpis.tsx");
@@ -831,7 +833,9 @@ describe("InstallationLimits", () => {
       <InstallationLimits limits={LIMITS} timeZone="Asia/Seoul" />,
     );
     const rows = [
-      ...getByRole("table", { name: "한도" }).querySelectorAll("[role=row]"),
+      ...getByRole("table", { name: "적용 중인 한도" }).querySelectorAll(
+        "[role=row]",
+      ),
     ]
       .slice(1)
       .map((row) =>
@@ -859,7 +863,9 @@ describe("InstallationLimits", () => {
         <InstallationLimits limits={limits} timeZone="Asia/Seoul" />,
       );
       const cells = [
-        ...getByRole("table", { name: "한도" }).querySelectorAll("[role=row]"),
+        ...getByRole("table", { name: "적용 중인 한도" }).querySelectorAll(
+          "[role=row]",
+        ),
       ]
         .slice(2, 4)
         .map((row) =>
@@ -898,6 +904,14 @@ describe("InstallationLimits", () => {
     ]);
   });
 
+  test("한도 표에는 실행 용량 카드가 없다: 그 카드는 InstallationCapacity가 그린다", () => {
+    const { queryAllByRole, queryByText } = withPlatform(
+      <InstallationLimits limits={LIMITS} timeZone="Asia/Seoul" />,
+    );
+    expect(queryByText("실행 용량") === null).toBe(true);
+    expect(queryAllByRole("meter")).toHaveLength(0);
+  });
+
   test("읽는 동안 meter 없이 한 번만 알린다", () => {
     const { queryAllByRole, getAllByRole } = withPlatform(
       <InstallationLimits limits={undefined} />,
@@ -918,7 +932,11 @@ describe("InstallationLimits", () => {
     },
   };
   const tableRows = (getByRole: (role: string, o: object) => HTMLElement) =>
-    [...getByRole("table", { name: "한도" }).querySelectorAll("[role=row]")]
+    [
+      ...getByRole("table", { name: "적용 중인 한도" }).querySelectorAll(
+        "[role=row]",
+      ),
+    ]
       .slice(1)
       .map((row) =>
         [...row.querySelectorAll("[role=cell]")].map(
@@ -964,7 +982,7 @@ describe("InstallationLimits", () => {
     expect(tableRows(getByRole).slice(0, 3)).toEqual(STATIC_MEMBER_ROWS);
     expect(
       [
-        ...getByRole("table", { name: "한도" }).querySelectorAll(
+        ...getByRole("table", { name: "적용 중인 한도" }).querySelectorAll(
           '[aria-hidden="true"]',
         ),
       ]
@@ -987,7 +1005,9 @@ describe("InstallationLimits", () => {
     // The value cell holds a decorative skeleton and no value yet; the one
     // status below is what a screen reader hears.
     const pending = [
-      ...getByRole("table", { name: "한도" }).querySelectorAll("[role=row]"),
+      ...getByRole("table", { name: "적용 중인 한도" }).querySelectorAll(
+        "[role=row]",
+      ),
     ]
       .slice(4)
       .map((row) => {
@@ -1018,7 +1038,48 @@ describe("InstallationLimits", () => {
     );
     expect(getByText("읽지 못했습니다")).toBeTruthy();
     expect(queryByRole("table") === null).toBe(true);
-    expect(queryByRole("heading", { name: "한도" }) === null).toBe(false);
+    expect(queryByRole("heading", { name: "적용 중인 한도" }) === null).toBe(
+      false,
+    );
+  });
+});
+
+describe("InstallationCapacity", () => {
+  test("사용 중인 슬롯과 입력 보관을 막대와 함께 쓰고, 읽은 시각을 단다", () => {
+    const { getAllByRole, getByRole } = withPlatform(
+      <InstallationCapacity limits={LIMITS} timeZone="Asia/Seoul" />,
+    );
+    expect(getByRole("heading", { name: "실행 용량" })).toBeTruthy();
+    expect(
+      getAllByRole("meter").map((meter) => [
+        meter.getAttribute("aria-label"),
+        meter.getAttribute("aria-valuenow"),
+        meter.getAttribute("aria-valuemax"),
+      ]),
+    ).toEqual([
+      ["슬롯 사용률", "7", "10"],
+      ["입력 보관 사용률", "2147483648", "10737418240"],
+    ]);
+    const text = document.body.textContent ?? "";
+    expect(text).toContain("사용 중인 슬롯");
+    expect(text).toContain("빈 슬롯 3개");
+    expect(text).toContain("입력 메시지만 셉니다");
+    expect(text).toContain("설치 전체에 적용됩니다 · 오후 9:40 기준");
+  });
+
+  test("읽는 동안 막대가 없고, 읽기 실패는 받은 오류 하나만 제목 아래에 보인다", () => {
+    const loading = withPlatform(<InstallationCapacity limits={undefined} />);
+    expect(loading.queryAllByRole("meter")).toHaveLength(0);
+    loading.unmount();
+    const { getByText, queryAllByRole, getByRole } = withPlatform(
+      <InstallationCapacity
+        limits={undefined}
+        error={<p>읽지 못했습니다</p>}
+      />,
+    );
+    expect(getByText("읽지 못했습니다")).toBeTruthy();
+    expect(getByRole("heading", { name: "실행 용량" })).toBeTruthy();
+    expect(queryAllByRole("meter")).toHaveLength(0);
   });
 });
 
@@ -1883,7 +1944,7 @@ describe("OperationsHead", () => {
       ]),
     ).toEqual([
       ["개요", null],
-      ["한도", "page"],
+      ["팀 예산", "page"],
     ]);
   });
 
@@ -1906,7 +1967,7 @@ describe("OperationsHead", () => {
       ["개요", "/operations/overview", null],
       ["사용량", null, "true"],
       ["도구 활동", null, "true"],
-      ["한도", "/operations/limits", null],
+      ["팀 예산", "/operations/limits", null],
     ]);
     const usage = getByRole("link", { name: "사용량" });
     expect(usage.tabIndex).toBe(0);
