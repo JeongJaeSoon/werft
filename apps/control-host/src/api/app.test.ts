@@ -1129,3 +1129,71 @@ describe("a failed query in the log", () => {
     }
   });
 });
+
+describe("a failed query's parameters in every shape a log line takes", () => {
+  async function failedQuery(params: string): Promise<Error> {
+    const client = new PGlite();
+    try {
+      await drizzle(client).execute(
+        sql`select ${params}::text, ${INT4_MAX + 1}::int4`,
+      );
+    } catch (error) {
+      return error as Error;
+    } finally {
+      await client.close();
+    }
+    throw new Error("the query did not fail");
+  }
+
+  // Each case logs the failure its own way at debug, where the stack is
+  // written too, and every line the sink got must be free of the parameters.
+  const shapes: Record<
+    string,
+    (logger: StructuredLogger, error: Error) => void
+  > = {
+    "a message with text before it": (logger, error) =>
+      logger.error("failed", {
+        error: new Error(`could not be read: ${error.message}`),
+      }),
+    "String(error) in a field": (logger, error) =>
+      logger.warn("failed", { rendered: String(error) }),
+    "the log message itself": (logger, error) =>
+      logger.error(`could not be read: ${error.message}`),
+  };
+
+  for (const [name, logIt] of Object.entries(shapes)) {
+    test(`${name}: no value reaches a line`, async () => {
+      const planted = [
+        `planted-${crypto.randomUUID()}`,
+        `planted-${crypto.randomUUID()}`,
+      ];
+      const error = await failedQuery(planted.join("\n"));
+      const sink = new MemoryLogSink();
+      logIt(new StructuredLogger({ sinks: [sink], level: "debug" }), error);
+
+      expect(sink.records).not.toHaveLength(0);
+      const lines = sink.records.map((record) => JSON.stringify(record));
+      for (const line of lines) {
+        for (const value of planted) expect(line).not.toContain(value);
+      }
+      // The statement stays, so the line is still a failed query's.
+      expect(lines.join("\n")).toContain("Failed query: select $1::text");
+      expect(lines.join("\n")).toContain(PARAMS_WITHHELD);
+    });
+  }
+
+  test("a debug stack is written, and carries no value", async () => {
+    const planted = `planted-${crypto.randomUUID()}\nplanted-${crypto.randomUUID()}`;
+    const error = await failedQuery(planted);
+    const sink = new MemoryLogSink();
+    new StructuredLogger({ sinks: [sink], level: "debug" }).error("failed", {
+      error,
+    });
+
+    const stack = sink.records[0]?.error?.stack ?? "";
+    expect(stack).toContain("Failed query: select $1::text");
+    for (const value of planted.split("\n")) {
+      expect(stack).not.toContain(value);
+    }
+  });
+});
