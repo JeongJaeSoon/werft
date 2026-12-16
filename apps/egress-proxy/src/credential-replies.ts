@@ -8,9 +8,11 @@ import {
   UPSTREAM_UNREACHED_HEADER,
 } from "./credential-constants.ts";
 import type { ProxyLogger } from "./logger.ts";
+import { messageOf } from "./message-of.ts";
 import { undecidedMessage } from "./provider-line-hold.ts";
 import type { EgressPurpose } from "./purposes.ts";
 import { BodyTooLargeError } from "./request-bodies.ts";
+import { unanswered } from "./upstream-http.ts";
 
 /** Marks an answer given because the upstream was never reached. */
 export function unreached(answer: Response): Response {
@@ -63,6 +65,20 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
     // sent after it would be read as the body's remainder.
     response.headers.set("connection", "close");
     return response;
+  }
+
+  /** A failed upstream call, marked when the upstream gave no answer. */
+  function upstreamFailed(
+    error: unknown,
+    purpose: EgressPurpose,
+    fields: Record<string, unknown>,
+  ): Response {
+    logger.warn("Credential route upstream failed", {
+      ...fields,
+      error: messageOf(error),
+    });
+    const failed = reply(502, "upstream connection failed", purpose);
+    return unanswered(error) ? unreached(failed) : failed;
   }
 
   /**
@@ -147,6 +163,7 @@ export function createCredentialReplies({ logger }: { logger: ProxyLogger }) {
     retryLater,
     undecidedReply,
     stalledReply,
+    upstreamFailed,
     crowded,
     unread,
     bodyRefused,

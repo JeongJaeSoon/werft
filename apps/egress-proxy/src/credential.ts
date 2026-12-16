@@ -64,7 +64,7 @@ import {
 } from "./credential-headers.ts";
 import { createPackageReads } from "./credential-package-reads.ts";
 import { createRedirects } from "./credential-redirects.ts";
-import { createCredentialReplies, unreached } from "./credential-replies.ts";
+import { createCredentialReplies } from "./credential-replies.ts";
 import {
   type CredentialRoute,
   isPushAdvertisement,
@@ -161,7 +161,6 @@ import {
 import {
   failedBeforeRequest,
   type UpstreamBody,
-  unanswered,
   upstreamExchange,
   wroteNothing,
 } from "./upstream-http.ts";
@@ -467,6 +466,7 @@ export function startCredentialProxy(
     retryLater,
     undecidedReply,
     stalledReply,
+    upstreamFailed,
     crowded,
     unread,
     bodyRefused,
@@ -1037,12 +1037,7 @@ export function startCredentialProxy(
       if (signal.reason instanceof BodyStalledError) {
         return stalledReply(route.purpose, fields);
       }
-      logger.warn("Credential route upstream failed", {
-        ...fields,
-        error: messageOf(error),
-      });
-      const failed = reply(502, "upstream connection failed", route.purpose);
-      return unanswered(error) ? unreached(failed) : failed;
+      return upstreamFailed(error, route.purpose, fields);
     }
     const firstHeaderMs = Math.round(performance.now() - sentAt);
     if (grant.providerLine !== undefined) {
