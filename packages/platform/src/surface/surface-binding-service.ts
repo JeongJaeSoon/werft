@@ -62,6 +62,7 @@ const REFUSALS = {
   reason_required: () => bindingError("BAD_REQUEST", "reasonRequired"),
   not_channel: () => bindingError("BAD_REQUEST", "notChannel"),
   already_stopped: () => bindingError("REVISION_CONFLICT", "alreadyStopped"),
+  external_shared: () => bindingError("BAD_REQUEST", "agentAccountExternal"),
   outranked: OUTRANKED,
   actor_inactive: ACTOR_INACTIVE,
 } satisfies Record<string, () => SessionServiceError>;
@@ -97,6 +98,7 @@ export function surfaceBindingView(
     ceiling: record.ceiling,
     home: record.home,
     memory_write_policy: record.memoryWritePolicy,
+    agent_account: record.agentAccount,
     status: record.status,
     ...(record.approvedAt === null
       ? {}
@@ -232,15 +234,29 @@ export function createSurfaceBindingService(deps: {
       // People of another organization never agreed to the notice, so a
       // channel they share listens for mentions only: free is refused, and a
       // new binding that names no setting starts at mention. Unknown, the
-      // save goes on: what is held is judged again on every post.
-      const externalShared =
-        request.channel_id !== null &&
-        (request.listen === "free" || request.listen === undefined) &&
-        (await channels.sharingOf(
-          caller.ownerId,
-          agentId,
-          request.channel_id,
-        )) === "external";
+      // save goes on: what is held is judged again on every post. The agent's
+      // account is for the agent's own people, so it is turned on only where
+      // Slack says no other organization shares the channel.
+      const sharing =
+        request.channel_id === null ||
+        (request.listen !== undefined &&
+          request.listen !== "free" &&
+          request.agent_account !== true)
+          ? undefined
+          : await channels.sharingOf(
+              caller.ownerId,
+              agentId,
+              request.channel_id,
+            );
+      if (request.agent_account === true && sharing !== "internal") {
+        throw bindingError(
+          "BAD_REQUEST",
+          sharing === "external"
+            ? "agentAccountExternal"
+            : "agentAccountSharingUnknown",
+        );
+      }
+      const externalShared = sharing === "external";
       if (externalShared && request.listen === "free") {
         throw bindingError("BAD_REQUEST", "externalShared");
       }
@@ -260,6 +276,9 @@ export function createSurfaceBindingService(deps: {
           ...(request.report_mode === undefined
             ? {}
             : { reportMode: request.report_mode }),
+          ...(request.agent_account === undefined
+            ? {}
+            : { agentAccount: request.agent_account }),
           home: request.home,
           ceiling: request.ceiling ?? DEFAULT_SURFACE_CEILING,
           managerRoles: MANAGERS,

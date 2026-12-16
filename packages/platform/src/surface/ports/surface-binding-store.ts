@@ -105,6 +105,8 @@ export type SurfaceBindingRecord = {
   ceiling: SurfaceCeiling;
   home: boolean;
   memoryWritePolicy: MemoryWritePolicy;
+  /** Whether the channel's MCP calls may use the agent's own account. */
+  agentAccount: boolean;
   status: SurfaceBindingStatus;
   approvedAt: Date | null;
   /** Null until Slack was asked; always null on the DM binding. */
@@ -168,6 +170,9 @@ export type SetSurfaceBindingResult =
   | { outcome: "pending_home" }
   // Turning an emergency-stopped channel on again names no reason.
   | { outcome: "reason_required" }
+  // The agent's account asked for where Slack last said another organization
+  // shares the channel.
+  | { outcome: "external_shared" }
   | { outcome: "actor_inactive" }
   | { outcome: "outranked" };
 
@@ -221,6 +226,12 @@ export interface SurfaceBindingStore {
     m1JudgmentsPerHour?: number;
     /** Absent keeps the channel's; null, or a new channel, picks none. */
     reportMode?: ReportModeChoice | null;
+    /**
+     * Absent keeps the channel's; a new channel starts without the agent's
+     * account. True is refused on a channel seen shared with another
+     * organization.
+     */
+    agentAccount?: boolean;
     home: boolean;
     ceiling: SurfaceCeiling;
     managerRoles: readonly WorkspaceRole[];

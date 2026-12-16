@@ -242,6 +242,11 @@ export const surfaceBindingSchema = z
     /** The agent's home channel; an agent has one at most, never a DM. */
     home: z.boolean(),
     memory_write_policy: memoryWritePolicySchema,
+    /**
+     * Whether the channel's MCP calls may use the agent's own account; off
+     * until an admin of the agent turns it on. Absent from an older server.
+     */
+    agent_account: z.boolean().optional(),
     status: surfaceBindingStatusSchema,
     /**
      * When one of the agent's admins last approved the channel; null for a binding

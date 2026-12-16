@@ -65,6 +65,7 @@ import { lockedAdministers } from "./agent-admins.ts";
 import { callerHoldsRight } from "./agent-identities.ts";
 import { lockedRole } from "./api-keys.ts";
 import {
+  agentAccountWrite,
   channelOf,
   isLiveConflict,
   recordOf,
@@ -89,6 +90,7 @@ const columns = {
   ceilingDisclosure: surfaceBindings.ceilingDisclosure,
   home: surfaceBindings.home,
   memoryWritePolicy: surfaceBindings.memoryWritePolicy,
+  agentAccount: surfaceBindings.agentAccount,
   status: surfaceBindings.status,
   approvedAt: surfaceBindings.approvedAt,
   membershipState: surfaceBindings.membership,
@@ -169,7 +171,6 @@ async function set(
       const stop = scope?.bindings.find(
         (binding) => binding.emergencyStoppedAt !== null,
       );
-
       const [current] = await tx
         .select({
           id: surfaceBindings.id,
@@ -179,6 +180,7 @@ async function set(
           emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
           emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
           emergencyStopReason: surfaceBindings.emergencyStopReason,
+          externalShared: surfaceBindings.externalShared,
         })
         .from(surfaceBindings)
         .where(channelOf(installationId, input.channelId))
@@ -189,6 +191,8 @@ async function set(
       if (current && current.agentId !== agentId) {
         return { outcome: "conflict" };
       }
+      const account = agentAccountWrite(input.agentAccount, current);
+      if (account === "external_shared") return { outcome: account };
       const isLeft = current?.status === "left";
       // A channel Slack deleted stays inactive through any save: only a join
       // of the bot shows it is there after all.
@@ -240,6 +244,7 @@ async function set(
         ...(input.reportMode === undefined
           ? {}
           : { reportMode: input.reportMode }),
+        ...account,
         home: input.home,
         ceilingActions: [...input.ceiling.actions],
         ceilingDisclosure: input.ceiling.disclosure,

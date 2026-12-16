@@ -592,6 +592,8 @@ export const surfaceBindings = pgTable(
       .$type<"deny" | "allow_explicit">()
       .notNull()
       .default("deny"),
+    /** Whether the channel's MCP calls may use the agent's own account. */
+    agentAccount: boolean("agent_account").notNull().default(false),
     status: text()
       .$type<
         | "ready"

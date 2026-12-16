@@ -35,6 +35,21 @@ export function isLiveConflict(error: unknown): boolean {
   return typeof constraint === "string" && LIVE_UNIQUE_INDEXES.has(constraint);
 }
 
+/**
+ * The switch as a save writes it: unsent keeps the channel's (a new row takes
+ * the column's default, off), and it is never turned on where Slack last said
+ * another organization shares the channel.
+ */
+export function agentAccountWrite(
+  sent: boolean | undefined,
+  current: { externalShared: boolean } | undefined,
+): { agentAccount?: boolean } | "external_shared" {
+  if (sent === true && current?.externalShared === true) {
+    return "external_shared";
+  }
+  return sent === undefined ? {} : { agentAccount: sent };
+}
+
 type ReceiptOperation =
   | "set_surface_binding"
   | "request_surface_binding"
@@ -79,6 +94,7 @@ export async function writeReceipt(
       m1_judgments_per_hour: binding.m1JudgmentsPerHour,
       report_mode: binding.reportMode,
       home: binding.home,
+      agent_account: binding.agentAccount,
       ceiling: binding.ceiling,
       status: binding.status,
       revision: binding.revision,
