@@ -43,6 +43,16 @@ describe("the console and the proxy agree on where an address arrives", () => {
     }
   });
 
+  test("an IPv6 spelling isIP takes and the URL parser refuses is no address to either", () => {
+    for (const text of ["0:0::0:0:0.0.0.1", "[0:0::0:0:0.0.0.1]"]) {
+      expect([text, consoleArrival(text), proxyArrival(text)]).toEqual([
+        text,
+        null,
+        null,
+      ]);
+    }
+  });
+
   test("any IPv4 or IPv6 address, in any spelling without a zone, arrives at the same place for both", () => {
     const addresses = fc.oneof(
       ipv4Addresses.map(ipv4Text),
@@ -52,9 +62,6 @@ describe("the console and the proxy agree on where an address arrives", () => {
     );
     assertProperty(
       fc.property(addresses, (text) => {
-        // egressHostOf throws, rather than answering null, on a spelling
-        // isIP takes and the URL parser refuses.
-        fc.pre(URL.canParse(`http://[${text}]/`) || !text.includes(":"));
         expect([text, consoleArrival(text)]).toEqual([
           text,
           proxyArrival(text),

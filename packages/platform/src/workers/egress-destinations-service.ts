@@ -197,7 +197,9 @@ export function egressHostOf(text: string): string | null {
   const literal = isIP(bare);
   if (literal === 4) return bare;
   if (literal === 6) {
-    return new URL(`http://[${bare}]/`).hostname.slice(1, -1);
+    // isIP takes some spellings the URL parser refuses, such as
+    // "0:0::0:0:0.0.0.1": no host either can open.
+    return URL.parse(`http://[${bare}]/`)?.hostname.slice(1, -1) ?? null;
   }
   if (bare.includes(":") || bare !== text) return null;
   let host: string;

@@ -422,6 +422,38 @@ describe("what is never an allowed address", () => {
     }
   });
 
+  test("an IPv6 spelling isIP takes and the URL parser refuses is a 400 host_invalid, not a 500", async () => {
+    const web = fakeWebSessions(ws.a);
+    const app = createApiApp({
+      identity: web.identity,
+      keyStore: web.keyStore,
+      registerRoutes: egressDestinationRoutes({
+        db,
+        authorization: deps.authorization,
+        network: deps.network,
+        listed: null,
+        redirectHosts: deps.redirectHosts,
+      }),
+    });
+    for (const host of ["0:0::0:0:0.0.0.1", "[0:0::0:0:0.0.0.1]"]) {
+      const response = await app.request("/v1/workspace/egress-destinations", {
+        method: "POST",
+        headers: {
+          Cookie: web.cookieFor("admin", { userId: people.admin }),
+          [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({ host, port: 443 }),
+      });
+      expect([
+        host,
+        response.status,
+        (await errorOf(response)).details,
+      ]).toEqual([host, 400, { reason_code: "host_invalid" }]);
+    }
+    expect(await rowCount()).toBe(0);
+  });
+
   test("an address a credential is carried to", async () => {
     for (const host of [
       "github.com",
@@ -999,6 +1031,32 @@ describe("carrying the installation's EGRESS_ALLOWLIST", () => {
     ]);
   });
 
+  test("[보안] the address a model connection's endpoint answers, written IPv4-mapped or NAT64, dotted or hex, in any case, is carried into no workspace (credential_route_host); the next address is", async () => {
+    await db.insert(providerConnections).values({
+      id: `conn_${crypto.randomUUID().slice(0, 8)}`,
+      definition: {
+        kind: "anthropic",
+        endpoint: "https://db.corp",
+        auth: { kind: "api_key", stored: "connection:db" },
+      },
+      credentialSource: "stored",
+      origin: "import",
+    });
+    const notes = await carried(
+      "[::ffff:10.0.3.15]:443,[::ffff:a00:30f]:443,[::FFFF:A00:30F]:443,[64:ff9b::a00:30f]:443,[::ffff:a00:310]:443",
+    );
+    expect((await rows()).map((row) => `${row.host} ${row.port}`)).toEqual([
+      "::ffff:a00:310 443",
+      "::ffff:a00:310 443",
+    ]);
+    // Entries 2 and 3 are entry 1 as the console keeps it: carried once,
+    // refused once.
+    expect(notes).toEqual([
+      "EGRESS_ALLOWLIST entries 1, 4 were not carried into the allowed addresses of the workspaces whose console refuses them (credential_route_host)",
+      "EGRESS_ALLOWLIST was carried into the allowed addresses of 2 workspaces (2 added) and is no longer read; remove it",
+    ]);
+  });
+
   test("[보안] as migrate runs it, from its settings alone: the console's refusals, the credential list among them, are carried into no workspace", async () => {
     await pool.query(
       "INSERT INTO installation_config (key, value) VALUES ('packages_redirect_hosts', $1)",
@@ -1110,6 +1168,36 @@ describe("saved allowed addresses the console would refuse now", () => {
       { host: "docs.example.com:443", reason: "credential_route_host" },
       { host: "llm.example.com:443", reason: "credential_route_host" },
     ]);
+  });
+
+  test("[보안] public rows carried before a model connection's endpoint answered their address, written IPv4-mapped or NAT64, dotted or hex, in any case, are named (credential_route_host); the next address is not", async () => {
+    expect(
+      await carryEgressAllowlist(
+        {
+          EGRESS_ALLOWLIST:
+            "[::ffff:10.0.3.15]:443,[::ffff:a00:30f]:443,[::FFFF:A00:30F]:443,[64:ff9b::a00:30f]:443,[::ffff:a00:310]:443",
+        },
+        store,
+        { listed: null, resolve: deps.resolve },
+      ),
+    ).toContain(
+      "EGRESS_ALLOWLIST was carried into the allowed addresses of 2 workspaces (6 added) and is no longer read; remove it",
+    );
+    await db.insert(providerConnections).values({
+      id: `conn_${crypto.randomUUID().slice(0, 8)}`,
+      definition: {
+        kind: "anthropic",
+        endpoint: "https://db.corp",
+        auth: { kind: "api_key", stored: "connection:db" },
+      },
+      credentialSource: "stored",
+      origin: "import",
+    });
+    expect((await refusals()).found).toEqual([
+      { host: "[::ffff:a00:30f]:443", reason: "credential_route_host" },
+      { host: "[64:ff9b::a00:30f]:443", reason: "credential_route_host" },
+    ]);
+    expect(await rowCount()).toBe(6);
   });
 
   test("with no row the console refuses, nothing is named", async () => {
