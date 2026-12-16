@@ -1,6 +1,9 @@
 import type {
   PendingControlRequest,
   PendingControlResponse,
+  PostSessionAnswerRequest,
+  RepositoryAttachOrder,
+  WorkerCapabilities,
 } from "@werft-ai/contracts";
 import type {
   DeliveredControl,
@@ -43,7 +46,7 @@ export async function pollPendingControl(
  * something to hand over) goes to authenticate and pollPendingControl,
  * which answer it as they always did.
  */
-export function quietPoll(
+function quietPoll(
   store: WorkerPendingStore,
   tokenHash: WorkerTokenHash,
   request: PendingControlRequest,
@@ -53,6 +56,70 @@ export function quietPoll(
     ...pendingControlInputOf(fenceOf(request), request),
     tokenHash,
   });
+}
+
+/**
+ * The answer a poll that reports and finds nothing is given, or null when
+ * quietPoll did not find it so. A session with no attachment waiting is
+ * answered the way the gateway's attachOrders does.
+ */
+export async function quietAnswer(
+  store: WorkerPendingStore,
+  tokenHash: WorkerTokenHash,
+  request: PendingControlRequest,
+  withAttachments: boolean,
+): Promise<PendingControlResponse | null> {
+  if (!(await quietPoll(store, tokenHash, request))) return null;
+  return {
+    ...(withAttachments ? { attachments: [] } : {}),
+    control: null,
+    answers: [],
+  };
+}
+
+/** A poll that was handed something, as the worker reads it. */
+export function pendingControlResponseOf(
+  result: Extract<PendingControlResult, { outcome: "ok" }>,
+  request: PendingControlRequest,
+  attachments: RepositoryAttachOrder[] | undefined,
+): PendingControlResponse {
+  return {
+    ...(attachments === undefined ? {} : { attachments }),
+    control: controlIntentOf(result.control),
+    answers: result.answers.map((item) => ({
+      sequence: item.sequence,
+      answer: withoutUnparsedRemember(item.answer, request.capabilities),
+      input_hash: item.inputHash,
+      // An image that did not announce `answer_surface` has a strict
+      // schema that refuses the field along with the whole poll.
+      ...(item.answerSurface == null ||
+      request.capabilities?.answer_surface !== true
+        ? {}
+        : { answer_surface: item.answerSurface }),
+    })),
+  };
+}
+
+/**
+ * The answer as the polling worker can parse it. A permission answer's
+ * `remember` goes only to an image that keeps it bound to its giver
+ * (`session_allow_check`): any other would hand the rule to its engine,
+ * which then allows every call it covers whoever gave it, or refuse the
+ * field with the whole response. It gets the plain allow the person also gave.
+ */
+function withoutUnparsedRemember(
+  answer: PostSessionAnswerRequest,
+  capabilities: WorkerCapabilities | undefined,
+): PostSessionAnswerRequest {
+  if (
+    answer.kind !== "permission" ||
+    answer.remember === undefined ||
+    capabilities?.session_allow_check === true
+  ) {
+    return answer;
+  }
+  const { remember: _remember, ...plain } = answer;
+  return plain;
 }
 
 function reports(request: PendingControlRequest): boolean {
