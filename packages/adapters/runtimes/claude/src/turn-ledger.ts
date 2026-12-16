@@ -56,12 +56,15 @@ export class TurnLedger {
   private streaming = false;
   /**
    * The engine is answering with no input pending: a background task ended
-   * and it says so on its own. Open from the task's notification, which is
-   * what starts that answer, until the answer's result, like a turn: a
+   * and it says so on its own. Open from the first frame of that answer (the
+   * task's notification, or the init an answer with none begins with) until
+   * the answer's result, like a turn: a
    * checkpoint taken in between holds the notification without the answer,
    * and the engine restored from it answers again.
    */
   private unprompted = false;
+  /** The last result ended such an answer, whatever input came in meanwhile. */
+  private lastEndedUnprompted = false;
   /**
    * The lease such an answer began under. Its capture may hold the task's
    * notification without the answer however soon the answer ends, so it
@@ -145,7 +148,11 @@ export class TurnLedger {
       this.streaming = this.pending.size > 0;
       if (
         this.pending.size === 0 &&
-        ((message.type === "assistant" && message.parent_tool_use_id == null) ||
+        (((message.type === "assistant" ||
+          // What a wakeup or a watched line event begins with: before any
+          // word of the answer, the transcript already holds its prompt.
+          (message.type === "system" && message.subtype === "init")) &&
+          message.parent_tool_use_id == null) ||
           // An ambient task's notification (one kept out of the transcript,
           // a live-update watcher) is not put to the model.
           (message.type === "system" &&
@@ -159,6 +166,7 @@ export class TurnLedger {
       return;
     }
     this.streaming = false;
+    this.lastEndedUnprompted = this.unprompted;
     this.unprompted = false;
     // A guard that answers after its turn is over marks nothing in the next.
     this.admitted.clear();
@@ -174,6 +182,15 @@ export class TurnLedger {
       }
     }
     for (const uuid of consumedUuids(message)) this.pending.delete(uuid);
+  }
+
+  /**
+   * The last result ended an answer the engine began with no input pending.
+   * An input queued while it ran is not what that result answers, even
+   * though the result names none.
+   */
+  endedUnprompted(): boolean {
+    return this.lastEndedUnprompted;
   }
 
   /**

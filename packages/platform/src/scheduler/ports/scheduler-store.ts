@@ -29,6 +29,36 @@ export type ReplaceReason =
   | "spec_mismatch"
   | "stale_isolation";
 
+/**
+ * Upper bounds, in seconds, of the pass-duration histogram. 10 is the line a
+ * pass is held to; a change here changes what the stored counts mean.
+ */
+export const SCHEDULER_PASS_DURATION_BUCKETS = [
+  0.1, 0.25, 0.5, 1, 2.5, 5, 10, 20, 30, 60, 180,
+] as const;
+
+export const SCHEDULER_PASS_PHASES = [
+  "reconcile",
+  "make_room",
+  "fill",
+  "workspaces",
+] as const;
+
+export type SchedulerPassPhase = (typeof SCHEDULER_PASS_PHASES)[number];
+
+/** One pass that ran under the lock, as the metrics count it. */
+export type SchedulerPassRecord = {
+  durationMs: number;
+  /** `more`: it stopped launching at its time with sessions still in line. */
+  outcome: "completed" | "more";
+  launches: number;
+  /** Executions step 1 went through. */
+  reconciled: number;
+  idleStops: number;
+  workspacesScanned: number;
+  phaseMs: Record<SchedulerPassPhase, number>;
+};
+
 export type SchedulerDemand = {
   /** Reserved launch slots: rows that have not given their slot back. */
   activeExecutionCount: number;
@@ -396,6 +426,8 @@ export interface SchedulerStore {
    * first; samples past their keep are deleted a few at a time.
    */
   recordQueueSample(slotLimit: number): Promise<void>;
+  /** Adds one finished pass to the running totals the metrics role reads. */
+  recordPass(pass: SchedulerPassRecord): Promise<void>;
   /**
    * Commits the launch intent for a session that is still eligible and a slot
    * is free, or returns null when either no longer holds (raced by a claim,

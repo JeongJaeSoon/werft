@@ -1550,6 +1550,45 @@ describe("Slack app service", () => {
       outcome: "failed",
       failed_steps: ["auth.revoke"],
       message: expect.stringContaining("api.slack.com/apps"),
+      bot_token_unreadable: false,
+    });
+    expect(deleted.slack_cleanup?.message).not.toContain("revoke it yourself");
+    expect([...apps.deleteReceipts.values()]).toEqual([deleted.slack_cleanup]);
+    expect(
+      slack.state.calls.filter((c) => c.method === "apps.manifest.delete"),
+    ).toHaveLength(1);
+  });
+
+  test("a bot token that does not open finishes the delete unrevoked and says to revoke it in Slack", async () => {
+    const { service, slack, apps, secrets } = await setup();
+    const made = await service.createAgentApp(user("admin"), AGENT, {
+      replace_uncertain: false,
+    });
+    secrets.write(
+      {
+        workspaceId: WORKSPACE,
+        owner: { kind: "slack_app", id: made.slack_app.id },
+        purpose: "slack_bot_token",
+      },
+      `bot-${crypto.randomUUID()}`,
+    );
+    apps.faults.botTokenSealedElsewhere = true;
+    let revokes = 0;
+    slack.api.revokeBotToken = async () => {
+      revokes += 1;
+    };
+    const deleted = await service.deleteApp(
+      user("admin"),
+      WORKSPACE,
+      made.slack_app.id,
+    );
+    expect(deleted.slack_app.state).toBe("deleted");
+    expect(revokes).toBe(0);
+    expect(deleted.slack_cleanup).toEqual({
+      outcome: "failed",
+      failed_steps: ["auth.revoke"],
+      message: expect.stringContaining("the stored value is damaged"),
+      bot_token_unreadable: true,
     });
     expect([...apps.deleteReceipts.values()]).toEqual([deleted.slack_cleanup]);
     expect(
@@ -1582,6 +1621,7 @@ describe("Slack app service", () => {
       outcome: "done",
       failed_steps: [],
       message: null,
+      bot_token_unreadable: false,
     });
   });
 

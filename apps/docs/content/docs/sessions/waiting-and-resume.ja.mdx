@@ -1,11 +1,13 @@
 ---
 title: "承認待ちと再開"
-description: 権限リクエストと質問に応答し、セッションを pause して resume する
+description: 権限リクエストと質問に回答し、セッションを pause・resume・restart する手順を説明します。
 ---
 
-ターンがツールを実行する前に人の許可を待つ、または人に質問すると、セッションは `needs_input` になる。応答するとターンが続行する。セッションをしばらく休ませたいときは pause し、後で resume する。[開始](/sessions/start)で作ったセッション(SDK は `sessionId`、HTTP API は `SID`)を引き続き使う。pause・resume にはキーに `sessions:control` が必要である。応答するのは、ターンを依頼した人、エージェントの管理者、admin だけで([権限](/agents/permissions))、ログインした人だけが応答する。workspace のキー(個人・エージェント)で応答すると 403 `FORBIDDEN`(`reason_code: role`)になるので、Web コンソールか Slack で応答するか、Web ログインの cookie で HTTP API を呼ぶ。下の HTTP の例は、`POST /v1/auth/login` で受け取ったセッションの cookie を `Cookie` ヘッダーに載せ、`X-Requested-With: werft-web` ヘッダーと一緒に応答する。`EMAIL` と `PASSWORD` には応答する人の Web ログイン情報を入れる([API ユースケースガイド](/reference/api-guide))。
+このページでは、SDK・HTTP API 開発者とチームメンバーが `needs_input` 状態の権限リクエスト・質問へ回答し、セッションを一時停止（`pause`）・再開（`resume`）・新しく始める（`restart`）手順を説明します。
 
-## 待機中のリクエスト
+例は[セッション開始](/sessions/start)で作ったセッション（`sessionId`・`SID`）を引き継ぎます。`pause`・`resume`・`restart` には `sessions:control` スコープが必要です。権限リクエストと質問に回答できるのはターン依頼者・エージェント管理者・workspace admin のうちログイン済みの人のみで（[権限](/agents/permissions)）、ワークスペース API キー（個人・エージェント）は `403 FORBIDDEN`（`reason_code: role`）になります。下の HTTP 例は `POST /v1/auth/login` で取得した `Cookie` と `X-Requested-With: werft-web` ヘッダーを使います。
+
+## 1. 待機中リクエストを確認する
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -24,11 +26,7 @@ const [request] = pending;
 if (request.kind === "permission") console.log(request.tool, request.input);
 ```
 
-```text
-Write { content: '{}\n', file_path: '.claude/settings.json' }
-```
-
-SDK にはリクエストを handler に任せる道具もある。`waitForTurn` の `onRequest` はターンを待つ間に生じたリクエストを、`answerPending(werft, sessionId, handlers)` は現在開いているリクエストを古いものから 1 回ずつ handler に渡す。handler の回答はクライアントのキーで送られるので、workspace のキー(個人・エージェント)なら 403 `FORBIDDEN`(`reason_code: role`)になる。handler で応答できるのは workspace の外の呼び出し元(開発用サーバーの運用者キー)だけである([TypeScript SDK](/sdk))。
+SDK の `waitForTurn`（`onRequest`）と `answerPending(werft, sessionId, handlers)` は `permission`・`question` ハンドラーを呼びます（`undefined` を返すと未回答のまま残ります）。`onAnswer` の `outcome` は `accepted`・`left_open`・`too_late`（`REQUEST_EXPIRED`・`REQUEST_STALE`）・`conflict` のいずれかで、セッションが `paused`・`stopped`・`recovery_required`・`closed` になると `waitForTurn` は `TurnBlockedError` を投げます。ハンドラーはクライアントキーで送るため、SDK から回答できるのは開発サーバーの運用者キーのみです（[TypeScript SDK](/sdk)）。
 
 </Tab>
 <Tab>
@@ -52,28 +50,22 @@ curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY
 </Tab>
 </Tabs>
 
-リクエストは次のどちらかである。
+待機リクエストは `kind: "permission"`（`tool`・`input`）と `kind: "question"`（`questions[]` の `question_id`・`prompt`・`options[]`）の 2 種類です。
 
-- `kind: "permission"`: ツール実行の許可。`tool` と `input` が、何を実行するかを示す。
-- `kind: "question"`: モデルが `AskUserQuestion` で尋ねる質問。`questions[]` ごとに `question_id`、質問文の `prompt`、選択肢の `options[]` がある。
+### 自動一時停止（park）と有効期限の規則
 
-5 分間(既定)応答のないリクエストはセッションを一時停止し、worker と実行スロットを解放する。実行スロットがすべて埋まり、スロットを待つセッションがあるときは、5 分を待たずにすぐ一時停止する。リクエストは登録から 7 日(既定)まで回答を受け付ける。回答すると、セッションはもう一度順番を待ってスロットを受け、その回答でターンを続ける。それまでに回答がなければリクエストは期限切れになり、セッションは一時停止したまま残る。実行スロットは取り直さない。期限切れのリクエストは、セッションがそのまま一時停止している間は回答を受け付け続け(許可ならツールが実行され、拒否ならその拒否でターンを続ける)、遅れて答えても 409 にはならない。人が新しいメッセージを送るか(Slack で始めたセッションは同じスレッドで、それ以外のセッションは Web のセッションで)セッションを再開しても、リクエストを拒否として扱って続ける。API キーや Slack ボットのメッセージはセッションを起こさない。続けた後に次のリクエストも回答のないまま期限切れになると、同じルールでまた一時停止する。一時停止と期限切れは、Slack で始めたセッションならそのスレッドに投稿し、それ以外のセッションなら Slack アカウントを連携した依頼者に Slack DM で知らせる。どちらのセッションでも、Web のセッションの会話にも同じことが一行で残る。park されたリクエストが回答のないまま期限切れになったときにどうなるかは、`GET /v1/sessions/{id}/pending-requests` の項目の `on_expiry` が示す。`carry_on`(セッションが実行中のまま park したとき)なら拒否として扱いターンを続け、`hold` ならセッションは一時停止したままになる。期限切れの後も回答を受け付けるリクエストは一覧に `expired: true` で残り、セッションの `pending_request_count` には数えない。人が一時停止を引き継いだか、セッションがすでに続いたときは、そのリクエストは一覧から外れ、回答は 409 `REQUEST_EXPIRED` になる。
+- **自動一時停止**: 既定 5 分間回答がないか、空き実行スロットがなく別セッションが待機している場合、セッションは一時停止（`pause_reason: awaiting_input`）して worker を解放します。通知は Slack スレッド（それ以外は連携済み依頼者への Slack DM）と Web 会話に残ります。
+- **有効期限（既定 7 日）**: `on_expiry` が `hold`（park 済み）なら期限後も一時停止のまま残り、期限切れリクエストは `expired: true`（`pending_request_count` 除外）として遅れた回答も `409` なしで受け付けます。`carry_on`（実行中 park）は拒否扱いで続行します。期限後に人のメッセージ（Web・Slack スレッド、応答 `resumed: true`）または `resume` を送ると拒否扱いで再開します（API キー・Slack ボットは起こしません）。人が一時停止を引き継ぐかすでに再開した後の回答は `409 REQUEST_EXPIRED` です。
+- **park できないリクエスト**: 承認待ち checkpoint を残せなかったリクエストや `auto` モード分類器が拒否した呼び出しは 30 分で拒否として期限切れになります（`409 REQUEST_EXPIRED`）。
+- **待機中の追加メッセージ**: `awaiting_input` 中もメッセージは待機ターンとして受理されます（receipt `accepted`、`waitForTurn` は `TurnBlockedError`）。回答または再開時は park 前の待機メッセージ → 回答付きターン → park 後の待機メッセージの順に実行されます。人が一時停止を引き継いだ後のメッセージは `409 SESSION_PAUSED` です。
 
-一時停止できないリクエストは 30 分以内に応答しないと、拒否として終了する。その後に応答すると 409 `REQUEST_EXPIRED` になる。承認待ち checkpoint を残せなかったリクエスト、`auto` モードで分類器が拒否して人に尋ねる呼び出し、古い worker のリクエストがそうである。
+### セッション中の許可（`remember: "session"`）
 
-回答を待ったまま一時停止したセッション(`pause_reason` が `awaiting_input`)はメッセージを受け付ける。受け付けたメッセージは待機ターンとして残り、セッションは一時停止したままになる。ただし、リクエストがすべて期限切れになって一時停止したセッションに人が送ったメッセージはセッションを起こし、レスポンスに `resumed: true` が付く。リクエストに答えると(または期限切れの後に人のメッセージか再開がセッションを起こすと)、その回答を載せたターンが先に実行され、受け付けたメッセージは送った順にその後で実行される。park される前から待っていたメッセージは、そのターンより先に実行される。受け付けたメッセージの receipt は、ターンが実行されるまで `accepted` のままになる。SDK の `waitForTurn` はセッションが `paused` の間 `TurnBlockedError` を投げるが、ターンは残っている。人が一時停止を引き継ぐと、それ以降のメッセージは 409 `SESSION_PAUSED` になる。
+リクエストがルールを提案しているツール権限は、`allow` 応答に `remember: "session"`（Slack カードの **このセッション中は許可**、Webコンソール未対応）を付けると同一セッションでの再確認を省けます。この許可は承認者に紐づき毎回 `session.approve`（非公開チャンネルは現在メンバー）を再確認します。別 worker へ移ると引き継がれません（park 後の worker 切替時のみ引継ぎ）。`deny`、ルール提案のないリクエスト、質問、`auto` モードの要確認リスト、サーバー許可リスト外のツールには使えません。
 
-エンジンが同じ種類の呼び出しを繰り返し確認するツール権限は、許可の応答に `remember: "session"` を付けると、このセッションが終わるまで同じルールを再び確認しなくなる。この許可は与えた人に結び付く。エンジンが同じルールを提案する呼び出しのたびに、その人がいまも答えられるか(`session.approve`、プライベートチャンネルのセッションならいまのチャンネルメンバーか)を見直し、答えられなければその呼び出しからまた確認する。セッションが別の worker で続くと、その前に与えた許可は引き継がれず、また確認する。ただし応答を待つ間に別の worker へ移ったリクエストに与えた許可は、引き継いだ worker が持ち続け、そこでも呼び出しのたびに与えた人を見直す。リクエストがそのようなルールを提案したときだけ受け付け、拒否の応答や提案のないリクエストには使えない。サーバーの許可リスト外のツールと質問はこの応答で広がらない。許可リストの検査は、この応答に関係なくすべての呼び出しにそのまま適用される。`remember` を知らない古い worker が開いたリクエストには提案が付かないため、Slack のカードにも **このセッション中は許可** ボタンは表示されない。`auto` モードの release で確認一覧にかかって開いたリクエストには今は提案が付かないため `remember` は使えず、そのような呼び出しには毎回人が答える。Web コンソールにはこのボタンがなく、今のところ Slack のカードとこの API フィールドからだけ使える。
+## 2. 権限リクエストに回答する
 
-## 拒否する
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-workspace のキー(個人・エージェント)は権限リクエストと質問に答えられない(403 `FORBIDDEN`、`reason_code: role`)。Web コンソールか Slack で答えるか、Web ログインの cookie で HTTP API を呼ぶ(HTTP API タブ)。
-
-</Tab>
-<Tab>
+ワークスペース API キーでは回答できないため、Webコンソール・Slack または Web ログイン cookie（`EMAIL`・`PASSWORD`）で `POST /v1/sessions/{id}/answers` を呼びます。
 
 ```bash
 COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" \
@@ -91,29 +83,9 @@ curl -sS "$API/v1/sessions/$SID/answers" \
   | jq '{receipt_status, surface: .approval.surface}'
 ```
 
-```text
-{
-  "receipt_status": "accepted",
-  "surface": "web"
-}
-```
+許可は `"action": "allow"` です。`reason` は `deny` のみ任意で指定でき、`allow` に有効な `reason` を付けると `400`（`error.details.reason_code: note_not_accepted`、回答合計が 1 メッセージ分を超えると `answer_too_long`）になります。応答の `approval` に `answered_by` と `surface`（`api`・`web`・`slack`）が記録されます。リファレンス: [`POST /v1/sessions/{id}/answers`](/reference/http-api/pending-requests/answerPendingRequest)
 
-リファレンス: [`POST /v1/sessions/{id}/answers`](/reference/http-api/pending-requests/answerPendingRequest)
-
-</Tab>
-</Tabs>
-
-許可は `"action": "allow"` である。`reason` は拒否にだけ付けられ、省略できる。拒否の場合、モデルはその理由をツールの結果として受け取り、ターンを続ける。許可に `reason` を送ると `400` で拒否され、リクエストは開いたまま残る。このとき `error.details.reason_code` は `note_not_accepted` である。この理由は、長さと空白の検査を通った `reason` を付けた許可にだけ出る。その検査に先に引っかかる `reason` は、この理由ではなく入力の検証で拒否される。停止したターンの回答を合わせた文が 1 つのメッセージに収まらない場合は `answer_too_long` になる。レスポンスの `approval` には、誰が(`answered_by`)、どこから(`surface`: `api`・`web`・`slack`)応答したかが残る。
-
-## 質問に答える
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-workspace のキー(個人・エージェント)は権限リクエストと質問に答えられない(403 `FORBIDDEN`、`reason_code: role`)。Web コンソールか Slack で答えるか、Web ログインの cookie で HTTP API を呼ぶ(HTTP API タブ)。
-
-</Tab>
-<Tab>
+## 3. 質問に回答する
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/messages" \
@@ -140,25 +112,13 @@ curl -sS "$API/v1/sessions/$SID/answers" \
   -d "$answer" | jq '{receipt_status}'
 ```
 
-```text
-{"prompt":"Which environment?","options":[{"option_id":"q0o0","label":"staging"},{"option_id":"q0o1","label":"production"}]}
-{
-  "receipt_status": "accepted"
-}
-```
+選択肢ではなく自由記述で答えるには `selected_option_ids: []` と `free_text` を送ります。
 
-リファレンス: [`POST /v1/sessions/{id}/answers`](/reference/http-api/pending-requests/answerPendingRequest)
+## 4. `pause`・`resume`・`restart`
 
-</Tab>
-</Tabs>
+`pause` は作業ツリーと会話記録を checkpoint に保存して worker を落とし、`resume` は新しい worker で復元します。どちらも現在の `revision` を `expected_revision` に渡し、不一致なら `409 REVISION_CONFLICT` です。
 
-選択する代わりに文章で答えるには、`selected_option_ids: []` と `free_text` を送る。
-
-handler は `permission` と `question` の 2 種類である。handler が `undefined` を返すか、その種類の handler がなければ、リクエストは開いたままにして人に任せる。`onAnswer` が受け取る `outcome` は、`accepted`(回答が受け付けられた)、`left_open`(handler が答えなかった)、`too_late`(すでに期限切れか、別の人が答えた。`code` は `REQUEST_EXPIRED` か `REQUEST_STALE`)、`conflict`(同じリクエストに別の回答が先に届いた)のいずれかである。セッションが `paused`・`stopped`・`recovery_required`・`closed` になるとターンが自然には終わらないので、`waitForTurn` は `TurnBlockedError` を投げる。
-
-## pause と resume
-
-pause は、進行中の作業を終わらせて checkpoint(作業ツリーと会話履歴)を残し、worker を停止する。resume は、新しい worker がその checkpoint から同じ作業ツリーと同じ会話を復元する。どちらも現在の `revision` を `expected_revision` として送る。その間にセッションが変わっていると 409 `REVISION_CONFLICT` になる。
+### 一時停止（`pause`）
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -175,11 +135,6 @@ const receipt = await waitForReceipt(werft, paused.receipt_id);
 console.log(receipt.operation, receipt.status);
 session = await werft.sessions.get(sessionId);
 console.log(session.admission_state, session.checkpoint_revision);
-```
-
-```text
-pause succeeded
-paused 2
 ```
 
 </Tab>
@@ -201,22 +156,14 @@ done
 curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{admission_state, checkpoint_revision}'
 ```
 
-```text
-{
-  "receipt_status": "accepted"
-}
-{
-  "admission_state": "paused",
-  "checkpoint_revision": 2
-}
-```
-
 リファレンス: [`POST /v1/sessions/{id}/pause`](/reference/http-api/session-control/pauseSession)
 
 </Tab>
 </Tabs>
 
-paused の間に送ったメッセージは 409 `SESSION_PAUSED` になる。回答を待ったまま一時停止したセッション(上の待機中のリクエストの節)と、トークンを多く使って一時停止したセッション(下)だけがメッセージを受け付ける。60 秒以内に drain できないと、`attention` が `PAUSE_BLOCKED` になる。開いているリクエストがあれば、応答するか interrupt する。
+`paused` 中のメッセージは `409 SESSION_PAUSED` になります（`awaiting_input` と下の `heavy_token_use` を除く）。drain が 60 秒を超えると `attention` が `PAUSE_BLOCKED` になるため、未回答リクエストへ回答するか `interrupt` します。
+
+### 再開（`resume`）
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -227,10 +174,6 @@ const resumed = await werft.sessions.resume(sessionId, {
 });
 await waitForReceipt(werft, resumed.receipt_id);
 console.log((await werft.sessions.get(sessionId)).admission_state);
-```
-
-```text
-active
 ```
 
 </Tab>
@@ -249,37 +192,27 @@ done
 curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{admission_state}'
 ```
 
-```text
-{
-  "receipt_status": "accepted"
-}
-{
-  "admission_state": "active"
-}
-```
-
 リファレンス: [`POST /v1/sessions/{id}/resume`](/reference/http-api/session-control/resumeSession)
 
 </Tab>
 </Tabs>
 
-resume は同じ会話を続け、新しく始める(restart)は会話だけを捨てて同じセッションを続ける。新しく始めると、実行中のターンは止まり、待機中のメッセージとリクエストは処理されず、次のメッセージからエージェントはこれまでの会話を覚えていない。作業ファイルは、コミットしていないものも含めてそのまま残る。Web のセッション画面で **新しく始める** ボタンを押すか、`sessions:control` を持つ key で [`POST /v1/sessions/{id}/restart`](/reference/http-api/session-control/restartSession) を本文なしで呼ぶ。
+### 新しく始める（`restart`）
+
+`restart` は未コミットの作業ファイルを含めそのまま残しつつ会話文脈だけ初期化して同じセッションを続けます（実行中ターンは停止し、待機メッセージとリクエストは破棄されます）。Webコンソールの **新しく始める** を押すか、[`POST /v1/sessions/{id}/restart`](/reference/http-api/session-control/restartSession) を空本文で呼びます。
 
 ```bash
 curl -sS -X POST "$API/v1/sessions/$SID/restart" -H "Authorization: Bearer $KEY" -H "Idempotency-Key: $(uuidgen)"
 ```
 
-### トークンを多く使って一時停止したセッション
+## 大量トークン使用で自動一時停止したセッション
 
-費用を数えないセッション(課金なしの接続のセッション)は、前回止まったところからモデルのトークンを 10,000,000 使うと、ターンの間で一時停止する。実行中のターンは最後まで進み、失敗にはならない。セッションの `pause_reason` は `heavy_token_use` になる。Web の会話には「トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。」という灰色の行が残り、Slack スレッドでメンションなしに返信すると「トークンを多く使いました。続けるには一言残してください。」という行が一時停止ごとに一度付く。
+課金しない接続のセッションは、前回の一時停止からモデルトークンを 10,000,000（固定値）消費するたびにターン間で自動一時停止します（`pause_reason: heavy_token_use`、実行中ターンは正常終了）。Web 会話に「トークンを多く使ったため一時停止しました。続けるにはメッセージを残してください。」が残り、Slack スレッドでメンションせず返信すると一時停止ごとに一度通知されます。
 
-- 人が送ったメッセージ(Web、Slack でエージェントをメンションした投稿、その人の個人 key)はセッションを起こす。レスポンスに `resumed: true` が付き、そのメッセージが次のターンとして実行される。
-- ボットのメンションとエージェント key のメッセージは受け付けるだけになる。セッションは一時停止したままで、受け付けたメッセージは誰かがセッションを続けさせた後に実行される。Slack スレッドでメンションなしに書いた返信はセッションを起こさない。
-- 人のいないセッション(API key だけで使うセッション)は、上の resume で続ける。
-- セッションの費用上限かトークン上限を超えていると、人のメッセージもセッションを起こさない。メッセージは受け付け、レスポンスには `resumed` の代わりに `held_by: "session_limit"` が付く。Slack でメンションした人には「管理者が設定したこの作業の上限に達したため、続けられません。管理者に上限を上げるよう依頼してください。」がその人にだけ、一時停止ごとに一度届く。resume も 403 `BUDGET_EXCEEDED` で拒否される。admin が [実行の上限](/usage-and-limits) で達した上限を上げると続けられる。
-- 次の一時停止は、今回止まったところからさらに 10,000,000 トークン後になる。10,000,000 は固定値で、設定はない。
+- **再開方法**: 人のメッセージ（Web、Slack メンション、個人キー）で再開し応答に `resumed: true` が付きます。ボットメンション・エージェントキー・メンションなしの Slack 返信は待機入力として積まれるだけで、API 専用セッションは `resume` で再開します。
+- **セッション予算に達している場合**: 費用またはトークン予算に達していると人のメッセージも待機扱いになり `held_by: "session_limit"` が返ります。`resume` も `403 BUDGET_EXCEEDED` で拒否されるため、admin が[使用量と予算](/usage-and-limits)で予算を引き上げてから再開します。
 
 ## 次のステップ
 
-- [クローズ](/sessions/close): 終わったセッションを閉じる、または止める
-- [receipt](/approvals/request#receipts): 受け付けたコマンドの結果を確認する
+- [クローズ](/sessions/close): セッションの終了、terminate、復旧判断
+- [レシート（receipt）](/approvals/request#receipts): 非同期制御コマンドの結果確認

@@ -15,6 +15,7 @@ import {
   type ConversationTurnQueue,
   derivedSecretKey,
   ENDED_TURN_KEPT_MS,
+  holdsLease,
   JUDGMENT_BATCH_DEADLINE_MS,
   type LeaseCandidate,
   leaseClassRank,
@@ -52,6 +53,7 @@ import {
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { repliesJudgedOnTopic } from "../surface/index.ts";
+import { leaseHeldUnder, leaseSucceededBy } from "./runtime-tokens.ts";
 
 const queuedTurnSchema = conversationRuntimeTurnSchema.omit({
   lease_id: true,
@@ -109,9 +111,13 @@ const untakenAt = (w: SQL) => sql`CASE
     ) + ${w}.take_ms * interval '1 millisecond')
 END`;
 
+/** What the master key is derived under for a queued turn. */
+export const CONVERSATION_TURN_QUEUE_KEY_USE = "conversation-turn-queue";
+
 // The sealed turn opens under its own row alone.
-const aadOf = (turnId: string) =>
+export const conversationTurnQueueAad = (turnId: string) =>
   Buffer.from(`conversation_turn_queue|${turnId}`, "utf8");
+const aadOf = conversationTurnQueueAad;
 
 /**
  * Where the queue tells what changed, for a waiting poll to look at once:
@@ -301,7 +307,7 @@ export async function keptTurnRequest(
   try {
     const opened = JSON.parse(
       openWithKey(
-        derivedSecretKey(secretKey, "conversation-turn-queue"),
+        derivedSecretKey(secretKey, CONVERSATION_TURN_QUEUE_KEY_USE),
         aadOf(turnId),
         {
           nonce: Buffer.from(row.nonce),
@@ -507,7 +513,7 @@ export function createPostgresConversationTurnQueue(
   db: Database,
   secretKey: SecretKey,
 ): ConversationTurnQueue {
-  const key = derivedSecretKey(secretKey, "conversation-turn-queue");
+  const key = derivedSecretKey(secretKey, CONVERSATION_TURN_QUEUE_KEY_USE);
 
   const inQueue = <T>(work: (tx: Database) => Promise<T>) =>
     db.transaction(async (tx) => {
@@ -953,7 +959,7 @@ export function createPostgresConversationTurnQueue(
       });
     },
 
-    async lease({ runtimeId, now, leaseMs }) {
+    async lease({ runtimeId, now, leaseMs, token }) {
       await sweep(now, true);
       const at = sql`${now.toISOString()}::timestamptz`;
       // Each requester's turns out, which the order reads.
@@ -1148,6 +1154,7 @@ export function createPostgresConversationTurnQueue(
               state: "leased",
               leaseId,
               runtimeId,
+              runtimeTokenId: token?.id ?? null,
               leaseExpiresAt: expiresAt,
               turnNonce: input.nonce,
               turnCiphertext: input.ciphertext,
@@ -1166,8 +1173,11 @@ export function createPostgresConversationTurnQueue(
       });
     },
 
-    async endHeldByOthers({ runtimeId, now }) {
-      const others = ne(queue.runtimeId, runtimeId);
+    async endHeldByOthers({ runtimeId, now, token }) {
+      const others = and(
+        ne(queue.runtimeId, runtimeId),
+        leaseSucceededBy(sql`${queue.runtimeTokenId}`, token),
+      ) as SQL;
       const held = await db
         .selectDistinct({ topicId: queue.topicId })
         .from(queue)
@@ -1186,7 +1196,7 @@ export function createPostgresConversationTurnQueue(
     // lock and after no sweep: a beat waits on nothing but those rows. Whoever
     // ends a lease judges the row again once this has written it, and this
     // one once that has.
-    async beat({ runtimeId, leases, now, beatLeaseMs }) {
+    async beat({ runtimeId, leases, now, beatLeaseMs, token }) {
       if (leases.length === 0) return { lost: [], expired: [] };
       const at = sql`${now.toISOString()}::timestamptz`;
       const named = sql.join(
@@ -1196,7 +1206,8 @@ export function createPostgresConversationTurnQueue(
         sql`, `,
       );
       const mine = sql`(q.turn_id, q.lease_id) IN (${named})
-        AND q.runtime_id = ${runtimeId}::uuid`;
+        AND q.runtime_id = ${runtimeId}::uuid
+        AND ${leaseHeldUnder(sql.raw("q.runtime_token_id"), token)}`;
       const idsOf = (result: unknown) =>
         new Set(rowsOf<{ turn_id: string }>(result).map((row) => row.turn_id));
       const kept = idsOf(
@@ -1229,13 +1240,17 @@ export function createPostgresConversationTurnQueue(
       };
     },
 
-    report: ({ turnId, leaseId, runtimeId, result, now }) =>
+    report: ({ turnId, leaseId, runtimeId, result, now, token }) =>
       onSettledRow(turnId, now, async (tx, row) => {
         if (row === undefined || row.state === "forgotten") {
           return "unknown_turn";
         }
         if (row.state === "queued") return "not_holder";
-        if (row.leaseId !== leaseId || row.runtimeId !== runtimeId) {
+        if (
+          row.leaseId !== leaseId ||
+          row.runtimeId !== runtimeId ||
+          !holdsLease(row.runtimeTokenId, token)
+        ) {
           return "not_holder";
         }
         if (row.state === "leased") {

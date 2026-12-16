@@ -28,6 +28,15 @@ const silent: ProxyLogger = {
   warn() {},
 };
 
+/** The "Egress allowed" lines of the proxy under test. */
+const allowedLines: Array<Record<string, unknown>> = [];
+const recording: ProxyLogger = {
+  ...silent,
+  info(message, fields) {
+    if (message === "Egress allowed") allowedLines.push({ ...fields });
+  },
+};
+
 const basic = (password: string) => `Basic ${btoa(`werft:${password}`)}`;
 
 const PUBLIC = {
@@ -45,6 +54,12 @@ type Served = { status: number; body?: unknown };
 const authority = {
   forward: (): Served => ({ status: 200, body: NOT_LISTED }),
   privateDeny: (): Served => ({ status: 200, body: { deny: ["db.internal"] } }),
+  mark: (): Served | Promise<Served> => ({
+    status: 200,
+    body: { decision: "allow" },
+  }),
+  /** Each mark question, with how many dials the proxy had made by then. */
+  marked: [] as Array<Record<string, unknown>>,
   asked: [] as Array<{
     token: string;
     host: string;
@@ -66,6 +81,8 @@ const names: Record<string, string[]> = {
   "llm.corp": ["10.0.5.20"],
   // On the operator's public list, yet answering a private address.
   "floor.example.com": ["10.0.0.8"],
+  // On the operator's public list, answering a public address.
+  "registry.example.com": ["93.184.216.40"],
 };
 const resolve: EgressResolver = async (host) => {
   // As the OS resolver does, an address resolves to itself.
@@ -88,13 +105,18 @@ beforeAll(async () => {
     port: 0,
     async fetch(request) {
       const path = new URL(request.url).pathname;
-      if (path === "/forward") authority.asked.push(await request.json());
+      const body = path === "/forward" ? await request.json() : null;
+      if (body?.mark === true) {
+        authority.marked.push({ ...body, dialled: dialled.length });
+      } else if (path === "/forward") authority.asked.push(body);
       const served =
-        path === "/forward"
-          ? authority.forward()
-          : path === "/private-deny"
-            ? authority.privateDeny()
-            : { status: 404 };
+        body?.mark === true
+          ? await authority.mark()
+          : path === "/forward"
+            ? authority.forward()
+            : path === "/private-deny"
+              ? authority.privateDeny()
+              : { status: 404 };
       return served.body === undefined
         ? new Response(null, { status: served.status })
         : Response.json(served.body, { status: served.status });
@@ -116,9 +138,13 @@ beforeAll(async () => {
   const start = (recheckIntervalMs: number, recheckGraceMs: number) =>
     startEgressProxy({
       selfAddresses: () => [],
-      logger: silent,
+      logger: recording,
       policy: {
-        allow: [{ host: "floor.example.com", port: 443 }],
+        allow: [
+          { host: "floor.example.com", port: 443 },
+          { host: "registry.example.com", port: 443 },
+          { host: "registry.example.com", port: 80 },
+        ],
         allowPrivate: [{ host: "gateway.internal", port: 8080 }],
       },
       gateway: { host: "gateway.internal", port: 8080 },
@@ -175,9 +201,12 @@ beforeEach(() => {
     status: 200,
     body: { deny: ["db.internal"] },
   });
+  authority.mark = () => ({ status: 200, body: { decision: "allow" } });
   authority.asked.length = 0;
+  authority.marked.length = 0;
   dialled.length = 0;
   reported.length = 0;
+  allowedLines.length = 0;
 });
 
 /** A client connection to the proxy: what it was sent, and when it closed. */
@@ -498,5 +527,241 @@ describe("an open connection on an allowed row", () => {
       "api.example.com",
     ]);
     expect(dialled).toEqual(["93.184.216.34", "10.0.0.2"]);
+  });
+});
+
+describe("a destination on the proxy's own lists, its attempt asked about first", () => {
+  const token = `wed_${crypto.randomUUID()}`;
+
+  test("a tunnel opens once its attempt is asked about, before any dial, by a question that marks no turn", async () => {
+    // `mark: true` names the question on the wire; the API writes no mark.
+    const tunnel = await client(proxy.port);
+    expect(await tunnel.send(connect("registry.example.com:443", token))).toBe(
+      "HTTP/1.1 200 Connection Established\r\n\r\n",
+    );
+    expect(authority.marked).toEqual([
+      {
+        token,
+        host: "registry.example.com",
+        port: 443,
+        client: "127.0.0.1",
+        mark: true,
+        dialled: 0,
+      },
+    ]);
+    expect(dialled).toEqual(["93.184.216.40"]);
+    expect(authority.asked).toEqual([]);
+    tunnel.socket.end();
+  });
+
+  test("a plain request is asked about as a tunnel is", async () => {
+    const answer = await (await client(proxy.port)).send(
+      `GET http://registry.example.com/ HTTP/1.1\r\nhost: registry.example.com\r\nproxy-authorization: ${basic(token)}`,
+    );
+    expect(answer).toStartWith("HTTP/1.1 200 OK");
+    expect(authority.marked.map(({ host, port }) => [host, port])).toEqual([
+      ["registry.example.com", 80],
+    ]);
+  });
+
+  test("a question not answered, an older API's refusal of it among them, dials nothing and answers 503", async () => {
+    for (const served of [
+      { status: 503 },
+      { status: 500 },
+      { status: 401 },
+      { status: 400 },
+      { status: 404 },
+      { status: 200, body: { decision: "deny", reason: "not_listed" } },
+      { status: 200, body: {} },
+    ]) {
+      authority.mark = () => served;
+      const answer = await (await client(proxy.port)).send(
+        connect("registry.example.com:443", token),
+      );
+      expect([served, answer]).toEqual([
+        served,
+        "HTTP/1.1 503 Service Unavailable\r\ncontent-type: text/plain; charset=utf-8\r\nretry-after: 1\r\ncontent-length: 29\r\nconnection: close\r\n\r\nallow list could not be read\n",
+      ]);
+    }
+    expect(authority.marked).toHaveLength(7);
+    expect(dialled).toEqual([]);
+    expect(reported).toEqual([]);
+  });
+
+  test("an attempt fenced out of its session is refused as a destination off the lists would be", async () => {
+    authority.mark = () => ({
+      status: 200,
+      body: { decision: "deny", reason: "stale" },
+    });
+    const answer = await (await client(proxy.port)).send(
+      connect("registry.example.com:443", token),
+    );
+    expect(answer).toStartWith("HTTP/1.1 403 Forbidden");
+    expect(answer).toEndWith(
+      "egress denied: destination is not allowlisted (registry.example.com:443)\n",
+    );
+    expect(dialled).toEqual([]);
+    expect(reported).toEqual([]);
+  });
+
+  test("a request without a token asks by its peer address before a listed destination is dialled", async () => {
+    authority.mark = () => ({
+      status: 200,
+      body: { decision: "allow", marked: "address" },
+    });
+    const tunnel = await client(proxy.port);
+    expect(await tunnel.send("CONNECT registry.example.com:443 HTTP/1.1")).toBe(
+      "HTTP/1.1 200 Connection Established\r\n\r\n",
+    );
+    tunnel.socket.end();
+    expect(authority.marked).toEqual([
+      {
+        host: "registry.example.com",
+        port: 443,
+        client: "127.0.0.1",
+        mark: true,
+        dialled: 0,
+      },
+    ]);
+    expect(dialled).toEqual(["93.184.216.40"]);
+    expect(allowedLines.map((line) => line.mark)).toEqual(["address"]);
+  });
+
+  test("the worker gateway is not asked about, token or none", async () => {
+    authority.mark = () => ({ status: 503 });
+    for (const auth of [`\r\nproxy-authorization: ${basic(token)}`, ""]) {
+      const gateway = await (await client(proxy.port)).send(
+        `GET http://gateway.internal:8080/v1/heartbeat HTTP/1.1\r\nhost: gateway.internal:8080${auth}`,
+      );
+      expect(gateway).toStartWith("HTTP/1.1 200");
+    }
+    expect(authority.marked).toEqual([]);
+    expect(dialled).toEqual(["10.0.0.2", "10.0.0.2"]);
+    expect(allowedLines.map((line) => line.mark)).toEqual(["none", "none"]);
+  });
+
+  test("an older API's refusal of the address question opens nothing: 503", async () => {
+    authority.mark = () => ({ status: 400 });
+    const answer = await (await client(proxy.port)).send(
+      "CONNECT registry.example.com:443 HTTP/1.1",
+    );
+    expect(answer).toStartWith("HTTP/1.1 503 Service Unavailable");
+    expect(answer).toContain("retry-after: 1\r\n");
+    expect(dialled).toEqual([]);
+  });
+
+  test("an address whose one attempt lost its session is refused as a destination off the lists would be", async () => {
+    authority.mark = () => ({
+      status: 200,
+      body: { decision: "deny", reason: "stale" },
+    });
+    const answer = await (await client(proxy.port)).send(
+      "CONNECT registry.example.com:443 HTTP/1.1",
+    );
+    expect(answer).toStartWith("HTTP/1.1 403 Forbidden");
+    expect(dialled).toEqual([]);
+  });
+
+  test("an address more than one attempt is bound to is refused as a destination off the lists would be", async () => {
+    authority.mark = () => ({
+      status: 200,
+      body: { decision: "deny", reason: "shared_address" },
+    });
+    const answer = await (await client(proxy.port)).send(
+      "CONNECT registry.example.com:443 HTTP/1.1",
+    );
+    expect(answer).toStartWith("HTTP/1.1 403 Forbidden");
+    expect(dialled).toEqual([]);
+  });
+
+  test("connections from one address that ask at the same moment share one question", async () => {
+    // The answer is a while coming, so the other two ask while it is out.
+    authority.mark = async () => {
+      await Bun.sleep(200);
+      return { status: 200, body: { decision: "allow", marked: "address" } };
+    };
+    const tunnels = await Promise.all([
+      client(proxy.port),
+      client(proxy.port),
+      client(proxy.port),
+    ]);
+    const answers = await Promise.all(
+      tunnels.map((tunnel) =>
+        tunnel.send("CONNECT registry.example.com:443 HTTP/1.1"),
+      ),
+    );
+    for (const answer of answers) expect(answer).toStartWith("HTTP/1.1 200");
+    for (const tunnel of tunnels) tunnel.socket.end();
+    expect(authority.marked).toHaveLength(1);
+    expect(dialled).toHaveLength(3);
+  });
+
+  test("an allow is not remembered: the next connection asks again", async () => {
+    for (let i = 0; i < 2; i += 1) {
+      const tunnel = await client(proxy.port);
+      expect(
+        await tunnel.send("CONNECT registry.example.com:443 HTTP/1.1"),
+      ).toStartWith("HTTP/1.1 200");
+      tunnel.socket.end();
+    }
+    expect(authority.marked).toHaveLength(2);
+  });
+
+  test("who marked it is carried as the API said it, and left out when it did not say", async () => {
+    // A value outside token/address/none is not guessed at either.
+    for (const marked of ["token", "address", "none", undefined, "admin", 7]) {
+      authority.mark = () => ({
+        status: 200,
+        body: {
+          decision: "allow",
+          ...(marked === undefined ? {} : { marked }),
+        },
+      });
+      const tunnel = await client(proxy.port);
+      expect(
+        await tunnel.send(connect("registry.example.com:443", token)),
+      ).toStartWith("HTTP/1.1 200");
+      tunnel.socket.end();
+    }
+    expect(allowedLines.map((line) => line.mark)).toEqual([
+      "token",
+      "address",
+      "none",
+      undefined,
+      undefined,
+      undefined,
+    ]);
+    for (const line of allowedLines.slice(3)) {
+      expect("mark" in line).toBe(false);
+    }
+  });
+
+  test("a proxy with no authorizer opens its lists' destinations as it did", async () => {
+    const plain = await startEgressProxy({
+      selfAddresses: () => [],
+      logger: silent,
+      policy: {
+        allow: [{ host: "registry.example.com", port: 443 }],
+        allowPrivate: [],
+      },
+      port: 0,
+      resolve,
+      connect: (options) =>
+        Bun.connect({
+          hostname: "127.0.0.1",
+          port: upstream.port,
+          socket: options.socket,
+        }),
+    });
+    try {
+      const tunnel = await client(plain.port);
+      expect(
+        await tunnel.send(connect("registry.example.com:443", token)),
+      ).toStartWith("HTTP/1.1 200");
+      tunnel.socket.end();
+      expect(authority.marked).toEqual([]);
+    } finally {
+      plain.stop();
+    }
   });
 });

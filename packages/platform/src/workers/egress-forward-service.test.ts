@@ -2,11 +2,13 @@ import { describe, expect, test } from "bun:test";
 import {
   createEgressForwardService,
   type EgressForwardMove,
+  type EgressForwardOutcome,
   type EgressForwardServiceDeps,
   egressClientAddressOf,
   forwardHostOf,
 } from "./egress-forward-service.ts";
 import type {
+  EgressBoundAttempt,
   EgressClientAddress,
   EgressForwardBindFinding,
   EgressForwardFinding,
@@ -41,6 +43,7 @@ function service(
   const bound: string[] = [];
   const revokes: Array<{ first: string; entrance: EgressRevokeEntrance }> = [];
   const moves: EgressForwardMove[] = [];
+  const marks: Array<{ sessionId: string; attemptId: string }> = [];
   const deps: EgressForwardServiceDeps = {
     read: {
       async find({ host, port }) {
@@ -50,7 +53,22 @@ function service(
       },
       async identity() {
         calls.push("identity");
-        return null;
+        return {
+          workspaceId: WORKSPACE,
+          sessionId: SESSION,
+          attemptId: ATTEMPT,
+          turnSequence: 7,
+          agentId: AGENT,
+          binding: "10.0.3.2",
+        };
+      },
+      boundAt: async () => [],
+    },
+    mark: {
+      async mark(turn) {
+        calls.push("mark");
+        marks.push(turn);
+        return "marked";
       },
     },
     binding: {
@@ -105,7 +123,24 @@ function service(
       client,
       entryRules: false,
     });
-  return { answer, calls, recorded, found, bound, revokes, moves };
+  const mark = (host = "registry.example.com", client = address("10.0.3.2")) =>
+    createEgressForwardService(deps).mark({
+      tokenHash,
+      host,
+      port: 443,
+      client,
+    });
+  return {
+    answer,
+    mark,
+    calls,
+    recorded,
+    found,
+    bound,
+    revokes,
+    moves,
+    marks,
+  };
 }
 
 const STALE = {
@@ -233,6 +268,322 @@ describe("the proxy's question about a destination", () => {
       answer: { decision: "deny", reason: "not_listed" },
     });
     expect(calls).toEqual(["find", "bind", "recordFailed"]);
+  });
+});
+
+describe("the open turn's mark that a call was let out", () => {
+  const ALLOW: EgressForwardOutcome = {
+    kind: "answer",
+    answer: {
+      decision: "allow",
+      network: "public",
+      deny: ["db.internal", "10.9.9.9"],
+      credential_hosts: [],
+    },
+  };
+
+  test("an allow is answered only once the turn of the token's attempt is marked, after every other judgment", async () => {
+    const { answer, calls, marks } = service(LISTED("public"));
+    expect(await answer()).toEqual(ALLOW);
+    expect(calls).toEqual([
+      "find",
+      "bind",
+      "credentialRoute",
+      "installationHosts",
+      "credentialHosts",
+      "identity",
+      "mark",
+    ]);
+    expect(marks).toEqual([{ sessionId: SESSION, attemptId: ATTEMPT }]);
+  });
+
+  test("every allow asks for the mark again: which is a turn's first is the store's to say", async () => {
+    const { answer, marks } = service(LISTED("private"));
+    await answer("10.0.0.7", 8443);
+    await answer("10.0.0.7", 8443);
+    expect(marks).toEqual([
+      { sessionId: SESSION, attemptId: ATTEMPT },
+      { sessionId: SESSION, attemptId: ATTEMPT },
+    ]);
+  });
+
+  test("a mark that cannot be written answers no allow", async () => {
+    const { answer } = service(LISTED("public"), {
+      mark: {
+        async mark() {
+          throw new Error("lock timeout");
+        },
+      },
+    });
+    await expect(answer()).rejects.toThrow("lock timeout");
+  });
+
+  test("an attempt fenced out as its turn was to be marked is answered stale", async () => {
+    const { answer, recorded } = service(LISTED("public"), {
+      mark: { mark: async () => "stale" },
+    });
+    expect(await answer()).toEqual(STALE);
+    expect(recorded).toEqual([]);
+  });
+
+  test("a token dead since its row was read is answered stale and marks nothing", async () => {
+    const marks: unknown[] = [];
+    const { answer } = service(LISTED("public"), {
+      read: {
+        find: async () => LISTED("public"),
+        identity: async () => null,
+        boundAt: async () => [],
+      },
+      mark: {
+        async mark(turn) {
+          marks.push(turn);
+          return "marked";
+        },
+      },
+    });
+    expect(await answer()).toEqual(STALE);
+    expect(marks).toEqual([]);
+  });
+
+  test("an attempt with no turn open is allowed as it was", async () => {
+    const { answer } = service(LISTED("public"), {
+      mark: { mark: async () => "no_turn" },
+    });
+    expect(await answer()).toEqual(ALLOW);
+  });
+
+  test("an answer that is no allow marks no turn, and is the answer it was", async () => {
+    const moved = { outcome: "moved", first: address("10.0.3.2") } as const;
+    const hostsPending = { installationHosts: async () => null };
+    const routed = { credentialRoute: async () => true };
+    const refusal = (
+      reason: "not_listed" | "credential_route",
+    ): EgressForwardOutcome => ({
+      kind: "answer",
+      answer: { decision: "deny", reason },
+    });
+    const cases: Array<
+      [
+        name: string,
+        asked: ReturnType<typeof service>,
+        host: string,
+        expected: EgressForwardOutcome,
+      ]
+    > = [
+      ["dead token", service({ outcome: "invalid_token" }), "a.test", STALE],
+      ["lost session", service({ outcome: "stale" }), "a.test", STALE],
+      [
+        "token gone",
+        service(LISTED("public"), {}, { outcome: "gone" }),
+        "a.test",
+        STALE,
+      ],
+      [
+        "token unbound",
+        service(LISTED("public"), {}, { outcome: "unbound" }),
+        "a.test",
+        STALE,
+      ],
+      ["second address", service(LISTED("public"), {}, moved), "a.test", STALE],
+      [
+        "no row",
+        service({ outcome: "unlisted" }),
+        "a.test",
+        refusal("not_listed"),
+      ],
+      [
+        "unnameable host",
+        service(LISTED("public")),
+        "A.test",
+        refusal("not_listed"),
+      ],
+      [
+        "credential route",
+        service(LISTED("public"), routed),
+        "a.test",
+        refusal("credential_route"),
+      ],
+      [
+        "hosts untold",
+        service(LISTED("public"), hostsPending),
+        "a.test",
+        { kind: "unavailable", reasonCode: "installation_hosts_pending" },
+      ],
+    ];
+    for (const [name, asked, host, expected] of cases) {
+      expect([name, await asked.answer(host)]).toEqual([name, expected]);
+      expect([name, asked.marks]).toEqual([name, []]);
+      expect([name, asked.calls.includes("identity")]).toEqual([name, false]);
+    }
+  });
+});
+
+describe("the question about a destination on the proxy's own lists", () => {
+  test("the token's attempt is seen as asking and nothing is marked, whatever the workspace's rows say", async () => {
+    for (const finding of [
+      { outcome: "unlisted" } as const,
+      LISTED("public"),
+    ]) {
+      const { mark, calls, marks, found, bound } = service(finding);
+      expect(await mark("2001:db8::0:1")).toBe("token");
+      expect(calls).toEqual(["find", "bind"]);
+      expect(marks).toEqual([]);
+      expect(found).toEqual([{ host: "2001:db8::1", port: 443 }]);
+      expect(bound).toEqual(["10.0.3.2"]);
+    }
+  });
+
+  test("a dead token is refused as stale on a listed destination and marks no one", async () => {
+    const dead = service({ outcome: "invalid_token" });
+    expect([await dead.mark(), dead.calls, dead.marks]).toEqual([
+      "stale",
+      ["find"],
+      [],
+    ]);
+  });
+
+  test("a token held to another address is seen as the attempt's at the asking address, and marks no one", async () => {
+    const here = crypto.randomUUID();
+    for (const bindFinding of [
+      { outcome: "moved", first: address("10.0.3.2") },
+      { outcome: "gone" },
+      { outcome: "unbound" },
+    ] as const) {
+      const asked: string[] = [];
+      const held = service(
+        LISTED("public"),
+        {
+          read: {
+            find: async () => LISTED("public"),
+            identity: async () => null,
+            async boundAt({ client }) {
+              asked.push(client);
+              return [{ sessionId: SESSION, attemptId: here, holds: true }];
+            },
+          },
+        },
+        bindFinding,
+      );
+      expect([
+        bindFinding.outcome,
+        await held.mark("registry.example.com", address("10.0.9.9")),
+        asked,
+        held.marks,
+        held.revokes,
+        held.moves,
+      ]).toEqual([bindFinding.outcome, "address", ["10.0.9.9"], [], [], []]);
+    }
+    // Held to no one at the asking address either: the lists say.
+    const nobody = service(LISTED("public"), {}, { outcome: "unbound" });
+    expect([await nobody.mark(), nobody.marks]).toEqual(["none", []]);
+    // Two at the asking address: whose it is cannot be told.
+    const shared = service(
+      LISTED("public"),
+      {
+        read: {
+          find: async () => LISTED("public"),
+          identity: async () => null,
+          boundAt: async () => [
+            { sessionId: SESSION, attemptId: here, holds: true },
+            { sessionId: SESSION, attemptId: crypto.randomUUID(), holds: true },
+          ],
+        },
+      },
+      { outcome: "unbound" },
+    );
+    expect([await shared.mark(), shared.marks]).toEqual(["shared_address", []]);
+  });
+
+  test("an attempt fenced out of its session is stale and marks nothing", async () => {
+    const fenced = service({ outcome: "stale" });
+    expect([await fenced.mark(), fenced.calls, fenced.marks]).toEqual([
+      "stale",
+      ["find"],
+      [],
+    ]);
+  });
+});
+
+/**
+ * A listed destination asked about with no token, from 10.0.3.2, with these
+ * attempts' live tokens bound there. Nothing else is read.
+ */
+function byAddress(found: EgressBoundAttempt[]) {
+  const asked: string[] = [];
+  const marks: string[] = [];
+  const unused = async (): Promise<never> => {
+    throw new Error("not asked");
+  };
+  const forward = createEgressForwardService({
+    read: {
+      find: unused,
+      identity: unused,
+      async boundAt({ client }) {
+        asked.push(client);
+        return found;
+      },
+    },
+    binding: { bind: unused, start: unused, revoke: unused },
+    mark: {
+      async mark({ attemptId }) {
+        marks.push(attemptId);
+        return "marked";
+      },
+    },
+    revoked: () => {},
+    credentialRoute: unused,
+    credentialHosts: unused,
+    installationHosts: unused,
+    recordDenial: unused,
+    recordFailed: () => {},
+  });
+  return {
+    markAt: () => forward.markAt({ client: address("::ffff:10.0.3.2") }),
+    asked,
+    marks,
+  };
+}
+
+const boundAttempt = (holds: boolean): EgressBoundAttempt => ({
+  sessionId: SESSION,
+  attemptId: crypto.randomUUID(),
+  holds,
+});
+
+describe("the question about a listed destination without a token", () => {
+  test("a request without a token is seen as the attempt's bound to its address, and marks no one", async () => {
+    const { markAt, asked, marks } = byAddress([boundAttempt(true)]);
+    expect([await markAt(), asked, marks]).toEqual([
+      "address",
+      ["10.0.3.2"],
+      [],
+    ]);
+  });
+
+  test("two attempts bound to one address mark no one and are refused as a shared address", async () => {
+    for (const holds of [
+      [true, true],
+      [true, false],
+      [false, false],
+    ]) {
+      const shared = byAddress(holds.map(boundAttempt));
+      expect([
+        holds,
+        await shared.markAt(),
+        shared.asked,
+        shared.marks,
+      ]).toEqual([holds, "shared_address", ["10.0.3.2"], []]);
+    }
+  });
+
+  test("an address bound to no live attempt opens as the lists say and marks no one", async () => {
+    const { markAt, asked, marks } = byAddress([]);
+    expect([await markAt(), asked, marks]).toEqual(["none", ["10.0.3.2"], []]);
+  });
+
+  test("an address whose one attempt lost its session is refused as stale", async () => {
+    const lost = byAddress([boundAttempt(false)]);
+    expect([await lost.markAt(), lost.marks]).toEqual(["stale", []]);
   });
 });
 
@@ -384,6 +735,7 @@ function startBoundToken() {
           binding: binding === "pending" ? "start_bind_pending" : binding,
         };
       },
+      boundAt: async () => [],
     },
     binding: {
       async bind({ client }) {
@@ -401,6 +753,7 @@ function startBoundToken() {
         return { revoked: true, attemptId: ATTEMPT, sessionId: SESSION };
       },
     },
+    mark: { mark: async () => "marked" },
     revoked: (move) => moves.push(move),
     credentialRoute: async () => false,
     credentialHosts: async () => [],
@@ -477,8 +830,10 @@ describe("whose attempt a token the proxy let through is", () => {
           agentId: null,
           binding: "10.0.3.2",
         }),
+        boundAt: unused,
       },
       binding: { bind: unused, start: unused, revoke: unused },
+      mark: { mark: unused },
       revoked: () => {},
       credentialRoute: unused,
       credentialHosts: unused,

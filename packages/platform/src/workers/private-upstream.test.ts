@@ -6,16 +6,11 @@ const upstream: EgressUpstream = {
   url: "http://llm.corp:4000",
   headers: [["x-api-key", "k"]],
 };
-const gate = (
-  deny: readonly string[] | null,
-  listed = false,
-  asked: string[] = [],
-) => ({
+const gate = (deny: readonly string[] | null, asked: string[] = []) => ({
   deny: async () => {
     asked.push("deny");
     return deny;
   },
-  operatorListed: () => listed,
 });
 
 describe("registeredUpstream", () => {
@@ -30,34 +25,24 @@ describe("registeredUpstream", () => {
     ).toEqual({ ...upstream, allow: "private", deny: ["api", "10.0.0.3"] });
   });
 
-  test("a proxy that does not read the mark gets no private grant, but for a host the operator listed", async () => {
+  // No operator's list holds a private host for such a proxy any more.
+  test("a proxy that does not read the mark gets no private grant", async () => {
     const asked: string[] = [];
     expect(
       await registeredUpstream(
         upstream,
         "private",
         false,
-        gate(["api"], false, asked),
+        gate(["api"], asked),
       ),
     ).toBe("egress_proxy_outdated");
-    // The operator's own list holds it there, as before the mark: no mark.
-    expect(
-      await registeredUpstream(
-        upstream,
-        "private",
-        false,
-        gate(["api"], true, asked),
-      ),
-    ).toEqual(upstream);
     expect(asked).toEqual([]);
   });
 
-  test("hosts that cannot all be told leave no private grant, listed or not", async () => {
-    for (const listed of [false, true]) {
-      expect(
-        await registeredUpstream(upstream, "private", true, gate(null, listed)),
-      ).toBe("private_deny_unavailable");
-    }
+  test("hosts that cannot all be told leave no private grant", async () => {
+    expect(
+      await registeredUpstream(upstream, "private", true, gate(null)),
+    ).toBe("private_deny_unavailable");
   });
 
   test("a deny list that names nothing leaves no private grant either", async () => {
@@ -77,7 +62,7 @@ describe("registeredUpstream", () => {
             upstream,
             network,
             reads,
-            gate(["api"], false, asked),
+            gate(["api"], asked),
           ),
         ).toEqual(upstream);
       }

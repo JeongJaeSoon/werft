@@ -13,7 +13,7 @@ import { Werft } from "@werft-ai/sdk";
 const werft = new Werft({
   baseUrl: "https://werft.example.com",
   apiKey: process.env.WERFT_API_KEY,
-  maxRetries: 2,
+  maxRetries: 3,
   timeoutMs: 60_000,
 });
 ```
@@ -22,7 +22,7 @@ const werft = new Werft({
 | --- | --- | --- |
 | `baseUrl` | `WERFT_BASE_URL` | 서버 주소 (필수, 기본 호스트 없음) |
 | `apiKey` | `WERFT_API_KEY` | `Authorization: Bearer` 헤더로만 전송 |
-| `maxRetries` | `2` | 첫 시도 이후 재시도 횟수 |
+| `maxRetries` | `3` | 첫 시도 이후 재시도 횟수. `0`이면 재시도하지 않음 |
 | `maxRetryDelayMs` | `60000` | 최대 단일 대기 시간(ms) |
 | `timeoutMs` | `60000` | 시도당 제한 시간(ms, 이벤트 스트림 제외) |
 | `defaultHeaders` | 없음 | 공통 요청 헤더 (`Authorization`·`Idempotency-Key` 불가) |
@@ -89,7 +89,7 @@ try {
 
 ## 재시도와 Idempotency-Key [#retries-and-idempotency-key]
 
-SDK는 응답 본문에 `retryable: true`가 있는 오류(429 포함), API 오류 본문이 아닌 프록시 502·504, 응답을 읽지 못한 연결 실패와 시도 timeout을 재시도한다. 단, 프록시 502·504와 연결 실패·timeout은 `GET`과 `Idempotency-Key`가 있는 명령만 다시 보낸다. 키가 없는 `openPullRequest`와 `commentPullRequest`는 응답을 잃었을 때 중복 실행 위험 때문에 재시도하지 않는다. 모든 409, 500, 그리고 `retryable: true`가 아닌 4xx는 재시도하지 않는다.
+SDK는 읽기(`GET`)와 `Idempotency-Key`가 있는 명령만 저절로 재시도하며, 기본 횟수는 첫 시도 뒤 3번이다. 대상은 응답 본문에 `retryable: true`가 있는 오류(서버가 몰릴 때의 503 `BACKEND_UNAVAILABLE`과 429 포함), API 오류 본문이 아닌 프록시 502·503·504, 응답을 읽지 못한 연결 실패와 시도 timeout이다. 키가 없는 `openPullRequest`와 `commentPullRequest`는 서버가 이미 실행했을 수 있으므로 응답이 무엇이든 한 번만 보낸다. 모든 409, 500, 그리고 `retryable: true`가 아닌 4xx는 재시도하지 않는다. 재시도를 끄려면 클라이언트나 호출 옵션에 `maxRetries: 0`을 넘긴다. 재시도가 모두 실패하면 마지막 응답의 오류를 그대로 던진다.
 
 `Retry-After` 헤더가 있으면 그 시간만큼 기다리며 `maxRetryDelayMs`(기본 60초)를 넘으면 기다리지 않고 바로 실패하고 `retryAfterMs`에 값을 싣는다. 헤더가 없으면 `min(0.5초·2^n, 8초, maxRetryDelayMs)` 범위에서 무작위로 대기한다. `waitForTurn`·`waitForReceipt`·`waitForPushRequest`는 재시도 가능한 읽기 실패를 다음 확인 주기로 넘기며, `Retry-After`가 있으면 이벤트가 와도 앞당기지 않는다.
 

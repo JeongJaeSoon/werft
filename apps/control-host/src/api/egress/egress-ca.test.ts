@@ -355,7 +355,8 @@ describe("the routes as the server registers them", () => {
       db,
       authorization,
       network: async () => ({ network: "public" }),
-      listed: null,
+      objectStoreUrl: null,
+      redirectHosts: async () => [],
       tracing: undefined,
       secretKey: key,
     });
@@ -416,7 +417,7 @@ describe("the routes as the server registers them", () => {
         logger,
         token: BEARER,
         installationHosts: async () => [],
-        listed: null,
+        objectStoreUrl: null,
         secretKey: key,
       },
       async () => new Response("rest", { status: 418 }),

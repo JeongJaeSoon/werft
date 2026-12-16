@@ -16,9 +16,12 @@ export {
   builtinToolsDenyOf,
   callerRefusalNow,
   recordCallerLimited,
+  type SessionStarts,
+  sessionStartsNow,
 } from "./agent-caller-limits.ts";
 export {
   agentIdentityOfInstall,
+  callerHoldsRight,
   installStillLive,
   liveIdentityOfInstall,
   revokeInstallationIdentities,
@@ -67,9 +70,12 @@ export {
   behindPrivateChannel,
   channelKindOf,
   createPostgresSessionShareStore,
+  ownerPrivateChannels,
   requestPlace,
+  sessionVisibilityBranches,
   sessionVisibleTo,
   turnPlace,
+  turnPlacesWithoutChannels,
   turnRowPlace,
 } from "./session-shares.ts";
 export { userDisplayName } from "./user-names.ts";

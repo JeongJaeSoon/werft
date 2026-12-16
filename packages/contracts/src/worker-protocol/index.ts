@@ -494,9 +494,9 @@ export const specDigestSchema = z
 export const leaseRemainingMsSchema = z.number().int().nonnegative();
 
 // The worker's lease clock: how often it beats, and how long before the lease
-// runs out it gives the lease up. The API refuses a HEARTBEAT_TTL_SEC that
-// cannot cover both: with less, every attempt gives its lease up at or near
-// its first beat.
+// runs out it gives the lease up. The lease the API grants (platform's
+// DEFAULT_LEASE_TTL_MS) outlasts both, which its tests hold: with less, every
+// attempt gives its lease up at or near its first beat.
 // A beat that cannot renew — its session row held by another transaction —
 // costs the next one a whole interval, so the default lease's 20s budget
 // rides out a stall of that budget less one interval: 18s here. A database
@@ -811,11 +811,11 @@ export const nextInputResponseSchema = z.object({
     })
     .nullable(),
   lease_expires_at: timestampSchema,
-  // Nothing more is coming to this attempt: release and exit rather than
-  // hold the execution slot. `reason` says why when it is not the attempt's
-  // own drain. Optional so older workers still parse it.
+  // Nothing more comes to this attempt: release and exit. `reason` says why
+  // when it is not its own drain. Optional so older workers still parse it.
   draining: z.boolean().optional(),
   reason: z.enum(["BUDGET_EXCEEDED"]).optional(),
+  stop_background: z.literal(true).optional(), // a person waits for the slot
 });
 
 // Why a run refuses to be checkpointed right now, or why the publisher

@@ -12,6 +12,7 @@ export {
   channelConversationIds,
   endUnstartedAgentTurns,
   endWaitingDmTries,
+  stopAgentConversationTurns,
   stopChannelConversationTurns,
 } from "./channel-turn-stops.ts";
 export {
@@ -63,6 +64,12 @@ export {
   titleDeletedAt,
 } from "./deleted-sources.ts";
 export { postEngaged } from "./engagements.ts";
+export {
+  dropFollowUpsOfAgent,
+  dropFollowUpsOfSource,
+  followUpSourceOfTurn,
+} from "./follow-up-wake.ts";
+export { createPostgresFollowUpStore } from "./follow-ups.ts";
 export { linkInputAlias } from "./input-aliases.ts";
 export { inputTexts } from "./input-texts.ts";
 export { batchWaitingUntil } from "./judgment-batches.ts";

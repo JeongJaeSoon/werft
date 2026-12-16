@@ -232,6 +232,7 @@ export function againstIndexList(
 const SEEN = [
   "ANTHROPIC_AUTH_TOKEN",
   "ANTHROPIC_BASE_URL",
+  "APP_DATABASE_URL",
   "AUTH_MODE",
   "AWS_ACCESS_KEY_ID",
   "AWS_ENDPOINT_URL",
@@ -296,9 +297,11 @@ const SEEN = [
   "EXECUTION_INSTALLATION_ID",
   "EXECUTION_K8S_IMAGE_PULL_SECRETS",
   "EXECUTION_K8S_NAMESPACE",
+  "EXECUTION_K8S_PREVIOUS_NAMESPACE",
   "EXECUTION_K8S_STORAGE_CLASS",
   "EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB",
   "EXECUTION_K8S_WORKER_NODE_SELECTOR",
+  "EXECUTION_K8S_WORKER_RUNTIME_CLASS",
   "EXECUTION_K8S_WORKER_SERVICE_ACCOUNT",
   "EXECUTION_K8S_WORKER_TOLERATIONS",
   "EXECUTION_NETWORK_LIMIT",
@@ -492,8 +495,10 @@ const TOOL_TRUST =
 const ADDED: Readonly<Record<string, string>> = {
   CURL_CA_BUNDLE: TOOL_TRUST,
   GIT_HTTP_PROXY_AUTHMETHOD:
-    "git's own variable, written into the engine's environment and never read: it makes the git a tool runs send the egress report token to the proxy with its first request. Its value is a code constant, and no operator sets it",
+    "git's own variable, written into the engine's environment and the worker's own git's, and never read: it makes that git send the egress report token to the proxy with its first request. Its value is a code constant, and no operator sets it",
   GIT_SSL_CAINFO: TOOL_TRUST,
+  PGPASSWORD:
+    "pg's own variable, which the driver sends when DATABASE_URL names no password. The api reads it only to refuse compose.core.yml's public app password, as it does the one in the URL; it sets nothing of Werft's",
   REQUESTS_CA_BUNDLE: TOOL_TRUST,
   SSL_CERT_FILE: TOOL_TRUST,
 };
@@ -511,13 +516,12 @@ const INDEXES_BY_NAME: Readonly<Record<string, number>> = {
   "apps/control-host/src/api/installation/installation-hosts.ts": 2,
   "apps/control-host/src/api/readiness.ts": 1,
   "apps/control-host/src/api/slack-config.ts": 2,
-  "apps/control-host/src/api/tracing-startup.ts": 1,
   "apps/control-host/src/scheduler/config.ts": 1,
   "apps/control-host/src/scheduler/main.ts": 1,
   "apps/control-host/src/wiring/installation-config.ts": 1,
   "apps/egress-proxy/src/config.ts": 2,
   "apps/worker/src/conversation/config.ts": 1,
-  "apps/worker/src/workspace.ts": 5,
+  "apps/worker/src/git-environment.ts": 5,
   "packages/adapters/execution/kubernetes/src/config.ts": 2,
   "packages/adapters/execution/local-docker/src/config.ts": 1,
   "packages/adapters/runtimes/claude/src/profile.ts": 2,
@@ -547,8 +551,8 @@ const NOT_NAMES_PASSED: Readonly<
   },
   "apps/control-host/src/api/server.ts": {
     componentHosts: 1,
+    counters: 1,
     reportingHosts: 1,
-    slackEventResponses: 1,
   },
   "apps/control-host/src/api/slack-config.ts": { set: 1 },
   "apps/control-host/src/cli/demo-data.ts": { await: 1 },

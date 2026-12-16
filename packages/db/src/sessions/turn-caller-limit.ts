@@ -8,6 +8,7 @@ import {
   callerRefusalNow,
   enqueueCallerLimitedNotice,
   recordCallerLimited,
+  type SessionStarts,
   turnRowPlace,
 } from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
@@ -99,17 +100,25 @@ export async function carriedTurnRefusal(
 }
 
 /**
+ * What a session would hold were a turn boundary to pin it to other settings:
+ * its release, and the starts it took again for that release.
+ */
+export type HeldOn = { agentReleaseId: string } & Partial<
+  Omit<SessionStarts, "callerLimitDigest">
+>;
+
+/**
  * Whether the caller limits would refuse a turn waiting in the session's line
- * if the session ran release `releaseId`: each turn's requester, on its
- * channel, as an input of theirs to a session on that release would be
- * refused now. The turns were let in against the release the session holds,
- * and another release may reach what one of their requesters may not. Nothing
- * is refused or recorded here: the turns stay in line.
+ * if the session held `on`: each turn's requester, on its channel, as an
+ * input of theirs to a session holding that would be refused now. The turns
+ * were let in against what the session holds, and another release, or
+ * servers and settings taken again, may reach what one of their requesters
+ * may not. Nothing is refused or recorded here: the turns stay in line.
  */
 export async function queuedTurnLimitedOn(
   tx: Database,
   sessionId: string,
-  releaseId: string,
+  on: HeldOn,
 ): Promise<boolean> {
   const waiting = await tx
     .select({ id: turns.id, sequence: turns.sequence })
@@ -123,7 +132,7 @@ export async function queuedTurnLimitedOn(
       sessionId,
       String(turn.sequence),
       place?.requesterUserId ?? null,
-      releaseId,
+      on,
     );
     if (dimension !== null) return true;
   }
@@ -145,8 +154,8 @@ async function turnCaller(
   sessionId: string,
   turnId: string,
   requesterUserId: string | null,
-  /** Judged as if the session held this release, not the one it holds. */
-  onRelease?: string,
+  /** Judged as if the session held this, not what it holds. */
+  on?: HeldOn,
 ) {
   const sequence = parseTurnSequence(turnId);
   if (sequence === null) {
@@ -216,9 +225,7 @@ async function turnCaller(
   }
   const dimension = await callerRefusalNow(
     tx,
-    onRelease === undefined
-      ? session
-      : { ...session, agentReleaseId: onRelease },
+    on === undefined ? session : { ...session, ...on },
     { userId: requesterUserId, channelId },
   );
   return { dimension, session, channelId };

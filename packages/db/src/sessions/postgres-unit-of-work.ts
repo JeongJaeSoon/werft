@@ -26,8 +26,8 @@ import {
   readStoredEvent,
   receiptReadSchema,
   receiptSchema,
+  SESSION_COUNT_EXACT_UP_TO,
   SESSION_STATUS_VALUES,
-  type SessionEventPayload,
   type SessionExtension,
   type SessionStatus,
   type SpecSource,
@@ -66,7 +66,6 @@ import {
   type CallerLimit,
   callerLimitDigest,
   callerLimitRefusal,
-  IN_FLIGHT_STATUSES,
   InvalidCursorError,
   projectDurability,
   publicStatus,
@@ -88,8 +87,8 @@ import {
   max,
   ne,
   not,
-  notExists,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import {
@@ -117,6 +116,7 @@ import {
   lockSessionReach,
   NO_REQUESTER,
   type Requester,
+  sessionVisibilityBranches,
 } from "../access-control/index.ts";
 import {
   pushFollowUpQueued,
@@ -158,7 +158,6 @@ import {
   events,
   executions,
   idempotencyKeys,
-  pendingRequests,
   receipts,
   sessionEventArchives,
   sessionShares,
@@ -167,6 +166,7 @@ import {
   users,
   workerLaunches,
 } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 import {
   closeWithoutSurface,
   type SessionCloseParticipation,
@@ -198,8 +198,8 @@ import { readInputWaits } from "./pending-requests.ts";
 import {
   actionableOfSession,
   actionableOfTurn,
+  publicStatusOfSessionIs,
   READ_AT,
-  sessionNeedsInput,
 } from "./pending-status.ts";
 import { newTurnQueue, turnPersonFlags } from "./queue-keys.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
@@ -227,7 +227,7 @@ import { writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
 import { turnContextOf, turnTimingOf } from "./turn-timing.ts";
 import { usageRecord } from "./usage-record.ts";
-import { withheldEventPayload } from "./withheld-events.ts";
+import { withheldEventPayload, withoutTitle } from "./withheld-events.ts";
 
 export const CREATE_SESSION = "create_session";
 export const APPEND_MESSAGE = "append_message";
@@ -1427,15 +1427,6 @@ function withheldTitle(
     : { title: row.title, title_deleted_at: null };
 }
 
-/** A status event without the title a withheld one would show. */
-function withoutTitle(payload: SessionEventPayload): SessionEventPayload {
-  if (payload.event !== "status" || payload.data.title === undefined) {
-    return payload;
-  }
-  const { title: _title, ...data } = payload.data;
-  return { event: "status", data };
-}
-
 const byteLength = (value: unknown) =>
   Buffer.byteLength(JSON.stringify(value) ?? "");
 
@@ -1607,39 +1598,8 @@ export function createPostgresSessionReader(
     return "unknown";
   }
 
-  // `?status=` filters on what the list shows, not on the stored column.
-  function publicStatusIs(status: SessionStatus) {
-    const waiting = actionableOfSession(db);
-    if (status === "needs_input") {
-      return and(
-        sessionNeedsInput(db),
-        // Implied by `sessionNeedsInput`, but uncorrelated: the plan can start
-        // from the few open requests instead of every session of the owner.
-        inArray(
-          sessions.id,
-          db
-            .select({ id: pendingRequests.sessionId })
-            .from(pendingRequests)
-            .where(
-              and(
-                isNull(pendingRequests.resolvedAt),
-                gt(pendingRequests.expiresAt, sql`statement_timestamp()`),
-              ),
-            ),
-        ),
-      );
-    }
-    if (status === "running") {
-      return and(
-        inArray(sessions.status, IN_FLIGHT_STATUSES),
-        notExists(waiting),
-      );
-    }
-    if (status === "idle") {
-      return and(eq(sessions.status, status), notExists(waiting));
-    }
-    return eq(sessions.status, status);
-  }
+  const publicStatusIs = (status: SessionStatus) =>
+    publicStatusOfSessionIs(db, status);
 
   // A list row says only which stage; the detail says what it waits on.
   function summaryWait(wait: InputWait | null) {
@@ -1832,6 +1792,7 @@ export function createPostgresSessionReader(
           .length,
         turn_time_ms: turnTimes.get(row.id) ?? 0,
         last_turn_cut_off: cutOff.has(row.id),
+        admin_termination: row.adminStop,
         parent_conversation_id:
           row.parentConversationId as ConversationId | null,
         // numeric(14, 6) read as a number: toFixed(6) gives back its digits.
@@ -1849,46 +1810,60 @@ export function createPostgresSessionReader(
       query: CountSessionsQuery,
       viewer: SessionViewer,
     ): Promise<CountSessionsResponse> {
-      const listed = db
-        .select({
-          status: sessions.status,
-          awaitingInput: sql<boolean>`exists (${actionableOfSession(db)})`.as(
-            "awaiting_input",
+      const listed = sessionFilter(db, sources, ownerId, query, viewer);
+      // Live sessions are few (in flight, or with an open request), so they
+      // are counted to the end from the in-flight index and the requests.
+      const all = (where: SQL | undefined) =>
+        sql`(SELECT count(*)::int FROM ${sessions} WHERE ${and(listed, where)})`;
+      // Ended and idle ones pile up: each branch reads one past the figure
+      // shown, so a count costs the same over a million sessions.
+      const branches = sessionVisibilityBranches(db, viewer);
+      const upTo = (where: SQL | undefined) =>
+        sql`(SELECT count(*)::int FROM (${sql.join(
+          branches.map(
+            (branch) =>
+              sql`(${db
+                .select({ id: sessions.id })
+                .from(sessions)
+                .where(and(listed, branch, where))
+                .limit(SESSION_COUNT_EXACT_UP_TO + 1)})`,
           ),
-          // Only an idle session is counted as cut off; the rest skip the read.
-          cutOff:
-            sql<boolean>`CASE WHEN ${sessions.status} = 'idle' THEN ${LAST_TURN_CUT_OFF} ELSE false END`.as(
-              "cut_off",
-            ),
-        })
-        .from(sessions)
-        .where(sessionFilter(db, sources, ownerId, query, viewer))
-        .as("listed");
+          sql` UNION `,
+        )}) AS counted)`;
+      const piled = (count: number) =>
+        Math.min(count, SESSION_COUNT_EXACT_UP_TO + 1);
       // The per-row visibility and input subqueries push the plan's cost past
       // jit_above_cost: over 50,000 sessions compiling took 296 of 331 ms and
       // the count itself 35 (P-LIST-SCALE), so JIT is off for this read.
-      const rows = await db.transaction(async (tx) => {
+      const [row] = await db.transaction(async (tx) => {
         await tx.execute(sql`SET LOCAL jit = off`);
-        return tx
-          .select({
-            status: listed.status,
-            awaitingInput: listed.awaitingInput,
-            cutOff: listed.cutOff,
-            count: sql<number>`count(*)::int`,
-          })
-          .from(listed)
-          .groupBy(listed.status, listed.awaitingInput, listed.cutOff);
+        return rowsOf<CountSessionsResponse["counts"]>(
+          await tx.execute(sql`SELECT
+            ${all(publicStatusIs("queued"))} AS queued,
+            ${all(publicStatusIs("running"))} AS running,
+            ${all(publicStatusIs("needs_input"))} AS needs_input,
+            ${upTo(and(publicStatusIs("idle"), not(LAST_TURN_CUT_OFF)))} AS idle,
+            ${upTo(and(publicStatusIs("idle"), LAST_TURN_CUT_OFF))} AS cut_off,
+            ${upTo(publicStatusIs("failed"))} AS failed,
+            ${upTo(publicStatusIs("stopped"))} AS stopped`),
+        );
       });
-      const counts = Object.fromEntries(
-        [...SESSION_STATUS_VALUES, "cut_off"].map((status) => [status, 0]),
-      ) as CountSessionsResponse["counts"];
-      let total = 0;
-      for (const row of rows) {
-        const status = publicStatus(row.status, row.awaitingInput);
-        counts[status] += row.count;
-        if (status === "idle" && row.cutOff) counts.cut_off += row.count;
-        total += row.count;
-      }
+      if (row === undefined) throw new Error("The session counts read no row");
+      const counts = {
+        queued: row.queued,
+        running: row.running,
+        needs_input: row.needs_input,
+        // Read as two parts, so the idle tab (idle less cut_off) stays above
+        // the figure shown when its own part is.
+        idle: piled(row.idle) + piled(row.cut_off),
+        cut_off: piled(row.cut_off),
+        failed: piled(row.failed),
+        stopped: piled(row.stopped),
+      } satisfies CountSessionsResponse["counts"];
+      const total = SESSION_STATUS_VALUES.reduce(
+        (sum, status) => sum + counts[status],
+        0,
+      );
       return { counts, total };
     },
 

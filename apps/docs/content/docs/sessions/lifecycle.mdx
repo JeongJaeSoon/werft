@@ -1,9 +1,13 @@
 ---
-title: "상태와 수명"
-description: 세션의 status와 admission_state, turn의 상태, interrupt, attention
+title: "세션 상태와 수명 주기"
+description: 세션의 status·admission_state·wait_reason, 턴 상태, interrupt, attention, 사용량, 막은 주소를 설명합니다.
 ---
 
-세션 상세(`GET /v1/sessions/{id}`)에는 상태가 둘 있다. `status`는 지금 실행이 어떤지, `admission_state`는 세션이 새 입력을 받는지다. turn은 따로 상태를 갖고, 끝났는지는 turn 상태로만 판단한다. [시작](/sessions/start)에서 만든 세션(SDK는 `created`·`sessionId`, HTTP API는 `SID`)으로 본다.
+이 문서에서는 SDK·HTTP API 개발자가 세션의 실행 상태(`status`), 입력 접수 상태(`admission_state`), 턴 수명 주기, `interrupt`, `attention`, 사용량·시간축·막은 주소 조회를 이해하고 다루는 방법을 설명한다.
+
+## 세션 상태 읽기
+
+세션 상세(`GET /v1/sessions/{id}`)는 지금 실행 상태를 뜻하는 `status`와 새 입력 접수 여부를 뜻하는 `admission_state`를 따로 돌려준다. `revision`은 `pause`·`resume`·`close` 같은 제어로 세션이 바뀔 때만 오르며(턴 종료로는 오르지 않음), 제어 요청에는 이 값을 `expected_revision`으로 보낸다. 아래 예제는 [세션 시작](/sessions/start)에서 만든 세션(`sessionId`·`SID`)을 조회한다.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -17,16 +21,6 @@ const { status, admission_state, current_turn_id, revision, attention } =
 console.log({ status, admission_state, current_turn_id, revision, attention });
 ```
 
-```text
-{
-  status: 'idle',
-  admission_state: 'active',
-  current_turn_id: null,
-  revision: 0,
-  attention: null
-}
-```
-
 </Tab>
 <Tab>
 
@@ -38,56 +32,48 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" \
   | jq '{status, admission_state, current_turn_id, revision, attention}'
 ```
 
-```text
-{
-  "status": "idle",
-  "admission_state": "active",
-  "current_turn_id": null,
-  "revision": 0,
-  "attention": null
-}
-```
-
 레퍼런스: [`GET /v1/sessions/{id}`](/reference/http-api/sessions/getSession)
 
 </Tab>
 </Tabs>
 
-`revision`은 pause·resume·close 같은 제어로 세션이 바뀔 때 오른다. turn이 끝나는 것으로는 오르지 않는다. 제어 요청에는 지금 값을 `expected_revision`으로 보낸다.
+### `status`
 
-## status
-
-| 값 | 뜻 |
+| 값 | 의미 |
 | --- | --- |
-| `queued` | 입력이 있고 worker를 기다린다 |
-| `running` | worker가 turn을 돌고 있다 |
-| `needs_input` | 돌고 있는 turn이 답할 수 있는 권한 요청이나 질문을 기다린다 |
-| `idle` | 돌 turn이 없다. 다음 메시지를 받는다 |
-| `stopped` | 실행이 멈췄다(interrupt, terminate, pause, close 뒤) |
-| `failed` | 실행이 실패했다. `attention`에 이유가 있다 |
+| `queued` | 입력이 접수되어 worker를 기다리는 중 |
+| `running` | worker가 턴을 실행 중 |
+| `needs_input` | 답할 수 있는 권한 요청이나 질문 대기 중 |
+| `idle` | 실행 중인 턴 없음(다음 메시지 수신 가능) |
+| `stopped` | `interrupt`·`terminate`·`pause`·`close` 뒤 정지 |
+| `failed` | 실행 실패(`attention`에 사유 표시) |
 
-## wait_reason
+### `admission_state`
 
-worker가 들어갈 자리가 없어 시작을 기다리는 세션은 `wait_reason`이 `waiting_for_capacity`이고, `waiting_since`에 기다리기 시작한 시각이 있다. 평소에는 둘 다 `null`이다. 이때 `status`는 보통 `queued`다. 웹 콘솔은 30초를 넘게 기다린 세션의 상태 자리에 "서버에 빈 곳을 기다리는 중"을 보인다. 세션이 Slack 스레드와 이어져 있으면 그 스레드에도 한 번 알린다. 보고 방식이 진행 갱신(`progress`)인 작업의 원래 스레드에는 따로 알리지 않고, 그 작업의 진행 메시지가 같은 문구로 바뀐다.
-
-자리가 나면 worker가 시작하고 두 값은 `null`로 돌아간다. 얼마나 오래 기다리든 기다리던 turn과 그 입력의 접수는 실패하지 않고, 자리가 나는 대로 차례대로 돈다. Kubernetes에서 15분이 지나도 worker Pod를 둘 node가 없으면 그 worker는 실행 슬롯을 줄에 돌려주고, 세션은 이미 기다리던 세션들 뒤에 다시 서서 차례가 오면 다시 해 본다. 그동안 `wait_reason`은 `waiting_after_slot_return`이다. 그 worker만 놓일 곳이 없을 때 다른 세션이 그 슬롯에서 돌 수 있게 하기 위해서다. resume 중(`resuming`)이던 세션도 `resuming`인 채로 기다리다가, 자리가 나면 checkpoint에서 이어 간다. 기다림을 그만두려면 세션을 멈춘다.
-
-설치의 실행 슬롯이 다 차서 scheduler의 줄에서 차례를 기다리는 세션은 `wait_reason`이 `waiting_for_slot`이다. 줄에 선 일이 남은 채 worker가 슬롯을 내놓은 세션은 `waiting_after_slot_return`이다. 슬롯이 다 찼고 다른 주인의 세션이 뽑힐 때 턴이 끝난 worker가 슬롯을 넘겨주는 경우가 그렇다. 두 값 모두 `waiting_since`는 줄에 선 시각이고, 웹 콘솔은 30초가 지나면 상태 자리에 "작업 자리를 기다리는 중", "자리를 넘겨주고 다시 기다리는 중"을 보인다. 예산을 다 썼거나 복원을 미루는 중이라 띄울 수 없는 세션은 두 값을 갖지 않는다. Slack 스레드에는 알리지 않는다.
-
-세션 상세(`GET /v1/sessions/{id}`)의 `wait_position`은 이때 줄에서의 차례다. `place`가 1이면 다음 빈 슬롯을 받는다. 차례는 scheduler가 빈 슬롯을 나눠 주는 순서로 센다. 지금 가장 적게 돌리는 주인의 세션이 먼저이므로, 먼저 줄에 선 순서와 다를 수 있다. 줄 앞의 `counted`(50)번째까지만 세고, 그보다 뒤면 `place`가 `null`이다. 긴 일이 제 몫의 슬롯을 다 쓰고 있어 건너뛰는 긴 세션은 `wait_position`이 `null`이다. 세션 목록에는 차례가 없다.
-
-## admission_state
-
-| 값 | 뜻 |
+| 값 | 의미 |
 | --- | --- |
-| `active` | 메시지와 제어를 받는다 |
-| `pausing` → `paused` | pause 중, 그리고 checkpoint를 남기고 worker가 내려간 상태. 메시지는 409 `SESSION_PAUSED` |
-| `resuming` | resume 중. 새 worker가 checkpoint에서 복원한다 |
-| `stopping` → `stopped` | terminate 중, 그리고 멈춘 상태 |
-| `recovery_required` | 결과를 알 수 없는 turn이 남아 사람이 복구 결정을 해야 한다([닫기](/sessions/close)) |
-| `closing` → `closed` | close 중, 그리고 닫힌 상태. 되돌릴 수 없다 |
+| `active` | 메시지와 제어 수신 가능 |
+| `pausing` → `paused` | checkpoint 저장 후 정지(메시지는 `409 SESSION_PAUSED`) |
+| `resuming` | 새 worker가 checkpoint에서 복원 중 |
+| `stopping` → `stopped` | `terminate` 진행 중 또는 정지됨 |
+| `recovery_required` | 결과 불명 턴 존재 — 복구 결정 필요([닫기](/sessions/close)) |
+| `closing` → `closed` | 닫는 중 또는 영구 종료(되돌릴 수 없음) |
 
-## turn 상태
+### `wait_reason`과 `wait_position`
+
+worker가 들어갈 자리가 없거나 빈 실행 슬롯이 없을 때 `wait_reason`과 `waiting_since`(평소 `null`)가 채워진다. 기다리는 동안 턴과 입력은 실패하지 않으며, 기다림을 멈추려면 세션을 정지한다.
+
+| `wait_reason` | 원인 | 30초 뒤 콘솔 표시 |
+| --- | --- | --- |
+| `waiting_for_capacity` | 서버에 worker를 띄울 빈 곳 없음 | 서버에 빈 곳을 기다리는 중 |
+| `waiting_for_slot` | 빈 실행 슬롯이 없어 scheduler 대기열 대기 | 작업 자리를 기다리는 중 |
+| `waiting_after_slot_return` | 슬롯을 양보하거나 반환한 뒤 다시 대기 | 자리를 넘겨주고 다시 기다리는 중 |
+
+`waiting_for_capacity`는 Slack 스레드에 한 번 알린다(`progress` 보고 방식은 진행 메시지를 갱신). Kubernetes에서 15분 동안 worker Pod를 둘 node가 없으면 실행 슬롯을 돌려주고 대기열 뒤에 다시 서며(`waiting_after_slot_return`), `resuming` 세션은 그 상태 그대로 기다렸다가 복원한다. 예산 초과나 복원 지연으로 못 띄우는 세션은 슬롯 대기 값을 갖지 않으며, `waiting_for_slot`·`waiting_after_slot_return`은 Slack에 알리지 않는다.
+
+세션 상세의 `wait_position`은 대기열 차례다(`place: 1`이 다음 빈 슬롯 수령). 지금 가장 적게 실행 중인 주인의 세션이 먼저 배정되므로 접수 순서와 다를 수 있다. 앞쪽 `counted`(50)번째까지만 계산하며, 그 뒤이거나 긴 작업에 배정된 슬롯이 모두 사용 중이라 건너뛰는 세션은 `place` 또는 `wait_position`이 `null`이다(목록 응답에는 없음).
+
+## 턴 상태와 중단
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -110,19 +96,17 @@ curl -sS "$API/v1/sessions/$SID/turns" -H "Authorization: Bearer $KEY" | jq -c '
 </Tab>
 </Tabs>
 
-`queued`·`running`·`needs_input`은 진행 중이고, `completed`·`failed`·`interrupted`·`cancelled`·`outcome_unknown`은 끝난 상태다. `completed`는 엔진이 turn을 정상 종료했다는 뜻이지, 요청한 일을 다 했다는 뜻은 아니다. 일이 끝났는지는 이벤트의 `assistant`·`tool_result`를 읽고 판단한다. 이벤트의 `result`도 완료 판정이 아니다.
+턴 상태는 진행 중(`queued`·`running`·`needs_input`)과 종료(`completed`·`failed`·`interrupted`·`cancelled`·`outcome_unknown`)로 나뉜다. `completed`는 엔진이 정상 종료했다는 뜻일 뿐 과제 달성을 보장하지 않으므로 `assistant`·`tool_result` 이벤트로 확인한다(`result` 이벤트도 완료 판정이 아니다).
 
-turn을 돌리던 worker가 lease를 잃고 스스로 끝나면 그 turn은 `failed`로 끝나고 `terminal_reason`은 `worker_ownership_lost`다. 그 입력의 접수는 `WORKER_OWNERSHIP_LOST`로 실패한다. 세션은 실패로 바뀌지 않는다. `idle`로 돌아가 다음 메시지를 받고, 다음 worker가 마지막 checkpoint에서 이어 간다. 끊긴 turn은 스스로 다시 돌지 않는다. 마지막 checkpoint 뒤에 그 turn이 한 일은 남아 있을 수 있으니 확인한다. 웹 세션 화면은 그 세션을 "중단됨"으로 보이고, 그 turn이 끝난 자리에 안내와 "이어서 하기" 버튼을 둔다. 세션이 Slack 스레드와 이어져 있으면 그 스레드에도 같은 안내와 버튼이 올라간다. 웹과 Slack 어디서 몇 번 눌러도 끊긴 turn의 입력으로 새 turn이 하나만 대기열에 들어간다(API는 `POST /v1/sessions/{id}/turns/{turn_id}/continue`). 끊긴 turn 뒤에 다른 turn이 이미 있으면(새 메시지, 또는 끊기기 전에 기다리던 메시지) 그 turn이 이어 가므로 버튼은 사라지고, API는 `409 CONTROL_SUPERSEDED`로 답한다. 끊긴 turn의 입력은 마지막 checkpoint 뒤의 일이라, 이어 가는 그 turn은 worker에게 넘어갈 때 앞의 요청이 중간에 끊겼다는 한 줄과 끊긴 turn의 입력을 자기 입력 앞에 붙여 받는다. 화면과 API의 `message`는 보낸 그대로이고, 그 turn의 `prepended_turn_id`가 붙인 turn을 가리킨다. 다시 전달해도 두 번 붙지 않는다. 끊긴 turn의 원문이 지워졌으면 붙이지 않고, "이어서 하기"로 생긴 turn은 끊긴 turn의 입력 그대로 돌므로 붙이지 않는다. worker가 그 밖의 이유로 사라진 turn(강제 종료, 메모리 부족, 노드 사라짐, 기한을 넘긴 교체)도 같은 식으로 끝난다. `terminal_reason`만 `worker_gone`이고, 안내는 까닭 없이 "하던 턴이 끊겼습니다."라고 하며 "이어서 하기" 버튼 옆에 "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다."를 둔다. 사람이 청한 종료(terminate, close, 실행 권한 회수, 그 turn의 interrupt)가 진행 중일 때 worker가 사라진 turn만 `outcome_unknown`이 되고 세션은 `recovery_required`로 간다.
+- **worker 끊김**: worker가 lease를 잃으면 `failed`(`terminal_reason: worker_ownership_lost`, 접수 `WORKER_OWNERSHIP_LOST`), OOM·강제 종료·노드 상실 등으로 사라지면 `failed`(`terminal_reason: worker_gone`)로 끝난다. 세션은 `idle`로 남아 마지막 checkpoint에서 이어 갈 수 있으며, 다시 돌지 않는 끊긴 턴이면 콘솔에 **중단됨**과 **이어서 하기**(`POST /v1/sessions/{id}/turns/{turn_id}/continue`)가 뜬다(Slack 스레드에도 동일). 웹·Slack 어디서 여러 번 눌러도 새 턴은 하나만 들어가고, 뒤에 이미 다른 턴이 있으면 `409 CONTROL_SUPERSEDED`다. 이어 가는 후속 턴에는 끊긴 턴의 입력이 앞에 한 번 붙는다(`prepended_turn_id`, 원문 삭제나 이어서 하기 턴은 제외). 끊긴 턴이 밖에 닿은 흔적을 남겼으면 같은 일이 두 번 될 수 있어 붙이지 않으니, 그 요청이 아직 필요하면 다시 보낸다. 사람이 요청한 종료(`terminate`·`close`·실행 권한 회수·해당 턴 `interrupt`) 도중 worker가 사라진 경우에만 `outcome_unknown`과 `recovery_required`가 된다.
+- **끊긴 턴 자동 재시도**: 끊긴 턴이 밖에 닿은 흔적(허용 주소로 나가는 호출을 허락받은 표시, 받아들인 MCP 도구 호출)을 남기지 않았으면 플랫폼이 그 입력 그대로 새 턴을 대기열에 넣고, 30초 뒤(두 번째로 끊기면 60초 뒤) 다음 worker가 마지막 checkpoint에서 이어 간다. 한 요청은 처음까지 합쳐 3번까지 돈다. 3은 자동 재시도가 끝나는 자리이지 받는 일의 개수가 아니며, 사람이 누르는 **이어서 하기**와 새 메시지는 횟수와 상관없이 받는다. Slack 스레드에는 처음 끊길 때 "하던 턴이 끊겨 다시 시도합니다." 한 줄만 올라가고, 3번째도 끊기면 마지막 턴에 "하던 턴이 끊겨 다시 시도했지만 이어 가지 못했습니다."와 **이어서 하기** 버튼이 올라간다. 세션을 누가 시작했는지(사람, API key, 에이전트, 루틴)와 상관없이 같다. 다만 턴을 청한 쪽이 지금 그 에이전트를 쓸 수 없거나(사용자나 멤버십이 꺼짐, API key 폐기·만료, 루틴이 꺼짐, Slack bot이 허용 목록에서 빠짐), 에이전트가 보관됐거나, 세션이 일시 정지 중이면 다시 돌리지 않는다. 흔적이 있는 끊긴 턴도 스스로 다시 돌지 않는다. 운영자가 업그레이드 끝에 적는 시각(`cut_turn_retry_since`, [Compose 업그레이드의 4단계](/run-server/self-hosting/upgrade-compose#4-끊긴-턴-재시도-시각-적기)) 전에 시작한 턴은 흔적이 있는 것으로 보고, 값이 없으면 재시도는 돌지 않는다. 그 턴을 돌린 worker가 시작할 때 밖으로 나가는 호출의 토큰을 자기 주소에 묶지 못했거나(묶기가 실패했거나 답을 받지 못함), 그 토큰이 다른 주소에서 쓰여 회수됐을 때도 호출이 표시 없이 나갔을 수 있어 흔적이 있는 것으로 본다. 마지막 checkpoint 뒤에 그 턴이 한 일은 남아 있을 수 있으니 확인한다.
+- **멈춘 턴**: 한 턴의 도구 호출 수는 따로 세지 않으며, 오래 도는 턴은 턴 시간이 지나면 다음 도구 앞에서 멈추고 이어 간다. 모델 스트리밍 조각이나 도구 출력 없이 `turn_stall_after_sec`(기본 30분, 사람 답 대기·엔진 전달 전 제외, 단일 긴 도구 호출은 포함)가 지나면 `failed`(`terminal_reason: turn_stalled`)로 끝나고 Slack 스레드에 한 줄을 남긴다. 유예 안에 엔진이 멈추지 않으면 `outcome_unknown`이 된다.
+- **저장 서버 장애**: 턴 도중 객체 저장소가 답하지 않으면(연결 거부, 이름 풀이 실패, 응답 head를 받기 전의 시간 초과, 응답 head를 받기 전의 연결 끊김) worker는 대화 기록 쓰기를 쥔 채 다시 보내고, 저장소가 돌아오면 순서대로 써서 턴을 그대로 끝낸다. 2분 넘게 돌아오지 않으면 그 턴은 `failed`(`terminal_reason: storage_unavailable`)로 끝나고 worker는 내려간다. 저장소가 답하지 않기 시작한 때부터 턴이 실제로 끝나기까지는 최대 약 3분 30초가 걸릴 수 있다. 저장소가 실패로 답하면(5xx 등) 이 경우가 아니며, 전처럼 checkpoint가 막히고 새 입력은 `409 CHECKPOINT_UNAVAILABLE`로 거절된다(내려간 worker가 그 턴의 결과를 모름으로 남겼으면 `409 RECOVERY_REQUIRED`). 그 턴에서 바뀐 파일은 저장되지 않는다. 세션은 `idle`로 남아 마지막 checkpoint에서 이어 가며, worker 끊김과 같이 **이어서 하기**가 뜨고 다음 턴 앞에 끊긴 턴의 입력이 한 번 붙는다(밖에 닿은 흔적을 남긴 턴은 붙이지 않는다). 스스로 다시 돌리지는 않는다.
+- **Slack 채널 긴급 정지**: 관리자가 에이전트 Slack 탭에서 사유와 함께 **긴급 정지**(`POST /v1/agents/{id}/slack-bindings/{binding_id}/emergency-stop`)를 누르면 같은 Slack team의 모든 설치에서 해당 채널이 함께 멈춘다. 실행 중 턴은 `failed`(`terminal_reason: emergency_stopped`), 대기 입력은 취소되고 checkpoint가 있는 세션은 `pause_reason: emergency_stopped`로 정지한다. 꺼진 동안 메시지와 재개는 `403 FORBIDDEN`이다. 다시 켜려면 사유와 함께 `POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable`(세션 상세의 `emergency_stop_binding_id`, 비공개 채널은 최대 5분 캐시의 현재 채널 멤버도 가능, API 키 불가)을 부른 뒤 사람이 직접 재개한다. 재개 후 첫 메시지에는 끊긴 턴 입력을 앞에 붙이지 않는다(`prepend_skip_reason: emergency_stopped`).
 
-한 turn이 부르는 도구 호출 수는 세지 않는다. 오래 도는 turn은 turn 시간이 지나면 다음 도구 앞에서 멈추고 이어 가며, 아무 출력 없이 멈춘 turn은 멈춘 turn 감지가 끝낸다. 앞선 릴리스의 worker가 도구 호출 수로 끊은 turn은 `failed`, `terminal_reason` `tool_call_limit`으로 남아 있고 그대로 보인다.
+## 실행 중인 턴 멈추기 (`interrupt`)
 
-한 turn이 모델 응답도 도구 출력도 없이 오래 지나면(기본 30분, 설치 설정 `turn_stall_after_sec`) worker가 그 turn만 멈춘다. turn은 `failed`로 끝나고 `terminal_reason`은 `turn_stalled`이며, 세션은 닫히지 않고 다음 메시지를 받는다. 사람의 답을 기다리는 동안과 입력이 아직 엔진에 가지 않은 동안은 세지 않는다. 도구의 출력은 그 호출이 끝날 때 오므로, 기준 시간보다 오래 걸리는 도구 호출 하나도 멈춘 turn이 된다. 아직 스트리밍 중인 모델 응답은 조각이 올 때마다 활동으로 세므로, 긴 생각이나 긴 출력은 멈춘 turn이 되지 않는다. 연결만 열리고 아무것도 오지 않는 모델 요청은 멈춘 turn이 된다. engine이 멈추라는 요청에 유예 안에 답하지 않으면 turn은 `outcome_unknown`이 된다. 세션이 Slack 스레드와 이어져 있으면 그 스레드에 오래 진행이 없어 이번 턴을 멈췄다는 한 줄이 남는다.
-
-관리자가 에이전트 Slack 탭의 채널 행에서 "긴급 정지"를 누르면(이유가 있어야 한다. API는 `POST /v1/agents/{id}/slack-bindings/{binding_id}/emergency-stop`) 그 채널에서 에이전트가 하던 일이 바로 멈춘다. 같은 Slack team에 에이전트의 설치가 여럿이면 그 채널은 모든 설치에서 함께 멈추고, 다시 켤 때도 함께 켜진다. 멈춘 동안 새로 저장한 binding은 멈춘 채로 시작한다. 그 채널의 열린 세션마다 돌던 turn은 `failed`로 끝나고 `terminal_reason`은 `emergency_stopped`다. 기다리던 입력은 취소되고 worker는 그 뒤로 아무것도 남기지 못한다. checkpoint가 있는 세션은 `pause_reason` `emergency_stopped`로 일시 정지된다. 채널이 꺼져 있는 동안은 그 채널의 어떤 세션도 메시지와 재개를 받지 않는다(`403 FORBIDDEN`). 채널을 다시 켜려면 이유를 적어 저장한다. 비공개 채널은 지금 그 채널에 있는 사람도 이유를 적어 다시 켤 수 있다(API는 `POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable`, 세션 상세의 `emergency_stop_binding_id`가 그 binding을 가리킨다). 그 사람이 채널에 있는지는 Slack에서 읽은 채널 멤버 목록으로 보고(누가 들어오거나 나가면 다시 읽고, 길어야 5분 전 목록이다), 없거나 Slack이 답하지 못하면 `403 FORBIDDEN`이다. API key로는 켤 수 없다. 그 뒤에도 세션은 저절로 이어지지 않는다. 세션에 쓸 수 있는 사람이 재개하고, 끊긴 turn은 "이어서 하기"로만 다시 돈다. 다음에 보낸 메시지는 끊긴 turn의 입력을 앞에 붙이지 않는다(`prepend_skip_reason`이 `emergency_stopped`로 남는다).
-
-## interrupt
-
-돌고 있는 turn 하나만 멈춘다. worker는 남아 다음 메시지를 받는다. interrupt가 수락되면 그 turn의 모델 호출과 바깥 호출(패키지 설치, 저장소 fetch, MCP)은 서버가 거절한다. 그 turn이 배경으로 돌리던 설치나 fetch도 실패할 수 있으니, 필요하면 다음 turn에서 다시 돌린다. 다음 메시지로 시작한 turn은 다시 나간다. 아래 대본은 답을 5분 늦게 보내서, 그동안 turn이 `running`에 머문다. 이 지연은 개발용 서버의 fake 모델에서만 된다. 실제 모델에서는 오래 걸리는 일을 시킨 turn으로 해 본다.
+`interrupt`(scope `sessions:control`)는 돌고 있는 턴 하나만 멈추고 worker는 살려 둔다. 수락되면 해당 턴의 모델 호출과 외부 호출(패키지 설치·저장소 fetch·MCP)이 거절되며, 다음 메시지로 새 턴을 시작하면 다시 동작한다. 아래 예제는 개발용 서버의 fake 모델 지연(`finalDelayMs`)으로 `running` 상태를 만든 뒤 중단한다.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -141,11 +125,6 @@ const accepted = await werft.sessions.interrupt(sessionId, {
 console.log(accepted.receipt_status);
 const turn = await waitForTurn(werft, sessionId, sent.turn_id);
 console.log(`turn ${turn.turn_id}: ${turn.status}`);
-```
-
-```text
-accepted
-turn 2: interrupted
 ```
 
 </Tab>
@@ -172,38 +151,30 @@ done
 curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{status, admission_state}'
 ```
 
-```text
-{
-  "receipt_status": "accepted"
-}
-{
-  "status": "stopped",
-  "admission_state": "active"
-}
-```
-
 레퍼런스: [`POST /v1/sessions/{id}/interrupt`](/reference/http-api/session-control/interruptSession)
 
 </Tab>
 </Tabs>
 
-아직 시작하지 않은 turn은 409 `TURN_NOT_STARTED`, 이미 끝난 turn은 아무것도 하지 않는 성공(`no_op: true`)이다. scope는 `sessions:control`이다.
+아직 시작하지 않은 턴은 `409 TURN_NOT_STARTED`, 이미 끝난 턴은 변경 없는 성공(`no_op: true`)이다.
 
-## attention
+## `attention` 코드
 
-세션이 사람의 손을 기다릴 때 `attention`에 `code`와 이유가 붙는다. 평소에는 `null`이다.
+사람의 조치가 필요할 때 세션 상세의 `attention`에 `code`와 사유가 실린다(평소 `null`).
 
-| code | 뜻 |
+| `code` | 원인 |
 | --- | --- |
-| `PAUSE_BLOCKED`, `CLOSE_BLOCKED` | pause·close가 60초 넘게 drain하지 못했다. 이유는 `long_turn`, `pending_request` 등 |
-| `BUDGET_EXCEEDED` | 세션 비용이나 token 상한을 넘었다 |
-| `TRANSCRIPT_LIMIT` | 대화 기록이 상한에 다가갔거나 넘었다. 새 세션으로 옮길 때다 |
-| `STARTUP_FAILED`, `RESTORE_FAILED` | worker가 시작하거나 checkpoint를 복원하지 못한다 |
-| `CATALOG_MISMATCH` | 세션을 만든 뒤 세션의 연결이 꺼졌거나, 모델이 연결 목록에서 빠졌거나, 저장소 설정이 바뀌었다 |
-| `CONTEXT_GAP` | 복구 결정으로 이전 대화의 일부가 빠졌다 |
-| `SOURCE_DELETED` | 세션의 턴이 출처로 가진 Slack 글이 삭제되어 세션이 멈췄다. 메시지와 재개는 `409 SOURCE_DELETED`로 거절되고 닫기만 된다. 다른 attention보다 앞선다 |
+| `PAUSE_BLOCKED`, `CLOSE_BLOCKED` | pause·close drain이 60초를 넘김(`long_turn`, `pending_request` 등) |
+| `BUDGET_EXCEEDED` | 세션 비용 또는 토큰 예산 초과 |
+| `TRANSCRIPT_LIMIT` | 대화 기록이 최대 크기에 근접하거나 초과(새 세션 필요) |
+| `STARTUP_FAILED`, `RESTORE_FAILED` | worker 시작 또는 checkpoint 복원 실패 |
+| `CATALOG_MISMATCH` | 연결 비활성화, 모델 제거, 또는 저장소 설정 변경 |
+| `CONTEXT_GAP` | 복구 결정으로 이전 대화 일부 누락 |
+| `SOURCE_DELETED` | 출처 Slack 글 삭제(`409 SOURCE_DELETED`, 닫기만 가능, 최우선) |
 
-## 사용량
+## 사용량과 설정값 조회
+
+세션 비용은 청구액이 아닌 가격표 추정치다. `complete`가 `false`이면 열린 턴(`open_turn_count`)이나 비용 미보고 턴(`unreported_turn_count`)이 있어 합계가 확정되지 않았다.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -211,10 +182,6 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq '{status, 
 ```ts
 const usage = await werft.sessions.usage(sessionId);
 console.log(usage.cost.amount_usd, usage.cost.complete, usage.budget_exceeded);
-```
-
-```text
-0.000063 true false
 ```
 
 </Tab>
@@ -225,61 +192,56 @@ curl -sS "$API/v1/sessions/$SID/usage" -H "Authorization: Bearer $KEY" \
   | jq '{cost: .cost.amount_usd, complete: .cost.complete, budget_exceeded}'
 ```
 
-```text
-{
-  "cost": "0.000063",
-  "complete": true,
-  "budget_exceeded": false
-}
-```
-
 레퍼런스: [`GET /v1/sessions/{id}/usage`](/reference/http-api/sessions/getSessionUsage)
 
 </Tab>
 </Tabs>
 
-비용은 청구액이 아니라 가격표로 계산한 추정치다. `complete`가 `false`면 합계가 아직 정해지지 않았다. 열린 turn이 있거나(`open_turn_count`), 끝난 turn 가운데 비용이 보고되지 않은 것이 있다(`unreported_turn_count`). 뒤의 경우는 모든 turn이 끝나도 `false`로 남는다.
-
-기간 동안 내가 시작한 세션을 모두 더하려면 `GET /v1/usage/summary`를 쓴다. 이 합계와 `GET /v1/limits?scope=me`는 SDK 메서드가 없어 HTTP API로 읽는다. SDK의 `limits.get()`은 설치 전체 한도(`GET /v1/limits`)를 읽는데, 이것은 로그인한 workspace admin만 읽으므로 API key로 부르면 403이다. 레퍼런스: [`GET /v1/usage/summary`](/reference/http-api/limits-and-receipts/getUsageSummary), [`GET /v1/limits`](/reference/http-api/limits-and-receipts/getInstallationLimits) `since`는 날짜(그 날 00:00 UTC)나 offset이 붙은 시각이고, `until`을 빼면 지금까지다.
-
-```bash
-curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01" -H "Authorization: Bearer $KEY" \
-  | jq '{session_count, cost_usd, cost_complete, token_count, run_seconds}'
-```
-
-기간 안에 만든 세션이 대상이고, `cost_usd`는 그 세션들 `/usage`의 `cost.amount_usd` 합이다. 그 가운데 하나라도 `complete: false`면 `cost_complete`도 `false`다. 개인 key는 만든 사람의 세션을 더한다. `scope=installation`(모든 owner의 세션)과 `GET /v1/limits`는 로그인한 workspace admin만 읽고, 다른 구성원과 모든 API key는 403이다. `scope=agent&agent_id=…`는 누가 시작했든 그 에이전트의 어느 release로든 시작한 세션을 더한다. workspace admin과 그 에이전트의 관리자가 읽고, 그 밖의 구성원과 모든 API key는 403, 다른 workspace의 에이전트나 없는 에이전트는 누구에게나 404다. `group_by`와 함께 쓸 수 없다.
-
-`GET /v1/limits`의 `usage.outputs`는 세션 성과물(`out/` 아래 파일)이 object store에 차지하는 바이트다(`used_bytes`). 뒤 checkpoint가 앞 checkpoint의 성과물을 그대로 이어받으면 한 번만 세고, 너무 커서 올리지 않은 파일은 세지 않으며, checkpoint 정리가 객체를 지우면 그만큼 줄어든다. `updated_at`은 값이 마지막으로 바뀐 시각이고 바뀐 적 없으면 null이다. 이 값은 `usage.storage`(입력 메시지)와 따로이고 `storage_limit_bytes` 집행에 들어가지 않는다. 성과물을 기록하기 전에 만든 checkpoint가 남아 있으면 그 성과물은 빠지고 `complete`가 `false`다.
-
-에이전트별·사용자별로 나눠 보려면 `group_by=agent` 또는 `group_by=user`를 더한다. 응답에 `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]`가 붙고, 그룹들의 `session_count`·`cost_usd`·`run_seconds`를 더하면 위 합계와 같다. 에이전트가 없는 세션, 사람이 만들지 않은 key가 시작한 세션은 `id`가 null인 그룹이다. `name`은 에이전트 이름이나 사용자 표시 이름이고 이메일은 싣지 않는다. `scope=me`에서 호출자가 아닌 사용자의 `name`은 null이다.
-
-`GET /v1/limits?scope=me`는 로그인한 구성원 누구나 읽는다. 세션 단위 한도(`max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`)만 주고 `usage`는 없다. API key는 403이다.
+기간 합계(`GET /v1/usage/summary`)와 개인 세션 설정값(`GET /v1/limits?scope=me`)은 HTTP API로 조회한다. `since`는 `YYYY-MM-DD`(UTC 00:00) 또는 offset이 붙은 시각이며 `until`을 빼면 현재까지다. `group_by=agent` 또는 `group_by=user`를 붙이면 `groups[{id, name, session_count, run_seconds, cost_usd, cost_complete}]`가 함께 온다(이메일 미포함, `scope=me`에서 본인 외 `name`은 `null`, 에이전트·사용자 없는 세션은 `id: null`).
 
 ```bash
 curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Authorization: Bearer $KEY" \
-  | jq '.groups[] | {name, session_count, cost_usd}'
+  | jq '{session_count, cost_usd, cost_complete, groups: [.groups[] | {name, session_count, cost_usd}]}'
 ```
+
+- `scope=me`: 본인(개인 키는 발급자)이 기간 내 시작한 세션 합계.
+- `scope=agent&agent_id=…`: 해당 에이전트 전체 세션 합계. workspace admin과 그 에이전트 관리자만 조회 가능(그 외 구성원·API 키는 `403`, 없는 에이전트는 `404`, `group_by`와 병행 불가).
+- `scope=installation`과 `GET /v1/limits`(SDK `limits.get()` 포함): 로그인한 workspace admin 전용(API 키·일반 구성원은 `403`). `GET /v1/limits`의 `usage.outputs`는 `out/` 산출물 크기(`used_bytes`, `updated_at`, `complete`)로 checkpoint 간 중복 없이 계산되며 `usage.storage`·`storage_limit_bytes`와 별개다.
+- `GET /v1/limits?scope=me`: 로그인한 구성원 누구나 세션 단위 값(`max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`)만 조회(`usage` 제외, API 키는 `403`).
+
+레퍼런스: [`GET /v1/usage/summary`](/reference/http-api/limits-and-receipts/getUsageSummary), [`GET /v1/limits`](/reference/http-api/limits-and-receipts/getInstallationLimits)
 
 ## 홈 시간축
 
-웹 콘솔 홈의 **마지막으로 본 뒤** 절은 홈을 마지막으로 본 뒤 바뀐 것을 에이전트마다 한 줄로 보인다. 세션 시작, turn 끝(성공·실패·멈춤), 승인 요청과 질문, 공개 채널에서 에이전트가 답한 것이 나온다. 처음 오면 최근 7일을 보인다. 거르지 않고 읽은 첫 쪽이 오면 그 읽기의 시각이 다음 기준이 된다. **더 보기**로 열지 않은 뒤쪽은 다음에 와도 다시 나오지 않는다. 메시지, 질문, 답 글 같은 본문은 나오지 않는다.
+웹 콘솔 홈의 **마지막으로 본 뒤**(`GET /v1/timeline`, 웹 로그인 전용, API 키 `403`)는 마지막 방문 이후 바뀐 항목(세션 시작, 턴 종료, 승인 요청·질문, 공개 채널 답)을 에이전트별로 한 줄씩 보여 준다. 처음 방문하면 최근 7일을 보이고, 필터 없는 첫 쪽을 읽으면 기준 시각이 갱신된다(**더 보기**로 열지 않은 뒤쪽은 다음 방문에 다시 나오지 않으며 본문은 노출되지 않음).
 
-세션의 사건은 세션 목록에서 볼 수 있는 세션의 것만 나온다. 공개 채널의 답은 workspace admin과 그 에이전트의 관리자에게만 나온다. 비공개 채널과 DM은 홈에 나오지 않고, 관리자는 대화 탭에서 본다.
+공개 채널 답은 workspace admin과 해당 에이전트 관리자에게만 보이고, 비공개 채널·DM은 홈 대신 **대화** 탭에서 확인한다. 대화 탭 상단의 **개인 대화** 스위치는 누구나 상태를 보고 관리자만 켜고 끈다. 대화 탭 상세에서 비공개 채널·DM 본문과 판단 까닭은 참여자에게만 보이며(비참여자에게는 "이 대화의 내용은 참여한 사람만 볼 수 있습니다", 도구 이름은 관리자에게 표시), Slack 원문은 Werft에 저장하지 않아 필요 시 Slack에서 읽거나 링크만 제공한다.
 
-대화 탭 맨 위의 **개인 대화** 줄은 웹 콘솔과 Slack DM에서 에이전트와 1:1로 대화할 수 있는지를 누구에게나 보이고, 워크스페이스 admin과 그 에이전트의 관리자만 켜고 끈다. 대화 탭의 줄은 에이전트가 적은 판단 까닭 한 줄과 읽은 도구의 이름을 보인다. 답하지 않은 엿들은 턴은 나오지 않는다. 줄을 누르면 상세가 열려 받은 글과 에이전트의 답을 보인다. Slack 글의 본문은 Werft에 남기지 않는다. Werft가 그 글의 입력 기록을 이미 놓은 턴(판단 버퍼에 담겼던 글은 판단이 끝나면 기록을 지운다)은 받은 글 칸에 "Slack에서 받은 글입니다. 본문은 Slack에서 봅니다."와 **Slack에서 보기** 링크만 보인다. 입력 기록이 남은 턴은 상세를 열 때마다 Slack에서 본문을 읽어 보이고, 읽지 못하면 그 까닭(불러오는 중, 불러오지 못함, Slack에서 지워짐)과 링크가 보인다. 웹 메시지는 Werft가 가진 사본을 보인다. 비공개 채널의 글·답·까닭은 지금 그 채널에 있는 사람에게만, DM의 것은 그 DM의 사람에게만 보인다. 관리자에게도 그 칸은 "이 대화의 내용은 참여한 사람만 볼 수 있습니다"로 나온다. 도구 이름은 관리자에게 보인다.
+## 지켜보는 일 [#follow-ups]
 
-같은 내용은 `GET /v1/timeline`으로 읽는다. 로그인한 사람의 세션에서만 읽고, API key는 403이다.
+에이전트가 Slack 스레드에서 나중에 다시 보기로 걸어 둔 리마인드는 에이전트 상세 **대화** 탭의 **지켜보는 일** 구역에 모인다(스레드마다 열린 리마인드는 최대 하나). 본인이 볼 수 있는 대화의 일만 표시되며, 비공개 채널의 메모는 그 채널에 있는 사람만 본다. 현재 깨우는 단계는 판단 결과만 서버 로그에 남기고 에이전트를 실제로 깨우지는 않는다.
+
+1. 에이전트 상세 **대화** 탭을 열어 **지켜보는 일** 구역으로 이동한다.
+2. **열린 것**과 **끝난 것**을 전환해 상태를 본다. **열린 것**에는 줄마다 **메모**(상태 **지켜보는 중**), **다음 리마인드**, **청한 사람**, **스레드**(**Slack 스레드** 링크)가 나오고, **끝난 것**에는 **어떻게 끝났나**(`woken`·`cancelled`·`replaced`·`dropped`와 사유), **끝난 때**, **청한 사람**, **스레드**가 나온다.
+3. 열린 리마인드를 멈추려면 해당 줄의 **끄기**를 누른다. **끄기**는 해당 에이전트 관리자(`routine.manage`)와 처음 청한 Werft 사용자만 할 수 있다.
+
+API는 웹 로그인 세션(`WEB` 헤더, [에이전트 만들기](/agents/create#로그인))으로 호출하며 API 키는 거절된다. `GET /v1/agents/{id}/follow-ups`는 `state=pending` 또는 `state=ended`로 거르고 `cursor`·`next_cursor`로 다음 쪽을 읽으며 `pending_count`를 함께 돌려준다. `POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel`은 리마인드를 `cancelled`(`end_reason: "cancelled_by_person"`)로 끝내고 메모를 비운다(이미 끝난 리마인드는 그대로 반환하며 `receipt_id`는 `null`).
+
+```bash
+curl -sS "$API/v1/agents/$AID/follow-ups?state=pending" "${WEB[@]}" \
+  | jq '{pending_count, items: [.items[] | {id, due_at, note, withheld, url: .slack_thread.url}]}'
+curl -sS -X POST "$API/v1/agents/$AID/follow-ups/$FID/cancel" "${WEB[@]}" \
+  | jq '{state: .follow_up.state, receipt_id}'
+```
 
 ## 막은 주소
 
-에이전트의 연결을 egress proxy가 허용 목록에 없어 막으면, 세션 기록에 "막은 주소: api.example.com:443 (허용 목록에 없음)" 줄이 막은 시각의 자리에 나온다. host와 port만 남고 경로나 보낸 내용은 남지 않는다. 같은 turn에서 같은 주소를 여러 번 막아도 한 줄이다. 같은 실행 시도(attempt)에서 같은 주소를 앞의 거절 답에서 5초 안에 다시 막으면, egress proxy가 그 거절을 기억해 그대로 답하므로 다른 turn이어도 따로 남지 않는다. 실행 시도(attempt) 하나에 50개까지 남는다. 이 줄은 워크스페이스 관리자와 그 에이전트의 관리자에게만 보인다. 세션을 읽을 수 있어도 둘 다 아니면 보이지 않고, 그 사람의 화면은 이 줄을 묻지도 않는다. 읽을 때마다 감사 기록에 남으므로, 도는 세션에서는 turn이 끝날 때마다 다시 읽는다.
+egress proxy가 허용 목록에 없는 연결을 막으면 세션 기록에 `막은 주소: api.example.com:443 (허용 목록에 없음)`이 남는다. `host:port`만 기록하고 경로나 본문은 남기지 않는다. 같은 턴의 중복 호출과 같은 실행 시도(attempt) 안 5초 캐시 내 재시도는 합쳐지며, 시도 하나당 최대 50개까지 기록된다.
 
-기록은 실행 시도가 끝나거나 운영자가 실행을 거둬도 남고, 다른 감사 기록처럼 워크스페이스의 감사 기록 보존 기간(`audit_retention_days`, 기본 90일, 30일보다 짧게 두어도 30일)이 지나면 reconciler가 지운다.
-
-같은 줄은 `GET /v1/sessions/{id}/egress-denials`로 읽는다. 오래된 것부터 cursor로 넘기며 읽는다. 세션을 읽을 수 없으면 404, 읽을 수는 있지만 워크스페이스 관리자도 그 에이전트의 관리자도 아니면 403이다.
+기록은 `GET /v1/sessions/{id}/egress-denials`(cursor 페이지네이션)로 읽는다. workspace admin과 해당 에이전트 관리자만 볼 수 있고(읽기 권한 없는 세션은 `404`, 그 외 `403`), 조회할 때마다 감사 기록이 남는다. 실행 시도가 끝나도 워크스페이스 감사 보존 기간(`audit_retention_days`, 기본 90일, 최소 30일) 동안 유지된 뒤 reconciler가 삭제한다.
 
 ## 다음 단계
 
-- [승인 대기와 재개](/sessions/waiting-and-resume): `needs_input`에 답하기, pause와 resume
+- [승인 대기와 재개](/sessions/waiting-and-resume): 권한 요청·질문 응답과 pause·resume
 - [닫기](/sessions/close): close, terminate, 복구 결정
-- [사용량과 한도](/usage-and-limits): 팀 월 예산 한도, 실행 설정, 예산에 막혔을 때
+- [사용량과 예산](/usage-and-limits): 팀 월 예산과 실행 설정
