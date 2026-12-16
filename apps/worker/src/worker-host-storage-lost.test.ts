@@ -234,6 +234,42 @@ describe("WorkerHost whose mirror lost a batch to a storage outage", () => {
     expect(recordedMirrorError(gateway)).toBe(false);
   });
 
+  test("a turn a person is already stopping ends as a stop with no checkpoint does, not storage_unavailable", async () => {
+    let capturing = 0;
+    const { gateway, host, runtime } = harness(
+      [
+        { type: "await-input" },
+        { type: "emit", message: assistant("working") },
+        { type: "delay", delayMs: 60_000 },
+        { type: "emit", message: result(1) },
+        { type: "await-input" },
+      ],
+      {
+        ...mirrored,
+        capture: () => {
+          capturing += 1;
+          return new Promise(() => {});
+        },
+      },
+    );
+    gateway.enqueue("stopped while the store is away");
+
+    const running = host.runLoop();
+    await waitFor(() => runtime.inputs.length === 1, "the turn to start");
+    gateway.interrupt("1");
+    await waitFor(() => capturing === 1, "the stopped turn's capture to start");
+    host.transcriptLost("status 503", true);
+    const summary = await running;
+
+    expect(summary.turns).toEqual([
+      {
+        turnId: "1",
+        status: "outcome_unknown",
+        reason: "interrupt_checkpoint_unavailable",
+      },
+    ]);
+  });
+
   test("an input the gateway handed out before the batch was lost is not run", async () => {
     // Turn 2 is taken off the queue first, and its answer held until the
     // batch is lost: delivered on the server, late at the worker.
