@@ -55,7 +55,7 @@ export const settingsKo = {
   "settings.connections.impact.warning":
     "이 연결을 사용 중지하면 아래 대상은 이후 모델 호출이 거절되거나 끊길 수 있습니다.",
   "settings.connections.impact.agents":
-    "이 연결로 도는 활성 릴리스의 에이전트: {count}개",
+    "지금 설정이 이 연결로 도는 에이전트: {count}개",
   "settings.connections.impact.sessions": "끝나지 않은 세션: {count}개",
   "settings.connections.impact.judge":
     "성과 판정 설정이 이 연결을 가리키고 있습니다.",
@@ -246,7 +246,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.connections.impact.warning":
     "If you disable this connection, model calls from the following can be refused or cut off from then on.",
   "settings.connections.impact.agents":
-    "Agents whose active release runs on this connection: {count}",
+    "Agents whose current settings run on this connection: {count}",
   "settings.connections.impact.sessions": "Sessions not yet ended: {count}",
   "settings.connections.impact.judge":
     "A workspace's achievement judge setting points at this connection.",
@@ -439,7 +439,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.connections.impact.warning":
     "この接続を使用停止すると、以下の対象は以後のモデル呼び出しが拒否されたり切断されたりすることがあります。",
   "settings.connections.impact.agents":
-    "この接続で動く有効なリリースのエージェント: {count}件",
+    "現在の設定がこの接続で動くエージェント: {count}件",
   "settings.connections.impact.sessions": "終了していないセッション: {count}件",
   "settings.connections.impact.judge":
     "成果判定の設定がこの接続を指しています。",
