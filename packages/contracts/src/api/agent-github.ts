@@ -129,7 +129,8 @@ export const agentGitHubResponseSchema = z.object({
 
 /**
  * The whole settings row, replaced. Never a release: a save applies to the
- * next session, and narrowing also to running ones.
+ * next session at once and to a running one from its next turn, and
+ * narrowing also to a running turn.
  */
 export const putAgentGitHubSettingsRequestSchema = z
   .object({

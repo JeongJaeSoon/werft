@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import type { PlatformMetricsSnapshot } from "@werft-ai/db";
+import { type PlatformMetricsSnapshot, TOOL_DENIAL_BASES } from "@werft-ai/db";
 import { createLogger } from "@werft-ai/observability";
 import {
   firstSeen,
@@ -20,6 +20,8 @@ function snapshot(
   overrides: Partial<PlatformMetricsSnapshot> = {},
 ): PlatformMetricsSnapshot {
   return {
+    recentEgressDenials: { total: 0, topSession: 0 },
+    recentToolDenials: TOOL_DENIAL_BASES.map((basis) => ({ basis, count: 0 })),
     sessions: [],
     settledTurns: [],
     outcomeUnknownTurns: 0,
@@ -176,6 +178,9 @@ const ALLOWED_LABELS: Record<string, string[]> = {
   sessions_waiting_for_capacity: [],
   held_replies_unanswered: [],
   input_queue_oldest_age_seconds: [],
+  egress_denials_last_10m: [],
+  egress_denials_top_session_last_10m: [],
+  tool_denials_last_10m: ["basis"],
   conversation_turns_waiting: ["class"],
   conversation_turns_oldest_wait_seconds: ["class"],
   conversation_turns_running: ["class"],
@@ -457,6 +462,49 @@ describe("conversation turns", () => {
         /\b(cap|caps|limit|limits|quota|full|cells?)\b/i,
       );
     }
+  });
+});
+
+describe("refusals of the last ten minutes", () => {
+  const samples = (overrides: Partial<PlatformMetricsSnapshot>) =>
+    renderMetrics(snapshot(overrides))
+      .trimEnd()
+      .split("\n")
+      .filter(
+        (line) =>
+          !line.startsWith("#") &&
+          (line.startsWith("werft_egress_denials_") ||
+            line.startsWith("werft_tool_denials_")),
+      );
+
+  test("blocked destinations: the sum and one session's most, with no label; tool refusals by every denying basis", () => {
+    expect(
+      samples({
+        recentEgressDenials: { total: 31, topSession: 24 },
+        recentToolDenials: TOOL_DENIAL_BASES.map((basis, i) => ({
+          basis,
+          count: i * 2,
+        })),
+      }),
+    ).toEqual([
+      "werft_egress_denials_last_10m 31",
+      "werft_egress_denials_top_session_last_10m 24",
+      'werft_tool_denials_last_10m{basis="not_permitted"} 0',
+      'werft_tool_denials_last_10m{basis="hook_deny"} 2',
+      'werft_tool_denials_last_10m{basis="approval_denied"} 4',
+      'werft_tool_denials_last_10m{basis="approval_expired"} 6',
+      'werft_tool_denials_last_10m{basis="approval_cancelled"} 8',
+    ]);
+  });
+
+  test("none: every sample is there at 0, so an alert reads a series from the start", () => {
+    expect(samples({})).toEqual([
+      "werft_egress_denials_last_10m 0",
+      "werft_egress_denials_top_session_last_10m 0",
+      ...TOOL_DENIAL_BASES.map(
+        (basis) => `werft_tool_denials_last_10m{basis="${basis}"} 0`,
+      ),
+    ]);
   });
 });
 

@@ -271,6 +271,6 @@ system 設定は優先順位が最も低いため、セッション内で worksp
 
 worker イメージには GitHub CLI（`gh`、`/usr/local/bin/gh`、イメージサイズ約 `38`MB 増）が同梱されています。イメージにログインや token がなく `api.github.com` も許可するアドレスにないため、既定設定では `gh --version`・`gh help` のようなオフラインコマンドのみ動作します。未認証呼び出しは `gh auth login` 案内とともに exit `4` で終了し、セッションで `GH_TOKEN` を設定しても proxy が `api.github.com:443` CONNECT を `destination is not allowlisted`（`Forbidden`）で拒否します。
 
-ワークスペース管理者が[許可するアドレス](/agents/network-access)に `api.github.com:443` を追加すると、セッションは自身の token で `gh` から GitHub API を直接呼べるようになり、プラットフォームの push ポリシーやブランチ制限が適用されなくなります。GitHub への書き込みを内蔵 `github` MCP サーバーのみに限定するには `api.github.com:443` を許可するアドレスに入れないでください。`gh` バージョンは worker Dockerfile の `GH_VERSION` とアーキテクチャ別 sha256 で固定され手動更新します。
+ワークスペース管理者が[許可するアドレス](/agents/network-access)に `api.github.com:443` を追加すると、セッションは自身の token で `gh` から GitHub API を直接呼べるようになり、プラットフォームの push ポリシーやブランチ制限が適用されなくなります。GitHub への書き込みを内蔵 `github` MCP サーバーのみに限定するには `api.github.com:443` を許可するアドレスに入れないでください。`gh` は worker Dockerfile がソースからビルドし、バージョンは `GH_VERSION` とソースの sha256 で固定され手動更新します。
 
 ツールが使うパッケージ runtime の追加は[自分の registry 用イメージのビルド](/run-server/self-hosting/build-images)に従います。

@@ -3088,6 +3088,20 @@
       "when": 1797390485741,
       "tag": "0535_worker_credentials_egress_address_index",
       "breakpoints": true
+    },
+    {
+      "idx": 536,
+      "version": "7",
+      "when": 1797395066886,
+      "tag": "0536_agent_emergency_stop",
+      "breakpoints": true
+    },
+    {
+      "idx": 537,
+      "version": "7",
+      "when": 1797408995804,
+      "tag": "0537_credential_lifetimes",
+      "breakpoints": true
     }
   ]
 }

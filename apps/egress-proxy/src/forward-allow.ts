@@ -71,17 +71,20 @@ export type ForwardBindQuestion = { token: string; client: string };
 export type ForwardBound = "bound" | "refused" | "revoked" | "unread";
 
 /**
- * A destination on the proxy's own lists, marked on the asking attempt's
- * open turn: `open` once marked, or when there is no live attempt or turn to
- * mark; `stale` when the attempt no longer holds its session; `unread` when
- * no answer that can be acted on came, an older API's refusal of the
- * question among them.
+ * A destination on the proxy's own lists, asked about for whose request it
+ * is; no turn is marked: `open` when the asking attempt holds its session, or
+ * when no live attempt is found; `stale` when the attempt no longer holds its
+ * session or its token is dead; `unread` when no answer that can be acted on
+ * came, an older API's refusal of the question among them.
  */
 export type ForwardMarked = "open" | "stale" | "unread";
 
 export type ForwardAllow = {
   ask(question: ForwardQuestion): Promise<ForwardAnswer>;
-  /** Asked for every connection, never remembered: each turn needs its mark. */
+  /**
+   * Asked for every connection, never remembered: an attempt may be fenced
+   * out of its session between two.
+   */
   mark(question: ForwardQuestion): Promise<ForwardMarked>;
   /** Asked once, never remembered: binding is the authorizer's alone. */
   bind(question: ForwardBindQuestion): Promise<ForwardBound>;

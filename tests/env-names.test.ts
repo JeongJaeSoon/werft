@@ -540,8 +540,8 @@ const NOT_NAMES_PASSED: Readonly<
   },
   "apps/control-host/src/api/server.ts": {
     componentHosts: 1,
+    counters: 1,
     reportingHosts: 1,
-    slackEventResponses: 1,
   },
   "apps/control-host/src/api/slack-config.ts": { set: 1 },
   "apps/control-host/src/cli/demo-data.ts": { await: 1 },

@@ -549,6 +549,27 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       samples: [{ labels: {}, value: snapshot.overheardUnlistenedDropped }],
     },
     {
+      name: "egress_denials_last_10m",
+      type: "gauge",
+      help: "Destinations the egress proxy refused a session's engine that were recorded in the last ten minutes, all sessions together: one per turn, host and port, at most 50 per attempt.",
+      samples: [{ labels: {}, value: snapshot.recentEgressDenials.total }],
+    },
+    {
+      name: "egress_denials_top_session_last_10m",
+      type: "gauge",
+      help: "The most egress_denials_last_10m one session recorded; which session it is is read off egress_denials.",
+      samples: [{ labels: {}, value: snapshot.recentEgressDenials.topSession }],
+    },
+    {
+      name: "tool_denials_last_10m",
+      type: "gauge",
+      help: "Tool calls refused in the last ten minutes, by the audit record's basis: not_permitted (the agent's tool policy), hook_deny, approval_denied, approval_expired or approval_cancelled.",
+      samples: snapshot.recentToolDenials.map((row) => ({
+        labels: { basis: row.basis },
+        value: row.count,
+      })),
+    },
+    {
       name: "input_queue_oldest_age_seconds",
       type: "gauge",
       help: "Age of the oldest visible input no worker has claimed, 0 when there is none.",
