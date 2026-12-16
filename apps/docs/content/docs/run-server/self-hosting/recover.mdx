@@ -221,12 +221,13 @@ kubectl -n werft scale deploy/werft-api --replicas=<api-replicas>
 kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 ```
 
-5. 콘솔에서 연동(Slack 앱, GitHub App, 모델 연결)이 그대로 쓰이는지 확인한 뒤, 옛 키 파일과 새 키 파일을 지운다. 새 키는 DB 백업과 함께 따로 보관한다.
+5. 콘솔에서 연동(Slack 앱, GitHub App, 모델 연결)이 그대로 쓰이는지, 키를 바꾸는 동안 대화 큐에 서 있던 turn이 차례로 답하는지 확인한 뒤, 옛 키 파일과 새 키 파일을 지운다. 새 키는 DB 백업과 함께 따로 보관한다.
 
 ## 확인
 
 - **세션 복구**: 결정 receipt 상태와 세션 `revision`·`admission_state`·`resumable`을 확인하고, 재개 후 새 turn이 checkpoint context를 이어받았는지 별도로 확인한다.
 - **로그인 복구**: `login-recovery.ts status`로 `password_login`, `emergency_admin.eligible`, 공급자 `enabled`를 확인한다. CLI 변경은 DB `receipts` 테이블(`operator_cli`)에 기록된다.
+- **마스터 키 바꾸기**: `master-key-rewrap.ts`의 JSON 줄에서 `done`이 `true`, `stopped`가 `null`인지, `tables`에 `egress_cas`·`secret_values`·`conversation_turn_queue` 세 표가 모두 있는지 본다. `conversation_turn_queue`의 `skipped`가 0이 아니면 `skipped_turn_ids`의 turn은 키를 바꾸기 전에도 열 수 없던 것이므로 사고 기록에 함께 남긴다.
 
 | `login-recovery.ts` 종료 코드 | 뜻 |
 | --- | --- |

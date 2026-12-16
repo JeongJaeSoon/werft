@@ -221,12 +221,13 @@ kubectl -n werft scale deploy/werft-api --replicas=<api-replicas>
 kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 ```
 
-5. コンソールで連携（Slack アプリ、GitHub App、モデル接続）がそのまま使えることを確かめてから、古いキーと新しいキーのファイルを消します。新しいキーは DB バックアップと一緒に別に保管します。
+5. コンソールで連携（Slack アプリ、GitHub App、モデル接続）がそのまま使えること、キーを変える間に会話キューで待っていた turn が順に答えることを確かめてから、古いキーと新しいキーのファイルを消します。新しいキーは DB バックアップと一緒に別に保管します。
 
 ## 確認 [#확인]
 
 - **セッション復旧**: 決定 receipt の状態とセッションの `revision`・`admission_state`・`resumable` を確認し、再開後の新 turn が checkpoint の文脈を引き継いだかを別途確認します。
 - **ログイン復旧**: `login-recovery.ts status` を再実行して `password_login`、`emergency_admin.eligible`、プロバイダーの `enabled` を確認します。CLI の変更は DB `receipts` テーブル（`operator_cli`）に記録されます。
+- **マスターキーの変更**: `master-key-rewrap.ts` の JSON 行で `done` が `true`、`stopped` が `null` であること、`tables` に `egress_cas`・`secret_values`・`conversation_turn_queue` の 3 つの表がそろっていることを確認します。`conversation_turn_queue` の `skipped` が 0 でなければ、`skipped_turn_ids` の turn はキーを変える前から開けなかったものなので、事故記録に一緒に残します。
 
 | `login-recovery.ts` 終了コード | 意味 |
 | --- | --- |

@@ -221,12 +221,13 @@ kubectl -n werft scale deploy/werft-api --replicas=<api-replicas>
 kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
 ```
 
-5. In the console, check the integrations (Slack app, GitHub App, model connections) still work, then delete the old and new key files. Keep the new key apart, with the database backup.
+5. In the console, check the integrations (Slack app, GitHub App, model connections) still work and the turns that were waiting in the conversation queue during the change get their answers, then delete the old and new key files. Keep the new key apart, with the database backup.
 
 ## Verify [#확인]
 
 - **Session recovery**: Check the decision receipt along with session `revision`, `admission_state`, and `resumable`, then verify the next turn actually resumed checkpoint context.
 - **Sign-in recovery**: Re-run `login-recovery.ts status` to confirm `password_login`, `emergency_admin.eligible`, and provider `enabled` flags. CLI changes are recorded in DB `receipts` (`operator_cli`).
+- **Changing the master key**: In the JSON line from `master-key-rewrap.ts`, check `done` is `true`, `stopped` is `null`, and `tables` has all three tables: `egress_cas`, `secret_values` and `conversation_turn_queue`. If `skipped` for `conversation_turn_queue` is not 0, the turns in `skipped_turn_ids` could not be opened before the change either; put them in the incident record too.
 
 | `login-recovery.ts` exit code | Meaning |
 | --- | --- |
