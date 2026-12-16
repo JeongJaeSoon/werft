@@ -180,6 +180,8 @@ export const sessionsKo = {
   "session.pending.question": "질문",
   "session.pending.expires": "{at}까지",
   "session.pending.expired": "만료되어 더 이상 답할 수 없습니다.",
+  "session.pending.closed": "취소됨",
+  "session.pending.closedEmergencyStop": "에이전트가 긴급 정지되어 취소됨",
   "session.pending.parked":
     "답을 기다리며 일시 정지했습니다. 답이 없으면 {at}에 거절로 보고, 작업은 열려 있어 {continue}",
   "session.pending.parkExpired":
@@ -231,7 +233,7 @@ export const sessionsKo = {
   "session.share.workspaceLimited": "워크스페이스(담당 팀 밖 사람은 보지 못함)",
   "session.share.failed": "공유 범위를 확인하지 못했습니다.",
   "session.share.retry": "다시 시도",
-  "session.release.title": "이 세션이 쓰는 릴리스",
+  "session.release.title": "이 세션이 쓰는 설정",
   "session.release.version": "버전 {version}",
   "session.release.notActive": "지금 설정 아님",
   "session.release.unapplied.engineChanged":
@@ -310,6 +312,8 @@ export const sessionsKo = {
     "Enter로 보내고 Shift+Enter로 줄을 바꿉니다. 세션이 답을 기다리며 일시 정지했습니다. 요청에 답하면 그 답을 먼저 반영한 뒤 이 메시지를 처리합니다.",
   "session.composer.queued": "기다리는 메시지",
   "session.composer.inactive": "진행 중인 세션만 메시지를 받습니다.",
+  "session.composer.adminStopped":
+    "관리자가 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트로 새 세션을 여세요.",
   "session.composer.sent": "메시지를 보냈습니다.",
 
   "session.command.refused": "요청이 거절되었습니다.",
@@ -407,7 +411,7 @@ export const sessionsKo = {
   "session.event.cutTurnGaveUp":
     "하던 턴이 끊겨 다시 시도했지만 이어 가지 못했습니다.",
   "session.event.emergencyStopped":
-    "관리자가 이 채널에서 에이전트를 긴급 정지했습니다. 채널이 다시 켜지면 세션을 재개하고 이어서 할 수 있습니다.",
+    "관리자가 에이전트를 긴급 정지해 이 턴이 멈췄습니다. 다시 켜진 뒤 세션이 일시 정지돼 있으면 [다시 시작]으로 이어 가고, 아니면 바로 새 글을 보낼 수 있습니다.",
   "session.status.ownershipLost": "중단됨",
   "session.status.reopening": "다시 여는 중",
   "session.chat.continue": "이어서 하기",
@@ -420,7 +424,7 @@ export const sessionsKo = {
   "session.recovery.retryRestore.hint":
     "같은 체크포인트로 다시 복원합니다. 복원을 막던 원인을 고친 뒤에 누르세요.",
   "session.event.error.modelConnectionRemoved":
-    "{model}을(를) 쓰던 모델 연결이 꺼지거나 없어져 이 세션의 모델 요청이 차단되었습니다. 관리자에게 연결 복원을 요청하거나, 다른 연결로 만든 릴리스로 새 세션을 시작하세요.",
+    "{model}을(를) 쓰던 모델 연결이 꺼지거나 없어져 이 세션의 모델 요청이 차단되었습니다. 관리자에게 연결 복원을 요청하거나, 다른 연결을 쓰는 설정으로 새 세션을 시작하세요.",
   "session.event.modelMigrated":
     "{from}이(가) 허용 목록에서 빠져 같은 시리즈의 {to}(으)로 옮겼습니다. 다음 턴부터 {to}(으)로 실행됩니다.",
   "session.event.agentReleaseChanged":
@@ -663,6 +667,9 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.pending.expires": "Expires {at}",
   "session.pending.expired":
     "This request has expired and can no longer be answered.",
+  "session.pending.closed": "Cancelled",
+  "session.pending.closedEmergencyStop":
+    "Cancelled because the agent was emergency-stopped",
   "session.pending.parked":
     "Paused while waiting for an answer. With no answer by {at}, it counts as declined; the task stays open, and {continue}",
   "session.pending.parkExpired":
@@ -718,7 +725,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Workspace (people outside the responsible team cannot see it)",
   "session.share.failed": "Could not read who this session is shared with.",
   "session.share.retry": "Try again",
-  "session.release.title": "Release this session uses",
+  "session.release.title": "Settings this session uses",
   "session.release.version": "Version {version}",
   "session.release.notActive": "Not the current settings",
   "session.release.unapplied.engineChanged":
@@ -797,6 +804,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Enter sends; Shift+Enter starts a new line. The session is paused while it waits for an answer. Once the request is answered, the answer is applied first and then this message runs.",
   "session.composer.queued": "Waiting messages",
   "session.composer.inactive": "Only an active session takes messages.",
+  "session.composer.adminStopped":
+    "An admin stopped this session, so it cannot be resumed. To go on, start a new session with this agent.",
   "session.composer.sent": "Message sent.",
 
   "session.command.refused": "The request was refused.",
@@ -894,7 +903,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.cutTurnGaveUp":
     "The turn was cut off, and trying again did not get it going.",
   "session.event.emergencyStopped":
-    "An admin emergency-stopped this agent in its channel. Once the channel is turned on again, resume the session to continue.",
+    "An admin emergency-stopped the agent, so this turn stopped. Once it is on again, press Resume if the session is paused; if not, send a new message straight away.",
   "session.status.ownershipLost": "Cut off",
   "session.status.reopening": "Reopening",
   "session.chat.continue": "Continue",
@@ -908,7 +917,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.recovery.retryRestore.hint":
     "Restores the same checkpoint again. Press it once what made the restores fail is fixed.",
   "session.event.error.modelConnectionRemoved":
-    "Model requests for this session were blocked because the model connection that served {model} was disabled or is gone. Ask an administrator to restore it, or start a new session on a release that uses another connection.",
+    "Model requests for this session were blocked because the model connection that served {model} was disabled or is gone. Ask an administrator to restore it, or start a new session on settings that use another connection.",
   "session.event.modelMigrated":
     "{from} left the allowed list, so the session moved to {to}, the next model of the same series. It runs on {to} from this turn on.",
   "session.event.agentReleaseChanged":
@@ -1148,6 +1157,9 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.pending.question": "質問",
   "session.pending.expires": "{at}まで",
   "session.pending.expired": "期限切れのため、回答できません。",
+  "session.pending.closed": "取り消し済み",
+  "session.pending.closedEmergencyStop":
+    "エージェントが緊急停止されたため取り消し",
   "session.pending.parked":
     "回答を待って一時停止しました。{at}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
   "session.pending.parkExpired":
@@ -1202,7 +1214,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "ワークスペース(担当チーム外の人は見られません)",
   "session.share.failed": "共有範囲を確認できませんでした。",
   "session.share.retry": "再試行",
-  "session.release.title": "このセッションが使うリリース",
+  "session.release.title": "このセッションが使う設定",
   "session.release.version": "バージョン {version}",
   "session.release.notActive": "現在の設定ではない",
   "session.release.unapplied.engineChanged":
@@ -1282,6 +1294,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.composer.queued": "待機中のメッセージ",
   "session.composer.inactive":
     "メッセージを受け付けるのは進行中のセッションのみです。",
+  "session.composer.adminStopped":
+    "管理者が終了したセッションのため、再開できません。続けるには、このエージェントで新しいセッションを開いてください。",
   "session.composer.sent": "メッセージを送信しました。",
 
   "session.command.refused": "リクエストは拒否されました。",
@@ -1373,7 +1387,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.cutTurnGaveUp":
     "作業中のターンが途切れ、再試行しましたが続けられませんでした。",
   "session.event.emergencyStopped":
-    "管理者がこのチャンネルでエージェントを緊急停止しました。チャンネルが再びオンになったら、セッションを再開して続きから進められます。",
+    "管理者がエージェントを緊急停止したため、このターンは止まりました。再びオンになった後、セッションが一時停止していれば [再開] で続け、そうでなければすぐに新しいメッセージを送れます。",
   "session.status.ownershipLost": "中断",
   "session.status.reopening": "開き直し中",
   "session.chat.continue": "続きから進める",
@@ -1387,7 +1401,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.recovery.retryRestore.hint":
     "同じチェックポイントからもう一度復元します。復元を妨げていた原因を直してから押してください。",
   "session.event.error.modelConnectionRemoved":
-    "{model} を使っていたモデル接続が無効になったかなくなったため、このセッションのモデルリクエストがブロックされました。管理者に復元を依頼するか、別の接続のリリースで新しいセッションを開始してください。",
+    "{model} を使っていたモデル接続が無効になったかなくなったため、このセッションのモデルリクエストがブロックされました。管理者に復元を依頼するか、別の接続を使う設定で新しいセッションを開始してください。",
   "session.event.modelMigrated":
     "{from} が許可リストから外れたため、同じシリーズの {to} に切り替えました。このターンから {to} で実行されます。",
   "session.event.agentReleaseChanged":

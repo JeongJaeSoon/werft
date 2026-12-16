@@ -24,6 +24,10 @@
 #                        anthropic connection through the console API, on
 #                        stdin: it is never printed nor put in an argument.
 #   KEEP_CLUSTER=1       leave the cluster up for a look afterwards
+#   RELEASE_POD_SECURITY up.sh's, default restricted: the release namespace
+#                        enforces it, and a new install's worker namespace
+#                        takes the label over, its worker Pods admitted
+#                        under it; empty for none
 #   PROBE_IMAGE          busybox for the egress probe, by digest
 #   K8S_BACKEND_TEST_IMAGE  the contract suite's image (its README)
 set -euo pipefail
@@ -34,6 +38,7 @@ export CLUSTER_NAME="${CLUSTER_NAME:-werft-smoke}"
 export KIND_MODEL="${KIND_MODEL:-fake}"
 export NAMESPACE="${NAMESPACE:-werft}"
 export RELEASE="${RELEASE:-werft}"
+export RELEASE_POD_SECURITY="${RELEASE_POD_SECURITY-restricted}"
 # As up.sh checks it: it is in a path below, and the namespace the teardown
 # may delete.
 if ! [[ "$NAMESPACE" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]]; then
@@ -87,7 +92,7 @@ finish() {
   if [ "$status" != 0 ] && [ -f "$KUBECONFIG" ]; then
     echo "== k8s-smoke: state after the failure (step ${current:-none}, exit ${status})" >&2
     k get deploy,pods,pvc,networkpolicy -o wide >&2 || true
-    k get pods -l app.kubernetes.io/component=worker --show-labels >&2 || true
+    kubectl -n "${worker_namespace:-$NAMESPACE}" get pods,pvc,networkpolicy -o wide --show-labels >&2 || true
     for app in scheduler api egress-proxy; do
       echo "-- logs ${app}" >&2
       k logs "deploy/${fullname}-${app}" --tail=150 --all-containers >&2 || true
@@ -146,6 +151,7 @@ fi
 # up.sh: chart up, /readyz and /docs 200. After failed-install this is the
 # retry, which upgrade-check must let through.
 step install
+proxy_before="$(kind_proxy_service)"
 "$here/up.sh"
 # up.sh needed it for KIND_MODEL=real; nothing after this does.
 unset ANTHROPIC_API_KEY
@@ -158,8 +164,22 @@ fi
 if [ "$KIND_MODEL" = fake ]; then
   k rollout status "deploy/${fullname}-conversation-runtime" --timeout=300s
 fi
-# The install's hook: kindnet enforces the worker NetworkPolicy.
-isolation_verdict isolated
+# The install's hook: unjudged on a first install into a worker namespace
+# of its own; the upgrade below has the Services' addresses and judges.
+isolation_verdict_installed "$proxy_before"
+pass
+
+# The apps hold APP_DATABASE_URL: every connection a Werft role keeps open is
+# werft_app's, not the table owner's, and werft_app may not delete an audit row.
+step app-role
+app_users="$(k exec deploy/postgres -- psql -U postgres -d sessions -Atc \
+  "SELECT string_agg(DISTINCT usename::text, ',') FROM pg_stat_activity WHERE application_name LIKE 'werft:%'")"
+[ "$app_users" = werft_app ] || fail "the apps connect as '${app_users}', not werft_app alone"
+if denied="$(k exec deploy/postgres -- psql -U postgres -d sessions -v ON_ERROR_STOP=1 -Atc \
+  "SET ROLE werft_app; DELETE FROM authz_decisions" 2>&1)"; then
+  fail "werft_app deleted audit rows"
+fi
+grep -q "permission denied" <<<"$denied" || fail "the audit delete failed otherwise: ${denied}"
 pass
 
 # One session reaches turn 1 completed in a worker Pod the scheduler launched,
@@ -190,6 +210,9 @@ post() {
 installation="$(k get "deploy/${fullname}-scheduler" \
   -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="EXECUTION_INSTALLATION_ID")].value}')"
 workers="app.kubernetes.io/part-of=werft,app.kubernetes.io/component=worker,werft.installation=${installation}"
+worker_namespace="$(kind_worker_namespace)"
+[ -n "$worker_namespace" ] || fail "the scheduler names no worker namespace"
+kw() { kubectl -n "$worker_namespace" "$@"; }
 
 if [ "$KIND_MODEL" = fake ]; then
   body="$(jq -nc --arg r "$KIND_RELEASE_ID" '{agent_release_id: $r, repository_id: "sample-app",
@@ -208,14 +231,14 @@ turn=""
 for _ in $(seq 1 600); do
   if [ -z "$pod" ]; then
     # Cut here, not with head: under pipefail its early exit fails kubectl.
-    pod="$(k get pods -l "${workers},werft.session-id=${sid}" -o name 2>/dev/null)"
+    pod="$(kw get pods -l "${workers},werft.session-id=${sid}" -o name 2>/dev/null)"
     pod="${pod%%$'\n'*}"
   fi
   if [ -n "$pod" ] && [ -z "${pod_listing:-}" ]; then
     # Gone again before it was read: look for the next one.
-    pod_listing="$(k get "$pod" -o wide --show-labels 2>/dev/null)" &&
-      execution="$(k get "$pod" -o jsonpath='{.metadata.labels.werft\.session-execution-id}' 2>/dev/null)" &&
-      mounted="$(k get "$pod" -o jsonpath='{.spec.volumes[?(@.name=="workspace")].persistentVolumeClaim.claimName}' 2>/dev/null)" ||
+    pod_listing="$(kw get "$pod" -o wide --show-labels 2>/dev/null)" &&
+      execution="$(kw get "$pod" -o jsonpath='{.metadata.labels.werft\.session-execution-id}' 2>/dev/null)" &&
+      mounted="$(kw get "$pod" -o jsonpath='{.spec.volumes[?(@.name=="workspace")].persistentVolumeClaim.claimName}' 2>/dev/null)" ||
       { pod=""; pod_listing=""; }
   fi
   turn="$(get "/v1/sessions/${sid}/turns/1" | jq -r .status)"
@@ -229,7 +252,7 @@ echo "worker Pod the scheduler launched:"
 echo "$pod_listing"
 [ "${mounted:-}" = "werft-ws-${installation}-${sid}" ] ||
   fail "the Pod mounts claim '${mounted:-}', not werft-ws-${installation}-${sid}"
-k get pvc "$mounted" -o json |
+kw get pvc "$mounted" -o json |
   jq -e --arg sid "$sid" --arg inst "$installation" '.metadata.labels
     | .["app.kubernetes.io/part-of"] == "werft" and .["werft.session-id"] == $sid
       and .["werft.installation"] == $inst' >/dev/null ||
@@ -252,8 +275,8 @@ step reclaim
 # execution the Pod ran.
 [ -n "${execution:-}" ] || fail "no execution id on ${pod}"
 session_resources() {
-  k get pods,pvc -l "werft.session-id=${sid}" "$@"
-  k get secrets -l "werft.session-execution-id=${execution}" "$@"
+  kw get pods,pvc -l "werft.session-id=${sid}" "$@"
+  kw get secrets -l "werft.session-execution-id=${execution}" "$@"
 }
 echo "before terminate:"
 session_resources
@@ -285,15 +308,20 @@ internal="$(cluster_ip "$NAMESPACE" "${fullname}-api-internal")"
 postgres="$(cluster_ip "$NAMESPACE" postgres)"
 localstack="$(cluster_ip "$NAMESPACE" localstack)"
 dns="$(cluster_ip kube-system kube-dns)"
-probe_pod k8s-smoke-worker "app.kubernetes.io/part-of: werft, app.kubernetes.io/component: worker, werft.installation: \"${installation}\"" 600
+probe_pod k8s-smoke-worker "app.kubernetes.io/part-of: werft, app.kubernetes.io/component: worker, werft.installation: \"${installation}\"" 600 "$worker_namespace"
 probe_pod k8s-smoke-control "app: k8s-smoke-probe" 600
-k get pod k8s-smoke-worker k8s-smoke-control --show-labels
+kw get pod k8s-smoke-worker --show-labels
+k get pod k8s-smoke-control --show-labels
+# Where each probe runs: the worker one where the scheduler puts workers.
+namespace_of() {
+  if [ "$1" = k8s-smoke-worker ]; then echo "$worker_namespace"; else echo "$NAMESPACE"; fi
+}
 bad=0
 # check <pod> <what> <expected open|blocked> <command...>
 check() {
   local pod="$1" what="$2" want="$3" got=blocked
   shift 3
-  k exec "$pod" -- timeout 8 "$@" >/dev/null 2>&1 && got=open
+  kubectl -n "$(namespace_of "$pod")" exec "$pod" -- timeout 8 "$@" >/dev/null 2>&1 && got=open
   local verdict=ok
   [ "$got" = "$want" ] || { verdict=WRONG; bad=1; }
   printf '%-18s %-34s %-8s (want %-7s) %s\n' "$pod" "$what" "$got" "$want" "$verdict"
@@ -321,8 +349,41 @@ check k8s-smoke-worker "internal ${internal}:3200" blocked $(tcp "$internal" 320
 check k8s-smoke-control "internal ${internal}:3200" blocked $(tcp "$internal" 3200)
 # Nothing answers there on kind; on a cloud node the policy is what stops it.
 check k8s-smoke-worker "metadata 169.254.169.254:80" blocked $(tcp 169.254.169.254 80)
-k delete pod k8s-smoke-worker k8s-smoke-control --wait=false >/dev/null
+kw delete pod k8s-smoke-worker --wait=false >/dev/null
+k delete pod k8s-smoke-control --wait=false >/dev/null
 [ "$bad" = 0 ] || fail "a connection above is not what the NetworkPolicy should allow"
+pass
+
+# A new install puts workers in a namespace of their own, and the scheduler
+# may touch Secrets there alone: not this release's, the master key among
+# them.
+step worker-namespace
+echo "workers run in ${worker_namespace}"
+if [ -n "$created" ] && [ "$worker_namespace" = "$NAMESPACE" ]; then
+  fail "a new install launches workers in the release namespace ${NAMESPACE}"
+fi
+scheduler_sa="system:serviceaccount:${NAMESPACE}:${fullname}-scheduler"
+# can <verb> <namespace>: yes or no, as the API server answers for the scheduler.
+can() { kubectl auth can-i "$1" secrets -n "$2" --as="$scheduler_sa" 2>/dev/null || true; }
+for verb in get list create delete; do
+  [ "$(can "$verb" "$worker_namespace")" = yes ] ||
+    fail "the scheduler cannot ${verb} Secrets in ${worker_namespace}"
+  if [ "$worker_namespace" != "$NAMESPACE" ]; then
+    [ "$(can "$verb" "$NAMESPACE")" = no ] ||
+      fail "the scheduler can ${verb} Secrets in the release namespace ${NAMESPACE}"
+  fi
+done
+kubectl get namespace "$worker_namespace" \
+  -o jsonpath='{.metadata.annotations.helm\.sh/resource-policy}{"\n"}'
+# The level the release namespace enforces, copied: the session above ran
+# its worker Pod under it.
+enforce() {
+  kubectl get namespace "$1" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}'
+}
+echo "pod-security enforce: ${NAMESPACE} '$(enforce "$NAMESPACE")', ${worker_namespace} '$(enforce "$worker_namespace")'"
+if [ "$worker_namespace" != "$NAMESPACE" ] && [ "$(enforce "$worker_namespace")" != "$(enforce "$NAMESPACE")" ]; then
+  fail "${worker_namespace} does not enforce the Pod Security level of ${NAMESPACE}"
+fi
 pass
 
 # A helm upgrade with the same values, no worker runtime set, passes

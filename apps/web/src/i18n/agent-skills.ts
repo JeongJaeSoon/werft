@@ -35,7 +35,7 @@ export const agentSkillsKo = {
   "newSession.skillsUnsupported":
     "이 에이전트의 실행 환경은 스킬을 지원하지 않습니다. 에이전트나 워크스페이스의 스킬 지정을 확인하세요.",
   "newSession.skillToolMissing":
-    "{name} 스킬을 쓰려면 릴리스의 도구에 Skill이 있어야 합니다. 에이전트 카드의 도구에 Skill을 더해 새 릴리스를 만들거나 에이전트의 스킬 지정에서 이 스킬을 빼세요.",
+    "{name} 스킬을 쓰려면 지금 설정의 도구에 Skill이 있어야 합니다. 에이전트 카드의 도구에 Skill을 더해 저장하거나 에이전트의 스킬 지정에서 이 스킬을 빼세요.",
 } as const;
 
 export const agentSkillsEn = {
@@ -75,7 +75,7 @@ export const agentSkillsEn = {
   "newSession.skillsUnsupported":
     "This agent's runtime does not support skills. Check the agent's and the workspace's skill attachments.",
   "newSession.skillToolMissing":
-    "The {name} skill needs the Skill tool in the release's tools. Add Skill to the agent card's tools and make a new release, or remove the skill from the agent's skill attachments.",
+    "The {name} skill needs the Skill tool in the current settings' tools. Add Skill to the agent card's tools and save, or remove the skill from the agent's skill attachments.",
 } as const satisfies Record<keyof typeof agentSkillsKo, string>;
 
 export const agentSkillsJa = {
@@ -115,5 +115,5 @@ export const agentSkillsJa = {
   "newSession.skillsUnsupported":
     "このエージェントの実行環境はスキルに対応していません。エージェントとワークスペースのスキル指定を確認してください。",
   "newSession.skillToolMissing":
-    "{name} スキルを使うには、リリースのツールに Skill が必要です。エージェントカードのツールに Skill を加えて新しいリリースを作るか、エージェントのスキル指定からこのスキルを外してください。",
+    "{name} スキルを使うには、現在の設定のツールに Skill が必要です。エージェントカードのツールに Skill を加えて保存するか、エージェントのスキル指定からこのスキルを外してください。",
 } as const satisfies Record<keyof typeof agentSkillsKo, string>;

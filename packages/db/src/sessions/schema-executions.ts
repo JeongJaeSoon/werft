@@ -1189,8 +1189,8 @@ export const providerConnections = pgTable(
     /**
      * What the endpoint resolved to when the row was registered, or
      * `private` carried over from the operator's private allowlist. Null on
-     * a row from before and on an imported one: the egress proxy's own lists
-     * then decide, as they did. Set once, like the definition.
+     * a row from before and on an imported one, which is judged as a public
+     * one. Set once, like the definition.
      */
     network: text().$type<"public" | "private">(),
     /**

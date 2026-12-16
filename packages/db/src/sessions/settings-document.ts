@@ -191,6 +191,7 @@ async function insertRow(
         source: authKind === "github_app" ? "seed" : origin,
         createdBy,
         updatedBy: createdBy,
+        network,
       });
       return;
     }
@@ -512,6 +513,7 @@ async function importIn(
   options: {
     dryRun: boolean;
     actor: TeamActor | null;
+    repositoryNetworks?: ReadonlyMap<string, "public" | "private">;
   },
 ): Promise<SettingsImportResult> {
   const { actor } = options;
@@ -530,7 +532,11 @@ async function importIn(
     actor === null ? null : receiptActorOf(actor.principal);
   const receipt_ids: string[] = [];
   for (const add of plan.add) {
-    await insertRow(tx, add, actor?.userId ?? null);
+    const network =
+      add.kind === "repository"
+        ? (options.repositoryNetworks?.get(add.id) ?? null)
+        : null;
+    await insertRow(tx, add, actor?.userId ?? null, "import", network);
     const target = actor?.workspaceId ?? workspaceId;
     // Before bootstrap there is no workspace to keep a receipt for.
     if (target === null) continue;
@@ -546,7 +552,7 @@ async function importIn(
           resource: { kind: "workspace", id: target },
           workspace_id: target,
         },
-        result: auditOf(add),
+        result: { ...auditOf(add), ...(network === null ? {} : { network }) },
         status: "succeeded",
       }),
     );

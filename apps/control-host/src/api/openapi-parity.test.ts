@@ -33,6 +33,7 @@ import type {
   EgressDenialReadService,
   EgressDestinationService,
   EnvVariableService,
+  ExecutionRevocationAdminService,
   GitHubAppService,
   GitHubRepositoryService,
   GitHubSettingsService,
@@ -143,6 +144,7 @@ import { registerCloseRoutes } from "./routes/sessions/close.ts";
 import { registerConsoleRoutes } from "./routes/sessions/console-stream.ts";
 import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
+import { registerExecutionRevocationRoutes } from "./routes/sessions/execution-revocations.ts";
 import {
   registerInstallationSettingsRoutes,
   registerSettingsConsoleRoutes,
@@ -226,6 +228,10 @@ function apiApp() {
         {} as SessionService,
       );
       registerSessionCleanupRoutes(router, {} as SessionCleanupAdminService);
+      registerExecutionRevocationRoutes(
+        router,
+        {} as ExecutionRevocationAdminService,
+      );
       registerReceiptRoutes(router, {} as SessionService);
       registerPendingRoutes(router, {} as PendingRequestService);
       registerPushRequestRoutes(router, {} as PushRequestService);

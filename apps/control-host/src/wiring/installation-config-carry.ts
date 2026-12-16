@@ -21,10 +21,6 @@ import {
   parseEgressAllowlist,
 } from "../api/egress/egress-allowlist.ts";
 import { freshLookup } from "../api/installation/installation-hosts.ts";
-import {
-  type WorkspaceMcpHosts,
-  workspaceMcpHostsFromEnv,
-} from "../api/routes/extensions/mcp/workspace-mcp.ts";
 import { withJobDatabase } from "../job-database.ts";
 import { LOG_SERVICES } from "../role-start.ts";
 import { carryInstallationConfig } from "./installation-config.ts";
@@ -48,7 +44,7 @@ export async function carryEgressAllowlist(
   env: Record<string, string | undefined>,
   store: EgressAllowlistCarrier,
   rules: {
-    listed: WorkspaceMcpHosts | null;
+    objectStoreUrl: string | null;
     resolve: (host: string) => Promise<string[]>;
   },
 ): Promise<string[]> {
@@ -123,15 +119,17 @@ export async function carryEgressAllowlist(
 }
 
 /**
- * The carry above as migrate runs it: over the database's store, judged with
- * the credential lists migrate is given and names resolved afresh.
+ * The carry above as migrate runs it: over the database's store, names
+ * resolved afresh. Migrate is given no object store setting, so that host is
+ * not judged here: the API, which has it, warns of a saved address naming it
+ * and tells the proxy to forward nothing there.
  */
 export function carryEgressAllowlistOnMigrate(
   db: Database,
   env: Record<string, string | undefined>,
 ): Promise<string[]> {
   return carryEgressAllowlist(env, createPostgresEgressDestinationStore(db), {
-    listed: workspaceMcpHostsFromEnv(env),
+    objectStoreUrl: null,
     resolve: async (host) =>
       (await freshLookup(host)).map((answer) => answer.address),
   });

@@ -26,7 +26,6 @@ import {
   savedAddressRefusals,
 } from "./egress/egress-allowlist.ts";
 import { freshLookup } from "./installation/installation-hosts.ts";
-import { workspaceMcpHostsFromEnv } from "./routes/extensions/mcp/workspace-mcp.ts";
 
 /** Whether this API's object store could hold archived events. */
 export function sessionArchiveStatusOf(
@@ -42,14 +41,18 @@ export function sessionArchiveStatusOf(
 
 /**
  * The installation settings' store, with what the settings warn of beside
- * it: saved allowed addresses the console would refuse now. The credential
- * lists and the trace collector are read from this process's own settings,
- * which server startup has already parsed.
+ * it: saved allowed addresses the console would refuse now. `objectStoreUrl`
+ * is where the object store route sends, null with checkpoints off; the
+ * trace collector is read from this process's own settings, which server
+ * startup has already parsed.
  */
-export function installationConfigStoreOf(db: Database) {
+export function installationConfigStoreOf(
+  db: Database,
+  objectStoreUrl: string | null,
+) {
   const tracing = parseTracingSettings(process.env);
   const rules = {
-    listed: workspaceMcpHostsFromEnv(process.env),
+    objectStoreUrl,
     resolve: async (host: string) =>
       (await freshLookup(host)).map((answer) => answer.address),
     collectorHost:

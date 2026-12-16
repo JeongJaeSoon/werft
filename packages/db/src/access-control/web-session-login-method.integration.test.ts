@@ -17,11 +17,8 @@ import {
   workspaces,
 } from "../schema.ts";
 import { seedLoginProvider } from "../testing/login-provider.ts";
-import {
-  createWebSession,
-  resolveWebSession,
-  signInWithExternalIdentity,
-} from "./identity.ts";
+import { createWebSession, signInWithExternalIdentity } from "./identity.ts";
+import { resolveWebSession } from "./login-sessions.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 const ISSUER = "https://accounts.google.com";

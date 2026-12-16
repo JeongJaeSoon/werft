@@ -277,6 +277,7 @@ describe("grants CLI output", () => {
       describeGrantsResult(id, {
         outcome: "revoked",
         ownerId: "owner-a",
+        revokedAt: new Date("2026-01-01T00:00:00Z"),
         receiptId: "r1",
         receiptStatus: "accepted",
         authRevision: 3,

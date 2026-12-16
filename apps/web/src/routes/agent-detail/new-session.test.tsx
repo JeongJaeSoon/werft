@@ -402,7 +402,7 @@ describe("이 에이전트로 새 세션", () => {
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
     expect((await within(dialog).findByRole("alert")).textContent).toContain(
-      "notes 스킬을 쓰려면 릴리스의 도구에 Skill이 있어야 합니다.",
+      "notes 스킬을 쓰려면 지금 설정의 도구에 Skill이 있어야 합니다.",
     );
   });
 
@@ -829,7 +829,7 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       expect(shown?.textContent).toBe(OLDER);
       expect(shown.className).toContain("max-w-[19ch]");
       const copy = within(alert).getByRole("button", {
-        name: "릴리스 ID 복사",
+        name: "설정 ID 복사",
       });
       await user.click(copy);
       await waitFor(() => expect(written).toEqual([OLDER]));
@@ -1139,10 +1139,10 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
     },
   );
 
-  test("복사 버튼의 이름은 세 언어에서 릴리스 ID를 복사한다고 고정한다", () => {
-    expect(agentsKo["release.copyId"]).toBe("릴리스 ID 복사");
-    expect(agentsEn["release.copyId"]).toBe("Copy release ID");
-    expect(agentsJa["release.copyId"]).toBe("リリース ID をコピー");
+  test("복사 버튼의 이름은 세 언어에서 설정 ID를 복사한다고 고정한다", () => {
+    expect(agentsKo["release.copyId"]).toBe("설정 ID 복사");
+    expect(agentsEn["release.copyId"]).toBe("Copy settings ID");
+    expect(agentsJa["release.copyId"]).toBe("設定 ID をコピー");
   });
 
   test("안내는 세 언어 모두 고치는 법을 담는다", () => {
