@@ -7,6 +7,7 @@ import {
   test,
 } from "bun:test";
 import { randomBytes } from "node:crypto";
+import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import type { ConversationTurnPriorityClass } from "@werft-ai/contracts";
 import { sql } from "drizzle-orm";
@@ -824,6 +825,127 @@ describe("overheard posts dropped as listening stopped", () => {
     }
     expect((await read()).overheardUnlistenedDropped).toBe(7);
     await client.query("DELETE FROM judgment_channel_tallies");
+  });
+});
+
+describe("refusals of the last ten minutes", () => {
+  let hosts = 0;
+  async function denial(sessionId: string, attemptId: string, minutesAgo = 0) {
+    await client.query(
+      `INSERT INTO egress_denials (id, session_id, attempt_id, host, port, created_at)
+       VALUES ($1, $2, $3, $4, 443, now() - $5::int * interval '1 minute')`,
+      [
+        crypto.randomUUID(),
+        sessionId,
+        attemptId,
+        `h${++hosts}.example.invalid`,
+        minutesAgo,
+      ],
+    );
+  }
+  async function audit(basis: string, decision: string, minutesAgo = 0) {
+    await client.query(
+      `INSERT INTO tool_call_audits (owner_id, session_id, turn_id, attempt_id,
+         call_key, phase, tool_name, decision, basis, source, record_version, at)
+       VALUES ('owner-a', $1, 1, 'att-x', $2, 'decided', 'Bash', $3, $4,
+         'worker_report', 1, now() - $5::int * interval '1 minute')`,
+      [crypto.randomUUID(), crypto.randomUUID(), decision, basis, minutesAgo],
+    );
+  }
+
+  test("blocked destinations of the window: their sum, and the most one session recorded", async () => {
+    expect((await read()).recentEgressDenials).toEqual({
+      total: 0,
+      topSession: 0,
+    });
+    const a = await session();
+    const b = await session();
+    const attemptA = await attempt(a);
+    const attemptB = await attempt(b);
+    // A's later attempt: the session's 5 is both of its attempts', above
+    // B's one attempt's 4.
+    const attemptA2 = await attempt(a);
+    for (let i = 0; i < 3; i++) await denial(a, attemptA);
+    for (let i = 0; i < 2; i++) await denial(a, attemptA2);
+    await denial(a, attemptA, 11);
+    await denial(a, attemptA, 30);
+    for (let i = 0; i < 3; i++) await denial(b, attemptB);
+    await denial(b, attemptB, 9);
+    expect((await read()).recentEgressDenials).toEqual({
+      total: 9,
+      topSession: 5,
+    });
+  });
+
+  test("tool refusals of the window by every denying basis; allowed calls and older refusals count nowhere", async () => {
+    await client.query("TRUNCATE tool_call_audits");
+    await audit("not_permitted", "deny");
+    await audit("not_permitted", "deny");
+    await audit("hook_deny", "deny");
+    await audit("approval_expired", "deny", 9);
+    await audit("approval_denied", "deny", 11);
+    await audit("trusted_tool", "allow");
+    expect((await read()).recentToolDenials).toEqual([
+      { basis: "not_permitted", count: 2 },
+      { basis: "hook_deny", count: 1 },
+      { basis: "approval_denied", count: 0 },
+      { basis: "approval_expired", count: 1 },
+      { basis: "approval_cancelled", count: 0 },
+    ]);
+    await client.query("TRUNCATE tool_call_audits");
+  });
+
+  // The Compose Datadog overlay's postgres check runs these, not the reader.
+  const datadogQuery = async (column: string) => {
+    const checks = Bun.YAML.parse(
+      await Bun.file(
+        join(
+          import.meta.dir,
+          "../../../../infra/datadog/conf.d/postgres.d/conf.yaml",
+        ),
+      ).text(),
+    ) as {
+      instances: {
+        custom_queries: { query: string; columns: { name: string }[] }[];
+      }[];
+    };
+    const found = checks.instances
+      .flatMap(({ custom_queries }) => custom_queries)
+      .find(({ columns }) => columns.some(({ name }) => name === column));
+    if (found === undefined) throw new Error(`no query makes ${column}`);
+    return (await client.query<Record<string, unknown>>(found.query)).rows;
+  };
+
+  test("the Datadog check's blocked destinations: the window's sum, and the most one attempt recorded, not one session's", async () => {
+    const a = await session();
+    const b = await session();
+    const attemptA = await attempt(a);
+    const attemptA2 = await attempt(a);
+    const attemptB = await attempt(b);
+    for (let i = 0; i < 3; i++) await denial(a, attemptA);
+    for (let i = 0; i < 2; i++) await denial(a, attemptA2);
+    for (let i = 0; i < 4; i++) await denial(b, attemptB);
+    await denial(b, attemptB, 11);
+    expect(await datadogQuery("egress.denials_top_attempt_10m")).toEqual([
+      { denials_10m: 9, denials_top_attempt_10m: 4 },
+    ]);
+  });
+
+  test("the Datadog check's tool refusals: one row per denying basis of the window", async () => {
+    await client.query("TRUNCATE tool_call_audits");
+    await audit("not_permitted", "deny");
+    await audit("not_permitted", "deny");
+    await audit("hook_deny", "deny");
+    await audit("hook_deny", "deny", 11);
+    await audit("trusted_tool", "allow");
+    const rows = await datadogQuery("tool.denials_10m");
+    expect(
+      rows.sort((x, y) => String(x.basis).localeCompare(String(y.basis))),
+    ).toEqual([
+      { denials_10m: 1, basis: "hook_deny" },
+      { denials_10m: 2, basis: "not_permitted" },
+    ]);
+    await client.query("TRUNCATE tool_call_audits");
   });
 });
 
