@@ -1002,6 +1002,25 @@ describe("the first seats go to sessions a person waits on", () => {
     expect(plan(300)).toEqual(["routine"]);
   });
 
+  test("a session that gave its slot back for room is given no person's seat for the 5 min it waited: with no one else to take it, the seat goes by the line", () => {
+    const l = line();
+    const plan = planLaunches({
+      seats: 1,
+      slotLimit: 10,
+      owners: [],
+      waiting: [
+        {
+          ...l.waiting("roomless", "agent:r", 0, { returnedForRoom: true }),
+          waitedMs: 600_000,
+        },
+        // Came later, and nobody is marked as waiting on it.
+        { ...l.waiting("key", "agent:k", 500), waitedMs: 100_000 },
+      ],
+      personFirst: 1,
+    });
+    expect(l.names(plan)).toEqual(["key"]);
+  });
+
   test("with marked sessions arriving at every pass for one person's seat, a session nobody marked launches within 5 min of passes", () => {
     const l = line();
     const PASS_S = 10;

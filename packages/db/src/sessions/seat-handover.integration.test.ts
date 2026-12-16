@@ -1167,6 +1167,27 @@ function seatHandover(open: () => Promise<Opened>) {
     }, 60_000);
   }
 
+  test("a key's session in line past the time a person's seat opens takes the slot a handover gave back, by the line, and the person has the next worker asked", async () => {
+    const s = await staged();
+    const five = await s.background(300);
+    const ten = await s.background(600);
+    // In line first and nobody waits on it, a minute past that time.
+    const keys = await s.inLine(KEY, "agent:key", AHEAD_S + 120);
+    const persons = await s.inLine(WEB, "user:web-person", 60);
+
+    expect((await s.pass(2)).seatHandoversAsked).toEqual([ten.ref]);
+    expect((await s.poll(ten)).stop_background).toBe(true);
+    await s.gone(ten);
+    const next = await s.pass(2);
+
+    expect(s.backend.launched).toEqual([keys]);
+    expect(next.seatHandoversAsked).toEqual([five.ref]);
+    expect((await s.poll(five)).stop_background).toBe(true);
+    await s.gone(five);
+    await s.pass(2);
+    expect(s.backend.launched).toEqual([keys, persons]);
+  }, 60_000);
+
   test("sessions nobody waits on ask no handover, however long they stand in line", async () => {
     const s = await staged();
     const worker = await s.background(600);
