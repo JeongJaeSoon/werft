@@ -12,6 +12,7 @@ import {
   type UsagePeopleResponse,
   type UsageSeriesQuery,
   type UsageSeriesResponse,
+  type UsageSeriesUnit,
   type UsageSummaryQuery,
   type UsageSummaryResponse,
   type UsageToolCallsQuery,
@@ -112,6 +113,17 @@ function breakdownRowCost(figures: UsageBreakdownFiguresRecord): string | null {
   return figures.unknownPrice.callCount > 0 && Number(figures.costUsd) === 0
     ? null
     : figures.costUsd;
+}
+
+const DAY_MS = 86_400_000;
+
+// auto: hours up to a day, days up to 31 days, weeks past that. Without an
+// until the period runs to now, as the reader reads it.
+function seriesUnit(query: UsageSeriesQuery): UsageSeriesUnit {
+  if (query.bucket !== "auto") return query.bucket;
+  const ms = (query.until ?? new Date()).getTime() - query.since.getTime();
+  if (ms <= DAY_MS) return "hour";
+  return ms <= 31 * DAY_MS ? "day" : "week";
 }
 
 const toolFigures = (row: Omit<UsageToolRecord, "name" | "description">) => ({
@@ -438,16 +450,22 @@ export function createUsageService(deps: {
       query: UsageSeriesQuery,
     ): Promise<UsageSeriesResponse> {
       const filter = await filterFor(actor, query.scope);
-      const series = await reader.usageSeries(filter, {
-        since: query.since,
-        ...(query.until === undefined ? {} : { until: query.until }),
-      });
+      const unit = seriesUnit(query);
+      const series = await reader.usageSeries(
+        filter,
+        {
+          since: query.since,
+          ...(query.until === undefined ? {} : { until: query.until }),
+        },
+        unit,
+      );
       return {
         period: {
           since: query.since.toISOString(),
           until: series.until.toISOString(),
         },
         refreshed_at: series.readAt.toISOString(),
+        bucket: unit,
         unknown_price: unknownPriceFigures(
           await reader.unknownPriceUsage({
             filter,
@@ -456,6 +474,9 @@ export function createUsageService(deps: {
         ),
         buckets: series.buckets.map((bucket) => ({
           date: bucket.date,
+          since: bucket.since.toISOString(),
+          until: bucket.until.toISOString(),
+          days: bucket.days,
           session_count: bucket.sessionCount,
           cost_usd: bucket.costUsd,
           cost_complete: bucket.incompleteTurnCount === 0,

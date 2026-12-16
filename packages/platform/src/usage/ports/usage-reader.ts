@@ -1,3 +1,4 @@
+import type { UsageSeriesUnit } from "@werft-ai/contracts";
 import type { LimitsReader } from "../../limits/index.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 
@@ -96,22 +97,30 @@ export type UsageSummaryGroupsRecord = UsageSummaryRecord & {
   groups: UsageSummaryGroupRecord[];
 };
 
-/** One UTC day of a series: `UsageSummaryRecord`'s figures for that day. */
+/** One bucket of a series: `UsageSummaryRecord`'s figures for its span. */
 export type UsageSeriesBucketRecord = {
-  /** YYYY-MM-DD. */
+  /** YYYY-MM-DD, the bucket's first UTC day. */
   date: string;
+  /** The bucket's span cut to the period. */
+  since: Date;
+  until: Date;
+  /** The UTC days the span touches. */
+  days: number;
   sessionCount: number;
   costUsd: string;
   providerTokens: number;
   incompleteTurnCount: number;
   /** The floor of the running total minus the floor of the one before. */
   runSeconds: number;
-  /** The conversation calls created that day. */
+  /** The conversation calls created in the bucket. */
   conversationCostUsd: string;
   conversationIncompleteCallCount: number;
 };
 
-/** Every UTC day [since, until) touches, read in one statement. */
+/**
+ * Every UTC hour, day or week [since, until) touches, read in one statement.
+ * Weeks end at until, so the first may be shorter.
+ */
 export type UsageSeriesRecord = {
   readAt: Date;
   until: Date;
@@ -434,6 +443,7 @@ export interface UsageReader extends LimitsReader {
   usageSeries(
     filter: UsageSummaryFilter,
     period: { since: Date; until?: Date },
+    unit: UsageSeriesUnit,
   ): Promise<UsageSeriesRecord>;
   usageBreakdown(
     filter: UsageSummaryFilter,

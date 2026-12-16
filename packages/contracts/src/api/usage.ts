@@ -391,10 +391,34 @@ function checkBoundedPeriod(
   });
 }
 
-/** GET /v1/usage/series: the summary's sessions, one bucket per UTC day. */
+export const USAGE_SERIES_UNIT_VALUES = ["hour", "day", "week"] as const;
+export type UsageSeriesUnit = (typeof USAGE_SERIES_UNIT_VALUES)[number];
+/** An hour bucket reads periods up to 31 days: 744 buckets. */
+export const USAGE_SERIES_HOUR_MAX_DAYS = 31;
+
+/**
+ * GET /v1/usage/series: the summary's sessions, one bucket per UTC hour, day
+ * or week. `auto` picks by the period: hour up to a day, day up to 31 days,
+ * week past that.
+ */
 export const usageSeriesQuerySchema = usagePeriodQuerySchema
-  .extend({ bucket: z.enum(["day"]).default("day") })
-  .superRefine(checkBoundedPeriod);
+  .extend({
+    bucket: z.enum([...USAGE_SERIES_UNIT_VALUES, "auto"]).default("day"),
+  })
+  .superRefine((query, ctx) => {
+    checkBoundedPeriod(query, ctx);
+    const until = query.until ?? new Date();
+    if (
+      query.bucket === "hour" &&
+      until.getTime() - query.since.getTime() >
+        USAGE_SERIES_HOUR_MAX_DAYS * DAY_MS
+    )
+      ctx.addIssue({
+        code: "custom",
+        message: `bucket=hour spans at most ${USAGE_SERIES_HOUR_MAX_DAYS} days`,
+        path: ["bucket"],
+      });
+  });
 
 export const USAGE_BREAKDOWN_BY_VALUES = ["model", "agent"] as const;
 
@@ -893,11 +917,11 @@ export const usageAchievementsResponseSchema = z
   .strict();
 
 /**
- * Every UTC day the period touches, oldest first, empty days included. Each
- * bucket adds up the sessions created that day exactly as the summary does,
- * so the buckets of one response sum to the summary of the same period.
- * `run_seconds` is the floor of the running total minus the one before, so
- * whole seconds are never lost to rounding each day.
+ * Every UTC hour, day or week the period touches, oldest first, empty ones
+ * included. Each bucket adds up the sessions created in it exactly as the
+ * summary does, so the buckets of one response sum to the summary of the
+ * same period. `run_seconds` is the floor of the running total minus the one
+ * before, so whole seconds are never lost to rounding each bucket.
  */
 export const usageSeriesResponseSchema = z
   .object({
@@ -906,21 +930,29 @@ export const usageSeriesResponseSchema = z
       .object({ since: timestampSchema, until: timestampSchema })
       .strict(),
     refreshed_at: timestampSchema,
-    // Of the whole period, not of a day: the calls on a model nothing
+    // The unit read; an older API leaves it out and reads days.
+    bucket: z.enum(USAGE_SERIES_UNIT_VALUES).optional(),
+    // Of the whole period, not of a bucket: the calls on a model nothing
     // prices, which the buckets' cost leaves out.
     unknown_price: unknownPriceFiguresSchema,
     buckets: z.array(
       z
         .object({
+          // The bucket's first UTC day.
           date: z.iso.date(),
+          // Cut to the period: weeks end at its until, so the first may be
+          // shorter. `days` is the UTC days the bucket touches.
+          since: timestampSchema.optional(),
+          until: timestampSchema.optional(),
+          days: z.number().int().min(1).max(7).optional(),
           session_count: countSchema,
           cost_usd: costUsdSchema,
-          // true for a day without sessions.
+          // true for a bucket without sessions.
           cost_complete: z.boolean(),
           token_count: countSchema,
           run_seconds: countSchema,
-          // The conversation calls created that day, apart from the
-          // sessions' cost above; the day's whole spend is the two together.
+          // The conversation calls created in the bucket, apart from the
+          // sessions' cost above; its whole spend is the two together.
           conversation_cost_usd: costUsdSchema,
           // false while one of those calls is reserved, in flight, timed out
           // or resolved without a report; a report that came after its call
