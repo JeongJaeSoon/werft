@@ -37,6 +37,7 @@ import {
   SegmentedControlItem,
   Text,
 } from "@werft-ai/ui";
+import { Lock } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useCan } from "../auth/guard.tsx";
 import {
@@ -114,13 +115,37 @@ const PILED_TABS: readonly (SessionFilter | "all")[] = [
   "failed",
 ];
 
-/** A tab's count as shown: "1,000+" past where the API stopped counting. */
+/**
+ * A tab's sessions an admin cannot see, which its list leaves out; absent
+ * for anyone else, since only an admin's counts carry `out_of_view`.
+ */
+function outOfViewCount(
+  response: CountSessionsResponse,
+  status: SessionFilter | "all",
+) {
+  const unseen = response.out_of_view;
+  if (unseen === undefined) return undefined;
+  if (status === "all") {
+    const { queued, running, needs_input, idle, failed, stopped } = unseen;
+    return queued + running + needs_input + idle + failed + stopped;
+  }
+  return status === "idle" ? unseen.idle - unseen.cut_off : unseen[status];
+}
+
+/** A count as shown: "1,000+" past where the API stopped counting. */
+function countText(status: SessionFilter | "all", count: number) {
+  return PILED_TABS.includes(status) ? piledCountText(count) : count;
+}
+
+/** A tab's count as shown, an admin's taking in what it cannot see. */
 function tabCountText(
   response: CountSessionsResponse,
   status: SessionFilter | "all",
 ) {
-  const count = tabCount(response, status);
-  return PILED_TABS.includes(status) ? piledCountText(count) : count;
+  return countText(
+    status,
+    tabCount(response, status) + (outOfViewCount(response, status) ?? 0),
+  );
 }
 
 /**
@@ -396,6 +421,14 @@ export function SessionsScreen() {
           <PrivateChannelsPending
             pending={privateChannelsPending(counts.data)}
           />
+          <OutOfViewNote
+            count={
+              counts.isPlaceholderData || !counts.data
+                ? undefined
+                : outOfViewCount(counts.data, tab)
+            }
+            text={(count) => countText(tab, count)}
+          />
           <SessionsView
             filter={{
               ...(tab === "all" ? {} : { status: tab }),
@@ -404,9 +437,10 @@ export function SessionsScreen() {
             }}
             total={
               // "1,000+" is no total: the pages run on by the list alone.
+              // The pages hold only what the viewer sees.
               counts.isPlaceholderData ||
               !counts.data ||
-              typeof tabCountText(counts.data, tab) === "string"
+              typeof countText(tab, tabCount(counts.data, tab)) === "string"
                 ? undefined
                 : tabCount(counts.data, tab)
             }
@@ -417,6 +451,27 @@ export function SessionsScreen() {
         </div>
       </div>
     </Page>
+  );
+}
+
+/**
+ * An admin's line on the sessions the tab counts and the list leaves out:
+ * how many, nothing of which. None when there are none.
+ */
+function OutOfViewNote({
+  count,
+  text,
+}: {
+  readonly count: number | undefined;
+  readonly text: (count: number) => number | string;
+}) {
+  const { t } = useI18n();
+  if (!count) return null;
+  return (
+    <p className="flex items-start gap-2 text-caption text-muted-foreground">
+      <Lock aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
+      <span>{t("sessionList.outOfView", { count: text(count) })}</span>
+    </p>
   );
 }
 

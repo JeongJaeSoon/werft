@@ -13,6 +13,8 @@ export const sessionListKo = {
   "sessionList.noMatchHint": "필터나 검색어를 바꿔 보세요.",
   "sessionList.clearFilters": "필터 지우기",
   "sessionList.shown": "{count}개 표시",
+  "sessionList.outOfView":
+    "볼 수 없는 세션 {count}개는 탭의 수에 들어 있고 이 목록에는 없습니다. 남의 비공개 세션과 내가 들어가 있지 않은 비공개 채널의 세션입니다.",
   "sessionList.column.status": "상태",
   "sessionList.relation.label": "관계",
   "sessionList.status.label": "상태",
@@ -58,6 +60,8 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "sessionList.noMatchHint": "Try another filter or search.",
   "sessionList.clearFilters": "Clear filters",
   "sessionList.shown": "{count} shown",
+  "sessionList.outOfView":
+    "Sessions you can't see: {count}. The tab count includes them; this list does not. They are others' private sessions and sessions in private channels you are not in.",
   "sessionList.column.status": "Status",
   "sessionList.relation.label": "Relation",
   "sessionList.status.label": "Status",
@@ -105,6 +109,8 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "sessionList.noMatchHint": "フィルターや検索語を変えてみてください。",
   "sessionList.clearFilters": "フィルターをクリア",
   "sessionList.shown": "{count}件を表示",
+  "sessionList.outOfView":
+    "見られないセッション {count}件はタブの件数に含まれ、この一覧には出ません。他の人の非公開セッションと、参加していない非公開チャンネルのセッションです。",
   "sessionList.column.status": "状態",
   "sessionList.relation.label": "関係",
   "sessionList.status.label": "状態",
