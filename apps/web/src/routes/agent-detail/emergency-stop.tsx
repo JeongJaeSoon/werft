@@ -1,0 +1,336 @@
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { type ApiError, unwrap } from "@werft-ai/client";
+import type { Agent } from "@werft-ai/contracts";
+import { useWerft } from "@werft-ai/react";
+import {
+  Alert,
+  AlertActions,
+  AlertDescription,
+  AlertTitle,
+  Button,
+  DangerZoneRow,
+  Dialog,
+  DialogClose,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+  Field,
+  FieldDescription,
+  FieldError,
+  FieldLabel,
+  formatTableDateTime,
+  RowAction,
+  SettingRow,
+  Text,
+  Textarea,
+} from "@werft-ai/ui";
+import { type FormEvent, useState } from "react";
+import { queryKeysOf } from "../../api/queries.ts";
+import { refusalText, useHasPermission, useRole } from "../../auth/guard.tsx";
+import { useI18n } from "../../i18n/i18n.tsx";
+
+/** contracts' emergency-stop reason max; apps/web imports contracts as types only. */
+const REASON_MAX = 500;
+
+type Stop = NonNullable<Agent["emergency_stop"]>;
+type Kind = "stop" | "resume";
+
+/**
+ * The server's rule for both writes: workspace admins (by role) and the
+ * agent's own admins. Anyone else is not offered them.
+ */
+export function useCanEmergencyStop(administers: boolean): boolean {
+  return useHasPermission("agent.emergency_stop") || administers;
+}
+
+/** Who stopped the agent, when and why. */
+export function emergencyStopLine(
+  t: ReturnType<typeof useI18n>["t"],
+  locale: ReturnType<typeof useI18n>["locale"],
+  stop: Stop,
+): string {
+  const at = formatTableDateTime(stop.stopped_at, locale);
+  return stop.stopped_by
+    ? t("agent.estop.by", {
+        who: stop.stopped_by.name,
+        at,
+        reason: stop.reason,
+      })
+    : t("agent.estop.byUnknown", { at, reason: stop.reason });
+}
+
+/** Under the agent's header on every tab while the stop holds. */
+export function EmergencyStopBanner({
+  agent,
+  canAct,
+  onDone,
+}: {
+  readonly agent: Agent;
+  readonly canAct: boolean;
+  readonly onDone: (message: string) => void;
+}) {
+  const { t, locale } = useI18n();
+  const [open, setOpen] = useState(false);
+  const stop = agent.emergency_stop;
+  if (!stop || agent.status === "archived") return null;
+  return (
+    <Alert variant="red" data-status="emergency-stopped">
+      <AlertTitle>{t("agent.estop.status")}</AlertTitle>
+      <AlertDescription className="[overflow-wrap:anywhere]">
+        {emergencyStopLine(t, locale, stop)}
+      </AlertDescription>
+      {canAct ? (
+        <AlertActions>
+          <Button
+            type="button"
+            variant="outline"
+            size="sm"
+            onClick={() => setOpen(true)}
+          >
+            {t("agent.estop.resumeAction")}
+          </Button>
+        </AlertActions>
+      ) : null}
+      <EmergencyStopDialog
+        agent={agent}
+        kind={open ? "resume" : null}
+        onClose={() => setOpen(false)}
+        onDone={onDone}
+      />
+    </Alert>
+  );
+}
+
+/** The first row of the danger zone: stop the agent, or turn it on again. */
+export function EmergencyStopRow({
+  agent,
+  onDone,
+}: {
+  readonly agent: Agent;
+  readonly onDone: (message: string) => void;
+}) {
+  const { t, locale } = useI18n();
+  const [kind, setKind] = useState<Kind | null>(null);
+  const stop = agent.emergency_stop;
+  const dialog = (
+    <EmergencyStopDialog
+      agent={agent}
+      kind={kind}
+      onClose={() => setKind(null)}
+      onDone={onDone}
+    />
+  );
+  if (stop) {
+    return (
+      <>
+        <SettingRow
+          tone="danger"
+          title={t("agent.estop.status")}
+          description={
+            <span className="[overflow-wrap:anywhere]">
+              {emergencyStopLine(t, locale, stop)}
+            </span>
+          }
+          actions={
+            <RowAction variant="outline" onClick={() => setKind("resume")}>
+              {t("agent.estop.resumeAction")}
+            </RowAction>
+          }
+        />
+        {dialog}
+      </>
+    );
+  }
+  return (
+    <>
+      <DangerZoneRow
+        title={t("agent.estop.row")}
+        description={t("agent.estop.rowHint")}
+        actionLabel={t("agent.estop.action")}
+        onAction={() => setKind("stop")}
+      />
+      {dialog}
+    </>
+  );
+}
+
+function EmergencyStopDialog({
+  agent,
+  kind,
+  onClose,
+  onDone,
+}: {
+  readonly agent: Agent;
+  readonly kind: Kind | null;
+  readonly onClose: () => void;
+  readonly onDone: (message: string) => void;
+}) {
+  return (
+    <Dialog
+      open={kind !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose();
+      }}
+    >
+      <DialogContent>
+        {kind ? (
+          <ReasonForm
+            key={kind}
+            agent={agent}
+            kind={kind}
+            onClose={onClose}
+            onDone={onDone}
+          />
+        ) : null}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+function ReasonForm({
+  agent,
+  kind,
+  onClose,
+  onDone,
+}: {
+  readonly agent: Agent;
+  readonly kind: Kind;
+  readonly onClose: () => void;
+  readonly onDone: (message: string) => void;
+}) {
+  const { t, locale } = useI18n();
+  const { client } = useWerft();
+  const cache = useQueryClient();
+  const role = useRole();
+  const [reason, setReason] = useState("");
+  const [blank, setBlank] = useState(false);
+  const tooLong = reason.trim().length > REASON_MAX;
+  const stop = kind === "stop";
+  const write = useMutation<string, ApiError, string>({
+    mutationFn: async (text) => {
+      const path = {
+        params: { path: { id: agent.id } },
+        body: { reason: text },
+      };
+      if (stop) {
+        const done = await unwrap(
+          client.POST("/v1/agents/{id}/emergency-stop", path),
+        );
+        return t("agent.estop.done", done.stopped);
+      }
+      await unwrap(client.POST("/v1/agents/{id}/reenable", path));
+      return t("agent.estop.resumed");
+    },
+    onSuccess: (message) => {
+      onDone(message);
+      onClose();
+    },
+    // A refusal may mean the agent moved (stopped or turned on elsewhere).
+    onSettled: () => {
+      const keys = queryKeysOf(client);
+      return Promise.all([
+        cache.invalidateQueries({ queryKey: keys.agent(agent.id) }),
+        cache.invalidateQueries({ queryKey: keys.agents }),
+      ]);
+    },
+  });
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (write.isPending) return;
+    const trimmed = reason.trim();
+    if (trimmed === "") {
+      setBlank(true);
+      return;
+    }
+    if (tooLong) return;
+    write.mutate(trimmed);
+  };
+  return (
+    <form onSubmit={submit} className="grid min-w-0 gap-4" noValidate>
+      <DialogHeader>
+        <DialogTitle className="[overflow-wrap:anywhere]">
+          {t(stop ? "agent.estop.title" : "agent.estop.resumeTitle", {
+            agent: agent.name,
+          })}
+        </DialogTitle>
+        <DialogDescription asChild>
+          <div className="grid gap-2">
+            {stop ? (
+              <>
+                <p>{t("agent.estop.what")}</p>
+                <p>{t("agent.estop.new")}</p>
+                <p>{t("agent.estop.undo")}</p>
+              </>
+            ) : (
+              <p>{t("agent.estop.resumeBody")}</p>
+            )}
+          </div>
+        </DialogDescription>
+      </DialogHeader>
+      {!stop && agent.emergency_stop ? (
+        <Text as="p" variant="sub" className="[overflow-wrap:anywhere]">
+          {emergencyStopLine(t, locale, agent.emergency_stop)}
+        </Text>
+      ) : null}
+      <Field>
+        <FieldLabel>{t("agent.estop.reason")}</FieldLabel>
+        <Textarea
+          rows={3}
+          value={reason}
+          readOnly={write.isPending}
+          required
+          aria-invalid={blank || tooLong ? true : undefined}
+          onChange={(event) => {
+            setReason(event.target.value);
+            setBlank(false);
+          }}
+        />
+        <FieldDescription>
+          {t(stop ? "agent.estop.reasonHint" : "agent.estop.resumeReasonHint")}
+        </FieldDescription>
+        <FieldError>
+          {blank
+            ? t("agent.estop.reasonRequired")
+            : tooLong
+              ? t("agent.estop.reasonTooLong", { max: REASON_MAX })
+              : null}
+        </FieldError>
+      </Field>
+      {stop ? (
+        <div className="grid gap-1 rounded-md border p-3">
+          <Text as="p" variant="sub">
+            {t("agent.estop.notice")}
+          </Text>
+          <Text as="p">{t("agent.estop.noticeText")}</Text>
+        </div>
+      ) : null}
+      {write.error ? (
+        <FieldError>
+          {refusalText(t, write.error, "agent.manage", role)}
+        </FieldError>
+      ) : null}
+      <DialogFooter>
+        <DialogClose asChild>
+          <Button type="button" variant="outline" disabled={write.isPending}>
+            {t("common.cancel")}
+          </Button>
+        </DialogClose>
+        <Button
+          type="submit"
+          variant={stop ? "destructive" : "default"}
+          disabled={write.isPending}
+        >
+          {write.isPending
+            ? t(
+                stop
+                  ? "agent.estop.submitting"
+                  : "agent.estop.resumeSubmitting",
+              )
+            : t(stop ? "agent.estop.action" : "agent.estop.resumeAction")}
+        </Button>
+      </DialogFooter>
+    </form>
+  );
+}

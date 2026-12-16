@@ -408,6 +408,23 @@ export const agentSchema = z
     /** The managing team's name, for whoever reads the row, team member or not. */
     managing_team_name: z.string().min(1),
     status: agentStatusSchema,
+    emergency_stop: z
+      .object({
+        stopped_at: timestampSchema,
+        /** Null once the person is no longer a user of the workspace. */
+        stopped_by: z
+          .object({ user_id: userIdSchema, name: z.string() })
+          .strict()
+          .nullable(),
+        reason: z.string(),
+      })
+      .strict()
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          "Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field.",
+      }),
     active_release_id: agentReleaseIdSchema.nullable(),
     activation_revision: activationRevisionSchema,
     /**

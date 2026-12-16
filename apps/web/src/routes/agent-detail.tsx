@@ -49,6 +49,10 @@ import { AgentNotFound } from "./agent-detail/agent-not-found.tsx";
 import { CardTab } from "./agent-detail/card-tab.tsx";
 import { ConversationsTab } from "./agent-detail/conversations.tsx";
 import { saveFailureText } from "./agent-detail/effective-behavior.tsx";
+import {
+  EmergencyStopBanner,
+  useCanEmergencyStop,
+} from "./agent-detail/emergency-stop.tsx";
 import { GitHubPanel, SlackPanel } from "./agent-detail/lazy-tabs.tsx";
 import { MemoryTab } from "./agent-detail/memory.tsx";
 import {
@@ -156,6 +160,7 @@ function AgentView({
   const access = useAgentAccess(agent);
   const administers = useAgentAdmin(agent) === "admin";
   const manages = access === "manage";
+  const canStop = useCanEmergencyStop(administers);
   const releaseTab = useRef<HTMLButtonElement>(null);
   const credentialsTitle = useRef<HTMLHeadingElement>(null);
   const activation = useReleaseActivation({
@@ -353,6 +358,13 @@ function AgentView({
         action={newSession.fixedOnReleaseTab ? releaseLink : undefined}
       />
       <OutcomeLine outcome={placed?.at === "page" ? placed.outcome : null} />
+      <EmergencyStopBanner
+        agent={agent}
+        canAct={canStop}
+        onDone={(text) =>
+          onPlaced({ at: "page", outcome: { kind: "notice", text } })
+        }
+      />
       <OwnerlessAlert agent={agent} onAdmins={() => open("admins")} />
       {manages &&
       agent.active_release_id === null &&

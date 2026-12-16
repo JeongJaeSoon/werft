@@ -7,10 +7,15 @@ import { ConfirmDialog, DangerZone, DangerZoneRow } from "@werft-ai/ui";
 import { useState } from "react";
 import { queryKeysOf } from "../../api/queries.ts";
 import { refusalText, useRole } from "../../auth/guard.tsx";
+import { useAdministersAgent } from "../../components/agent-access.tsx";
 import { OutcomeLine } from "../../components/outcome.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
+import { EmergencyStopRow, useCanEmergencyStop } from "./emergency-stop.tsx";
 
-/** Deleting the agent, last in its settings, for whoever manages it. */
+/**
+ * Last in the agent's settings, for whoever manages it: its emergency stop
+ * (or turning it on again), then deleting it.
+ */
 export function AgentDangerZone({ agent }: { readonly agent: Agent }) {
   const { t } = useI18n();
   const { client } = useWerft();
@@ -19,6 +24,9 @@ export function AgentDangerZone({ agent }: { readonly agent: Agent }) {
   const role = useRole();
   const [confirming, setConfirming] = useState(false);
   const [refused, setRefused] = useState<string | null>(null);
+  const [stopNotice, setStopNotice] = useState<string | null>(null);
+  const canStop =
+    useCanEmergencyStop(useAdministersAgent()) && agent.status !== "archived";
 
   const remove = useMutation<unknown, ApiError>({
     mutationFn: () =>
@@ -50,7 +58,15 @@ export function AgentDangerZone({ agent }: { readonly agent: Agent }) {
       <OutcomeLine
         outcome={refused === null ? null : { kind: "error", text: refused }}
       />
+      <OutcomeLine
+        outcome={
+          stopNotice === null ? null : { kind: "notice", text: stopNotice }
+        }
+      />
       <DangerZone title={t("workspace.danger")}>
+        {canStop ? (
+          <EmergencyStopRow agent={agent} onDone={setStopNotice} />
+        ) : null}
         <DangerZoneRow
           title={t("agent.delete")}
           description={t("agent.deleteHint")}
