@@ -46,6 +46,7 @@ import type { WorkerLimits } from "../scheduler/ports/execution-backend.ts";
 import { pendingField, viewerFor } from "../sessions/index.ts";
 import type {
   AdminZeroedUsageRecord,
+  SessionByRequesterRecord,
   UnknownPriceUsageRecord,
   UsageAchievementCountsRecord,
   UsageBreakdownFiguresRecord,
@@ -86,6 +87,18 @@ function conversationOf(
         person_usd: record.byRequester.personUsd,
         agent_usd: record.byRequester.agentUsd,
       },
+    },
+  };
+}
+
+function sessionByRequesterOf(
+  record: SessionByRequesterRecord | undefined,
+): Pick<UsageSummaryResponse, "session_by_requester"> {
+  if (record === undefined) return {};
+  return {
+    session_by_requester: {
+      person_usd: record.personUsd,
+      agent_usd: record.agentUsd,
     },
   };
 }
@@ -334,6 +347,7 @@ export function createUsageService(deps: {
         session_count: summary.sessionCount,
         cost_usd: summary.costUsd,
         cost_complete: summary.incompleteTurnCount === 0,
+        ...sessionByRequesterOf(summary.sessionByRequester),
         token_count: summary.providerTokens,
         unknown_price: unknownPriceFigures(
           await reader.unknownPriceUsage({
@@ -672,6 +686,7 @@ export function createUsageService(deps: {
         totals: {
           ...breakdownFigures(breakdown.totals),
           ...conversationOf(breakdown.totals.conversation),
+          ...sessionByRequesterOf(breakdown.totals.sessionByRequester),
         },
         ...(rest === undefined
           ? {}
