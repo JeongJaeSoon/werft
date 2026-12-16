@@ -106,13 +106,20 @@ export async function runIoCommand<E extends object = object>(
 /**
  * Reads this process's arguments with `parse` and runs `work` on a job pool
  * named `name`. Arguments that do not parse, or no `DATABASE_URL`, are an
- * operator's typo, not a crash: the message on stderr, exit 1, no stack.
+ * operator's typo, not a crash: the message on stderr, exit 1, no stack. So
+ * is an error `refusal` names; any other is reportUncaught's.
  */
 export async function runParsedDatabaseCommand<C>(
   name: string,
   parse: (argv: string[]) => C,
   work: (command: C, db: Database) => Promise<void>,
-  withDatabase: typeof withJobDatabase = withJobDatabase,
+  {
+    refusal = () => undefined,
+    withDatabase = withJobDatabase,
+  }: {
+    refusal?: (error: unknown) => string | undefined;
+    withDatabase?: typeof withJobDatabase;
+  } = {},
 ): Promise<void> {
   setLogIdentity({ service: LOG_SERVICES.cli });
   let command: C;
@@ -134,6 +141,9 @@ export async function runParsedDatabaseCommand<C>(
       work(command, db),
     );
   } catch (error) {
-    reportUncaught(error);
+    const refused = refusal(error);
+    if (refused === undefined) return reportUncaught(error);
+    console.error(refused);
+    process.exitCode = 1;
   }
 }

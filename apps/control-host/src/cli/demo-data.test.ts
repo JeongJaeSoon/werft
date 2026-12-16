@@ -263,7 +263,7 @@ describe("runDemoData over connections it cannot read", () => {
       );
     } finally {
       stderr.mockRestore();
-      process.exitCode = exitCode;
+      process.exitCode = exitCode ?? 0;
     }
   });
 });

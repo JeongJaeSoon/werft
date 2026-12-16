@@ -13,7 +13,8 @@ describe("a failed query no command caught", () => {
   });
   afterEach(() => {
     stderr.mockRestore();
-    process.exitCode = exitCode;
+    // Bun keeps a set exit code when it is set back to undefined.
+    process.exitCode = exitCode ?? 0;
     if (databaseUrl === undefined) delete process.env.DATABASE_URL;
     else process.env.DATABASE_URL = databaseUrl;
     setLogIdentity(undefined);
@@ -50,7 +51,7 @@ describe("a failed query no command caught", () => {
       async () => {
         throw failure;
       },
-      withDatabase,
+      { withDatabase },
     );
     expectWithheld(planted);
   });
