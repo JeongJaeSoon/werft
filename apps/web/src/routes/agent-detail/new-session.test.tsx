@@ -780,6 +780,9 @@ describe("새 세션의 누가 보나", () => {
     const { user, dialog } = await openDialog();
     expect(checked(dialog)).toEqual(["private"]);
     expect(hintOf(dialog)).toBe(agentsKo["agent.newSession.share.privateHint"]);
+    expect(hintOf(dialog)).toContain(
+      "나중에 팀과 이어가려면 새 팀 세션을 엽니다.",
+    );
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
     await waitFor(() =>
