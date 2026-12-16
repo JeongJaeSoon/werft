@@ -248,6 +248,24 @@ async function moves(sessionId: string) {
     .map(({ from, to }) => ({ from, to }));
 }
 
+/** The models each pin move records, oldest first; `{}` when it names none. */
+async function movedModels(sessionId: string) {
+  return (
+    await db
+      .select({ payload: schema.events.payload })
+      .from(schema.events)
+      .where(eq(schema.events.sessionId, sessionId))
+      .orderBy(asc(schema.events.id))
+  )
+    .map((event) => event.payload as Record<string, unknown>)
+    .filter((payload) => payload.subtype === "agent_release_changed")
+    .map(({ from_model, to_model }) =>
+      from_model === undefined && to_model === undefined
+        ? {}
+        : { from_model, to_model },
+    );
+}
+
 /** The dedupe key of every notice in the session's thread, oldest first. */
 async function told(sessionId: string) {
   return (
@@ -281,6 +299,9 @@ describe("a session whose agent's settings changed while its worker ran a turn",
       reason: null,
     });
     expect(await moves(sessionId)).toEqual([{ from: relA, to: relB }]);
+    expect(await movedModels(sessionId)).toEqual([
+      { from_model: "claude-sonnet-5", to_model: "claude-opus-5" },
+    ]);
 
     await confirmExecutionGone(db, first.worker.executionId);
     const second = await claim(sessionId);
@@ -293,6 +314,19 @@ describe("a session whose agent's settings changed while its worker ran a turn",
     ]);
     // Pinned once: the claim found nothing left to follow.
     expect(await moves(sessionId)).toEqual([{ from: relA, to: relB }]);
+  });
+
+  test("records no models on a move to a release of the same model", async () => {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA);
+    const first = await claim(sessionId);
+    await runTurn(first.worker);
+    const relB = await activated(relA, {});
+    await send(sessionId, "second input");
+    expect(await poll(first.worker)).toMatchObject(DRAINING);
+
+    expect(await moves(sessionId)).toEqual([{ from: relA, to: relB }]);
+    expect(await movedModels(sessionId)).toEqual([{}]);
   });
 
   test("hands the worker the turn it already holds again, and leaves the pin as it is", async () => {

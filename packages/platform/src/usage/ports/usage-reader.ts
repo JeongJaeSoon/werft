@@ -31,19 +31,32 @@ export type SessionUsageRecord = {
 };
 
 /**
+ * Keeps only the sessions and conversation calls of the owner's agents that
+ * the agent and team name: the team is the agent's managing team now, so an
+ * agent that moved takes its past sessions along. An id the owner does not
+ * have keeps nothing.
+ */
+export type UsageNarrow = {
+  ownerId: string;
+  teamId?: string;
+  agentId?: string;
+};
+
+/**
  * Whose sessions a summary adds up: every owner's, or the ones one person
  * (a personal key counts as its creator) or one keyless caller started in
- * one owner partition.
+ * one owner partition; `narrow` keeps a part of them.
  */
-export type UsageSummaryFilter =
+export type UsageSummaryFilter = (
   | { kind: "installation" }
   | { kind: "user"; ownerId: string; userId: string }
-  | { kind: "api_key"; ownerId: string; apiKeyId: string };
+  | { kind: "api_key"; ownerId: string; apiKeyId: string }
+) & { narrow?: UsageNarrow };
 
 export type UsageTotalsFilter =
   | UsageSummaryFilter
   // Started from any release of the agent, whoever started them.
-  | { kind: "agent"; ownerId: string; agentId: string };
+  | { kind: "agent"; ownerId: string; agentId: string; narrow?: UsageNarrow };
 
 /**
  * The calls marked as of unknown price (`provider_usage.price_unknown`) of
@@ -441,7 +454,7 @@ export interface UsageReader extends LimitsReader {
     by: "model" | "agent",
   ): Promise<UsageBreakdownRecord>;
   usagePeople(
-    reach: { ownerId: string; agentId?: string },
+    reach: UsageNarrow,
     period: { since: Date; until?: Date },
   ): Promise<UsagePeopleRecord>;
   /** The most-called tools first, at most `limit` of them. */
