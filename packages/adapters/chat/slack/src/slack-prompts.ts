@@ -12,11 +12,7 @@ import {
   slackCutOffWords,
   type UserLocale,
 } from "@werft-ai/contracts";
-import {
-  REQUEST_CANCELLED_BY_AGENT_STOP,
-  type SurfacePromptCard,
-  type ToolSummaryContext,
-} from "@werft-ai/platform";
+import type { SurfacePromptCard, ToolSummaryContext } from "@werft-ai/platform";
 import type { SlackTextGuard } from "./slack-outbox-render.ts";
 import { isSafeLink } from "./slack-presentation.ts";
 import { summarizeToolRequest } from "./slack-prompt-summary.ts";
@@ -54,14 +50,11 @@ export type SlackPromptResult =
   | "rejected"
   | "expired"
   | "closed"
-  /** An emergency stop of the agent cancelled it. */
   | "stopped";
 
+type Undecided = "expired" | "closed" | "stopped";
 /** A result a person chose, as opposed to one the request ran out to. */
-export type SlackDecidedResult = Exclude<
-  SlackPromptResult,
-  "expired" | "closed" | "stopped"
->;
+export type SlackDecidedResult = Exclude<SlackPromptResult, Undecided>;
 
 /** Where a request was settled, when the caller knows. */
 export type SlackDecisionPath = "slack" | "web";
@@ -368,8 +361,7 @@ export const SLACK_PROMPT_MESSAGES: Readonly<Record<UserLocale, PromptCopy>> = {
       rejected: "This push request was already rejected",
       expired: "This request has expired",
       closed: "This request expired or can no longer be answered",
-      stopped:
-        "This request was cancelled when the agent was emergency-stopped",
+      stopped: "This request was cancelled by the agent's emergency stop",
     },
   },
 };
@@ -1158,12 +1150,9 @@ export function slackSettledResult(
     return display.state === "rejected" ? "rejected" : "approved";
   }
   if (display.state === "open") return null;
-  if (display.state === "closed") {
-    if (display.closedReason === REQUEST_CANCELLED_BY_AGENT_STOP) {
-      return "stopped";
-    }
-    return display.closedReason === "expired" ? "expired" : "closed";
-  }
+  if (display.closedReason === "agent_emergency_stopped") return "stopped";
+  if (display.closedReason === "expired") return "expired";
+  if (display.state === "closed") return "closed";
   if (display.kind === "question") return "answered";
   if (display.decision !== "allow") return "denied";
   return display.remember === "session" ? "allowedSession" : "allowed";
@@ -1248,8 +1237,7 @@ function settledCard(
   const result = slackSettledResult(card.display);
   if (result === null) return null;
   const copy = SLACK_PROMPT_MESSAGES[card.locale];
-  const decided =
-    result !== "expired" && result !== "closed" && result !== "stopped";
+  const decided = !["expired", "closed", "stopped"].includes(result);
   // A decision whose path was not recorded reads as Slack's, unnamed.
   const via: SlackDecisionPath = card.decidedVia ?? "slack";
   const decider =
