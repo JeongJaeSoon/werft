@@ -1,4 +1,3 @@
-import { isIP } from "node:net";
 import type { Socket, TCPSocketListener } from "bun";
 import { interfaceAddresses } from "./address-report.ts";
 import { createAdmission, createWaitRoom, type WaitRoom } from "./admission.ts";
@@ -7,6 +6,7 @@ import { type EgressDenial, reportTokenOf } from "./denial-report.ts";
 import { createEgressLines, type EgressWho } from "./egress-identity.ts";
 import type { ForwardAllow } from "./forward-allow.ts";
 import { addressKey } from "./host-key.ts";
+import { absorbHello, createHelloGate } from "./intercept.ts";
 import { classifyAddress } from "./ip-address.ts";
 import { createListedMark } from "./listed-mark.ts";
 import type { ProxyLogger } from "./logger.ts";
@@ -46,7 +46,7 @@ import {
 import { describe, loggedHost, nameable, plainReply } from "./proxy-words.ts";
 import { createBodyFramer, type ProxyRequest, takeRequest } from "./request.ts";
 import { createResponseRewriter, type ResponseRewriter } from "./response.ts";
-import { MAX_CLIENT_HELLO_BYTES, parseClientHelloSni } from "./tls.ts";
+import { MAX_CLIENT_HELLO_BYTES } from "./tls.ts";
 import { createUnlisted, type UnlistedOpen } from "./unlisted.ts";
 import { createUpstreamPool, type UpstreamHandlers } from "./upstream-pool.ts";
 
@@ -289,6 +289,7 @@ export async function startEgressProxy(
     control: { connections: 0, longestMs: 0 },
   };
   const pool = createUpstreamPool(options.upstreamIdleMs);
+  const inspectTunnel = createHelloGate({ logger, drop, releaseEarly });
 
   const listener: TCPSocketListener<ClientState> = Bun.listen<ClientState>({
     hostname: options.hostname ?? "0.0.0.0",
@@ -1041,79 +1042,6 @@ export async function startEgressProxy(
       });
     }
     return taken.forward;
-  }
-
-  /**
-   * Copies a chunk into the hello buffer, up to the cap. What does not fit
-   * is still forwarded from `early` once the gate opens: a small hello
-   * followed by early data in the same segment is a hello that fits, and
-   * the verdict must not depend on how the socket cut the bytes. A hello
-   * still incomplete once the buffer is full is what `inspectTunnel` drops.
-   */
-  function absorbHello(socket: Socket<ClientState>, chunk: Uint8Array): void {
-    const state = socket.data;
-    if (state.hello === null) return;
-    const room = state.hello.byteLength - state.helloBytes;
-    const take = chunk.subarray(0, Math.min(room, chunk.byteLength));
-    state.hello.set(take, state.helloBytes);
-    state.helloBytes += take.byteLength;
-  }
-
-  /**
-   * The gate on a CONNECT tunnel: the client's first bytes have to be a
-   * ClientHello for the authority it asked for. Every other outcome is a
-   * drop, including a hello that never finishes — a check that lets the
-   * unparseable through is a check that can be routed around.
-   */
-  function inspectTunnel(socket: Socket<ClientState>): void {
-    const state = socket.data;
-    const upstream = state.upstream;
-    const host = state.tunnelHost;
-    if (upstream === null || host === null || state.hello === null) return;
-    const verdict = parseClientHelloSni(
-      state.hello.subarray(0, state.helloBytes),
-      state.helloCursor,
-    );
-    const refuse = (reason: string): void => {
-      logger.warn("Dropping a tunnel whose ClientHello failed the gate", {
-        host,
-        reason,
-      });
-      drop(socket);
-    };
-    if (verdict.kind === "incomplete") {
-      state.helloCursor = verdict.cursor;
-      if (state.helloBytes >= state.hello.byteLength) {
-        refuse(`no ClientHello within ${MAX_CLIENT_HELLO_BYTES} bytes`);
-      }
-      return;
-    }
-    if (verdict.kind === "reject") {
-      refuse(verdict.reason);
-      return;
-    }
-    // A TLS client does not send a server name for an IP literal (RFC 6066
-    // §3), and an allowlist entry that is an address already pins the
-    // address itself; there is nothing further for the name to bind. One
-    // that does send a name is asking for something we did not judge.
-    if (isIP(host) !== 0) {
-      if (verdict.kind === "sni") {
-        refuse(`server name ${verdict.host} sent to the address ${host}`);
-        return;
-      }
-    } else if (verdict.kind === "no-sni") {
-      refuse("ClientHello carries no server name");
-      return;
-    } else if (verdict.host.toLowerCase() !== host) {
-      refuse(
-        `server name ${verdict.host} is not the CONNECT authority ${host}`,
-      );
-      return;
-    }
-    clearHelloTimer(state);
-    state.hello = null;
-    state.phase = "piping";
-    releaseEarly(socket, upstream);
   }
 
   /**
