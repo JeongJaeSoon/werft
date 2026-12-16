@@ -11318,7 +11318,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Limits & receipts",
     summary: "Installation limits and installation-wide usage",
     description:
-      "Reads the limits this installation runs under (execution slots, storage, turn length, per-session cost and token limits, provider retries) and the usage against the installation-wide ones, summed over every owner. Use it to explain `STORAGE_LIMIT_EXCEEDED` or sessions waiting in `queued` for a slot. `usage.outputs` is the bytes of session outputs kept in the object store, shown beside storage and never enforced. `usage.mentions_waiting` counts the Slack mentions and DMs still waiting for a conversation runtime two minutes after they came in, each thread told its answer runs late, with when the oldest came in (null with none); they wait on, up to 30 minutes with no runtime there. A server older than it leaves it out.\n\n`execution_slot_limit` is the count the scheduler last ran under, and `execution_seats_basis` where it came from: `configured` (the operator's `EXECUTION_SLOT_LIMIT`), `default` (10, before any scheduler pass or when the count cannot be read) or `computed` (the server's size). A server older than the basis leaves it out.\n\nWithout `scope`, or with `scope=installation`, only the workspace's admins, signed in, read it: any other member and every API key get 403.\n\n`scope=me` gives any signed-in member the per-session limits alone (`max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`), with no `usage`; an API key gets 403. It changes nothing.",
+      "Reads the limits this installation runs under (execution slots, storage, turn length, per-session cost and token limits, provider retries) and the usage against the installation-wide ones, summed over every owner. Use it to explain `STORAGE_LIMIT_EXCEEDED` or sessions waiting in `queued` for a slot. `usage.outputs` is the bytes of session outputs kept in the object store, shown beside storage and never enforced. `usage.mentions_waiting` counts the Slack mentions and DMs still waiting for a conversation runtime two minutes after they came in, each thread told its answer runs late, with when the oldest came in (null with none); they wait on, up to 30 minutes with no runtime there. A server older than it leaves it out.\n\n`usage.sessions` counts every owner's sessions not cleaned up, by the status their lists show. `queued`, `running` and `needs_input` are counted to the end. `idle`, `failed`, `stopped` and `total` are exact at this read while each is at most 1,000; past that each is the count the scheduler took in its last minute, and null, meaning more than 1,000, while that count is still at most 1,000 or not taken. A server older than it leaves it out.\n\n`execution_slot_limit` is the count the scheduler last ran under, and `execution_seats_basis` where it came from: `configured` (the operator's `EXECUTION_SLOT_LIMIT`), `default` (10, before any scheduler pass or when the count cannot be read) or `computed` (the server's size). A server older than the basis leaves it out.\n\nWithout `scope`, or with `scope=installation`, only the workspace's admins, signed in, read it: any other member and every API key get 403.\n\n`scope=me` gives any signed-in member the per-session limits alone (`max_turn_seconds`, `session_cost_limit_usd`, `session_token_limit`), with no `usage`; an API key gets 403. It changes nothing.",
     scope: "read",
     query: "LimitsQuery",
     success: {
@@ -11359,6 +11359,15 @@ export const API_ROUTE_DECLARATIONS = [
           archived_events: {
             used_bytes: 18712,
             updated_at: "2026-10-05T05:00:12Z",
+          },
+          sessions: {
+            queued: 2,
+            running: 1,
+            needs_input: 4,
+            idle: 14,
+            failed: 3,
+            stopped: 1412,
+            total: 1436,
           },
         },
       },

@@ -6504,6 +6504,8 @@ export interface paths {
          * Installation limits and installation-wide usage
          * @description Reads the limits this installation runs under (execution slots, storage, turn length, per-session cost and token limits, provider retries) and the usage against the installation-wide ones, summed over every owner. Use it to explain `STORAGE_LIMIT_EXCEEDED` or sessions waiting in `queued` for a slot. `usage.outputs` is the bytes of session outputs kept in the object store, shown beside storage and never enforced. `usage.mentions_waiting` counts the Slack mentions and DMs still waiting for a conversation runtime two minutes after they came in, each thread told its answer runs late, with when the oldest came in (null with none); they wait on, up to 30 minutes with no runtime there. A server older than it leaves it out.
          *
+         *     `usage.sessions` counts every owner's sessions not cleaned up, by the status their lists show. `queued`, `running` and `needs_input` are counted to the end. `idle`, `failed`, `stopped` and `total` are exact at this read while each is at most 1,000; past that each is the count the scheduler took in its last minute, and null, meaning more than 1,000, while that count is still at most 1,000 or not taken. A server older than it leaves it out.
+         *
          *     `execution_slot_limit` is the count the scheduler last ran under, and `execution_seats_basis` where it came from: `configured` (the operator's `EXECUTION_SLOT_LIMIT`), `default` (10, before any scheduler pass or when the count cannot be read) or `computed` (the server's size). A server older than the basis leaves it out.
          *
          *     Without `scope`, or with `scope=installation`, only the workspace's admins, signed in, read it: any other member and every API key get 403.
@@ -8037,7 +8039,7 @@ export interface components {
             private_channels_pending?: true;
         };
         CountSessionsResponse: {
-            /** @description For each status, how many items GET /v1/sessions would list with that `status` and the same `relation` and `q`, read to the last page. */
+            /** @description For each status, how many items GET /v1/sessions would list with that `status` and the same `relation` and `q`, read to the last page. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001: one above 1000 means more than 1000, and so does an `idle` above it. */
             counts: {
                 queued: number;
                 running: number;
@@ -8051,6 +8053,7 @@ export interface components {
                  */
                 cut_off: number;
             };
+            /** @description The counts added up, `cut_off` once: above 1000 it means more than 1000. */
             total: number;
             /** @description What the counted sessions created since 00:00 UTC 30 days ago cost. Absent from a server older than the field. */
             cost_usd?: string;
@@ -12602,6 +12605,15 @@ export interface components {
                 archived_events: {
                     used_bytes: number;
                     updated_at: string | null;
+                };
+                sessions?: {
+                    queued: number;
+                    running: number;
+                    needs_input: number;
+                    idle: number | null;
+                    failed: number | null;
+                    stopped: number | null;
+                    total: number | null;
                 };
             };
         };
@@ -65375,6 +65387,15 @@ export interface operations {
                      *         "archived_events": {
                      *           "used_bytes": 18712,
                      *           "updated_at": "2026-10-05T05:00:12Z"
+                     *         },
+                     *         "sessions": {
+                     *           "queued": 2,
+                     *           "running": 1,
+                     *           "needs_input": 4,
+                     *           "idle": 14,
+                     *           "failed": 3,
+                     *           "stopped": 1412,
+                     *           "total": 1436
                      *         }
                      *       }
                      *     }
