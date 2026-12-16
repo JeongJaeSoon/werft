@@ -365,21 +365,22 @@ export const sessions = pgTable(
     usageTeamId: uuid("usage_team_id"),
     requesterKind: text("requester_kind"),
     requesterId: text("requester_id"),
+    // The starter's caller limit and the starts below, taken at the start and
+    // each turn boundary (`sessionStartsNow`); changes between only narrow.
     callerLimit: jsonb("caller_limit").$type<unknown>(),
     callerLimitDigest: text("caller_limit_digest"),
-    // An `agent` session's GitHub settings as they were when it started
-    // (`githubPolicyStartSchema`); later changes can only narrow them for it.
-    // Null on a session without one, which reads the row alone.
+    // An `agent` session's GitHub settings (`githubPolicyStartSchema`). Null
+    // on a session without one, which reads the row alone.
     githubPolicyStart: jsonb("github_policy_start").$type<unknown>(),
     // The agent's MCP settings as they were when the session started
     // (`mcpStartSchema`); later changes can only narrow them for it. Null
     // on a session started without a settings row, which follows its
     // release's card and pins.
     mcpStart: jsonb("mcp_start").$type<unknown>(),
-    // The workspace MCP servers the agent had on when the session started,
-    // with their tools then (`workspaceMcpStartSchema`); later changes can
-    // only narrow them for it. Null on a session started before the column,
-    // which reaches no workspace server.
+    // The workspace MCP servers the agent had on, with their tools then
+    // (`workspaceMcpStartSchema`). Null when it had none, and on a session
+    // that has had no turn boundary since the column, which reaches no
+    // workspace server.
     workspaceMcpStart: jsonb("workspace_mcp_start").$type<unknown>(),
     // The agent's run rules and their revision as a session started while
     // run rules applied. Nothing writes or reads it any more; kept with the
@@ -488,6 +489,14 @@ export const sessions = pgTable(
     index("sessions_owner_in_flight_idx")
       .on(table.ownerId, table.createdAt, table.id)
       .where(sql`${table.status} IN ('running', 'needs_input')`),
+    // A workspace's sessions paused on a person's answer: where the inbox
+    // finds a request held past its expiry, which no longer reads as
+    // unresolved, without reading every request ever asked.
+    index("sessions_owner_awaiting_input_idx")
+      .on(table.ownerId)
+      .where(
+        sql`${table.admissionState} = 'paused' AND ${table.pauseReason} = 'awaiting_input'`,
+      ),
     // The reconciler's sweep for waits that ended with no write.
     index("sessions_input_announced_idx")
       .on(table.id)
@@ -565,13 +574,18 @@ export const storageUsage = pgTable(
  * its continuation ([Continue]), whose input it already is; Slack or an admin
  * deleted its message; the web input it came from can no longer be read
  * where it is kept; or an emergency stop of its channel cut it off, so only
- * a person's [Continue] goes on from it.
+ * a person's [Continue] goes on from it. `retry`: the turn is the platform's
+ * own run of the cut-off turn's input again, which it already is.
+ * `left_trace`: the cut-off turn left a trace of having reached outside, so
+ * its input is not run again unasked; only a person's [Continue] goes on.
  */
 export const PREPEND_SKIP_REASONS = [
   "continuation",
   "deleted_source",
   "unreadable_web_input",
   "emergency_stopped",
+  "retry",
+  "left_trace",
 ] as const;
 export type PrependSkipReason = (typeof PREPEND_SKIP_REASONS)[number];
 

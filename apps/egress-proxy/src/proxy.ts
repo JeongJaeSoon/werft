@@ -4,8 +4,7 @@ import { interfaceAddresses } from "./address-report.ts";
 import { createAdmission, createWaitRoom, type WaitRoom } from "./admission.ts";
 import { withDeadline } from "./deadline.ts";
 import { type EgressDenial, reportTokenOf } from "./denial-report.ts";
-import { createEgressBind } from "./egress-bind.ts";
-import { createAllowedLine, type EgressWho } from "./egress-identity.ts";
+import { createEgressLines, type EgressWho } from "./egress-identity.ts";
 import type { ForwardAllow } from "./forward-allow.ts";
 import { addressKey } from "./host-key.ts";
 import { classifyAddress } from "./ip-address.ts";
@@ -214,8 +213,7 @@ export async function startEgressProxy(
   const logger = options.logger ?? createProxyLogger();
   const resolve = options.resolve ?? systemResolver;
   const judgeUnlisted = createUnlisted({ ...options, logger, resolve });
-  const bindToken = createEgressBind(options.forwardAllow);
-  const allowedLine = createAllowedLine(logger, options.who);
+  const { allowedLine, bindToken } = createEgressLines(logger, options);
   const dial: UpstreamDialer = options.connect ?? Bun.connect;
   const selfAddresses = options.selfAddresses ?? interfaceAddresses;
   /**
@@ -725,12 +723,13 @@ export async function startEgressProxy(
       return;
     }
     if (closed()) return;
-    const unmarked = await markListed(request, decision, state.remote, left);
+    const listed = await markListed(request, decision, state.remote, left);
     if (closed()) return;
-    if (unmarked !== null) {
-      reply(socket, unmarked.status, unmarked.message, unmarked.head);
+    if (listed.kind === "reply") {
+      reply(socket, listed.status, listed.message, listed.head);
       return;
     }
+    const { mark } = listed;
     let opened: UnlistedOpen | null = null;
     if (!decision.allowed) {
       // A CONNECT authority is only split at its last colon, so a malformed
@@ -855,7 +854,7 @@ export async function startEgressProxy(
           attempt.abandon();
           return null;
         }
-        allowedLine(request, state.remote, address, decision.scope);
+        allowedLine(request, state.remote, address, decision.scope, mark);
         dialled = address;
         return attempt;
       }

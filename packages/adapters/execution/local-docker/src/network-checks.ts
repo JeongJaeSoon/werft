@@ -6,7 +6,12 @@ import {
   NetworkIsolationError,
   networkNameFor,
 } from "./backend.ts";
-import type { ContainerInspect, NetworkInspect } from "./docker-client.ts";
+import type {
+  ContainerInspect,
+  ContainerSummary,
+  DockerClient,
+  NetworkInspect,
+} from "./docker-client.ts";
 
 /**
  * What is wrong with a network under this execution's network name, or null
@@ -138,6 +143,165 @@ export function strangersIn(
     .filter(([id]) => !allowed.has(id))
     .map(([, name]) => name)
     .sort();
+}
+
+/**
+ * Everything attached to the network, id → name: the running endpoints the
+ * inspect lists and, from `listed`, the stopped or never-started containers
+ * it leaves out, which rejoin the moment they start.
+ */
+export function membersFrom(
+  network: NetworkInspect,
+  listed: ContainerSummary[],
+): Map<string, string> {
+  const members = new Map<string, string>();
+  for (const [id, member] of Object.entries(network.Containers ?? {})) {
+    members.set(id, member.Name);
+  }
+  for (const container of listed) {
+    members.set(
+      container.Id,
+      container.Names[0]?.replace(/^\//, "") ?? container.Id,
+    );
+  }
+  return members;
+}
+
+/** How often a network is read before a member is called a stranger. */
+const NETWORK_READINGS = 5;
+const NETWORK_READING_PAUSE_MS = 100;
+/** A container in any other state has no business holding an endpoint. */
+const ENDPOINT_HOLDING_STATES = new Set(["created", "running"]);
+
+/**
+ * A member the inspect keys `ep-<endpoint id>`, as it does while the
+ * container is joining or leaving the endpoint, and the container it was
+ * taken for.
+ */
+export type EndpointMember = {
+  by: "endpoint_id" | "name";
+  container: string;
+  key: string;
+};
+
+export type NetworkReadingLog = (
+  message: string,
+  fields: Record<string, unknown>,
+) => void;
+
+/**
+ * The container of `ours` an `ep-` member belongs to, from the listing of
+ * the same reading only. The endpoint id ties them when the listing shows
+ * one; the name only when that container shows none, so a container that
+ * holds another endpoint on this network is never taken for this one.
+ */
+function endpointOwner(
+  key: string,
+  name: string,
+  network: NetworkInspect,
+  listed: ContainerSummary[],
+  ours: (container: ContainerSummary) => boolean,
+): EndpointMember | null {
+  const endpoint = key.startsWith("ep-") ? key.slice("ep-".length) : "";
+  if (endpoint === "") return null;
+  const endpointOf = (container: ContainerSummary) =>
+    container.NetworkSettings?.Networks?.[network.Name]?.EndpointID ?? "";
+  const byEndpoint = listed.find(
+    (container) => endpointOf(container) === endpoint,
+  );
+  const container =
+    byEndpoint ??
+    listed.find(
+      (candidate) =>
+        endpointOf(candidate) === "" &&
+        candidate.Names.some((listedName) => listedName === `/${name}`),
+    );
+  if (
+    container === undefined ||
+    !ours(container) ||
+    !ENDPOINT_HOLDING_STATES.has(container.State)
+  ) {
+    return null;
+  }
+  return {
+    by: byEndpoint === undefined ? "name" : "endpoint_id",
+    container: container.Id,
+    key,
+  };
+}
+
+/**
+ * Members of the network outside `allowed` and the containers `ours` takes.
+ * A reading is one inspect and the listing after it, and is judged on its
+ * own: the one listing says both who is on the network and which of them
+ * are ours, so a container created meanwhile is never in one answer and
+ * missing from the other. For a moment the inspect names a container that
+ * is starting or leaving by its endpoint; such a member is ours only if
+ * this reading lists its container as ours and still created or running.
+ * A reading with a stranger in it is taken again, inspect and listing both,
+ * and only a whole reading without one passes: a stranger that stays is in
+ * every reading, under whatever name.
+ */
+export async function strangersOnNetwork(
+  client: Pick<DockerClient, "inspectNetwork" | "listContainersOn">,
+  network: NetworkInspect,
+  allowed: Set<string>,
+  ours: (container: ContainerSummary) => boolean,
+  debug: NetworkReadingLog = () => {},
+): Promise<string[]> {
+  let read: NetworkInspect | null = network;
+  let strangers: string[] = [];
+  for (let reading = 1; reading <= NETWORK_READINGS; reading += 1) {
+    if (reading > 1) {
+      await Bun.sleep(NETWORK_READING_PAUSE_MS);
+      read = await client.inspectNetwork(network.Id);
+      if (read === null) {
+        throw new NetworkIsolationError(
+          network.Name,
+          "vanished while its members were read",
+        );
+      }
+    }
+    const listed = await client.listContainersOn(network);
+    const members = membersFrom(read, listed);
+    const known = new Set([
+      ...allowed,
+      ...listed.filter(ours).map((container) => container.Id),
+    ]);
+    for (const [key, name] of members) {
+      if (known.has(key)) continue;
+      const owner = endpointOwner(key, name, read, listed, ours);
+      if (owner === null) continue;
+      known.add(key);
+      debug("Network member keyed by its endpoint taken for its container", {
+        network: network.Name,
+        reading,
+        ...owner,
+      });
+    }
+    strangers = strangersIn(members, known);
+    if (strangers.length === 0) break;
+  }
+  return strangers;
+}
+
+/** Members of the shared network outside `allowed` and this installation's workers. */
+export function sharedNetworkStrangers(
+  client: Pick<DockerClient, "inspectNetwork" | "listContainersOn">,
+  network: NetworkInspect,
+  allowed: Set<string>,
+  installationId: string,
+  debug?: NetworkReadingLog,
+): Promise<string[]> {
+  return strangersOnNetwork(
+    client,
+    network,
+    allowed,
+    (container) =>
+      container.Labels?.[LABELS.installation] === installationId &&
+      (container.Labels?.[LABELS.executionId] ?? "") !== "",
+    debug,
+  );
 }
 
 /** `"1.48"` against `[1, 48]`; anything unparsable is not at least. */

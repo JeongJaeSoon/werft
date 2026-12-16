@@ -10,6 +10,7 @@ import {
   eventToolResult,
   eventTurnEnd,
   stoppedBackgroundCommands,
+  stoppedForSeatHandover,
   unrestoredPathsOf,
 } from "../api/neutral-event.ts";
 import type { SessionStatus } from "../api/session.ts";
@@ -54,7 +55,10 @@ export type TurnEventMessageKey =
   | "session.event.noCapacityPaused"
   | "session.event.workerOwnershipLost"
   | "session.event.workerGone"
+  | "session.event.cutTurnRetrying"
+  | "session.event.cutTurnGaveUp"
   | "session.event.modelMigrated"
+  | "session.event.agentReleaseChanged"
   | "session.event.workerImageReplaced"
   | "session.event.checkpointRestoreFallback"
   | "session.event.workspacePathsNotRestored"
@@ -63,6 +67,7 @@ export type TurnEventMessageKey =
   | `session.event.approvalCheckpointFailed.${ApprovalCheckpointFailure}`
   | "session.event.repositoryRestoreFailed"
   | "session.event.backgroundTasksStopped"
+  | "session.event.backgroundTasksStopped.seatHandover"
   | "session.event.catalogMcpSkipped"
   | "session.event.noApprover"
   | "session.event.noApproverChannel"
@@ -163,6 +168,17 @@ function message(
   params?: Record<string, string | number>,
 ): TurnEventMessage {
   return params ? { key, params } : { key };
+}
+
+/** The words for a `background_tasks_stopped` event, by why the work stopped. */
+export function backgroundTasksStoppedKey(
+  data: unknown,
+):
+  | "session.event.backgroundTasksStopped"
+  | "session.event.backgroundTasksStopped.seatHandover" {
+  return stoppedForSeatHandover(data)
+    ? "session.event.backgroundTasksStopped.seatHandover"
+    : "session.event.backgroundTasksStopped";
 }
 
 function clip(text: string, max = SUMMARY_MAX) {
@@ -352,6 +368,17 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
         ],
       };
     }
+    // The release ids it carries name nothing to a reader.
+    if (
+      data.subtype === "agent_release_changed" &&
+      typeof data.from === "string" &&
+      typeof data.to === "string"
+    ) {
+      return {
+        label,
+        summary: [message("session.event.agentReleaseChanged")],
+      };
+    }
     if (
       data.subtype === "worker_image_replaced" &&
       data.reason === "retracted" &&
@@ -424,7 +451,7 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
       return {
         label,
         summary: [
-          message("session.event.backgroundTasksStopped", {
+          message(backgroundTasksStoppedKey(data), {
             commands: clip(stopped.join(", ")),
           }),
         ],
@@ -552,13 +579,19 @@ function present(
       if (data.code === "WORKER_OWNERSHIP_LOST") {
         // One code for both ends: the turn's reason says which. A status
         // from before the field names none, and reads as the lost lease.
+        // Whether the input runs again by itself, or ran its last time,
+        // says more than either.
         return {
           label: message("session.event.kind.status"),
           summary: [
             message(
-              data.terminal_reason === TURN_WORKER_GONE_REASON
-                ? "session.event.workerGone"
-                : "session.event.workerOwnershipLost",
+              data.retry === "again"
+                ? "session.event.cutTurnRetrying"
+                : data.retry === "gave_up"
+                  ? "session.event.cutTurnGaveUp"
+                  : data.terminal_reason === TURN_WORKER_GONE_REASON
+                    ? "session.event.workerGone"
+                    : "session.event.workerOwnershipLost",
             ),
           ],
           error: true,

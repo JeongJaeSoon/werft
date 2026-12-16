@@ -450,7 +450,7 @@ export const agentWorkspaceMcpServerSchema = z
   .object({
     server_id: workspaceMcpServerIdSchema,
     name: mcpServerIdSchema,
-    /** The agent's next sessions may call it. */
+    /** The agent's sessions may call it: a new one at once, a running one from its next turn. */
     on: z.boolean(),
     /** Tools stay hidden from sessions until the connection is active. */
     state: workspaceMcpConnectionStateSchema,

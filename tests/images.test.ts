@@ -40,6 +40,7 @@ import {
 import { commandsOn, debianPackages } from "../scripts/image-packages.ts";
 import {
   GH_VERSION,
+  GH_X_NET,
   GIT_LFS_COMPRESS,
   GIT_LFS_GO,
   GIT_LFS_VERSION,
@@ -106,11 +107,11 @@ describe("app Dockerfiles", () => {
     // Every FROM goes through the ARG; a literal tag would silently float.
     const froms = source.match(/^FROM .*$/gm) ?? [];
     expect(froms.length).toBeGreaterThan(0);
-    // The stages derived from one of ours (pruned, local, release) inherit
-    // its base.
+    // The stages derived from one of ours (pruned, local, release, gh)
+    // inherit its base.
     for (const line of froms)
       expect(line).toMatch(
-        /^FROM ((--platform=\$BUILDPLATFORM )?\$\{BUN_IMAGE\}|(deps|runtime) AS (pruned|local|release)$)/,
+        /^FROM ((--platform=\$BUILDPLATFORM )?\$\{BUN_IMAGE\}|(deps|runtime) AS (pruned|local|release)$|git-lfs AS gh$)/,
       );
   });
 
@@ -400,30 +401,40 @@ describe("app Dockerfiles", () => {
     );
   });
 
-  test("the worker carries gh from the pinned release", () => {
+  // Built from upstream's pinned tag source with a patched x/net, on the
+  // git-lfs stage's pinned Go; the image smoke runs it for its version.
+  test("the worker builds gh from the pinned source", () => {
     const source = basePins.worker.source;
     expect(source).toContain(`ARG GH_VERSION=${GH_VERSION}\n`);
-    for (const [arch, asset] of [
-      ["amd64", "679195621"],
-      ["arm64", "679195636"],
-    ]) {
-      const lines = source.split("\n");
-      const url = `https://github.com/cli/cli/releases/download/v\${GH_VERSION}/gh_\${GH_VERSION}_linux_${arch}.tar.gz`;
-      const input = lines.findIndex((line) => line.trim() === `${url} \\`);
-      expect(input).toBeGreaterThan(-1);
-      expect(lines[input - 1]?.trim()).toBe("bun /tmp/fetch-pinned.ts \\");
-      expect(lines[input + 1]?.trim()).toMatch(/^[0-9a-f]{64} \\$/);
-      expect(lines[input + 2]?.trim()).toBe(`/tmp/gh-${arch}.tar.gz \\`);
-      expect(lines[input + 3]?.trim()).toBe(
-        `https://api.github.com/repos/cli/cli/releases/assets/${asset}`,
+    expect(source).toContain(`ARG GH_X_NET=${GH_X_NET}\n`);
+    expect(source).toMatch(
+      /bun \/tmp\/fetch-pinned\.ts \\\n {2}https:\/\/github\.com\/cli\/cli\/archive\/refs\/tags\/v\$\{GH_VERSION\}\.tar\.gz \\\n {2}[0-9a-f]{64} \\\n {2}\/tmp\/gh-src\.tar\.gz \\\n {2}https:\/\/codeload\.github\.com\/cli\/cli\/tar\.gz\/refs\/tags\/v\$\{GH_VERSION\}$/m,
+    );
+    const start = source.indexOf("\nFROM git-lfs AS gh\n");
+    const end = source.indexOf(" AS runtime\n");
+    expect(start).toBeGreaterThan(-1);
+    expect(end).toBeGreaterThan(start);
+    const stage = source.slice(start, end);
+    expect(stage).not.toContain("apt-get");
+    expect(stage).toContain('go get "golang.org/x/net@v${GH_X_NET}" \\\n');
+    for (const file of ["go.mod", "go.sum"])
+      expect(stage).toMatch(
+        new RegExp(
+          `echo "[0-9a-f]{64} {2}${file.replace(".", "\\.")}" \\| sha256sum -c -`,
+        ),
       );
-    }
+    expect(stage).toContain(
+      "-X github.com/cli/cli/v2/internal/build.Version=${GH_VERSION}",
+    );
     expect(source).not.toMatch(/ADD --checksum[^\n]*\n[^\n]*github\.com/);
-    expect(source.match(/bun \/tmp\/fetch-pinned\.ts/g)).toHaveLength(4);
+    expect(source.match(/bun \/tmp\/fetch-pinned\.ts/g)).toHaveLength(3);
     expect(source.match(/^COPY --from=gh .*$/gm)).toEqual([
       "COPY --from=gh /tmp/gh/bin/gh /usr/local/bin/gh",
       "COPY --from=gh /tmp/gh/LICENSE /usr/local/share/doc/gh/LICENSE",
     ]);
+    expect(read(".github/scripts/image-smoke.sh")).toContain(
+      `[ "\${gh_version%%$'\\n'*}" = "gh version ${GH_VERSION}" ]`,
+    );
   });
 
   // The skill gate's secret check (apps/control-host/src/wiring/gitleaks.ts)
@@ -618,6 +629,19 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(services.scheduler?.image).toBe(services.api?.image);
   });
 
+  test("no service is handed a setting that is a code value now", () => {
+    for (const files of [LOCAL_LAYERS, TEST_OPS_LAYERS]) {
+      const passed = Object.entries(
+        layeredServices<ComposeService>(files),
+      ).flatMap(([name, service]) =>
+        REMOVED_TIMER_SETTINGS.filter(
+          (setting) => service.environment?.[setting] !== undefined,
+        ).map((setting) => `${name} ${setting}`),
+      );
+      expect(passed).toEqual([]);
+    }
+  });
+
   test.each(["scheduler", "reconciler", "slack"] as const)(
     "the %s runs as its role's supervised pass loop",
     (role) => {
@@ -688,6 +712,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
   });
 
   test("workers reach the provider, the git host and the object store only through the credential routes", () => {
+    // Read by the proxy no more: its one destination is the worker gateway.
     const forward = ["EGRESS_ALLOWLIST", "EGRESS_PRIVATE_ALLOWLIST"];
     const credential = [
       "EGRESS_CREDENTIAL_ALLOWLIST",
@@ -714,28 +739,27 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     const listOf = (value: string | undefined) =>
       (value ?? "").split(",").filter((entry) => entry !== "");
 
-    for (const name of [...forward, ...credential])
-      expect(composeDefault(name)).toBeDefined();
-    for (const name of [...forward, "EGRESS_CREDENTIAL_ALLOWLIST"])
-      expect(example[name]).toBe(composeDefault(name));
+    for (const name of forward) {
+      expect(proxy?.environment?.[name]).toBeUndefined();
+      expect(example[name]).toBeUndefined();
+    }
+    for (const name of credential) expect(composeDefault(name)).toBeDefined();
+    expect(example.EGRESS_CREDENTIAL_ALLOWLIST).toBe(
+      composeDefault("EGRESS_CREDENTIAL_ALLOWLIST"),
+    );
     // The local layer's default stands unless a .env replaces it.
     expect(example.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST).toBeUndefined();
     expect(servicesOf(CORE)["egress-proxy"]?.environment).toMatchObject({
       EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST:
         "$" + "{EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST:-}",
     });
-    const forwarded = forward.flatMap((name) => listOf(composeDefault(name)));
     const routed = credential.flatMap((name) => listOf(composeDefault(name)));
-    for (const upstream of upstreams) {
-      expect(forwarded).not.toContain(upstream);
-      expect(routed).toContain(upstream);
-    }
-    // The worker gateway alone.
-    expect(
-      forwarded.every((entry) =>
-        /^(api|host\.docker\.internal):3200$/.test(entry),
-      ),
-    ).toBe(true);
+    for (const upstream of upstreams) expect(routed).toContain(upstream);
+    // The worker gateway alone is forwarded, and it is no routed upstream.
+    expect(proxy?.environment?.WORKER_GATEWAY_URL).toBe(
+      "$" + "{WORKER_GATEWAY_URL:-http://api:3200}",
+    );
+    expect(routed).not.toContain("api:3200");
 
     // The e2e overlays run the product's allowlists; the gate's own are held
     // to the same split.
@@ -750,8 +774,11 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     }
     const gate = composeServices("scripts/d2-gate/compose.yml")["egress-proxy"]
       ?.environment;
-    const gateForward = forward.flatMap((name) => listOf(gate?.[name]));
-    expect(gateForward).toEqual(["gate-gateway:3000"]);
+    for (const name of forward) expect(gate?.[name]).toBeUndefined();
+    expect(gate?.WORKER_GATEWAY_URL).toBe("http://gate-gateway:3000");
+    expect(listOf(gate?.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST)).not.toContain(
+      "gate-gateway:3000",
+    );
   });
 
   test("no compose layer runs a Gitea, and only the local stack has a git host", () => {
@@ -933,10 +960,9 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     expect(api?.build?.dockerfile).toBe("apps/control-host/Dockerfile");
     expect(reconciler?.build).toBeUndefined();
     expect(reconciler?.image).toBe(api?.image);
-    // It refuses to start with HEARTBEAT_TTL_SEC set, which an env file
-    // shared with the API would hand it; nor does it listen on anything.
+    // An env file shared with the API would hand it the API's settings; nor
+    // does it listen on anything.
     expect(reconcilerBlock).not.toContain("env_file");
-    expect(reconcilerBlock).not.toContain("HEARTBEAT_TTL_SEC:");
     expect(reconcilerBlock).not.toMatch(/^ {4}ports:/m);
   });
 
@@ -1118,7 +1144,7 @@ describe("compose and workflow agree with the Dockerfiles", () => {
     const { api, slack } = localStack();
     expect(slack?.build).toBeUndefined();
     expect(slack?.image).toBe(api?.image);
-    // The developer's .env is the api's, HEARTBEAT_TTL_SEC and all.
+    // The developer's .env is the api's.
     expect(slack?.env_file).toBeUndefined();
     for (const files of [LOCAL_LAYERS, [...LOCAL_LAYERS, FAKE_MODEL]])
       expect(
@@ -1130,7 +1156,6 @@ describe("compose and workflow agree with the Dockerfiles", () => {
       ).toEqual([]);
     expect(slackBlock).not.toContain("docker.sock");
     expect(slackBlock).not.toContain("DOCKER_HOST");
-    expect(slackBlock).not.toContain("HEARTBEAT_TTL_SEC:");
     expect(slackBlock).not.toMatch(/^ {4}ports:/m);
   });
 
@@ -3807,6 +3832,132 @@ describe("compose layers", () => {
     }
   });
 
+  test("each Werft monitor reads a metric a definition makes, alerts at its own threshold, and the guide grants the tables the checks read and no other", () => {
+    const checks = Bun.YAML.parse(
+      read("infra/datadog/conf.d/postgres.d/conf.yaml"),
+    ) as {
+      instances: {
+        custom_queries: {
+          query: string;
+          metric_prefix: string;
+          columns: { name: string; type: string }[];
+        }[];
+      }[];
+    };
+    const queries = checks.instances[0]?.custom_queries ?? [];
+    const defined = new Set([
+      ...(
+        JSON.parse(read("infra/datadog/definitions/log-metrics.json")) as {
+          requests: { data: { id: string } }[];
+        }
+      ).requests.map(({ data }) => data.id),
+      ...queries.flatMap(({ metric_prefix, columns }) =>
+        columns
+          .filter(({ type }) => type !== "tag")
+          .map(({ name }) => `${metric_prefix}.${name}`),
+      ),
+    ]);
+    const monitors = (
+      JSON.parse(read("infra/datadog/definitions/monitors.json")) as {
+        requests: {
+          name: string;
+          type: string;
+          query: string;
+          options: { thresholds?: { critical?: number } };
+        }[];
+      }
+    ).requests.filter(({ type }) => type === "metric alert");
+    for (const monitor of monitors) {
+      const metric = /:(werft\.[a-z0-9_.]+)\{/.exec(monitor.query)?.[1];
+      if (metric !== undefined) expect(defined, monitor.name).toContain(metric);
+      expect(Number(/>\s*([0-9.]+)$/.exec(monitor.query)?.[1])).toBe(
+        monitor.options.thresholds?.critical ?? Number.NaN,
+      );
+    }
+    expect(
+      monitors
+        .map(({ query }) => /:(werft\.[a-z0-9_.]+)\{/.exec(query)?.[1])
+        .filter((metric) =>
+          [
+            "werft.egress.denials_top_attempt_10m",
+            "werft.egress.authorizer_refusals",
+            "werft.tool.denials_10m",
+          ].includes(metric ?? ""),
+        ),
+    ).toHaveLength(3);
+
+    // A table, not EXTRACT(EPOCH FROM clock_timestamp() ...).
+    const tables = queries.flatMap(({ query }) =>
+      [...query.matchAll(/\bFROM\s+([a-z_]+)(?![a-z_(])/gi)].map(
+        ([, table]) => table,
+      ),
+    );
+    for (const page of ["", ".en", ".ja"]) {
+      const grant = /GRANT SELECT ON TABLE ([^;]+) TO datadog;/.exec(
+        read(
+          `apps/docs/content/docs/run-server/self-hosting/observability${page}.mdx`,
+        ),
+      )?.[1];
+      const granted = (grant ?? "").split(",").map((table) => table.trim());
+      expect(granted.sort(), page).toEqual([...new Set(tables)].sort());
+    }
+  });
+
+  // Labels stop at workspace and agent: an attempt or session id would make
+  // a series per run and name who to look at, which the alert leaves to people.
+  test("no Datadog check, log metric or monitor labels by attempt or session", () => {
+    const perRun = /attempt|session/i;
+    const checks = Bun.YAML.parse(
+      read("infra/datadog/conf.d/postgres.d/conf.yaml"),
+    ) as {
+      instances: {
+        custom_queries: {
+          query: string;
+          columns: { name: string; type: string }[];
+        }[];
+      }[];
+    };
+    for (const { query, columns } of checks.instances[0]?.custom_queries ??
+      []) {
+      for (const { name, type } of columns)
+        if (type === "tag") expect(name).not.toMatch(perRun);
+      // What the check reports: the select list before the outer FROM.
+      let depth = 0;
+      let end = query.length;
+      for (let i = 0; i < query.length; i++) {
+        if (query[i] === "(") depth++;
+        else if (query[i] === ")") depth--;
+        else if (depth === 0 && /^\sFROM\b/i.test(query.slice(i))) {
+          end = i;
+          break;
+        }
+      }
+      expect(query.slice(0, end)).not.toMatch(/\b(?:attempt|session)_id\b/i);
+    }
+    const logMetrics = JSON.parse(
+      read("infra/datadog/definitions/log-metrics.json"),
+    ) as {
+      requests: {
+        data: {
+          attributes: { group_by?: { path: string; tag_name: string }[] };
+        };
+      }[];
+    };
+    for (const { data } of logMetrics.requests)
+      for (const { path, tag_name } of data.attributes.group_by ?? []) {
+        expect(path).not.toMatch(perRun);
+        expect(tag_name).not.toMatch(perRun);
+      }
+    const monitors = JSON.parse(
+      read("infra/datadog/definitions/monitors.json"),
+    ) as { requests: { query: string }[] };
+    for (const { query } of monitors.requests)
+      for (const [, braces, call] of query.matchAll(
+        /\bby\s*\{([^}]*)\}|\.by\(([^)]*)\)/g,
+      ))
+        expect(braces ?? call ?? "", query).not.toMatch(perRun);
+  });
+
   // What a layer may set on a service the core defines. Everything else —
   // users, capabilities, read-only roots, memory limits, mounts, ports,
   // networks, restart policies, allowlists — stays in the core. The exceptions
@@ -4127,6 +4278,23 @@ describe("compose layers", () => {
     ]).toEqual([
       "http://host.docker.internal:3200",
       "http://host.docker.internal:3200",
+    ]);
+  });
+
+  // Workers send spans there through the proxy, which opens it without
+  // asking: as the installation's own address no workspace row opens it.
+  test("the egress proxy is told the trace ingest the api hands workers, and none when it is unset", () => {
+    const ingestOf = (environment?: Record<string, string>) => {
+      const services = render(LOCAL_LAYERS, environment).model?.services;
+      return [
+        services?.["egress-proxy"]?.environment?.TRACE_INGEST_URL,
+        services?.api?.environment?.TRACE_INGEST_URL,
+      ];
+    };
+    expect(ingestOf()).toEqual(["", ""]);
+    expect(ingestOf({ TRACE_INGEST_URL: "http://api:4319" })).toEqual([
+      "http://api:4319",
+      "http://api:4319",
     ]);
   });
 

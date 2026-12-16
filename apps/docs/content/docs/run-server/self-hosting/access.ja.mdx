@@ -129,9 +129,9 @@ helm upgrade --install werft deploy/helm/werft \
   --namespace werft -f values-aws-<installation>.yaml --timeout 10m               # requires AWS resources
 ```
 
-### Web コンソールと `/internal` [#웹-콘솔과-internal]
+### Webコンソールと `/internal` [#웹-콘솔과-internal]
 
-Web コンソールは api の 3000 番で配信され、`ingress.console.enabled: true`（既定 `false`）を有効にすると Ingress が `/`（Prefix）を api Service へ転送します。chart は `/` の前に `/internal`（Prefix）規則を置き、`alb.ingress.kubernetes.io/actions.block-internal` の fixed-response（`404`、`text/plain`）で遮断します。AWS Load Balancer Controller は長い Prefix を先に評価するため `/internal` 配下は ALB が `404` を返し、`render-check` が規則順と api Service `http`（3000）宛先を検査します。
+Webコンソールは api の 3000 番で配信され、`ingress.console.enabled: true`（既定 `false`）を有効にすると Ingress が `/`（Prefix）を api Service へ転送します。chart は `/` の前に `/internal`（Prefix）規則を置き、`alb.ingress.kubernetes.io/actions.block-internal` の fixed-response（`404`、`text/plain`）で遮断します。AWS Load Balancer Controller は長い Prefix を先に評価するため `/internal` 配下は ALB が `404` を返し、`render-check` が規則順と api Service `http`（3000）宛先を検査します。
 
 この遮断規則は ALB 専用のため、`ingress.className` が `alb` でない場合や `/internal` を迂回し得る annotation（`alb.ingress.kubernetes.io/` の `actions.*`・`conditions.*`・`transforms.*`・`group.*`、`kubernetes.io/ingress.class`）が `ingress.annotations` にある場合、chart は render を拒否します。コンソールを有効化する際は、`alb` IngressClass の `IngressClassParams` が他 Ingress との group 共有を強制していないかも確認します（**AWS 専用**）。
 
@@ -160,14 +160,14 @@ done
 
 選んだ経路で次も確認します（実際の内部 DNS・VPN・AWS ALB 経路はこの文書のローカル確認だけでは証明できません）。
 
-- `/readyz`、`/docs`、`/docs/scalar.js` と Web コンソールが正常に応答する。
+- `/readyz`、`/docs`、`/docs/scalar.js` と Webコンソールが正常に応答する。
 - 認証済みイベントストリーム（SSE）へ `curl -sSN --max-time 5` を実行し、イベントが即座に届くことを確認する（時間制限終了と切断を区別する）。
 - allowlist 外からは遮断され、ログイン cookie と変更要求の `Origin` 検査が動作する。
 
 ## よくある問題 [#자주-막히는-곳]
 
 - **ブラウザが TLS 接続を遮断する**: プライベート CA や証明書チェーンがクライアントに信頼登録されていません。CA をクライアントの信頼ストアへ登録します。
-- **Web コンソールの変更要求が拒否される**: reverse proxy が `Host` を upstream 値で上書きしたか `$host` でポートを落とし、`Origin` 検査に失敗しています。`proxy_set_header Host $http_host;` を維持します。
+- **Webコンソールの変更要求が拒否される**: reverse proxy が `Host` を upstream 値で上書きしたか `$host` でポートを落とし、`Origin` 検査に失敗しています。`proxy_set_header Host $http_host;` を維持します。
 - **ALB 正規化試験で dot segment やバックスラッシュ経路が `application/json` を返す**: ALB が該当パスを api に通しています。直ちに `ingress.console.enabled` を `false` に戻します。
 
 ## 元に戻す [#되돌리기]

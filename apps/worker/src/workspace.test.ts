@@ -15,12 +15,16 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { WorkspaceDescriptor } from "@werft-ai/contracts";
+import { REDACTED } from "@werft-ai/system";
 
 import { RESTORED_CHECKPOINT_DIRECTORY } from "./checkpoint-restore.ts";
 import {
   AttachLimitError,
   COMMITTED_INSTRUCTIONS_MAX_BYTES,
+  DEFAULT_ATTACH_LIMITS,
   GitWorkspace,
+  runGit,
+  splitSecret,
 } from "./workspace.ts";
 
 let scratch: string;
@@ -1177,5 +1181,126 @@ describe("GitWorkspace.committedInstructions", () => {
     expect(() => workspace.committedInstructions()).toThrow(
       "no freshly fetched commit",
     );
+  });
+});
+
+describe("the claim's bound egress report token on git's own calls", () => {
+  const PROXY_VARIABLES = [
+    "HTTP_PROXY",
+    "HTTPS_PROXY",
+    "NO_PROXY",
+    "http_proxy",
+    "https_proxy",
+    "no_proxy",
+  ] as const;
+  let saved: Record<string, string | undefined> = {};
+
+  beforeEach(() => {
+    saved = Object.fromEntries(
+      PROXY_VARIABLES.map((name) => [name, process.env[name]]),
+    );
+    for (const name of PROXY_VARIABLES) delete process.env[name];
+  });
+
+  afterEach(() => {
+    for (const name of PROXY_VARIABLES) {
+      const value = saved[name];
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
+  });
+
+  /** A forward proxy that is the origin too: git's dumb protocol through it. */
+  function serveAsProxy() {
+    git(["update-server-info"], origin);
+    const proxyAuthorization: Array<string | null> = [];
+    const server = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        proxyAuthorization.push(request.headers.get("proxy-authorization"));
+        const path = new URL(request.url).pathname.replace(/^\/repo\.git/, "");
+        const file = Bun.file(join(origin, path));
+        return (await file.exists())
+          ? new Response(file)
+          : new Response("missing", { status: 404 });
+      },
+    });
+    process.env.http_proxy = `http://127.0.0.1:${server.port}`;
+    return { proxyAuthorization, server };
+  }
+
+  const reportToken = () => `wed_${randomBytes(24).toString("base64url")}`;
+  const LISTED = "http://listed.example.test/repo.git";
+
+  test("rides the proxy variables as Basic userinfo from the first request; none once the bind failed", async () => {
+    const token = reportToken();
+    const { proxyAuthorization, server } = serveAsProxy();
+    const signal = new AbortController().signal;
+    try {
+      await new GitWorkspace(
+        root,
+        ["CLAUDE.md"],
+        null,
+        DEFAULT_ATTACH_LIMITS,
+        () => token,
+      ).prepare({ descriptor: descriptor(LISTED), restore: null, signal });
+      expect(proxyAuthorization.length).toBeGreaterThan(0);
+      // Compared, never shown: a failure prints no token.
+      const expected = `Basic ${btoa(`werft:${token}`)}`;
+      expect(proxyAuthorization.every((sent) => sent === expected)).toBe(true);
+
+      // A claim whose bind failed keeps no token: git goes as before.
+      proxyAuthorization.length = 0;
+      await new GitWorkspace(root, ["CLAUDE.md"]).prepare({
+        descriptor: descriptor(LISTED),
+        restore: null,
+        signal,
+      });
+      expect(proxyAuthorization.length).toBeGreaterThan(0);
+      expect(proxyAuthorization.every((sent) => sent === null)).toBe(true);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("git's output names no token, whatever echoes it", async () => {
+    const token = reportToken();
+    const { server } = serveAsProxy();
+    try {
+      const result = await runGit(
+        ["ls-remote", "--", `http://listed.example.test/${token}.git`],
+        {
+          cwd: root,
+          egressReportToken: token,
+          network: splitSecret(LISTED),
+          overrides: [],
+          redact: (text) => text,
+          signal: new AbortController().signal,
+        },
+      );
+      expect(result.code).not.toBe(0);
+      expect(result.stderr.includes(token)).toBe(false);
+      expect(result.stderr).toContain(REDACTED);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("a call that stays on this machine carries none: what it runs reads the proxy as the host set it", async () => {
+    const bound = reportToken();
+    process.env.http_proxy = "http://127.0.0.1:9";
+    // A hook in a repository the engine wrote could read the same variables.
+    const result = await runGit(["proxy-seen"], {
+      cwd: root,
+      egressReportToken: bound,
+      network: null,
+      overrides: [["alias.proxy-seen", "!printenv http_proxy"]],
+      redact: (text) => text,
+      signal: new AbortController().signal,
+    });
+    expect(result.code).toBe(0);
+    // Compared, never shown: a failure prints no token.
+    expect(result.stdout.includes(bound)).toBe(false);
+    expect(result.stdout.trim() === "http://127.0.0.1:9").toBe(true);
   });
 });

@@ -37,10 +37,10 @@ export const skillAttachmentModeSchema = z.enum(["required", "forbidden"]);
 /**
  * Whether a new session may take the skill an attachment names. Only a skill
  * of a registered repository is ever anything but `ok`: `hidden` while its
- * switch is off, `withdrawn` once its repository is removed. A new session
- * leaves such an attachment out, but a `forbidden` one still keeps the name
- * out. A session that already runs keeps the version it started with either
- * way.
+ * switch is off, `withdrawn` once its repository is removed. A session leaves
+ * such an attachment out from its next turn, but a `forbidden` one still
+ * keeps the name out. The turn running when it changed keeps what it started
+ * with.
  */
 export const SKILL_AVAILABILITY_VALUES = ["ok", "hidden", "withdrawn"] as const;
 export type SkillAvailability = (typeof SKILL_AVAILABILITY_VALUES)[number];
@@ -279,7 +279,7 @@ export const skillVersionSchema = z
     archived_at: timestampSchema.nullable(),
     current: z.boolean().meta({
       description:
-        "The skill's current version: what a following attachment uses in a new session.",
+        "The skill's current version: what a following attachment uses in a session's next turn.",
     }),
   })
   .strict();
@@ -420,7 +420,7 @@ export const putSkillAttachmentRequestSchema = z.union([
     .object({
       follow: z.literal(true).meta({
         description:
-          "Follow the skill's current version: each new session takes the one current when it starts.",
+          "Follow the skill's current version: each turn of a session takes the one current when the turn starts.",
       }),
       mode: z.enum(["required"]),
     })
@@ -463,7 +463,7 @@ export const agentSkillListSchema = z
           }),
           availability: skillAvailabilitySchema.meta({
             description:
-              "Anything but `ok` and a new session leaves the attachment out, even a `required` one, while a `forbidden` one still keeps the name out; it can still be taken back.",
+              "Anything but `ok` and a session's next turn leaves the attachment out, even a `required` one, while a `forbidden` one still keeps the name out; it can still be taken back.",
           }),
         })
         .strict(),

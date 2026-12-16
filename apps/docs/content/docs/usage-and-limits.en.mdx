@@ -75,6 +75,8 @@ The **Execution queue · last hour** card on **Usage & limits > Overview** count
 
 **Execution queue over time** below charts per-minute waiting sessions and concurrent slots over the last 24 hours, with **Show as an hourly table** for tabular inspection (minutes when the scheduler did not run remain blank). For slot sizing and queueing rules, see [Capacity](/run-server/self-hosting/capacity).
 
+Below it, **Waiting by agent · now** counts, by agent, the sessions waiting for a slot now and the model calls waiting in line while a model provider holds them back, with how many wait and the longest wait for each. The agent that has waited longest in either is at the top, and work started without an agent is grouped in one **No agent** row. Like the cards above, only admins with installation-wide usage access see it.
+
 ### Usage
 
 On **Usage & limits > Usage**, pick a date range (Last N days); admins can switch **Scope** between **My usage** and **Whole installation**.

@@ -67,6 +67,7 @@ conversationTurnQueueContract("database (PGlite)", async () => {
   return {
     queue: createPostgresConversationTurnQueue(db, key()),
     turn: fixture.turn,
+    token: fixture.token,
   };
 });
 

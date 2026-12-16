@@ -54,6 +54,10 @@ spec:
             - name: EXECUTION_K8S_WORKER_TOLERATIONS
               value: {{ toJson . | quote }}
             {{- end }}
+            {{- with .Values.worker.runtimeClassName }}
+            - name: EXECUTION_K8S_WORKER_RUNTIME_CLASS
+              value: {{ . | quote }}
+            {{- end }}
             {{- with include "ap.workerImageEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
             {{- with include "ap.workerRuntimeEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
             - name: WORKER_GATEWAY_URL
@@ -161,6 +165,34 @@ subjects:
   - kind: ServiceAccount
     name: {{ include "ap.fullname" . }}-scheduler
     namespace: {{ .Release.Namespace }}
+{{- if .Values.scheduler.workerDisruptionBudget.enabled }}
+---
+# Worker Pods, by the labels the kubernetes execution backend puts on them:
+# `kubectl drain` and other evictions wait until the scheduler has stopped
+# them, as a mid-turn eviction would lose the turn. A Pod with no controller
+# takes only a whole-number minAvailable; one above any Pod count leaves no
+# eviction allowed, so a drain stalls until its workers exit by themselves.
+# A node failure, a spot reclaim or a deleted Pod are not evictions and still
+# end a worker.
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata:
+  name: {{ include "ap.fullname" . }}-worker
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" "worker") | nindent 4 }}
+spec:
+  minAvailable: 2147483647
+  selector:
+    matchLabels:
+      app.kubernetes.io/part-of: werft
+      app.kubernetes.io/component: worker
+      werft.installation: {{ include "ap.installationId" . | quote }}
+    # The isolation check's Pod carries the worker labels above, not a
+    # launch's: a drain does not wait on it.
+    matchExpressions:
+      - key: werft.session-execution-id
+        operator: Exists
+{{- end }}
 {{- if .Values.scheduler.nodeCapacityCheck.enabled }}
 {{- /* Cluster-scoped: named for the namespace and fullname both, hashed apart so "team"+"prod-werft" and "team-prod"+"werft" do not meet. */}}
 {{- $nodeReader := printf "%s-scheduler-node-reader-%s" (include "ap.fullname" .) (printf "%s/%s" .Release.Namespace (include "ap.fullname" .) | sha256sum | trunc 10) }}

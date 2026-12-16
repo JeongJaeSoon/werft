@@ -1,19 +1,30 @@
 #!/usr/bin/env node
 // Capture one page of the web console's demo mode (T1: UI-only change, no
 // stack). Needs a running `vite --mode demo`, and the repo's installed
-// playwright-core with a system Chrome.
+// playwright-core. The browser is --browser-path, else ego lite when
+// installed, else Playwright's own chromium (see browser-path.mjs).
 //
-//   page-shot.mjs <base url> </path> <out.png> [full]
+//   page-shot.mjs [--browser-path <exe>] <base url> </path> <out.png> [full]
 //   W=390 H=900 THEME=dark LOCALE=en page-shot.mjs http://127.0.0.1:6108 '/#/members' x.png
 //
 // Demo mode routes live in the hash. Prints the path, document
 // scrollWidth/innerWidth (equal: no horizontal overflow) and any page error or
 // console error the page raised.
+import { parseArgs } from "node:util";
 import { chromium } from "playwright-core";
+import { pickBrowserPath } from "./browser-path.mjs";
 
-const [base, path, out, full] = process.argv.slice(2);
+const {
+  values: { "browser-path": browserPath },
+  positionals: [base, path, out, full],
+} = parseArgs({
+  options: { "browser-path": { type: "string" } },
+  allowPositionals: true,
+});
 if (!base || !path?.startsWith("/") || !out) {
-  console.error("usage: page-shot.mjs <base url> </path> <out.png> [full]");
+  console.error(
+    "usage: page-shot.mjs [--browser-path <exe>] <base url> </path> <out.png> [full]",
+  );
   process.exit(2);
 }
 const width = Number(process.env.W ?? 1280);
@@ -21,7 +32,9 @@ const height = Number(process.env.H ?? 900);
 const theme = process.env.THEME === "dark" ? "dark" : "light";
 const locale = process.env.LOCALE ?? "ko";
 
-const browser = await chromium.launch({ channel: "chrome" });
+const browser = await chromium.launch({
+  executablePath: pickBrowserPath(browserPath),
+});
 try {
   const page = await browser.newPage({
     viewport: { width, height },

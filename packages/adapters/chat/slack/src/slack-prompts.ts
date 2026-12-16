@@ -9,7 +9,7 @@ import {
   SLACK_QUESTION_VIEW_CALLBACK,
   type SlackInteractionValue,
   type SlackQuestionViewMetadata,
-  TURN_WORKER_GONE_REASON,
+  slackCutOffWords,
   type UserLocale,
 } from "@werft-ai/contracts";
 import type { SurfacePromptCard, ToolSummaryContext } from "@werft-ai/platform";
@@ -393,10 +393,25 @@ export const plain = (text: string, max = PLAIN_TEXT_MAX) => ({
 export const mention = (slackUserId: string) =>
   SLACK_ID.test(slackUserId) ? `<@${slackUserId}>` : "";
 
+/** A cut-off turn's notice's console link, when it is safe to show. */
+const consoleLink = (locale: UserLocale, linkUrl: string | undefined) =>
+  linkUrl !== undefined && isSafeLink(linkUrl)
+    ? [
+        {
+          type: "button",
+          action_id: SLACK_OPEN_WEB_ACTION,
+          text: plain(SLACK_PROMPT_MESSAGES[locale].link, BUTTON_TEXT_MAX),
+          url: linkUrl,
+        },
+      ]
+    : [];
+
 /**
- * The notice of a turn its worker's going away ended: what happened, the
- * button that goes on from it, and the console link. A `worker_gone` reason
- * gives no cause and adds what may remain; `continued`: pressed, no button.
+ * The notice of a cut-off turn a person goes on from: what happened, the
+ * button that goes on from it, and the console link. A reason with words of
+ * its own (`slackCutOffWords`) rides on the button; `continued`: no button.
+ * `gaveUp`: the turn was the platform's last run of the input again, which
+ * the first line says; what may remain is added whatever the reason.
  */
 export function slackOwnershipLostNotice(input: {
   locale: UserLocale;
@@ -405,13 +420,14 @@ export function slackOwnershipLostNotice(input: {
   reason?: string | null | undefined;
   linkUrl?: string;
   continued?: boolean;
+  gaveUp?: boolean;
 }): { text: string; blocks: unknown[] } {
   const copy = SLACK_NOTICE_MESSAGES[input.locale];
-  const gone = input.reason === TURN_WORKER_GONE_REASON;
+  const own = slackCutOffWords(input.locale, input.reason);
   const value: SlackInteractionValue = {
     s: input.sessionId,
     r: String(input.turnId),
-    ...(gone ? { o: TURN_WORKER_GONE_REASON } : {}),
+    ...(own && input.reason ? { o: input.reason } : {}),
   };
   const elements = [
     ...(input.continued
@@ -424,25 +440,15 @@ export function slackOwnershipLostNotice(input: {
             "primary",
           ),
         ]),
-    ...(input.linkUrl !== undefined && isSafeLink(input.linkUrl)
-      ? [
-          {
-            type: "button",
-            action_id: SLACK_OPEN_WEB_ACTION,
-            text: plain(
-              SLACK_PROMPT_MESSAGES[input.locale].link,
-              BUTTON_TEXT_MAX,
-            ),
-            url: input.linkUrl,
-          },
-        ]
-      : []),
+    ...consoleLink(input.locale, input.linkUrl),
   ];
-  const said = gone ? copy.workerGone : copy.ownershipLost;
-  const note = gone ? copy.workerGoneNote : "";
+  const said = input.gaveUp
+    ? copy.cutTurnGaveUp
+    : (own?.said ?? copy.ownershipLost);
+  const note = input.gaveUp ? copy.workerGoneNote : (own?.note ?? "");
   const aside = input.continued ? copy.ownershipLostContinued : note;
   return {
-    text: gone ? `${said} ${note}` : said,
+    text: note === "" ? said : `${said} ${note}`,
     blocks: [
       { type: "section", text: plain(said) },
       ...(aside === "" ? [] : [{ type: "context", elements: [plain(aside)] }]),
@@ -480,19 +486,7 @@ export function slackStartFreshNotice(input: {
             "primary",
           ),
         ]),
-    ...(input.linkUrl !== undefined && isSafeLink(input.linkUrl)
-      ? [
-          {
-            type: "button",
-            action_id: SLACK_OPEN_WEB_ACTION,
-            text: plain(
-              SLACK_PROMPT_MESSAGES[input.locale].link,
-              BUTTON_TEXT_MAX,
-            ),
-            url: input.linkUrl,
-          },
-        ]
-      : []),
+    ...consoleLink(input.locale, input.linkUrl),
   ];
   return {
     text: copy.startFresh,

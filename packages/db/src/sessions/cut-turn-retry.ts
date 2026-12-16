@@ -1,0 +1,413 @@
+import { randomUUID } from "node:crypto";
+import type { PostSessionMessageResponse } from "@werft-ai/contracts";
+import { launchRetryDelayMs, payloadHash } from "@werft-ai/platform";
+import { and, arrayContains, eq, gt, isNull, max, ne, sql } from "drizzle-orm";
+import { findIdempotent, type IdempotencyScope } from "../control-shared.ts";
+import { fromDbNow } from "../db-clock.ts";
+import type { Database } from "../queries.ts";
+import {
+  agentReleases,
+  agents,
+  apiKeys,
+  memberships,
+  sessions,
+  turns,
+  users,
+} from "../schema.ts";
+import { usageOf } from "../usage/index.ts";
+import { cutTurnAfterRetrySince } from "./cut-turn-retry-since.ts";
+import {
+  type CutTurnTrace,
+  cutTurnTokenHeld,
+  cutTurnTrace,
+} from "./cut-turn-trace.ts";
+import { enqueueWithin } from "./enqueue.ts";
+import type { SessionRow } from "./fence.ts";
+import { APPEND_MESSAGE } from "./postgres-unit-of-work.ts";
+import { carriedTurnQueue } from "./queue-keys.ts";
+import { insertAcceptance, systemReceipt } from "./receipt-writes.ts";
+
+type TurnRow = typeof turns.$inferSelect;
+
+/**
+ * How many times one request runs when each run is cut off with no trace of
+ * having reached outside: the first and two more, as a mention turn and a
+ * failing startup are tried. It ends the platform's own runs and refuses
+ * nothing: a person's [Continue] and new input are taken whatever the count.
+ */
+export const CUT_TURN_RUNS = 3;
+
+/**
+ * What became of a cut-off turn's input: run again by itself, or not, after
+ * the turn that was itself such a run (`gave_up`).
+ */
+export type CutTurnRetry = "again" | "gave_up";
+
+/** Why a cut-off turn's input was not run again: the first check it failed. */
+export type CutTurnPassedOver =
+  | "runs_used"
+  | "not_active"
+  | "turn_behind"
+  | "continued"
+  | "before_since"
+  | "token_not_held"
+  | CutTurnTrace
+  | "requester_gone";
+
+/**
+ * The routines domain's part in judging a cut-off turn's requester: whether
+ * the routine a turn names still runs, for that agent in that workspace.
+ * Read, not locked, as the rest of requesterStands.
+ */
+export type CutTurnRequesterParticipation = {
+  routineOn(
+    tx: Database,
+    routine: { id: string; workspaceId: string; agentId: string },
+  ): Promise<boolean>;
+};
+
+export type CutTurnSession = Pick<
+  SessionRow,
+  | "id"
+  | "ownerId"
+  | "workspaceId"
+  | "agentReleaseId"
+  | "admissionState"
+  | "executionRevokedAt"
+>;
+
+/**
+ * Runs a cut-off turn's input again by itself when nothing says the turn
+ * reached outside (cutTurnTrace: no mark of a call let out on the turn or its
+ * attempt, no accepted call_mcp receipt) and the input has run fewer than CUT_TURN_RUNS times.
+ * Not when a turn already waits behind it, which goes on from it
+ * (cut-off-input.ts); not under an admission other than active; not for a
+ * requester, agent or routine that could not ask for it now; not for a turn
+ * or attempt that began before every control-host marked what a turn let
+ * out (cutTurnAfterRetrySince); not for an attempt whose calls may have gone
+ * out without its token (cutTurnTokenHeld). A turn passed
+ * over is left to a person's [Continue], as every cut-off turn was before.
+ * Who started the session is not read: only the turn row and what it names.
+ *
+ * The new turn copies the cut-off one, as a start_fresh rerun does, and is
+ * the one continuation a person's [Continue] of that turn would queue: it
+ * takes that continuation's key, so a press answers with it. Its launch
+ * waits out the startup backoff, on the column the launch gate reads; the
+ * failure count stays as it is, so no startup failure is reported.
+ */
+export async function retryCutTurn(
+  tx: Database,
+  input: {
+    session: CutTurnSession;
+    turnRowId: number;
+    requesters: CutTurnRequesterParticipation;
+  },
+): Promise<{
+  retry: CutTurnRetry | null;
+  passedOver: CutTurnPassedOver | null;
+}> {
+  const { session } = input;
+  const [cut] = await tx
+    .select()
+    .from(turns)
+    .where(eq(turns.id, input.turnRowId))
+    .limit(1);
+  if (cut === undefined) return { retry: null, passedOver: null };
+  const runs = await cutTurnRuns(tx, cut);
+  const continuation: IdempotencyScope = {
+    principal: session.ownerId,
+    actor: null,
+    requestId: null,
+    operation: APPEND_MESSAGE,
+    resource: `${session.id}:continue`,
+    key: String(cut.sequence),
+  };
+  const passedOver = await passOver(tx, {
+    session,
+    cut,
+    runs,
+    continuation,
+    requesters: input.requesters,
+  });
+  if (passedOver !== null) {
+    return { retry: runs > 1 ? "gave_up" : null, passedOver };
+  }
+  const [last] = await tx
+    .select({ sequence: max(turns.sequence) })
+    .from(turns)
+    .where(eq(turns.sessionId, session.id));
+  const sequence = (last?.sequence ?? cut.sequence) + 1;
+  const [turn] = await tx
+    .insert(turns)
+    .values({
+      sessionId: session.id,
+      sequence,
+      message: cut.message,
+      status: "queued",
+      createdAt: sql`clock_timestamp()`,
+      actorId: cut.actorId,
+      channel: cut.channel,
+      // The Slack message stays the cut-off turn's: the new one is no reply to it.
+      slackMessage: null,
+      traceContext: cut.traceContext,
+      usageBasis: cut.usageBasis,
+      usageTeamId: cut.usageTeamId,
+      requesterKind: cut.requesterKind,
+      requesterId: cut.requesterId,
+      requesterAuth: cut.requesterAuth,
+      callerChannel: cut.callerChannel ?? cut.slackMessage?.channel_id ?? null,
+      callerLimitDigest: cut.callerLimitDigest,
+      sources: cut.sources,
+      prependedTurn: cut.sequence,
+      prependSkipReason: "retry",
+      sentByPerson: cut.sentByPerson,
+      fromPersonMessage: cut.fromPersonMessage,
+      ...(await carriedTurnQueue(tx, session.id, cut)),
+    })
+    .returning({ id: turns.id });
+  if (!turn) throw new Error("Failed to insert turn");
+  await enqueueWithin(tx, {
+    sessionId: session.id,
+    turnId: turn.id,
+    payload: { message: cut.message },
+  });
+  const receiptId = randomUUID();
+  const response: PostSessionMessageResponse = {
+    turn_id: String(sequence),
+    receipt_id: receiptId,
+    receipt_status: "accepted",
+  };
+  await insertAcceptance(
+    tx,
+    systemReceipt({
+      id: receiptId,
+      ownerId: session.ownerId,
+      operation: APPEND_MESSAGE,
+      targetRef: {
+        session_id: session.id,
+        turn_id: String(sequence),
+        request_id: null,
+      },
+      result: response,
+      requestId: null,
+    }),
+    {
+      principal: continuation.principal,
+      operation: continuation.operation,
+      resource: continuation.resource,
+      key: continuation.key,
+      payloadHash: payloadHash({ continue_turn: cut.sequence }),
+    },
+  );
+  await tx
+    .update(sessions)
+    .set({ restoreRetryAt: fromDbNow(launchRetryDelayMs(runs)) })
+    .where(eq(sessions.id, session.id));
+  return { retry: "again", passedOver: null };
+}
+
+/** The checks of retryCutTurn in order, each read only after those before it pass. */
+async function passOver(
+  tx: Database,
+  input: {
+    session: CutTurnSession;
+    cut: TurnRow;
+    runs: number;
+    continuation: IdempotencyScope;
+    requesters: CutTurnRequesterParticipation;
+  },
+): Promise<CutTurnPassedOver | null> {
+  const { session, cut } = input;
+  if (input.runs >= CUT_TURN_RUNS) return "runs_used";
+  if (session.admissionState !== "active") return "not_active";
+  if (await turnBehind(tx, cut)) return "turn_behind";
+  if ((await findIdempotent(tx, input.continuation)) !== undefined) {
+    return "continued";
+  }
+  if (!(await cutTurnAfterRetrySince(tx, cut.id))) return "before_since";
+  const held = await cutTurnTokenHeld(tx, {
+    ownerId: session.ownerId,
+    sessionId: session.id,
+    turnRowId: cut.id,
+  });
+  if (!held) return "token_not_held";
+  const trace = await cutTurnTrace(tx, {
+    ownerId: session.ownerId,
+    sessionId: session.id,
+    turnSequence: cut.sequence,
+  });
+  if (trace !== null) return trace;
+  if (!(await requesterStands(tx, session, cut, input.requesters))) {
+    return "requester_gone";
+  }
+  return null;
+}
+
+/** How many runs of one input the cut-off turn ends: it and the runs before it. */
+async function cutTurnRuns(
+  tx: Database,
+  cut: Pick<TurnRow, "sessionId" | "prependedTurn" | "prependSkipReason">,
+): Promise<number> {
+  let runs = 1;
+  let at = cut;
+  while (
+    runs < CUT_TURN_RUNS &&
+    at.prependSkipReason === "retry" &&
+    at.prependedTurn !== null
+  ) {
+    const [before] = await tx
+      .select({
+        sessionId: turns.sessionId,
+        prependedTurn: turns.prependedTurn,
+        prependSkipReason: turns.prependSkipReason,
+      })
+      .from(turns)
+      .where(
+        and(
+          eq(turns.sessionId, cut.sessionId),
+          eq(turns.sequence, at.prependedTurn),
+        ),
+      )
+      .limit(1);
+    if (before === undefined) break;
+    runs += 1;
+    at = before;
+  }
+  return runs;
+}
+
+/** A turn after the cut-off one that goes on from it, as [Continue] reads it. */
+async function turnBehind(
+  tx: Database,
+  cut: Pick<TurnRow, "sessionId" | "sequence">,
+): Promise<boolean> {
+  const [later] = await tx
+    .select({ id: turns.id })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, cut.sessionId),
+        gt(turns.sequence, cut.sequence),
+        ne(turns.status, "cancelled"),
+      ),
+    )
+    .limit(1);
+  return later !== undefined;
+}
+
+/**
+ * Whether whoever the cut-off turn ran for could ask for it now: the
+ * session's agent is active, and the person (their user and membership),
+ * the key, the routine or the Slack bot the turn names is still there and
+ * may use the agent. Read, not locked: the session row is held, and these
+ * rows come before it in the lock order a revocation takes them in. A turn
+ * with no requester of its own (the platform's, or a session with no
+ * workspace) asks for nothing beyond the agent.
+ */
+async function requesterStands(
+  tx: Database,
+  session: Pick<SessionRow, "workspaceId" | "agentReleaseId">,
+  cut: Pick<TurnRow, "actorId" | "requesterKind" | "requesterId">,
+  requesters: CutTurnRequesterParticipation,
+): Promise<boolean> {
+  const [agent] =
+    session.agentReleaseId === null
+      ? []
+      : await tx
+          .select({ id: agents.id, status: agents.status })
+          .from(agentReleases)
+          .innerJoin(agents, eq(agents.id, agentReleases.agentId))
+          .where(eq(agentReleases.id, session.agentReleaseId))
+          .limit(1);
+  if (session.agentReleaseId !== null && agent?.status !== "active") {
+    return false;
+  }
+  const workspaceId = session.workspaceId;
+  const id = cut.requesterId;
+  const kind = cut.requesterKind;
+  const may = (who: {
+    userId: string | null;
+    role: string | null;
+    keyAgentId?: string | null;
+  }) =>
+    agent === undefined || workspaceId === null
+      ? Promise.resolve(true)
+      : usageOf(tx, {
+          workspaceId,
+          agentId: agent.id,
+          who: { keyAgentId: null, ...who },
+          lock: false,
+        }).then((usage) => usage.allowed);
+  if (kind === "user" || (kind === null && cut.actorId !== null)) {
+    const role = await memberRole(tx, workspaceId, id ?? cut.actorId);
+    return role !== null && (await may({ userId: id ?? cut.actorId, role }));
+  }
+  if (kind === null || id === null) return kind === null;
+  if (workspaceId === null || agent === undefined) return false;
+  if (kind === "routine") {
+    return requesters.routineOn(tx, { id, workspaceId, agentId: agent.id });
+  }
+  if (kind === "slack_bot") {
+    const [allows] = await tx
+      .select({ id: agents.id })
+      .from(agents)
+      .where(
+        and(
+          eq(agents.id, agent.id),
+          arrayContains(agents.slackAllowedBotUserIds, [id]),
+        ),
+      )
+      .limit(1);
+    return allows !== undefined;
+  }
+  // The agent's own turn, a push follow-up: the agent is all it needs.
+  if (kind === "agent") return true;
+  if (kind !== "api_key") return false;
+  const [key] = await tx
+    .select({
+      kind: apiKeys.kind,
+      createdByUserId: apiKeys.createdByUserId,
+      agentId: apiKeys.agentId,
+      lapsed: sql<boolean>`${apiKeys.revokedAt} IS NOT NULL OR ${apiKeys.expiresAt} <= now()`,
+    })
+    .from(apiKeys)
+    .where(and(eq(apiKeys.id, id), eq(apiKeys.workspaceId, workspaceId)))
+    .limit(1);
+  if (key === undefined || key.lapsed) return false;
+  if (key.kind !== "personal") {
+    // A key bound to an agent reaches that agent alone (keyReaches).
+    if (key.agentId !== null && key.agentId !== agent.id) return false;
+    return may({ userId: null, role: null, keyAgentId: key.agentId });
+  }
+  const role = await memberRole(tx, workspaceId, key.createdByUserId);
+  return role !== null && (await may({ userId: key.createdByUserId, role }));
+}
+
+/** The person's role in the workspace while they and their membership stand. */
+async function memberRole(
+  tx: Database,
+  workspaceId: string | null,
+  userId: string | null,
+): Promise<string | null> {
+  if (userId === null) return null;
+  const [user] = await tx
+    .select({ disabledAt: users.disabledAt })
+    .from(users)
+    .where(eq(users.id, userId))
+    .limit(1);
+  if (user === undefined || user.disabledAt !== null) return null;
+  // A session with no workspace has no membership to lose.
+  if (workspaceId === null) return "";
+  const [member] = await tx
+    .select({ role: memberships.role })
+    .from(memberships)
+    .where(
+      and(
+        eq(memberships.workspaceId, workspaceId),
+        eq(memberships.userId, userId),
+        isNull(memberships.disabledAt),
+      ),
+    )
+    .limit(1);
+  return member?.role ?? null;
+}

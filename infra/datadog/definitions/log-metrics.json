@@ -292,6 +292,21 @@
           ]
         }
       }
+    },
+    {
+      "data": {
+        "id": "werft.egress.authorizer_refusals",
+        "type": "logs_metrics",
+        "attributes": {
+          "compute": { "aggregation_type": "count" },
+          "filter": { "query": "@event:egress.authorizer.refused" },
+          "group_by": [
+            { "path": "service", "tag_name": "service" },
+            { "path": "env", "tag_name": "env" },
+            { "path": "@fields.status", "tag_name": "status" }
+          ]
+        }
+      }
     }
   ]
 }
