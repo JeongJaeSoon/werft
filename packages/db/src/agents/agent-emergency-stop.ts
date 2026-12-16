@@ -9,6 +9,7 @@ import { transactionWithBindingRetry, UUID } from "../control-shared.ts";
 import { stopAgentConversationTurns } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
+import { cancelWaitingRequests } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { cancelAgentPosts, stopAgentSessions } from "../surface/index.ts";
@@ -94,6 +95,13 @@ async function stop(
       attempt,
       skip: first.ids,
     });
+    // Under the sessions' locks the stop took: an answer takes its session
+    // before the request.
+    const requests = await cancelWaitingRequests(tx, {
+      sessionIds: [...first.ids, ...late.ids],
+      now,
+      principal: input.principal,
+    });
     const stopped = {
       sessions: first.sessions + late.sessions,
       turns:
@@ -106,7 +114,12 @@ async function stop(
       operation: "emergency_stop_agent",
       resource: { kind: "agent", id: agentId },
       workspaceId: input.workspaceId,
-      result: { reason: input.reason, status_before: agent.status, stopped },
+      result: {
+        reason: input.reason,
+        status_before: agent.status,
+        stopped,
+        cancelled_requests: requests,
+      },
     });
     return { outcome: "stopped", receiptId, stopped };
   });
