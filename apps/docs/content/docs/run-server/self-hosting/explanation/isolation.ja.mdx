@@ -257,6 +257,7 @@ worker Pod（`app.kubernetes.io/part-of=werft`、`app.kubernetes.io/component=wo
 
 - 名前は `worker.namespace.name` で決めます。作成済みの namespace を使うときは `worker.namespace.create=false` にします。chart が作った namespace には `helm.sh/resource-policy: keep` が付き、`helm uninstall` 後も残ります。
 - `imagePullSecrets` の Secret は worker namespace にも同じ名前で必要です。chart は Secret をコピーせず、クラスタに届く設置では、ないときに理由と作成コマンドを示して止まります。
+- chart が作る worker namespace には、release namespace の Pod Security Admission ラベル（`pod-security.kubernetes.io/*`）を設置・アップグレード時に読んで移します。worker は release namespace で受けていた水準をそのまま受け、worker Pod がその水準を満たさなければ worker は起動しません。`worker.namespace.podSecurity`（例: `{enforce: restricted}`）で決めた値は、移した同じ名前の値より優先します。render がクラスタを読めない設置（`helm template`、GitOps）と `worker.namespace.create=false` で事前に作った namespace には移せないため、NOTES の案内どおり worker namespace に PSA ラベルを直接付けます。
 - この設定より前に設置した release は、アップグレードしても worker を release namespace に置きます。移す方法は [Kubernetes アップグレードの worker namespace の移動](/run-server/self-hosting/upgrade-kubernetes#worker-namespace-옮기기)を参照してください。
 - 新規設置かどうかはクラスタを読んで決めます。`helm template` で描く GitOps 設置はクラスタを読めないため、`worker.namespace.name` を決めなければ release namespace を使い、pull Secret の確認も行いません。
 

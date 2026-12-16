@@ -16,11 +16,18 @@ type Rendered = {
     name: string;
     namespace?: string;
     annotations?: Record<string, string>;
+    labels?: Record<string, string>;
   };
   // biome-ignore lint/suspicious/noExplicitAny: rendered Kubernetes objects
   spec?: any;
   rules?: { resources: string[] }[];
 };
+
+const POD_SECURITY = "pod-security.kubernetes.io/";
+
+/** What the render and NOTES say where the release namespace was not read. */
+export const POD_SECURITY_UNREAD =
+  "The release namespace was not read, so no pod-security.kubernetes.io label of it is on the worker namespace";
 
 const RELEASE = "werft";
 const SEPARATE = "werft-workers";
@@ -72,6 +79,21 @@ const defaultAccount: FakeObject = {
   apiVersion: "v1",
   kind: "ServiceAccount",
   metadata: { name: "default", namespace: RELEASE },
+};
+
+/** The release namespace, under restricted as an operator may have put it. */
+const restrictedRelease: FakeObject = {
+  apiVersion: "v1",
+  kind: "Namespace",
+  metadata: {
+    labels: {
+      "kubernetes.io/metadata.name": RELEASE,
+      [`${POD_SECURITY}enforce`]: "restricted",
+      [`${POD_SECURITY}enforce-version`]: "latest",
+      team: "platform",
+    },
+    name: RELEASE,
+  },
 };
 
 /** The scheduler as an earlier release deployed it, with these variables. */
@@ -144,6 +166,16 @@ function workerSideOf(manifests: Rendered[]) {
         keep: m.metadata.annotations?.["helm.sh/resource-policy"],
         name: m.metadata.name,
       })),
+    // The pod-security.kubernetes.io/* labels of each Namespace, by mode.
+    podSecurity: manifests
+      .filter((m) => m.kind === "Namespace")
+      .map((m) =>
+        Object.fromEntries(
+          Object.entries(m.metadata.labels ?? {})
+            .filter(([key]) => key.startsWith(POD_SECURITY))
+            .map(([key, level]) => [key.slice(POD_SECURITY.length), level]),
+        ),
+      ),
     policies: where("NetworkPolicy", "ap-werft-worker"),
     previous: value("EXECUTION_K8S_PREVIOUS_NAMESPACE"),
     roles: where("Role", SCHEDULER),
@@ -266,7 +298,7 @@ export async function checkWorkerNamespace(
     objects: FakeObject[],
     args: string[],
     want: Partial<ReturnType<typeof workerSideOf>>,
-    more?: (manifests: Rendered[]) => string | null,
+    more?: (manifests: Rendered[], out: string) => string | null,
   ) => {
     const { ok, out, requested } = await helmTemplateAgainst({
       args: [...base, ...args],
@@ -302,7 +334,7 @@ export async function checkWorkerNamespace(
         );
       }
     }
-    const problem = more?.(manifests);
+    const problem = more?.(manifests, out);
     if (problem) errors.push(`worker namespace, ${label}: ${problem}`);
   };
   const upgrade = ["--is-upgrade"];
@@ -362,6 +394,70 @@ export async function checkWorkerNamespace(
   if (unread) {
     errors.push(
       `worker namespace, rendered without a cluster, a namespace named: ${unread}`,
+    );
+  }
+
+  // The workers keep the Pod Security level the release namespace held them
+  // to before they had a namespace of their own.
+  const copied = { enforce: "restricted", "enforce-version": "latest" };
+  const toldUnread = (_: Rendered[], out: string) =>
+    out.includes(POD_SECURITY_UNREAD)
+      ? "it says the release namespace was not read"
+      : null;
+  await scene(
+    "a new install, the release namespace under restricted",
+    [defaultAccount, restrictedRelease],
+    [],
+    { current: SEPARATE, podSecurity: [copied] },
+    toldUnread,
+  );
+  await scene(
+    "a new install, the release namespace under restricted, worker.namespace.podSecurity set",
+    [defaultAccount, restrictedRelease],
+    [
+      "--set",
+      "worker.namespace.podSecurity.enforce=baseline",
+      "--set",
+      "worker.namespace.podSecurity.warn=restricted",
+    ],
+    {
+      current: SEPARATE,
+      podSecurity: [{ ...copied, enforce: "baseline", warn: "restricted" }],
+    },
+    toldUnread,
+  );
+  // Where lookup reads nothing, nothing is copied: the render and NOTES say
+  // to label the namespace. One the chart does not make, NOTES says the same.
+  const notesOf = (...set: string[]) => {
+    const result = spawnSync(
+      "helm",
+      [
+        "install",
+        "ap",
+        chart,
+        "--namespace",
+        RELEASE,
+        "--dry-run=client",
+        ...base,
+        ...set.flatMap((value) => ["--set", value]),
+      ],
+      { encoding: "utf8" },
+    );
+    return result.stdout.slice(result.stdout.indexOf("NOTES:"));
+  };
+  const separate = `worker.namespace.name=${SEPARATE}`;
+  const unreadSide =
+    named.status === 0 ? workerSideOf(parse(named.stdout)).podSecurity : null;
+  if (
+    JSON.stringify(unreadSide) !== "[{}]" ||
+    !named.stdout.includes(`# ${POD_SECURITY_UNREAD} ${SEPARATE}:`) ||
+    !notesOf(separate).includes(`${POD_SECURITY_UNREAD} ${SEPARATE}:`) ||
+    !notesOf(separate, "worker.namespace.create=false").includes(
+      `The chart did not make ${SEPARATE} and put no pod-security.kubernetes.io`,
+    )
+  ) {
+    errors.push(
+      `worker namespace, rendered without a cluster, a namespace named: pod-security labels ${JSON.stringify(unreadSide)}, or the render or NOTES do not say to label it`,
     );
   }
   // An isolation check left in the release namespace is no worker there.

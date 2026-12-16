@@ -11,13 +11,20 @@
 {{- end }}
 {{- end }}
 {{- if and .Values.worker.namespace.create (ne $workers.current .Release.Namespace) }}
+{{- $podSecurity := include "ap.workerPodSecurity" . | fromJson }}
 # Kept on uninstall: it holds the sessions' workspaces.
+{{- if and (not $podSecurity.read) (empty .Values.worker.namespace.podSecurity) }}
+# {{ include "ap.workerPodSecurityUnread" . }}
+{{- end }}
 apiVersion: v1
 kind: Namespace
 metadata:
   name: {{ $workers.current }}
   labels:
     {{- include "ap.labels" (dict "root" . "component" "worker") | nindent 4 }}
+    {{- range $key, $value := $podSecurity.labels }}
+    {{ $key }}: {{ $value | quote }}
+    {{- end }}
   annotations:
     helm.sh/resource-policy: keep
 ---

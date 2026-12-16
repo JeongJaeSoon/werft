@@ -520,6 +520,14 @@ worker:
     # and all. false: it already exists, made by someone allowed to create
     # namespaces, with the images.pullSecrets Secrets in it.
     create: true
+    # Pod Security Admission labels of the namespace the chart creates, each
+    # set as pod-security.kubernetes.io/<key>, e.g. {enforce: restricted}.
+    # The chart copies the release namespace's pod-security.kubernetes.io/*
+    # labels, read at install and upgrade, so workers keep the level they
+    # had there; one set here comes before the copied one of the same key.
+    # Where nothing is read (helm template, a GitOps render) nothing is
+    # copied, and NOTES says to label the namespace.
+    podSecurity: {}
   # StorageClass of workspace PVCs; empty is the cluster default.
   storageClass: ""
   # A dedicated node group, e.g. with podPidsLimit set on its kubelet.

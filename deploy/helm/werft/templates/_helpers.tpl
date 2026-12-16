@@ -141,6 +141,29 @@ workspaces, so the sessions running there end there.
 {{- dict "current" $current "previous" $previous | toJson }}
 {{- end -}}
 
+{{/*
+The pod-security.kubernetes.io/* labels of the worker namespace the chart
+makes, as JSON {"labels": {...}, "read": <the release namespace was read>}:
+the release namespace's, under which the workers ran before they had a
+namespace of their own, then worker.namespace.podSecurity over them.
+*/}}
+{{- define "ap.workerPodSecurity" -}}
+{{- $prefix := "pod-security.kubernetes.io/" }}
+{{- $release := lookup "v1" "Namespace" "" .Release.Namespace }}
+{{- $labels := dict }}
+{{- range $key, $value := dig "metadata" "labels" dict $release }}
+{{- if hasPrefix $prefix $key }}{{ $_ := set $labels $key $value }}{{ end }}
+{{- end }}
+{{- range $key, $value := .Values.worker.namespace.podSecurity }}
+{{- $_ := set $labels (printf "%s%s" $prefix $key) (toString $value) }}
+{{- end }}
+{{- dict "labels" $labels "read" (not (empty $release)) | toJson }}
+{{- end -}}
+
+{{- define "ap.workerPodSecurityUnread" -}}
+The release namespace was not read, so no pod-security.kubernetes.io label of it is on the worker namespace {{ (include "ap.workerNamespaces" . | fromJson).current }}: label that namespace as the release namespace is, or set worker.namespace.podSecurity.
+{{- end -}}
+
 {{/* A peer's namespaceSelector for .to, seen from .from; none within one namespace. */}}
 {{- define "ap.namespaceSelector" -}}
 {{- if ne .from .to -}}

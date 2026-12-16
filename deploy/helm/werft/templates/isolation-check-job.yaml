@@ -91,10 +91,12 @@ spec:
               verdict() { printf '{"verdict":"%s","reached":[%s]}\n' "$1" "$2"; exit 0; }
               # An unset Service variable is left as written.
               unresolved() { case "$1" in "" | *'$('*) return 0 ;; esac; return 1; }
+              {{- if $check.unknown }}
               if [ -n "${UNJUDGED:-}" ]; then
                 echo "UNPROVEN ${UNJUDGED}"
                 verdict unproven ""
               fi
+              {{- end }}
               if unresolved "${PROXY%:*}"; then
                 echo "UNPROVEN the egress proxy Service has no address in this Pod"
                 verdict unproven ""

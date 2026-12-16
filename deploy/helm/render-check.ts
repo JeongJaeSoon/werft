@@ -4593,6 +4593,20 @@ async function checkIsolationCheck(): Promise<string[]> {
   }
 
   const [, , script] = container.args as string[];
+  // With its workers in the release namespace it is never unjudged, and its
+  // script is the one from before worker namespaces.
+  if (script?.includes("UNJUDGED")) {
+    fail("its script in the release namespace reads UNJUDGED");
+  }
+  const separateJob = render([
+    "-f",
+    ciDigests,
+    "--set",
+    "worker.namespace.name=werft-workers",
+  ]).find((m) => m.metadata.name === ISOLATION_CHECK);
+  const separateScript: string | undefined = separateJob
+    ? podSpecOf(separateJob).containers[0].args[2]
+    : undefined;
   const listen = () =>
     Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data() {} } });
   const open = [listen(), listen()];
@@ -4605,7 +4619,7 @@ async function checkIsolationCheck(): Promise<string[]> {
   const proxy = `127.0.0.1:${open[0]?.port}`;
   const answering = `127.0.0.1:${open[1]?.port}`;
   const silent = `127.0.0.1:${closedPort}`;
-  const cases: [string, Record<string, string>, string][] = [
+  const cases: [string, Record<string, string>, string, string?][] = [
     [
       "every closed address blocked",
       { PROXY: proxy, CLOSED: `api=${silent}` },
@@ -4631,7 +4645,8 @@ async function checkIsolationCheck(): Promise<string[]> {
       { PROXY: proxy, CLOSED: "api=$(GONE_SERVICE_HOST):3000" },
       '{"verdict":"unproven","reached":[]}',
     ],
-    // Told it is unjudged, it dials nothing, though the api here answers.
+    // Rendered unjudged in a worker namespace, it dials nothing, though the
+    // api here answers.
     [
       "unjudged",
       {
@@ -4640,11 +4655,12 @@ async function checkIsolationCheck(): Promise<string[]> {
         CLOSED: `api=${answering}`,
       },
       '{"verdict":"unproven","reached":[]}',
+      separateScript,
     ],
   ];
   const runs = await Promise.all(
-    cases.map(async ([, given]) => {
-      const run = Bun.spawn(["bash", "-c", script ?? ""], {
+    cases.map(async ([, given, , own]) => {
+      const run = Bun.spawn(["bash", "-c", own ?? script ?? ""], {
         env: {
           PATH: process.env.PATH ?? "/usr/bin:/bin",
           PROXY_WAIT_SECONDS: "3",
@@ -5313,5 +5329,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler and isolation check alone), worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there by ClusterIP or unjudged, its Pod no worker); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, unjudged there too) and six runs of its script`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler and isolation check alone), worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there by ClusterIP or unjudged, its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, unjudged there too and nowhere else) and six runs of its script`,
 );

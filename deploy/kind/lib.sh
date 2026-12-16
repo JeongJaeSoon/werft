@@ -98,7 +98,8 @@ spec:
   automountServiceAccountToken: false
   terminationGracePeriodSeconds: 0
   restartPolicy: Never
-  securityContext: {runAsNonRoot: true, runAsUser: 65534, runAsGroup: 65534}
+  # Admitted under Pod Security restricted, which smoke.sh enforces.
+  securityContext: {runAsNonRoot: true, runAsUser: 65534, runAsGroup: 65534, seccompProfile: {type: RuntimeDefault}}
   containers:
     - name: probe
       image: ${PROBE_IMAGE}

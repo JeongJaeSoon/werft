@@ -31,6 +31,14 @@ Worker namespace
   Sessions that were running in {{ . }} end there. Once it holds no worker or
   workspace, upgrade again: the scheduler's Role there goes with that upgrade.
 {{- end }}
+{{- if ne $workers.current .Release.Namespace }}
+{{- if not .Values.worker.namespace.create }}
+  The chart did not make {{ $workers.current }} and put no pod-security.kubernetes.io
+  label on it: give it the ones {{ .Release.Namespace }} has, if any.
+{{- else if and (not (include "ap.workerPodSecurity" . | fromJson).read) (empty .Values.worker.namespace.podSecurity) }}
+  {{ include "ap.workerPodSecurityUnread" . }}
+{{- end }}
+{{- end }}
 {{- if and .Values.images.pullSecrets (ne $workers.current .Release.Namespace) }}
   images.pullSecrets must also be in {{ $workers.current }}; the chart copies no Secret:
     kubectl -n {{ $workers.current }} create secret docker-registry <name> ...

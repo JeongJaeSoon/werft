@@ -24,6 +24,10 @@
 #                        anthropic connection through the console API, on
 #                        stdin: it is never printed nor put in an argument.
 #   KEEP_CLUSTER=1       leave the cluster up for a look afterwards
+#   RELEASE_POD_SECURITY up.sh's, default restricted: the release namespace
+#                        enforces it, and a new install's worker namespace
+#                        takes the label over, its worker Pods admitted
+#                        under it; empty for none
 #   PROBE_IMAGE          busybox for the egress probe, by digest
 #   K8S_BACKEND_TEST_IMAGE  the contract suite's image (its README)
 set -euo pipefail
@@ -34,6 +38,7 @@ export CLUSTER_NAME="${CLUSTER_NAME:-werft-smoke}"
 export KIND_MODEL="${KIND_MODEL:-fake}"
 export NAMESPACE="${NAMESPACE:-werft}"
 export RELEASE="${RELEASE:-werft}"
+export RELEASE_POD_SECURITY="${RELEASE_POD_SECURITY-restricted}"
 # As up.sh checks it: it is in a path below, and the namespace the teardown
 # may delete.
 if ! [[ "$NAMESPACE" =~ ^[a-z0-9]([-a-z0-9]{0,61}[a-z0-9])?$ ]]; then
@@ -357,6 +362,15 @@ for verb in get list create delete; do
 done
 kubectl get namespace "$worker_namespace" \
   -o jsonpath='{.metadata.annotations.helm\.sh/resource-policy}{"\n"}'
+# The level the release namespace enforces, copied: the session above ran
+# its worker Pod under it.
+enforce() {
+  kubectl get namespace "$1" -o jsonpath='{.metadata.labels.pod-security\.kubernetes\.io/enforce}'
+}
+echo "pod-security enforce: ${NAMESPACE} '$(enforce "$NAMESPACE")', ${worker_namespace} '$(enforce "$worker_namespace")'"
+if [ "$worker_namespace" != "$NAMESPACE" ] && [ "$(enforce "$worker_namespace")" != "$(enforce "$NAMESPACE")" ]; then
+  fail "${worker_namespace} does not enforce the Pod Security level of ${NAMESPACE}"
+fi
 pass
 
 # A helm upgrade with the same values, no worker runtime set, passes

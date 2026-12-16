@@ -40,6 +40,11 @@
 # EXTRA_VALUES names one more values file, laid over all the others (for example
 # fewer replicas on a laptop).
 #
+# RELEASE_POD_SECURITY (restricted, baseline or privileged) labels NAMESPACE
+# to enforce that Pod Security level on the chart's Pods. The label goes on
+# once the stand-ins are up: they would not pass restricted, and a label
+# turns no running Pod away.
+#
 # CHART_PACKAGE names a packaged chart (.github/scripts/chart-package.ts) to
 # install instead of the checkout's, with the images its values name: nothing
 # is built. KIND_MODEL stays none.
@@ -327,6 +332,14 @@ unset ANTHROPIC_API_KEY
 for dep in "${deps[@]}"; do
   kubectl -n "$NAMESPACE" rollout status "deploy/$dep" --timeout=300s
 done
+case "${RELEASE_POD_SECURITY:-}" in
+  "") ;;
+  restricted | baseline | privileged)
+    kubectl label namespace "$NAMESPACE" --overwrite \
+      "pod-security.kubernetes.io/enforce=${RELEASE_POD_SECURITY}"
+    ;;
+  *) echo "RELEASE_POD_SECURITY must be restricted, baseline or privileged, not '${RELEASE_POD_SECURITY}'" >&2; exit 1 ;;
+esac
 
 # The chart directory and its name come from the checkout, which may differ
 # from this script's expectations (another default Secret, another path).
