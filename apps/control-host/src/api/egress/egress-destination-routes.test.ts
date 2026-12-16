@@ -659,7 +659,7 @@ describe("what is never an allowed address", () => {
       expect(
         (
           await service.add(admin(), {
-            host: "db.corp",
+            host: "10.0.3.15",
             port: 5432,
             acknowledge_private: true,
           })
@@ -1667,7 +1667,7 @@ describe("carrying the installation's EGRESS_PRIVATE_ALLOWLIST at the API's star
     ]);
     expect(
       await savedAddressRefusals(db, {
-        listed: null,
+        objectStoreUrl: null,
         resolve: deps.resolve,
         collectorHost: null,
       }),
@@ -1689,7 +1689,7 @@ describe("carrying the installation's EGRESS_PRIVATE_ALLOWLIST at the API's star
     ]);
     expect(
       await savedAddressRefusals(db, {
-        listed: null,
+        objectStoreUrl: null,
         resolve: deps.resolve,
         collectorHost: null,
       }),
