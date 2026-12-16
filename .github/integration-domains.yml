@@ -288,6 +288,7 @@ domains:
       - tests/sdk-egress-proxy.
       - tests/address-report-retries.
       - tests/egress-denial-memory.
+      - tests/egress-address-arrival.
       - tests/api-shutdown-kept-connection.
       - tests/conversation-runtime-flow.
       - tests/egress-purposes.

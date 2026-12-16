@@ -1155,6 +1155,78 @@ describe("carrying the installation's EGRESS_PRIVATE_ALLOWLIST at the API's star
     ]);
   });
 
+  test("[보안] that endpoint's address written IPv4-mapped or NAT64 is refused by the console and carried into no workspace (credential_route_host); another IPv6 address is not", async () => {
+    await db.insert(providerConnections).values({
+      id: `conn_${crypto.randomUUID().slice(0, 8)}`,
+      definition: {
+        kind: "anthropic",
+        endpoint: "https://db.corp:5432",
+        auth: { kind: "api_key", stored: "connection:db" },
+      },
+      credentialSource: "stored",
+      origin: "import",
+    });
+    for (const host of [
+      "[::ffff:10.0.3.15]",
+      "[::ffff:a00:30f]",
+      "[::FFFF:A00:30F]",
+      "[64:ff9b::a00:30f]",
+    ]) {
+      expect([
+        host,
+        await refusal(
+          service.add(admin(), { host, port: 5432, acknowledge_private: true }),
+        ),
+      ]).toEqual([
+        host,
+        { code: "BAD_REQUEST", reason: "credential_route_host" },
+      ]);
+    }
+    // The carry takes an address carried inside IPv6 for no private one
+    // before its judge is asked; the judge it hands the store refuses it too.
+    const { notes } = await carried({
+      EGRESS_PRIVATE_ALLOWLIST: "[::ffff:a00:30f]:5432,[64:ff9b::a00:30f]:5432",
+    });
+    expect(notes).toEqual([
+      "EGRESS_PRIVATE_ALLOWLIST entries 1, 2 do not resolve to private addresses outside the installation and were not carried into the allowed addresses; add what they should open in the console",
+      "EGRESS_PRIVATE_ALLOWLIST is no longer read; remove it",
+    ]);
+    expect(
+      await store.carryEnvAllowlist(
+        [
+          { host: "::ffff:a00:30f", port: 5432 },
+          { host: "64:ff9b::a00:30f", port: 5432 },
+          { host: "::ffff:a00:310", port: 5432 },
+        ],
+        "private",
+        consoleCarryJudge({
+          listed: { credential: ["github.com:443"], private: [] },
+          resolve: deps.resolve,
+          collectorHost: "collector.corp",
+        }),
+      ),
+    ).toEqual({
+      outcome: "carried",
+      workspaces: 2,
+      added: 2,
+      refused: [
+        { entry: 0, reason: "credential_route_host" },
+        { entry: 1, reason: "credential_route_host" },
+      ],
+    });
+    expect(
+      (await privateRows()).map((row) => `${row.host} ${row.port}`),
+    ).toEqual(["::ffff:a00:310 5432", "::ffff:a00:310 5432"]);
+    const { destination } = await service.add(admin(), {
+      host: "[2606:4700:4700::1111]",
+      port: 5432,
+    });
+    expect([destination.host, destination.port]).toEqual([
+      "2606:4700:4700::1111",
+      5432,
+    ]);
+  });
+
   test("[보안] the API's start as the server wires it: a model connection's endpoint and a package download host stay out of every workspace, named by place and reason, where the same carry judging nothing takes them", async () => {
     await pool.query(
       "INSERT INTO installation_config (key, value) VALUES ('packages_redirect_hosts', $1)",

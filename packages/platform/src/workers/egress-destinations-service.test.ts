@@ -1,9 +1,81 @@
 import { describe, expect, test } from "bun:test";
 import {
   addedRedirectHostOverlaps,
+  type EgressAddressRules,
+  egressAddressRefusal,
+  egressArrivalOf,
   egressHostOf,
   redirectHostOverlaps,
 } from "./egress-destinations-service.ts";
+
+describe("egressAddressRefusal against a credential host's address", () => {
+  // db.corp carries a credential and answers 10.0.3.15; 10.0.3.30 is a
+  // credential host written as an address.
+  const rules: EgressAddressRules = {
+    credentialRoute: async (_workspace, host) =>
+      host === "db.corp" || host === "10.0.3.30",
+    credentialHosts: async () => ["db.corp", "10.0.3.30"],
+    redirectHosts: async () => [],
+    resolve: async (host) => (host === "db.corp" ? ["10.0.3.15"] : []),
+    collectorHost: null,
+  };
+  const judged = (text: string) => egressAddressRefusal(rules, "ws", text, 443);
+
+  test("[보안] the address in IPv4-mapped and NAT64 form, dotted or hex, in any case, is refused", async () => {
+    for (const text of [
+      "10.0.3.15",
+      "[::ffff:10.0.3.15]",
+      "[::ffff:a00:30f]",
+      "[::FFFF:A00:30F]",
+      "[64:ff9b::a00:30f]",
+      "[64:ff9b::10.0.3.15]",
+      "[::ffff:a00:31e]",
+      "[64:ff9b::a00:31e]",
+    ]) {
+      expect([text, await judged(text)]).toEqual([
+        text,
+        { refused: "credential_route_host" },
+      ]);
+    }
+  });
+
+  test("another address, IPv6 or carrying another IPv4, passes", async () => {
+    for (const [text, host] of [
+      ["[2001:db8::1]", "2001:db8::1"],
+      ["[::ffff:a00:310]", "::ffff:a00:310"],
+      ["[64:ff9b::a00:310]", "64:ff9b::a00:310"],
+      ["[64:ff9b:1::a00:30f]", "64:ff9b:1::a00:30f"],
+      ["[::a00:30f]", "::a00:30f"],
+      ["10.0.3.16", "10.0.3.16"],
+    ] as const) {
+      expect([text, await judged(text)]).toEqual([text, { host }]);
+    }
+  });
+});
+
+describe("egressArrivalOf", () => {
+  test("an IPv4-mapped or NAT64 address arrives at the IPv4 address it carries", () => {
+    expect(egressArrivalOf("::ffff:a00:30f")).toBe("10.0.3.15");
+    expect(egressArrivalOf("::ffff:0:0")).toBe("0.0.0.0");
+    expect(egressArrivalOf("64:ff9b::a00:30f")).toBe("10.0.3.15");
+    expect(egressArrivalOf("64:ff9b::5")).toBe("0.0.0.5");
+    expect(egressArrivalOf("64:ff9b::")).toBe("0.0.0.0");
+  });
+
+  test("any other address arrives at itself", () => {
+    for (const address of [
+      "10.0.3.15",
+      "2001:db8::1",
+      "::ffff:5",
+      "::a00:30f",
+      "64:ff9b:1::a00:30f",
+      "64:ff9b::1:0:5",
+      "::ffff:0:a00:30f",
+    ]) {
+      expect(egressArrivalOf(address)).toBe(address);
+    }
+  });
+});
 
 describe("egressHostOf", () => {
   test("a name is kept in lower case ASCII without its trailing dot", () => {
