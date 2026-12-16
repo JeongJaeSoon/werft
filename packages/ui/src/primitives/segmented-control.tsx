@@ -22,8 +22,9 @@ import { ItemCount, type ItemCountTone } from "./item-count.tsx";
  * in a scroll box padded wider than the outline.
  */
 
-// The default TabsList draws the same track and thumb from the same tokens
-// (segment-track, segment-thumb, shadow-segment-thumb).
+// The default TabsList colours its track and thumb from the same tokens
+// (segment-track, segment-thumb, shadow-segment-thumb); its radius and
+// padding are its own.
 const segmentTrackClassName =
   // w-fit: as a flex item in a column, stretch would carry the track past
   // the last item to the column's edge. 2px padding around 28px items makes

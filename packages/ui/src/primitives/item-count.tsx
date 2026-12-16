@@ -35,7 +35,8 @@ export interface ItemCountProps {
   /**
    * A 14px pill with 10px figures and no icon, for a count that sits on an
    * icon's corner (the folded sidebar). A count with no tone is a grey pill
-   * there: bare figures would read as part of the icon.
+   * there: bare figures would read as part of the icon. The tones differ by
+   * colour only at this size, so say the tone in `countLabel`.
    */
   readonly compact?: boolean | undefined;
 }
@@ -64,13 +65,14 @@ export function ItemCount({
     return (
       <>
         {" "}
-        {count === undefined ? null : (
+        {/* No pill for nothing: a "0" on an icon is noise. */}
+        {count === undefined || count === 0 ? null : (
           <span
             data-slot="item-count"
             data-tone={badge ? tone : undefined}
             aria-hidden={hasLabel ? "true" : undefined}
             className={cn(
-              "inline-grid h-3.5 min-w-3.5 place-items-center rounded-full border px-[3px] font-medium text-[length:var(--werft-text-3xs)] tabular-nums leading-none",
+              "inline-grid h-3.5 min-w-3.5 place-items-center rounded-full border px-0.75 font-medium text-[length:var(--werft-text-3xs)] tabular-nums leading-none",
               badge ? BADGE[tone] : NEUTRAL,
             )}
           >

@@ -1,5 +1,6 @@
 import { PanelLeft } from "lucide-react";
 import {
+  Children,
   type ComponentProps,
   cloneElement,
   createContext,
@@ -114,7 +115,10 @@ export function AppNavHead({
       )}
       {...props}
     >
-      <div className="flex h-9 min-w-6 flex-[1_1_1.5rem] items-center gap-2 overflow-hidden font-medium">
+      <div
+        title={typeof name === "string" ? name : undefined}
+        className="flex h-9 min-w-6 flex-[1_1_1.5rem] items-center gap-2 overflow-hidden font-medium"
+      >
         <span
           aria-hidden="true"
           className="grid size-6 flex-none place-items-center rounded-[var(--werft-radius-sm)] bg-primary text-caption text-primary-foreground"
@@ -178,7 +182,10 @@ export function AppNavSwitchItem({
       className={cn(
         // min-w-0: the two halves stay equal and inside the sidebar however
         // long a language's words are; the words cut instead.
-        "min-w-0 flex-1 justify-center [&>svg]:hidden",
+        "min-w-0 flex-1 justify-center [&>svg]:hidden [&>svg]:stroke-[1.5]",
+        // The side not picked reads as a quiet regular word; only the picked
+        // one is medium. Equal halves, so the weight moves nothing.
+        "font-normal text-muted-foreground aria-pressed:font-medium",
         "group-data-[collapsed=true]/app-nav:flex-none group-data-[collapsed=true]/app-nav:px-0 group-data-[collapsed=true]/app-nav:[&>svg]:block",
         className,
       )}
@@ -193,8 +200,9 @@ export function AppNavSwitchItem({
 }
 
 // A row that exists in one state only closes up in the other: no height, and
-// a negative margin that takes back the list's gap. `visibility` moves with
-// the rest, so the row stays seen while it fades and takes no focus after.
+// a negative margin that takes back the list's gap, so it is for rows of the
+// list, not the foot. `visibility` moves with the rest, so the row stays
+// seen while it fades and takes no focus after.
 const ONLY = {
   open: cn(
     "overflow-hidden transition-[opacity,height,padding,margin,visibility]",
@@ -243,7 +251,7 @@ interface ItemChildProps {
 }
 
 export type AppNavItemProps = Omit<ComponentProps<"button">, "type"> & {
-  /** A 16px icon, or an avatar, before the words. */
+  /** A 16px icon (an `<svg>` itself), or an avatar, before the words. */
   readonly icon?: ReactNode;
   /** After the words: a key hint, a status dot. It fades with the words. */
   readonly end?: ReactNode;
@@ -252,25 +260,47 @@ export type AppNavItemProps = Omit<ComponentProps<"button">, "type"> & {
    * part of the row's name and tooltip either way.
    */
   readonly count?: number | string | undefined;
+  /**
+   * The figure drawn while folded, when `count` is too long for the icon's
+   * corner (about three figures fit), e.g. "1k+" for "1,000+". The name and
+   * the tooltip keep `count`.
+   */
+  readonly countFolded?: number | string | undefined;
   /** Screen-reader text for the count, e.g. "답변 대기 5건". */
   readonly countLabel?: ReactNode | undefined;
   readonly countTone?: ItemCountTone | undefined;
   /** The page shown. A router link sets its own `aria-current` over this. */
   readonly current?: boolean | undefined;
   readonly variant?: AppNavItemVariant | undefined;
-  /** Shown in one state only: `open` or `collapsed`. */
+  /** A row of the list shown in one state only: `open` or `collapsed`. */
   readonly only?: AppNavOnly | undefined;
   /**
    * Render the single child (a link) as the row; its children are the row's
-   * words. Without it the row is a button.
+   * words. The link's own props win over the row's, so its handlers are
+   * never lost. Without it the row is a button.
    */
   readonly asChild?: boolean | undefined;
+  /**
+   * The tooltip. Left out, it is the row's words and count; pass it when the
+   * words are not plain text.
+   */
+  readonly title?: string | undefined;
 };
+
+// Words given as text, also in parts ("세션 (3)" as three children).
+function plainText(words: ReactNode): string | undefined {
+  const parts = Children.toArray(words);
+  return parts.length > 0 &&
+    parts.every((part) => typeof part === "string" || typeof part === "number")
+    ? parts.join("")
+    : undefined;
+}
 
 export function AppNavItem({
   icon,
   end,
   count,
+  countFolded,
   countLabel,
   countTone,
   current = false,
@@ -285,19 +315,21 @@ export function AppNavItem({
   const { collapsed } = useContext(AppNavContext);
   const child =
     asChild && isValidElement<ItemChildProps>(children) ? children : null;
+  if (asChild && !child) {
+    // Falling back to a button would draw a row that leads nowhere.
+    throw new Error("AppNavItem asChild needs a single element child");
+  }
   const words = child ? child.props.children : children;
+  const text = plainText(words);
   const shared = {
     ...props,
+    ...child?.props,
     "data-slot": "app-nav-item",
     // Words cut by the row's width, or faded while folded, stay readable.
     title:
-      title ??
       child?.props.title ??
-      (typeof words === "string"
-        ? count === undefined
-          ? words
-          : `${words} · ${count}`
-        : undefined),
+      title ??
+      (text === undefined || count === undefined ? text : `${text} · ${count}`),
     className: cn(
       ITEM,
       VARIANT[variant],
@@ -312,18 +344,32 @@ export function AppNavItem({
       {icon}
       <span className={cn("min-w-0 flex-1 truncate", FADE)}>{words}</span>
       {end === undefined ? null : (
-        <span className={cn("inline-flex flex-none items-center", FADE)}>
+        // Half the row at most, so a long one leaves the words their room.
+        <span
+          className={cn(
+            "inline-flex max-w-1/2 shrink-0 items-center overflow-hidden",
+            FADE,
+          )}
+        >
           {end}
         </span>
       )}
-      {count === undefined && countLabel === undefined ? null : (
+      {count === undefined && countTone === undefined ? null : (
         <span className="inline-flex flex-none items-center group-data-[collapsed=true]/app-nav:absolute group-data-[collapsed=true]/app-nav:top-0.5 group-data-[collapsed=true]/app-nav:right-0.5">
-          <ItemCount
-            count={count}
-            countLabel={countLabel}
-            tone={countTone}
-            compact={collapsed}
-          />
+          {collapsed ? (
+            <ItemCount
+              count={countFolded ?? count}
+              // The figure drawn may be the short one; the name keeps the
+              // whole count.
+              countLabel={
+                countLabel ?? (countFolded === undefined ? undefined : count)
+              }
+              tone={countTone}
+              compact={true}
+            />
+          ) : (
+            <ItemCount count={count} countLabel={countLabel} tone={countTone} />
+          )}
         </span>
       )}
     </>
@@ -379,14 +425,19 @@ export function AppNavList({
   );
 }
 
-export type AppNavGroupProps = Omit<ComponentProps<"div">, "children"> & {
+export interface AppNavGroupProps {
   readonly label: ReactNode;
-  /** At the heading's right end, e.g. a link to the whole list. */
+  /**
+   * At the heading's right end, e.g. a short link to the whole list. Folded,
+   * it is hidden with the heading's words.
+   */
   readonly action?: ReactNode;
   /** `open`: the heading closes up while folded, where its rows do too. */
   readonly only?: "open" | undefined;
+  /** For the heading. */
+  readonly className?: string | undefined;
   readonly children: ReactNode;
-};
+}
 
 /**
  * Rows under a heading. The heading stands apart from the rows: more room
@@ -400,7 +451,6 @@ export function AppNavGroup({
   only,
   className,
   children,
-  ...props
 }: AppNavGroupProps): JSX.Element {
   const headingId = useId();
   return (
@@ -419,13 +469,14 @@ export function AppNavGroup({
           only && ONLY[only],
           className,
         )}
-        {...props}
       >
         <span id={headingId} className="min-w-0 truncate">
           {label}
         </span>
         {action === undefined ? null : (
-          <span className="flex-none">{action}</span>
+          <span className="flex-none group-data-[collapsed=true]/app-nav:invisible">
+            {action}
+          </span>
         )}
       </div>
       {children}

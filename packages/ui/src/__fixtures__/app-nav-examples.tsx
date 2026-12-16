@@ -14,12 +14,12 @@ import {
   Lock,
   type LucideIcon,
   Monitor,
-  Pen,
   Plug,
   Search,
   Server,
   Settings,
   SlidersHorizontal,
+  SquarePen,
   Trash2,
   Trophy,
   User,
@@ -134,14 +134,33 @@ function AllLink({
   );
 }
 
-function tile(initials: string, tone: 1 | 2): JSX.Element {
+// An agent's tile; a person's avatar is round.
+function tile(initials: string): JSX.Element {
   return (
     <Avatar
       shape="square"
-      tone={tone}
+      tone={1}
       initials={initials}
       className="rounded-[var(--werft-radius-sm)]"
     />
+  );
+}
+
+const STATUS_NAME: Record<StatusDotStatus, string> = {
+  wait: "답변 대기",
+  run: "작업 중",
+  idle: "쉬는 중",
+  done: "완료",
+  failed: "실패",
+};
+
+// The dot is colour only, so its name goes beside it for screen readers.
+function status(value: StatusDotStatus): JSX.Element {
+  return (
+    <>
+      <StatusDot status={value} />
+      <span className="sr-only">, {STATUS_NAME[value]}</span>
+    </>
   );
 }
 
@@ -191,7 +210,7 @@ function Shell({
         <AppNavFoot>
           {foot}
           <AppNavItem
-            icon={tile("서윤", 2)}
+            icon={<Avatar tone={2} initials="서윤" />}
             end={<span className="text-subtle-foreground">어드민</span>}
             asChild={true}
           >
@@ -223,7 +242,7 @@ function AdminNav({ collapsed }: { readonly collapsed: boolean }): JSX.Element {
 function WorkNav({ collapsed }: { readonly collapsed: boolean }): JSX.Element {
   return (
     <Shell side="work" collapsed={collapsed}>
-      <AppNavItem variant="filled" icon={<Pen aria-hidden="true" />}>
+      <AppNavItem variant="filled" icon={<SquarePen aria-hidden="true" />}>
         새 대화
       </AppNavItem>
       <AppNavItem
@@ -249,12 +268,12 @@ function WorkNav({ collapsed }: { readonly collapsed: boolean }): JSX.Element {
         >
           <a href="/roster">에이전트 모두 보기</a>
         </AppNavItem>
-        {AGENT_ROWS.map(([name, initials, status], index) => (
+        {AGENT_ROWS.map(([name, initials, state], index) => (
           <AppNavItem
             key={name}
             only="open"
-            icon={tile(initials, 1)}
-            end={<StatusDot status={status} />}
+            icon={tile(initials)}
+            end={status(state)}
             asChild={true}
           >
             <a href={`/chat/${index}`}>{name}</a>
@@ -274,12 +293,12 @@ function WorkNav({ collapsed }: { readonly collapsed: boolean }): JSX.Element {
         >
           <a href="/tasks">세션 모두 보기</a>
         </AppNavItem>
-        {SESSION_ROWS.map(([title, initials, status], index) => (
+        {SESSION_ROWS.map(([title, initials, state], index) => (
           <AppNavItem
             key={title}
             only="open"
-            icon={tile(initials, 1)}
-            end={<StatusDot status={status} />}
+            icon={tile(initials)}
+            end={status(state)}
             asChild={true}
           >
             <a href={`/tasks/${index}`}>{title}</a>
