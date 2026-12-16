@@ -119,16 +119,18 @@ export function EffectiveBehavior({
     onMutate: () => setOutcome(null),
     onSuccess: async ({ release, ...updated }) => {
       cleared.current = updated.draft === null;
+      // A status this page does not know is told as not used: saying the
+      // settings are in use would claim what the server did not answer.
       setOutcome(
-        release.status === "failed"
-          ? t("agent.save.failed", {
-              reason: saveFailureText(t, release.reason),
-            })
-          : release.status === "superseded"
-            ? t("agent.save.superseded")
-            : release.status === "saved"
-              ? t("agent.save.savedOnly")
-              : t("agent.draft.done"),
+        release.status === "superseded"
+          ? t("agent.save.superseded")
+          : release.status === "saved"
+            ? t("agent.save.savedOnly")
+            : release.status === "applied" || release.status === "unchanged"
+              ? t("agent.draft.done")
+              : t("agent.save.failed", {
+                  reason: saveFailureText(t, release.reason),
+                }),
       );
       queryClient.setQueryData(
         queryKeysOf(client).agent(detail.agent.id),

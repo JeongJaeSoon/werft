@@ -2541,6 +2541,44 @@ describe("게시 전 에이전트", () => {
     expect(await screen.findByText("이제 이 설정을 씁니다.")).toBeDefined();
   });
 
+  test("알림에서 다시 저장한 답의 상태를 모르면 지금 설정을 쓴다고 말하지 않고 쓰지 못했다고 한다", async () => {
+    const server = agentServer();
+    await seedRelease(server);
+    await server.routes[`PATCH /v1/agents/${AGENT_ID}`](
+      new Request("https://console.test/", {
+        method: "PATCH",
+        body: JSON.stringify({ card: { ...CARD, language: "en" } }),
+      }),
+    );
+    renderAt(
+      CARD_TAB,
+      {
+        ...meOk,
+        ...server.routes,
+        // A status a newer server sends; production only warns on it.
+        [`PATCH /v1/agents/${AGENT_ID}`]: async (request: Request) => {
+          const answered =
+            await server.routes[`PATCH /v1/agents/${AGENT_ID}`](request);
+          const body = (await answered.json()) as { release: object };
+          return json(200, {
+            ...body,
+            release: { ...body.release, status: "paused" },
+          });
+        },
+      },
+      "ko",
+      "warn",
+    );
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "다시 시도" }));
+    expect(
+      await screen.findByText(
+        "저장했지만 지금 설정으로 쓰지 못했습니다: 이유를 알 수 없습니다",
+      ),
+    ).toBeDefined();
+    expect(screen.queryByText("이제 이 설정을 씁니다.")).toBeNull();
+  });
+
   test("편집 폼의 저장은 답을 기다리는 동안 꺼져 있고 지금 설정을 쓴다는 말도 하지 않는다", async () => {
     const server = agentServer();
     await seedRelease(server);
