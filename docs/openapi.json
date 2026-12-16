@@ -9693,6 +9693,11 @@
                       "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
                       "type": "boolean"
                     },
+                    "closed_reason": {
+                      "description": "Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.",
+                      "type": "string",
+                      "const": "agent_emergency_stopped"
+                    },
                     "kind": {
                       "type": "string",
                       "const": "permission"
@@ -9870,6 +9875,11 @@
                       "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
                       "type": "boolean"
                     },
+                    "closed_reason": {
+                      "description": "Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.",
+                      "type": "string",
+                      "const": "agent_emergency_stopped"
+                    },
                     "kind": {
                       "type": "string",
                       "const": "question"
@@ -9944,6 +9954,337 @@
           "answerable": {
             "type": "boolean",
             "description": "Whether this caller answers for the session as a whole: its creator, its agent's admins and the workspace's admins do; someone who only sees it through its share does not. Each item's `answerable` decides a request and can differ either way. A hint for what to offer; the answer is judged again."
+          },
+          "cancelled": {
+            "description": "The session's requests an emergency stop of its agent cancelled, oldest first, kept once the agent is on again: each with `closed_reason` and `answerable: false`. Not in `items` and not counted in `pending_request_count`. Absent when there is none, and from a server older than the field.",
+            "type": "array",
+            "items": {
+              "oneOf": [
+                {
+                  "type": "object",
+                  "properties": {
+                    "request_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "turn_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "attempt_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "state": {
+                      "description": "`waiting`: the turn that asked is still open on it. `parked`: that turn stopped with its checkpoint and the session is paused; an answer before `expires_at` still counts, whichever worker asked, and resumes the turn once its group is closed.",
+                      "type": "string",
+                      "enum": [
+                        "waiting",
+                        "parked"
+                      ]
+                    },
+                    "park_at": {
+                      "description": "When the platform parks the turn if this is still unanswered; sooner when every execution slot is taken and a session waits for one. Null when it does not park: it waits for its worker until it expires.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "group": {
+                      "description": "The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "on_expiry": {
+                      "description": "On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused (see `expired`). It can change before then, as a person takes over the pause.",
+                      "type": "string",
+                      "enum": [
+                        "carry_on",
+                        "hold"
+                      ]
+                    },
+                    "expired": {
+                      "description": "On a parked request that expired unanswered while its session stays paused on it: it still takes an answer. Not counted in `pending_request_count`.",
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "answerable": {
+                      "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
+                      "type": "boolean"
+                    },
+                    "closed_reason": {
+                      "description": "Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.",
+                      "type": "string",
+                      "const": "agent_emergency_stopped"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "permission"
+                    },
+                    "tool": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "input": {},
+                    "summary": {
+                      "description": "What the tool does and to what, as message keys (`presentPendingRequest`): the same line a Slack card shows over the raw `input`.",
+                      "type": "object",
+                      "properties": {
+                        "verb": {
+                          "type": "object",
+                          "properties": {
+                            "key": {
+                              "type": "string",
+                              "enum": [
+                                "action.tool.runCommand",
+                                "action.tool.editFile",
+                                "action.tool.writeFile",
+                                "action.tool.readFile",
+                                "action.tool.findFiles",
+                                "action.tool.searchContents",
+                                "action.tool.readWebPage",
+                                "action.tool.searchWeb",
+                                "action.tool.requestPush",
+                                "action.tool.openPullRequest",
+                                "action.tool.updatePullRequest",
+                                "action.tool.commentPullRequest",
+                                "action.tool.closePullRequest",
+                                "action.tool.reopenPullRequest",
+                                "action.tool.attachRepository",
+                                "action.tool.useTool",
+                                "action.tool.useMcpTool"
+                              ]
+                            },
+                            "params": {
+                              "type": "object",
+                              "propertyNames": {
+                                "type": "string"
+                              },
+                              "additionalProperties": {
+                                "type": "string"
+                              }
+                            }
+                          },
+                          "required": [
+                            "key"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "target": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        },
+                        "excerpt": {
+                          "type": [
+                            "string",
+                            "null"
+                          ]
+                        }
+                      },
+                      "required": [
+                        "verb",
+                        "target",
+                        "excerpt"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "classifier": {
+                      "description": "Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session.",
+                      "type": "object",
+                      "properties": {
+                        "verdict": {
+                          "type": "string",
+                          "enum": [
+                            "blocked",
+                            "unavailable"
+                          ]
+                        },
+                        "reason": {
+                          "type": "string",
+                          "minLength": 1,
+                          "maxLength": 1000
+                        }
+                      },
+                      "required": [
+                        "verdict",
+                        "reason"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "required": [
+                    "request_id",
+                    "turn_id",
+                    "attempt_id",
+                    "created_at",
+                    "expires_at",
+                    "kind",
+                    "tool",
+                    "input"
+                  ],
+                  "additionalProperties": false
+                },
+                {
+                  "type": "object",
+                  "properties": {
+                    "request_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "turn_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "attempt_id": {
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "created_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "expires_at": {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    "state": {
+                      "description": "`waiting`: the turn that asked is still open on it. `parked`: that turn stopped with its checkpoint and the session is paused; an answer before `expires_at` still counts, whichever worker asked, and resumes the turn once its group is closed.",
+                      "type": "string",
+                      "enum": [
+                        "waiting",
+                        "parked"
+                      ]
+                    },
+                    "park_at": {
+                      "description": "When the platform parks the turn if this is still unanswered; sooner when every execution slot is taken and a session waits for one. Null when it does not park: it waits for its worker until it expires.",
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "format": "date-time",
+                          "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    },
+                    "group": {
+                      "description": "The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together.",
+                      "type": "string",
+                      "minLength": 1
+                    },
+                    "on_expiry": {
+                      "description": "On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused (see `expired`). It can change before then, as a person takes over the pause.",
+                      "type": "string",
+                      "enum": [
+                        "carry_on",
+                        "hold"
+                      ]
+                    },
+                    "expired": {
+                      "description": "On a parked request that expired unanswered while its session stays paused on it: it still takes an answer. Not counted in `pending_request_count`.",
+                      "type": "boolean",
+                      "const": true
+                    },
+                    "answerable": {
+                      "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
+                      "type": "boolean"
+                    },
+                    "closed_reason": {
+                      "description": "Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.",
+                      "type": "string",
+                      "const": "agent_emergency_stopped"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "const": "question"
+                    },
+                    "questions": {
+                      "minItems": 1,
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "question_id": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "prompt": {
+                            "type": "string",
+                            "minLength": 1
+                          },
+                          "options": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "option_id": {
+                                  "type": "string",
+                                  "minLength": 1
+                                },
+                                "label": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "required": [
+                                "option_id",
+                                "label"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "multi_select": {
+                            "type": "boolean"
+                          },
+                          "allow_free_text": {
+                            "type": "boolean"
+                          }
+                        },
+                        "required": [
+                          "question_id",
+                          "prompt",
+                          "options",
+                          "multi_select",
+                          "allow_free_text"
+                        ],
+                        "additionalProperties": false
+                      }
+                    }
+                  },
+                  "required": [
+                    "request_id",
+                    "turn_id",
+                    "attempt_id",
+                    "created_at",
+                    "expires_at",
+                    "kind",
+                    "questions"
+                  ],
+                  "additionalProperties": false
+                }
+              ]
+            }
           }
         },
         "required": [
@@ -10048,6 +10389,11 @@
                         "answerable": {
                           "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
                           "type": "boolean"
+                        },
+                        "closed_reason": {
+                          "description": "Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.",
+                          "type": "string",
+                          "const": "agent_emergency_stopped"
                         },
                         "kind": {
                           "type": "string",
@@ -10225,6 +10571,11 @@
                         "answerable": {
                           "description": "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
                           "type": "boolean"
+                        },
+                        "closed_reason": {
+                          "description": "Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.",
+                          "type": "string",
+                          "const": "agent_emergency_stopped"
                         },
                         "kind": {
                           "type": "string",

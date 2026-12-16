@@ -888,6 +888,19 @@ describe("the approvals and questions it waits on", () => {
       await anotherSession({ ...s, releaseId: release }),
       { kind: "question", parked: true },
     );
+    // Closed before the stop, for another reason.
+    const closedBefore = await waitingRequest(s.worker.sessionId, {
+      kind: "question",
+    });
+    await db
+      .update(pendingRequests)
+      .set({
+        resolvedAt: new Date(),
+        settledAt: new Date(),
+        settledOutcome: "cancelled",
+        settledReason: "interrupted",
+      })
+      .where(eq(pendingRequests.requestId, closedBefore));
 
     const stopped = await stop(s, s.agentAdmin);
     if (stopped.outcome !== "stopped") throw new Error(stopped.outcome);
@@ -930,6 +943,25 @@ describe("the approvals and questions it waits on", () => {
         closedReason: "agent_emergency_stopped",
       });
     }
+    // The session's pending list keeps each apart from what is open, the
+    // other agent's and the one closed for another reason left out.
+    const listed = async (sessionId: string) => ({
+      open: (await display.listOpen(OWNER.ownerId, sessionId))?.map(
+        (item) => item.request_id,
+      ),
+      cancelled: (
+        await display.listStopCancelled(OWNER.ownerId, sessionId)
+      ).map((item) => item.request_id),
+    });
+    expect(await listed(s.worker.sessionId)).toEqual({
+      open: [],
+      cancelled: [approval],
+    });
+    expect(await listed(parked)).toEqual({ open: [], cancelled: [question] });
+    expect(await listed(other.sessionId)).toEqual({
+      open: [untouched],
+      cancelled: [],
+    });
 
     expect(await answer(s.worker.sessionId, approval)).toBe(
       "emergency_stopped",

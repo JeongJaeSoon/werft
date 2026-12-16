@@ -156,6 +156,11 @@ export interface PendingRequestStore {
     ownerId: string,
     sessionId: string,
   ): Promise<PendingRequest[] | null>;
+  /** The session's requests an emergency stop of its agent cancelled. */
+  listStopCancelled(
+    ownerId: string,
+    sessionId: string,
+  ): Promise<PendingRequest[]>;
   /**
    * The owner's open requests across their sessions, oldest first, at most
    * `limit`, of `requestIds` alone when given; whether the caller may see or

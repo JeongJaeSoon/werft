@@ -9217,6 +9217,11 @@ export interface components {
                 expired?: true;
                 /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                 answerable?: boolean;
+                /**
+                 * @description Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.
+                 * @constant
+                 */
+                closed_reason?: "agent_emergency_stopped";
                 /** @constant */
                 kind: "permission";
                 tool: string;
@@ -9268,6 +9273,11 @@ export interface components {
                 expired?: true;
                 /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                 answerable?: boolean;
+                /**
+                 * @description Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.
+                 * @constant
+                 */
+                closed_reason?: "agent_emergency_stopped";
                 /** @constant */
                 kind: "question";
                 questions: {
@@ -9283,6 +9293,110 @@ export interface components {
             })[];
             /** @description Whether this caller answers for the session as a whole: its creator, its agent's admins and the workspace's admins do; someone who only sees it through its share does not. Each item's `answerable` decides a request and can differ either way. A hint for what to offer; the answer is judged again. */
             answerable: boolean;
+            /** @description The session's requests an emergency stop of its agent cancelled, oldest first, kept once the agent is on again: each with `closed_reason` and `answerable: false`. Not in `items` and not counted in `pending_request_count`. Absent when there is none, and from a server older than the field. */
+            cancelled?: ({
+                request_id: string;
+                turn_id: string;
+                attempt_id: string;
+                /** Format: date-time */
+                created_at: string;
+                /** Format: date-time */
+                expires_at: string;
+                /**
+                 * @description `waiting`: the turn that asked is still open on it. `parked`: that turn stopped with its checkpoint and the session is paused; an answer before `expires_at` still counts, whichever worker asked, and resumes the turn once its group is closed.
+                 * @enum {string}
+                 */
+                state?: "waiting" | "parked";
+                /** @description When the platform parks the turn if this is still unanswered; sooner when every execution slot is taken and a session waits for one. Null when it does not park: it waits for its worker until it expires. */
+                park_at?: string | null;
+                /** @description The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together. */
+                group?: string;
+                /**
+                 * @description On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused (see `expired`). It can change before then, as a person takes over the pause.
+                 * @enum {string}
+                 */
+                on_expiry?: "carry_on" | "hold";
+                /**
+                 * @description On a parked request that expired unanswered while its session stays paused on it: it still takes an answer. Not counted in `pending_request_count`.
+                 * @constant
+                 */
+                expired?: true;
+                /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
+                answerable?: boolean;
+                /**
+                 * @description Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.
+                 * @constant
+                 */
+                closed_reason?: "agent_emergency_stopped";
+                /** @constant */
+                kind: "permission";
+                tool: string;
+                input: unknown;
+                /** @description What the tool does and to what, as message keys (`presentPendingRequest`): the same line a Slack card shows over the raw `input`. */
+                summary?: {
+                    verb: {
+                        /** @enum {string} */
+                        key: "action.tool.runCommand" | "action.tool.editFile" | "action.tool.writeFile" | "action.tool.readFile" | "action.tool.findFiles" | "action.tool.searchContents" | "action.tool.readWebPage" | "action.tool.searchWeb" | "action.tool.requestPush" | "action.tool.openPullRequest" | "action.tool.updatePullRequest" | "action.tool.commentPullRequest" | "action.tool.closePullRequest" | "action.tool.reopenPullRequest" | "action.tool.attachRepository" | "action.tool.useTool" | "action.tool.useMcpTool";
+                        params?: {
+                            [key: string]: string;
+                        };
+                    };
+                    target: string | null;
+                    excerpt: string | null;
+                };
+                /** @description Present when auto mode refused the call: `verdict` is `blocked` when its check judged the call unsafe and `unavailable` when the check gave no verdict, and `reason` is the engine's own words, untrusted text. An allow lets the agent run the same call once more, with the same input, if it calls it again in this turn; it is never remembered for the session. */
+                classifier?: {
+                    /** @enum {string} */
+                    verdict: "blocked" | "unavailable";
+                    reason: string;
+                };
+            } | {
+                request_id: string;
+                turn_id: string;
+                attempt_id: string;
+                /** Format: date-time */
+                created_at: string;
+                /** Format: date-time */
+                expires_at: string;
+                /**
+                 * @description `waiting`: the turn that asked is still open on it. `parked`: that turn stopped with its checkpoint and the session is paused; an answer before `expires_at` still counts, whichever worker asked, and resumes the turn once its group is closed.
+                 * @enum {string}
+                 */
+                state?: "waiting" | "parked";
+                /** @description When the platform parks the turn if this is still unanswered; sooner when every execution slot is taken and a session waits for one. Null when it does not park: it waits for its worker until it expires. */
+                park_at?: string | null;
+                /** @description The turn the request was asked in, as `turn_id`: a parked turn resumes once every request of its group is answered or expired, and they expire together. */
+                group?: string;
+                /**
+                 * @description On a parked request: what happens if its group expires with nothing answered, as things stand now. `carry_on`: the requests count as declined and the turn goes on with that. `hold`: the session stays paused (see `expired`). It can change before then, as a person takes over the pause.
+                 * @enum {string}
+                 */
+                on_expiry?: "carry_on" | "hold";
+                /**
+                 * @description On a parked request that expired unanswered while its session stays paused on it: it still takes an answer. Not counted in `pending_request_count`.
+                 * @constant
+                 */
+                expired?: true;
+                /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
+                answerable?: boolean;
+                /**
+                 * @description Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.
+                 * @constant
+                 */
+                closed_reason?: "agent_emergency_stopped";
+                /** @constant */
+                kind: "question";
+                questions: {
+                    question_id: string;
+                    prompt: string;
+                    options: {
+                        option_id: string;
+                        label: string;
+                    }[];
+                    multi_select: boolean;
+                    allow_free_text: boolean;
+                }[];
+            })[];
         };
         ListAnswerablePendingRequestsResponse: {
             items: {
@@ -9321,6 +9435,11 @@ export interface components {
                     expired?: true;
                     /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                     answerable?: boolean;
+                    /**
+                     * @description Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.
+                     * @constant
+                     */
+                    closed_reason?: "agent_emergency_stopped";
                     /** @constant */
                     kind: "permission";
                     tool: string;
@@ -9372,6 +9491,11 @@ export interface components {
                     expired?: true;
                     /** @description Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again. */
                     answerable?: boolean;
+                    /**
+                     * @description Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.
+                     * @constant
+                     */
+                    closed_reason?: "agent_emergency_stopped";
                     /** @constant */
                     kind: "question";
                     questions: {

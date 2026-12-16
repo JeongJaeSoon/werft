@@ -56,12 +56,22 @@ export function createPendingRequestService(deps: {
       const each = await Promise.all(
         items.map((request) => mayAnswer(actor, sessionId, request.request_id)),
       );
+      const cancelled = await store.listStopCancelled(actor.ownerId, sessionId);
       return {
         items: items.map((request, index) => ({
           ...request,
           answerable: each[index] === true,
         })),
         answerable,
+        ...(cancelled.length === 0
+          ? {}
+          : {
+              cancelled: cancelled.map((request) => ({
+                ...request,
+                answerable: false,
+                closed_reason: REQUEST_CANCELLED_BY_AGENT_STOP,
+              })),
+            }),
       };
     },
 

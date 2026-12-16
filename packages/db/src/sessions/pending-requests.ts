@@ -1028,6 +1028,19 @@ export function createPostgresPendingRequests(
       return Promise.all(rows.map((row) => listedRequest(db, row)));
     },
 
+    async listStopCancelled(ownerId, sessionId) {
+      const rows = await openRows(
+        db,
+        sources,
+        and(
+          eq(pendingRequests.sessionId, sessionId),
+          eq(sessions.ownerId, ownerId),
+          eq(pendingRequests.settledReason, REQUEST_CANCELLED_BY_AGENT_STOP),
+        ),
+      );
+      return Promise.all(rows.map((row) => listedRequest(db, row)));
+    },
+
     async listOpenAcross(ownerId, limit, requestIds) {
       const rows = await openRows(
         db,
