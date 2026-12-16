@@ -36,6 +36,7 @@ import { memoryAccessEn } from "./memory-access.ts";
 import { modelsEn } from "./models.ts";
 import { networkAccessEn } from "./network-access.ts";
 import { outputsEn } from "./outputs.ts";
+import { personalMcpEn } from "./personal-mcp.ts";
 import { preferencesEn } from "./preferences.ts";
 import { runtimePackagesEn } from "./runtime-packages.ts";
 import { sessionCleanupsEn } from "./session-cleanups.ts";
@@ -481,6 +482,7 @@ export const en: Record<MessageKey, string> = {
   ...sessionListEn,
   ...flowEn,
   ...linkedEn,
+  ...personalMcpEn,
   ...loginMethodsEn,
   ...loginProvidersEn,
   ...loginSessionsEn,

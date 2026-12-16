@@ -49,6 +49,7 @@ import {
   useI18n,
 } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
+import { markMcpSignIn } from "./mcp-sign-in-mark.ts";
 import { FormDialog } from "./settings-entries.tsx";
 import { WorkspaceMcpTools } from "./workspace-mcp-tools.tsx";
 
@@ -249,16 +250,15 @@ function ServerRow({
   const [held, leaveFor] = useLeave();
   const start = useMutation<void, ApiError>({
     mutationFn: () =>
-      leaveFor(
-        async () =>
-          (
-            await unwrap(
-              client.POST("/v1/workspace/mcp-servers/{id}/oauth/start", {
-                params: { path: { id: server.id } },
-              }),
-            )
-          ).authorization_url,
-      ),
+      leaveFor(async () => {
+        const { authorization_url } = await unwrap(
+          client.POST("/v1/workspace/mcp-servers/{id}/oauth/start", {
+            params: { path: { id: server.id } },
+          }),
+        );
+        markMcpSignIn("workspace", server.id);
+        return authorization_url;
+      }),
     onError: (error) => refused(workspaceMcpRefusal(t, error, role)),
   });
   const refresh = useServerWrite(
@@ -663,7 +663,7 @@ function ServerRow({
   );
 }
 
-function TokenInput({
+export function TokenInput({
   label,
   name,
   hint,

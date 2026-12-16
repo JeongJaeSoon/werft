@@ -238,6 +238,11 @@ describe("워크스페이스 MCP 서버", () => {
   });
 
   test("connect leaves for the authorization server the API names", async () => {
+    // A person's own sign-in left unfinished in this tab.
+    sessionStorage.setItem(
+      "werft.mcp-sign-in",
+      JSON.stringify({ kind: "user", serverId: WIKI }),
+    );
     const authorization = "https://auth.example.com/authorize?state=s1";
     const { api, left } = renderAt(PAGE, {
       ...routes([oauthServer({ connection: UNCONNECTED })]),
@@ -252,6 +257,11 @@ describe("워크스페이스 MCP 서버", () => {
     expect(writes(api.calls).map((call) => call.path)).toEqual([
       `${LIST}/${WIKI}/oauth/start`,
     ]);
+    // The callback then finishes it as the workspace's, not that person's.
+    expect(
+      JSON.parse(sessionStorage.getItem("werft.mcp-sign-in") ?? "null"),
+    ).toEqual({ kind: "workspace", serverId: WIKI });
+    sessionStorage.clear();
   });
 
   test("a refused start says the server's reason", async () => {

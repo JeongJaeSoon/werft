@@ -35,6 +35,7 @@ import { memoryAccessKo } from "./memory-access.ts";
 import { modelsKo } from "./models.ts";
 import { networkAccessKo } from "./network-access.ts";
 import { outputsKo } from "./outputs.ts";
+import { personalMcpKo } from "./personal-mcp.ts";
 import { preferencesKo } from "./preferences.ts";
 import { runtimePackagesKo } from "./runtime-packages.ts";
 import { sessionCleanupsKo } from "./session-cleanups.ts";
@@ -483,6 +484,7 @@ export const ko = {
   ...sessionListKo,
   ...flowKo,
   ...linkedKo,
+  ...personalMcpKo,
   ...loginSessionsKo,
   ...dmKo,
   ...loginMethodsKo,

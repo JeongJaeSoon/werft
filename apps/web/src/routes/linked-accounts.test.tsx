@@ -42,7 +42,10 @@ const slack: LinkedAccount = {
   revision: 1,
   expires_at: null,
 };
-const meOk = { "GET /v1/auth/me": () => json(200, me()) };
+const meOk = {
+  "GET /v1/auth/me": () => json(200, me()),
+  "GET /v1/linked-accounts/mcp-servers": () => json(200, { items: [] }),
+};
 
 /** Presses the focused 연결 해제 and confirms in the dialog it opens. */
 async function unlinkFocused(user: Awaited<ReturnType<typeof setupUser>>) {

@@ -39,6 +39,7 @@ import { type Outcome, OutcomeLine } from "../components/outcome.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useAppServices } from "../services.tsx";
+import { LinkedMcpServers } from "./linked-mcp.tsx";
 import {
   githubSettingsQuery,
   userLinkReady,
@@ -304,6 +305,7 @@ export function LinkedAccountsScreen() {
           use={t("linked.use.google")}
         />
       </RowList>
+      <LinkedMcpServers onOutcome={setOutcome} />
       <ConfirmDialog
         open={confirming !== null}
         onOpenChange={(open) => {
