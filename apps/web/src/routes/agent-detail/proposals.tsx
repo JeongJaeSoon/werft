@@ -131,7 +131,7 @@ export function ProposalsTab({
                           ? "block w-full truncate text-left text-subtle-foreground hover:underline"
                           : "block w-full truncate text-left hover:underline"
                       }
-                      title={item.withheld ? undefined : item.title}
+                      title={item.title ?? undefined}
                       onClick={() => pick(item)}
                     >
                       {item.withheld
