@@ -35,9 +35,11 @@ import {
   agentReleases,
   agents,
   conversationTurns,
+  pendingRequests,
   receipts,
   sessions,
   sessionTitleRequests,
+  slackOutbox,
   turns,
   unassignedSessions,
   workerCredentials,
@@ -343,6 +345,69 @@ async function claimedWithToken(w: Pick<Workspace, "workspaceId">) {
   };
 }
 
+/**
+ * A channel topic of the workspace's agent, its rollout on, and an
+ * operator's conversation turn in it: what it answered, and the turns written.
+ */
+async function channelOf(
+  w: Pick<Workspace, "workspaceId" | "agentId">,
+  channelId: string,
+) {
+  const conversationId = conversationIdSchema.parse(randomUUID());
+  const topicId = conversationTopicIdSchema.parse(randomUUID());
+  await db
+    .update(agents)
+    .set({ conversationRollout: "on" })
+    .where(eq(agents.id, w.agentId));
+  await client.exec("SET session_replication_role = replica");
+  await client.query(
+    `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id)
+     VALUES ($1, $2, $3, 'channel', 'T0WORKSPACESTOP', $4)`,
+    [conversationId, w.workspaceId, w.agentId, channelId],
+  );
+  await client.query(
+    `INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id,
+      conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts)
+     VALUES ($1, $2, $3, $4, 'channel', 'T0WORKSPACESTOP', $5, '600.000100')`,
+    [topicId, w.workspaceId, w.agentId, conversationId, channelId],
+  );
+  await client.exec("SET session_replication_role = DEFAULT");
+  const permit = hashConversationCallToken(randomUUID());
+  const operatorTurn = async (tokenHash = permit) => {
+    const turnId = conversationTurnIdSchema.parse(randomUUID());
+    const issued = await createPostgresConversationCalls(
+      db,
+    ).issueTurnPermitAtomic({
+      turnId,
+      tokenHash,
+      workspaceId: w.workspaceId,
+      agentId: w.agentId,
+      conversationId,
+      topicId,
+      releaseId: null,
+      connectionId: "conn-messages",
+      path: "/v1/messages",
+      model: "claude-sonnet-5",
+      maxTokens: 256,
+      maxRequestBytes: 4_096,
+      callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
+      ttlMs: 180_000,
+      requester: { kind: "operator", id: "ops@host" },
+      root: { kind: "key", keyKind: "operator", createdByUserId: null },
+    });
+    return issued.outcome;
+  };
+  const written = () =>
+    db
+      .select({
+        state: conversationTurns.state,
+        endReason: conversationTurns.endReason,
+      })
+      .from(conversationTurns)
+      .where(eq(conversationTurns.agentId, w.agentId));
+  return { permit, operatorTurn, written };
+}
+
 describe("an admin stops the whole workspace", () => {
   test("every open session of it, whatever its agent, is paused and its running turn cut, the switch on, in one receipt", async () => {
     const w = await workspace();
@@ -411,6 +476,100 @@ describe("an admin stops the whole workspace", () => {
       "emergency_stopped",
     );
     expect(await receiptsOf("refuse_egress", "failed")).toEqual([]);
+  });
+
+  test("its running conversation turn ends with no decision, its post not sent yet is cancelled and its waiting approval is closed, all counted; another workspace's stay", async () => {
+    const w = await workspace();
+    const elsewhere = await workspace();
+    const ours = await channelOf(w, "C0WORKSPACESTOP");
+    const theirs = await channelOf(elsewhere, "C0ELSEWHERE");
+    expect(await ours.operatorTurn()).toBe("issued");
+    expect(await theirs.operatorTurn()).toBe("issued");
+    const post = async (at: Workspace) => {
+      const id = randomUUID();
+      await client.exec("SET session_replication_role = replica");
+      await db.insert(slackOutbox).values({
+        id,
+        workspaceId: at.workspaceId,
+        agentId: at.agentId,
+        slackAppId: randomUUID(),
+        installationId: randomUUID(),
+        kind: "reply",
+        channelId: "C0WORKSPACESTOP",
+        threadTs: "700.000100",
+        body: { text: "a reply" } as never,
+        dedupeKey: `reply:${id}`,
+        status: "pending",
+      });
+      await client.exec("SET session_replication_role = DEFAULT");
+      return id;
+    };
+    const approval = async (at: Workspace) => {
+      const worker = await runningSession(at, { releaseId: at.releaseId });
+      const [turn] = await db
+        .select({ id: turns.id, attemptId: turns.attemptId })
+        .from(turns)
+        .where(eq(turns.sessionId, worker.sessionId));
+      if (!turn?.attemptId) throw new Error("no turn");
+      const requestId = randomUUID();
+      await db.insert(pendingRequests).values({
+        requestId,
+        sessionId: worker.sessionId,
+        turnId: turn.id,
+        attemptId: turn.attemptId,
+        kind: "permission",
+        payload: { kind: "permission", tool: "Bash", input: { command: "ls" } },
+        inputHash: randomUUID(),
+        expiresAt: new Date(Date.now() + 3_600_000),
+      });
+      return requestId;
+    };
+    const posts = { ours: await post(w), theirs: await post(elsewhere) };
+    const asked = {
+      ours: await approval(w),
+      theirs: await approval(elsewhere),
+    };
+
+    const stopped = await stop(w, w.admin);
+    // The session's turn and the conversation's.
+    expect(stopped).toMatchObject({
+      outcome: "stopped",
+      stopped: { sessions: 1, turns: 2, posts: 1 },
+    });
+    if (stopped.outcome !== "stopped") throw new Error(stopped.outcome);
+    const [receipt] = await db
+      .select({ result: receipts.result })
+      .from(receipts)
+      .where(eq(receipts.id, stopped.receiptId));
+    expect(receipt?.result).toMatchObject({ cancelled_requests: 1 });
+
+    expect(await ours.written()).toEqual([
+      { state: "no_decision", endReason: "emergency_stopped" },
+    ]);
+    expect(await theirs.written()).toEqual([
+      { state: "running", endReason: null },
+    ]);
+    const postRows = await db
+      .select({ id: slackOutbox.id, status: slackOutbox.status })
+      .from(slackOutbox);
+    expect(new Map(postRows.map((row) => [row.id, row.status]))).toEqual(
+      new Map([
+        [posts.ours, "failed"],
+        [posts.theirs, "pending"],
+      ]),
+    );
+    const open = await db
+      .select({
+        id: pendingRequests.requestId,
+        resolved: sql<boolean>`${pendingRequests.resolvedAt} IS NOT NULL`,
+      })
+      .from(pendingRequests);
+    expect(new Map(open.map((row) => [row.id, row.resolved]))).toEqual(
+      new Map([
+        [asked.ours, true],
+        [asked.theirs, false],
+      ]),
+    );
   });
 });
 
@@ -602,7 +761,7 @@ describe("while the stop holds", () => {
     ]);
   });
 
-  test("the proxy's question about a destination is answered as for an attempt fenced out, on the same one receipt", async () => {
+  test("the proxy's question about a destination, and its read of the attempt behind an address, are answered as for an attempt fenced out, on the same one receipt", async () => {
     const w = await workspace();
     const calling = await claimedWithToken(w);
     const read = createPostgresEgressForwardRead(db);
@@ -612,9 +771,22 @@ describe("while the stop holds", () => {
       port: 443,
       entryRules: false,
     };
+    // The address the token is held to, as the proxy names it for a call
+    // that carries no token.
+    const [credential] = await db
+      .select({ binding: workerCredentials.binding })
+      .from(workerCredentials)
+      .where(eq(workerCredentials.tokenHash, calling.report));
+    const client = (credential?.binding ?? "") as Parameters<
+      typeof read.boundAt
+    >[0]["client"];
+    const behind = async () =>
+      (await read.boundAt({ client })).map((row) => [row.attemptId, row.holds]);
     expect((await read.find(question)).outcome).toBe("unlisted");
+    expect(await behind()).toEqual([[calling.attemptId, true]]);
     await switchOn(w.workspaceId);
     expect(await read.find(question)).toEqual({ outcome: "stale" });
+    expect(await behind()).toEqual([[calling.attemptId, false]]);
     expect((await calling.check()).outcome).toBe("workspace_stopped");
     expect(await receiptsOf("refuse_egress", "failed")).toMatchObject([
       { result: { attempt_id: calling.attemptId, purpose: "forward" } },
@@ -646,55 +818,10 @@ describe("while the stop holds", () => {
 
   test("a conversation turn is refused as in a stopped channel and none is written, and the channel's place reads the stop; on again it is issued", async () => {
     const w = await workspace();
-    const conversationId = conversationIdSchema.parse(randomUUID());
-    const topicId = conversationTopicIdSchema.parse(randomUUID());
-    await db
-      .update(agents)
-      .set({ conversationRollout: "on" })
-      .where(eq(agents.id, w.agentId));
-    await client.exec("SET session_replication_role = replica");
-    await client.query(
-      `INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id)
-       VALUES ($1, $2, $3, 'channel', 'T0WORKSPACESTOP', 'C0WORKSPACESTOP')`,
-      [conversationId, w.workspaceId, w.agentId],
+    const { permit, operatorTurn, written } = await channelOf(
+      w,
+      "C0WORKSPACESTOP",
     );
-    await client.query(
-      `INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id,
-        conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts)
-       VALUES ($1, $2, $3, $4, 'channel', 'T0WORKSPACESTOP', 'C0WORKSPACESTOP', '600.000100')`,
-      [topicId, w.workspaceId, w.agentId, conversationId],
-    );
-    await client.exec("SET session_replication_role = DEFAULT");
-    const permit = hashConversationCallToken(randomUUID());
-    const operatorTurn = async (tokenHash = permit) => {
-      const turnId = conversationTurnIdSchema.parse(randomUUID());
-      const issued = await createPostgresConversationCalls(
-        db,
-      ).issueTurnPermitAtomic({
-        turnId,
-        tokenHash,
-        workspaceId: w.workspaceId,
-        agentId: w.agentId,
-        conversationId,
-        topicId,
-        releaseId: null,
-        connectionId: "conn-messages",
-        path: "/v1/messages",
-        model: "claude-sonnet-5",
-        maxTokens: 256,
-        maxRequestBytes: 4_096,
-        callKey: conversationCallKeySchema.parse(`turn-${turnId}:m2`),
-        ttlMs: 180_000,
-        requester: { kind: "operator", id: "ops@host" },
-        root: { kind: "key", keyKind: "operator", createdByUserId: null },
-      });
-      return issued.outcome;
-    };
-    const written = () =>
-      db
-        .select({ id: conversationTurns.id })
-        .from(conversationTurns)
-        .where(eq(conversationTurns.agentId, w.agentId));
     const place = () =>
       createPostgresJudgmentBufferStore(db).place({
         kind: "channel",
