@@ -196,8 +196,10 @@ describe("a line read a few of each owner's source at a time", () => {
       random() < 0.6 ? between(5, 15) : between(60, OPENS_S - 60);
 
     let compared = 0;
-    // Reads that hold fewer sessions that just yielded than the line has.
+    // Reads that hold fewer sessions that just yielded than the line has,
+    // and reads that counted another number of them than the line has.
     let yieldsUnread = 0;
+    let miscounted = 0;
     const differing: unknown[] = [];
     for (let trial = 0; trial < LINES; trial++) {
       const owners = [`user:t${trial}a`, `agent:t${trial}b`].slice(
@@ -269,6 +271,7 @@ describe("a line read a few of each owner's source at a time", () => {
         for (const personFirst of [0, 1, 2]) {
           const part = await read(seats, personFirst);
           if (entrustedSeats(part.waiting, now) < inWhole) yieldsUnread += 1;
+          if (part.entrusted !== inWhole) miscounted += 1;
           // Left out: counted from the line planned, as the whole line's
           // are. The read's are the ones it counted, as a pass's first page
           // has them.
@@ -288,10 +291,7 @@ describe("a line read a few of each owner's source at a time", () => {
               picks(part, entrusted ?? part.entrusted),
             ];
             compared += 1;
-            if (
-              fromWhole.join() !== fromPart.join() ||
-              part.entrusted !== inWhole
-            ) {
+            if (fromWhole.join() !== fromPart.join()) {
               differing.push({
                 seats,
                 entrusted: entrusted ?? `${part.entrusted} of ${inWhole}`,
@@ -308,9 +308,15 @@ describe("a line read a few of each owner's source at a time", () => {
 
     expect({
       compared,
+      miscounted,
       differing: differing.length,
       first: differing.slice(0, 2),
-    }).toEqual({ compared: LINES * 36, differing: 0, first: [] });
+    }).toEqual({
+      compared: LINES * 36,
+      miscounted: 0,
+      differing: 0,
+      first: [],
+    });
     // Not every read held the yields it had to count.
     expect(yieldsUnread).toBeGreaterThan(0);
   }, 60_000);
