@@ -513,6 +513,12 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
       api.calls.filter((c) => c.method === "DELETE").map((c) => c.path),
     ).toEqual([routinePath(line.id)]);
     expect(screen.queryByRole("dialog")).toBeNull();
+    // The row that opened the dialog is gone; focus waits at the heading.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("heading", { name: "정해진 시간 실행" }),
+      ),
+    );
   });
 
   test("someone without the right sees every routine and its task, and acts only on the one they made; a refusal says why", async () => {
@@ -524,6 +530,8 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
       [`GET ${LIST}`]: () => listed([mine, theirs]),
       [`GET ${routinePath(theirs.id)}`]: () =>
         json(200, { routine: theirs, runs: [], next_cursor: null }),
+      [`GET ${routinePath(mine.id)}`]: () =>
+        json(200, { routine: mine, runs: [], next_cursor: null }),
       [`POST ${routinePath(mine.id)}/pause`]: () =>
         apiError(403, "FORBIDDEN", "forbidden"),
     });
@@ -547,9 +555,17 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
       within(dialog).queryByRole("button", { name: /지우기$/ }),
     ).toBeNull();
     await user.click(within(dialog).getByRole("button", { name: "닫기" }));
-    await user.click(within(first).getByRole("button", { name: "내 것 멈춤" }));
     expect(
-      await screen.findByText(
+      within(first).getByRole("button", { name: "내 것 멈춤" }),
+    ).toBeDefined();
+    await user.click(
+      within(first).getByRole("button", { name: "내 것 회차 기록" }),
+    );
+    // The page behind a modal is hidden: the refusal shows in the dialog.
+    const own = await screen.findByRole("dialog", { name: "내 것" });
+    await user.click(within(own).getByRole("button", { name: "내 것 멈춤" }));
+    expect(
+      await within(own).findByText(
         "에이전트 관리 권한이 있어야 할 수 있습니다. 지금 역할: 멤버.",
       ),
     ).toBeDefined();
@@ -597,7 +613,7 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
     const user = await setupUser();
     await user.click(open);
     const dialog = within(await screen.findByRole("dialog"));
-    expect(dialog.getByText("한 회차 최대 토큰 2,000,000")).toBeDefined();
+    expect(dialog.getByText("2,000,000")).toBeDefined();
     const runs = dialog.getByRole("table", { name: "회차 기록" });
     expect(
       within(runs)

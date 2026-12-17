@@ -60,9 +60,7 @@ export const agentRoutinesKo = {
   "agent.routines.refused.bad_time_zone": "이 서버가 모르는 시간대입니다.",
   "agent.routines.refused.bad_date": "달력에 없는 날짜입니다.",
   "agent.routines.refused.schedule": "돌 수 없는 일정입니다.",
-  "agent.routines.detail.tokenMax": "한 회차 최대 토큰 {count}",
-  "agent.routines.detail.tokenMaxNone":
-    "한 회차 최대 토큰을 정하지 않았습니다.",
+  "agent.routines.detail.tokenMaxNone": "정하지 않음",
   "agent.routines.detail.instructions": "할 일",
   "agent.routines.detail.instructionsHidden":
     "이 에이전트를 읽을 수 있는 사람만 할 일을 봅니다.",
@@ -140,7 +138,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.hint":
     "At each scheduled time the agent is given its task in a Slack channel and opens a new session. Everyone who can see the agent sees them. The agent's managers create them; managers and the person who created one pause, turn on again and delete it.",
   "agent.routines.counts":
-    "Scheduled runs on for this agent: {on}. Expected runs in a day: {runs}.",
+    "Turned on for this agent: {on}. Expected runs a day: {runs}.",
   "agent.routines.create": "Create",
   "agent.routines.loading": "Loading scheduled runs",
   "agent.routines.empty": "No scheduled runs",
@@ -199,8 +197,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
     "This server does not know that time zone.",
   "agent.routines.refused.bad_date": "That date is not on the calendar.",
   "agent.routines.refused.schedule": "That schedule can never run.",
-  "agent.routines.detail.tokenMax": "Tokens per run at most: {count}",
-  "agent.routines.detail.tokenMaxNone": "No most tokens per run set.",
+  "agent.routines.detail.tokenMaxNone": "Not set",
   "agent.routines.detail.instructions": "Task",
   "agent.routines.detail.instructionsHidden":
     "Only people who can read this agent see the task.",
@@ -257,7 +254,7 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.form.channelPick": "Choose a channel",
   "agent.routines.form.noChannels":
     "This agent has no Slack channel connected. Connect one in the Slack tab.",
-  "agent.routines.form.tokenMax": "Most tokens per run",
+  "agent.routines.form.tokenMax": "Max tokens per run",
   "agent.routines.form.tokenMaxHint":
     "Leave it empty to set none. When a run goes past it, the run finishes its turn and pauses; a line in the thread carries it on.",
   "agent.routines.form.start": "Start",
@@ -339,9 +336,7 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
     "このサーバーが知らないタイムゾーンです。",
   "agent.routines.refused.bad_date": "カレンダーにない日付です。",
   "agent.routines.refused.schedule": "実行できないスケジュールです。",
-  "agent.routines.detail.tokenMax": "1回あたりの最大トークン {count}",
-  "agent.routines.detail.tokenMaxNone":
-    "1回あたりの最大トークンは設定されていません。",
+  "agent.routines.detail.tokenMaxNone": "未設定",
   "agent.routines.detail.instructions": "タスク",
   "agent.routines.detail.instructionsHidden":
     "このエージェントを読める人だけがタスクを見られます。",

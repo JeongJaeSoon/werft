@@ -334,7 +334,10 @@ export function RoutineFormDialog({
             </NativeSelect>
           </Field>
           {values.kind === "weekly" ? (
-            <FieldSet className="gap-3">
+            <FieldSet
+              className="gap-3"
+              aria-describedby={shown.has("days") ? `${id}-days` : undefined}
+            >
               <FieldLegend variant="label" className="mb-0">
                 {t("agent.routines.form.days")}
               </FieldLegend>
@@ -357,7 +360,11 @@ export function RoutineFormDialog({
                   </Field>
                 ))}
               </div>
-              {problem("days", "agent.routines.form.needDays")}
+              {shown.has("days") ? (
+                <FieldError id={`${id}-days`}>
+                  {t("agent.routines.form.needDays")}
+                </FieldError>
+              ) : null}
             </FieldSet>
           ) : null}
           {values.kind === "monthly" ? (

@@ -41,7 +41,7 @@ import {
   TableTime,
   Text,
 } from "@werft-ai/ui";
-import { useRef, useState } from "react";
+import { type ReactNode, useRef, useState } from "react";
 import { scopedKey } from "../../api/queries.ts";
 import { useMe, useRole } from "../../auth/guard.tsx";
 import { agentRefusal } from "../../components/agent-refusal.ts";
@@ -78,11 +78,14 @@ const STATE = {
 >;
 
 const RUN_STATE = {
-  open: "agent.routines.run.state.open",
-  ended: "agent.routines.run.state.ended",
-  skipped: "agent.routines.run.state.skipped",
-  failed: "agent.routines.run.state.failed",
-} as const satisfies Record<RoutineRun["state"], MessageKey>;
+  open: { label: "agent.routines.run.state.open", variant: "blue" },
+  ended: { label: "agent.routines.run.state.ended", variant: "green" },
+  skipped: { label: "agent.routines.run.state.skipped", variant: "gray" },
+  failed: { label: "agent.routines.run.state.failed", variant: "red" },
+} as const satisfies Record<
+  RoutineRun["state"],
+  { label: MessageKey; variant: BadgeProps["variant"] }
+>;
 
 const RUN_REASON = {
   previous_run_open: "agent.routines.run.reason.previous_run_open",
@@ -203,6 +206,7 @@ export function RoutinesTab({
   const role = useRole();
   const me = useMe()?.user?.id;
   const heading = useRef<HTMLHeadingElement>(null);
+  const toHeading = useRef(false);
   const [notice, setNotice] = useState("");
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
@@ -244,9 +248,14 @@ export function RoutinesTab({
     },
     onSuccess: async (said, { kind, routine }) => {
       setNotice(t(said));
-      if (kind === "delete") setOpenId(null);
-      // The button pressed may be gone or changed; the keyboard waits here.
-      heading.current?.focus();
+      if (kind === "delete") {
+        // The row that opened the dialog goes; the dialog sends focus here.
+        toHeading.current = true;
+        setOpenId(null);
+      } else if (openId === null) {
+        // The button pressed may be gone or changed; the keyboard waits here.
+        heading.current?.focus();
+      }
       await Promise.all([
         queryClient.invalidateQueries({
           queryKey: routinesKey(client, agentId),
@@ -280,6 +289,21 @@ export function RoutinesTab({
           id: row.created_by_user_id.slice(0, 8),
         }));
   const opened = rows.find((row) => row.id === openId) ?? null;
+  // A modal dialog hides the page from sight and from screen readers, so
+  // what an action says goes inside the dialog while one is open.
+  const status = (
+    <>
+      {act.error ? (
+        <FieldError>{routineRefusal(t, act.error, role)}</FieldError>
+      ) : null}
+      <output
+        aria-live="polite"
+        className={notice ? "text-control" : "sr-only"}
+      >
+        {notice}
+      </output>
+    </>
+  );
   const shared: RowView = {
     channelOf,
     makerOf,
@@ -330,15 +354,7 @@ export function RoutinesTab({
             })}
           </Text>
         ) : null}
-        {act.error ? (
-          <FieldError>{routineRefusal(t, act.error, role)}</FieldError>
-        ) : null}
-        <output
-          aria-live="polite"
-          className={notice ? "text-control" : "sr-only"}
-        >
-          {notice}
-        </output>
+        {opened ? null : status}
         {list.isPending ? (
           <Skeleton lines={2} label={t("agent.routines.loading")} />
         ) : list.error ? (
@@ -375,7 +391,14 @@ export function RoutinesTab({
         <RoutineDetailDialog
           routine={opened}
           view={shared}
+          status={status}
           onClose={() => setOpenId(null)}
+          onCloseAutoFocus={(event) => {
+            if (!toHeading.current) return;
+            toHeading.current = false;
+            event.preventDefault();
+            heading.current?.focus();
+          }}
         />
       ) : null}
     </Section>
@@ -542,11 +565,15 @@ function RoutineTable({
 function RoutineDetailDialog({
   routine,
   view,
+  status,
   onClose,
+  onCloseAutoFocus,
 }: {
   readonly routine: Routine;
   readonly view: RowView;
+  readonly status: ReactNode;
   readonly onClose: () => void;
+  readonly onCloseAutoFocus: (event: Event) => void;
 }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
@@ -578,7 +605,10 @@ function RoutineDetailDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-[48rem]">
+      <DialogContent
+        className="max-h-[85vh] overflow-y-auto sm:max-w-[48rem]"
+        onCloseAutoFocus={onCloseAutoFocus}
+      >
         <DialogHeader>
           <DialogTitle className="wrap-anywhere">{routine.name}</DialogTitle>
           <DialogDescription>
@@ -617,9 +647,7 @@ function RoutineDetailDialog({
                 value:
                   routine.run_token_max === null
                     ? t("agent.routines.detail.tokenMaxNone")
-                    : t("agent.routines.detail.tokenMax", {
-                        count: routine.run_token_max.toLocaleString(locale),
-                      }),
+                    : routine.run_token_max.toLocaleString(locale),
               },
               {
                 label: t("agent.routines.detail.instructions"),
@@ -664,6 +692,7 @@ function RoutineDetailDialog({
               {t("agent.routines.detail.more")}
             </Button>
           ) : null}
+          {status}
         </div>
         <DialogFooter>
           {mayAct ? (
@@ -734,6 +763,9 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
       </GridTableHeader>
       {runs.map((run) => {
         const reason = labelOf(RUN_REASON, run.reason);
+        const state = Object.hasOwn(RUN_STATE, run.state)
+          ? RUN_STATE[run.state]
+          : null;
         // The server's one row for the times it was down.
         const serverDown =
           run.state === "skipped" && run.reason === "server_down";
@@ -744,16 +776,13 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
             </GridTableCell>
             <GridTableCell cardLabel={column.result} className="min-w-0">
               <RowLines>
-                <span>
+                <Badge variant={state?.variant ?? "gray"}>
                   {serverDown
                     ? t("agent.routines.run.serverDown", {
                         count: run.missed_count,
                       })
-                    : t(
-                        labelOf(RUN_STATE, run.state) ??
-                          "agent.routines.run.state.unknown",
-                      )}
-                </span>
+                    : t(state?.label ?? "agent.routines.run.state.unknown")}
+                </Badge>
                 {reason && !serverDown ? (
                   <Text variant="meta" className="whitespace-normal">
                     {t(reason)}
