@@ -374,11 +374,13 @@ export function slackEventsStores(
 /** The binding service, with the introductions store that only closes over `db`. */
 export function wireSlackBindings(
   db: Database,
+  logger: StructuredLogger,
   deps: Param<typeof createSurfaceBindingService>,
 ) {
   return createSurfaceBindingService({
     ...deps,
     introductions: createPostgresChannelIntroductionStore(db),
+    logger,
   });
 }
 

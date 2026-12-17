@@ -872,13 +872,12 @@ const { tokenRevoked: slackTokenRevoked, channelKinds: slackChannelKinds } =
         error: messageOf(error),
       }),
   });
-const slackBindings = wireSlackBindings(db, {
+const slackBindings = wireSlackBindings(db, logger, {
   authorization,
   store: surfaceBindingStore,
   channels: slackChannelKinds,
   join: slackJoin,
   welcome: slackWelcome,
-  logger,
 });
 const slackJudgments = createJudgmentReviewService({
   authorization,
