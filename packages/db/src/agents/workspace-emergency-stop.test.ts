@@ -24,6 +24,7 @@ import { conversationSessionSourceParticipation } from "../conversations/index.t
 import {
   createPostgresEgressForwardRead,
   createPostgresJudgmentBufferStore,
+  createPostgresPendingRequests,
   createPostgresSessionControl,
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
@@ -570,6 +571,92 @@ describe("an admin stops the whole workspace", () => {
         [asked.theirs, false],
       ]),
     );
+  });
+
+  test("an approval it closed says the workspace's stop closed it, not its agent's: on the row, its receipt, its card, the session's list and the refusal of a later answer", async () => {
+    const w = await workspace();
+    const worker = await runningSession(w, { releaseId: w.releaseId });
+    const [turn] = await db
+      .select({ id: turns.id, attemptId: turns.attemptId })
+      .from(turns)
+      .where(eq(turns.sessionId, worker.sessionId));
+    if (!turn?.attemptId) throw new Error("no turn");
+    const requestId = randomUUID();
+    await db.insert(pendingRequests).values({
+      requestId,
+      sessionId: worker.sessionId,
+      turnId: turn.id,
+      attemptId: turn.attemptId,
+      kind: "permission",
+      payload: { kind: "permission", tool: "Bash", input: { command: "ls" } },
+      inputHash: randomUUID(),
+      expiresAt: new Date(Date.now() + 3_600_000),
+    });
+
+    expect((await stop(w, w.admin)).outcome).toBe("stopped");
+
+    const [row] = await db
+      .select({
+        settledOutcome: pendingRequests.settledOutcome,
+        settledReason: pendingRequests.settledReason,
+      })
+      .from(pendingRequests)
+      .where(eq(pendingRequests.requestId, requestId));
+    expect(row).toEqual({
+      settledOutcome: "cancelled",
+      settledReason: "workspace_emergency_stopped",
+    });
+    expect(
+      (await receiptsOf("answer", "failed")).map(({ result, error }) => ({
+        result,
+        error,
+      })),
+    ).toEqual([
+      {
+        result: { reason_code: "workspace_emergency_stopped" },
+        error: {
+          code: "REQUEST_STALE",
+          message:
+            "the request was cancelled by an emergency stop of its workspace",
+        },
+      },
+    ]);
+    const display = createPostgresPendingRequests(db);
+    expect(
+      await display.displayOf(OWNER.ownerId, worker.sessionId, requestId),
+    ).toMatchObject({
+      state: "closed",
+      closedReason: "workspace_emergency_stopped",
+    });
+    expect(
+      (await display.listStopCancelled(OWNER.ownerId, worker.sessionId)).map(
+        (item) => [item.request_id, item.closed_reason],
+      ),
+    ).toEqual([[requestId, "workspace_emergency_stopped"]]);
+
+    // Answered as its agent's stop's tests answer: the session's owner.
+    const answer = () =>
+      display.answerAtomic({
+        principal: { ...OWNER, requestId: randomUUID() },
+        sessionId: worker.sessionId,
+        idempotencyKey: randomUUID(),
+        payloadHash: randomUUID(),
+        answer: {
+          request_id: requestId,
+          kind: "permission",
+          decision: "allow",
+        },
+        approval: { surface: "web", decisionId: randomUUID() },
+      });
+    expect(await answer()).toEqual({
+      outcome: "emergency_stopped",
+      reason: "workspace_emergency_stopped",
+    });
+    expect((await reenable(w, w.admin)).outcome).toBe("reenabled");
+    expect(await answer()).toEqual({
+      outcome: "emergency_stopped",
+      reason: "workspace_emergency_stopped",
+    });
   });
 });
 

@@ -1,7 +1,8 @@
-import type {
-  EmergencyStopWorkspaceResult,
-  ReenableWorkspaceResult,
-  WorkspaceEmergencyStopStore,
+import {
+  type EmergencyStopWorkspaceResult,
+  REQUEST_CANCELLED_BY_WORKSPACE_STOP,
+  type ReenableWorkspaceResult,
+  type WorkspaceEmergencyStopStore,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { lockManager, workspaceStopped } from "../access-control/index.ts";
@@ -90,6 +91,7 @@ async function stop(
       sessionIds: [...first.ids, ...late.ids],
       now,
       principal: input.principal,
+      reason: REQUEST_CANCELLED_BY_WORKSPACE_STOP,
     });
     const stopped = {
       sessions: first.sessions + late.sessions,
