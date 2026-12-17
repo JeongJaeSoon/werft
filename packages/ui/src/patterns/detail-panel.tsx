@@ -28,6 +28,8 @@ type Column = boolean | null;
 type RootState = {
   readonly open: boolean;
   readonly setColumn: (shown: Column) => void;
+  /** Whether the sheet is the tablet's drawer, which the page stays usable beside. */
+  readonly setDrawer: (drawer: boolean) => void;
 };
 
 const RootContext = createContext<RootState | null>(null);
@@ -118,6 +120,7 @@ export function DetailPanelRoot({
   children,
 }: DetailPanelRootProps): JSX.Element {
   const [column, setColumn] = useState<Column>(null);
+  const [drawer, setDrawer] = useState(false);
   const [own, setOwn] = useState(false);
   const asked = openProp ?? own;
   const setOpen = (next: boolean) => {
@@ -134,8 +137,8 @@ export function DetailPanelRoot({
     if (column === true && asked) setOpen(false);
   });
   return (
-    <RootContext.Provider value={{ open, setColumn }}>
-      <Sheet open={open} onOpenChange={setOpen}>
+    <RootContext.Provider value={{ open, setColumn, setDrawer }}>
+      <Sheet open={open} onOpenChange={setOpen} modal={!drawer}>
         {children}
       </Sheet>
     </RootContext.Provider>
@@ -145,12 +148,20 @@ export function DetailPanelRoot({
 /**
  * The one button that opens a conversation's panel as a sheet; hidden from
  * 1024px, where the panel is always open. A list has none: its rows open it.
+ * It names no popup: on a tablet it toggles a region, not a dialog, and its
+ * markup must not change with the width.
  */
 export function DetailPanelTrigger({
   className,
   ...props
 }: ComponentProps<typeof SheetTrigger>): JSX.Element {
-  return <SheetTrigger className={cn("lg:hidden", className)} {...props} />;
+  return (
+    <SheetTrigger
+      className={cn("lg:hidden", className)}
+      aria-haspopup="false"
+      {...props}
+    />
+  );
 }
 
 export type DetailPanelProps = Omit<ComponentProps<"aside">, "children"> & {
@@ -173,6 +184,11 @@ export function DetailPanel({
   const beside = useContext(BesideContext);
   const tablet = useMediaQuery(TABLET, false);
   const chat = beside === "chat";
+  const drawer = chat && tablet;
+  const setDrawer = root.setDrawer;
+  useEffect(() => {
+    setDrawer(drawer);
+  }, [drawer, setDrawer]);
   return (
     <>
       {/* One copy of the contents at a time, so what is typed in them is not
@@ -194,7 +210,7 @@ export function DetailPanel({
       <SheetContent
         title={label}
         closeLabel={closeLabel}
-        side={chat && tablet ? "right" : "bottom"}
+        side={drawer ? "right" : "bottom"}
         showTitle={!chat}
       >
         {children}

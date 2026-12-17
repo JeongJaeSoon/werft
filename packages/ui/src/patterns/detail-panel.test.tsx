@@ -167,55 +167,70 @@ describe("DetailPanel beside a conversation", () => {
     expect(getByText("옆 칸 열기").className.split(" ")).toContain("lg:hidden");
   });
 
-  test("768~1023에서는 오른쪽 서랍으로 열리는 이름 붙은 modal이고, 내용은 한 벌만 있다", async () => {
+  test("768~1023에서는 오른쪽 서랍으로 열리는 이름 붙은 영역이고, 내용은 한 벌만 있다", async () => {
     const { view, sheet } = await openChatSheet();
     expect(sheet.getAttribute("data-side")).toBe("right");
     // The drawer leaves the page undimmed, as the tablet design draws it.
     expect(
-      view.baseElement
-        .querySelector("[data-slot='dialog-overlay']")
-        ?.className.split(" "),
-    ).toContain("bg-transparent");
-    expect(sheet.getAttribute("role")).toBe("dialog");
-    expect(sheet.getAttribute("aria-modal")).toBe("true");
+      view.baseElement.querySelector("[data-slot='dialog-overlay']"),
+    ).toBeNull();
+    expect(sheet.getAttribute("role")).toBe("complementary");
+    expect(sheet.hasAttribute("aria-modal")).toBe(false);
     const title = document.getElementById(
       sheet.getAttribute("aria-labelledby") ?? "",
     );
     expect(title?.textContent).toBe("세션 정보");
-    // The panel's own tabs head it; the title only names the dialog.
+    // The panel's own tabs head it; the title only names the region.
     expect(title?.className.split(" ")).toContain("sr-only");
     expect(view.getAllByText("이름 바꾸기")).toHaveLength(1);
     expect(sheet.contains(view.getByText("이름 바꾸기"))).toBe(true);
+    const trigger = view.getByText("옆 칸 열기");
+    expect(trigger.getAttribute("aria-expanded")).toBe("true");
+    expect(trigger.getAttribute("aria-controls")).toBe(sheet.id);
+    expect(trigger.getAttribute("aria-haspopup")).toBe("false");
   });
 
-  test("767 이하에서는 바닥 시트로 열린다", async () => {
-    await atViewport(390, async () => {
-      const { sheet } = await openChatSheet();
-      expect(sheet.getAttribute("data-side")).toBe("bottom");
-    });
-  });
-
-  test("초점이 시트 밖으로 새지 않는다", async () => {
+  test("서랍을 연 채로 대화를 쓸 수 있다: 스크롤도 초점도 잡지 않고, 바깥을 눌러도 닫히지 않는다", async () => {
     const { user, view, sheet } = await openChatSheet();
-    await waitFor(() => {
-      expect(sheet.contains(document.activeElement)).toBe(true);
+    expect(document.body.hasAttribute("data-scroll-locked")).toBe(false);
+    expect(view.container.closest("[aria-hidden='true']")).toBeNull();
+    await user.click(view.getByText("바깥 버튼"));
+    expect(document.activeElement).toBe(view.getByText("바깥 버튼"));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
     });
-    // Three buttons in the sheet: two laps, and 바깥 버튼 never gets focus.
-    for (let index = 0; index < 6; index += 1) {
-      await user.tab();
-      expect(sheet.contains(document.activeElement)).toBe(true);
-    }
-    // Tab wraps even in a non-modal Radix dialog; only a trap pulls back
-    // focus that something outside takes.
-    act(() => {
-      view.getByText("바깥 버튼").focus();
-    });
-    expect(sheet.contains(document.activeElement)).toBe(true);
+    expect(sheetOf(view.baseElement)).toBe(sheet);
   });
 
-  test("Esc로 닫으면 연 단추로 초점이 돌아온다", async () => {
+  test("서랍의 Tab은 안에서 돌지 않고 양 끝에서 연 단추로 나간다", async () => {
+    const { user, view, sheet } = await openChatSheet();
+    const trigger = view.getByText("옆 칸 열기");
+    const close = view.getByRole("button", { name: "닫기" });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(close);
+    });
+    await user.tab({ shift: true });
+    expect(document.activeElement).toBe(trigger);
+    act(() => {
+      view.getByText("세션 끝내기").focus();
+    });
+    await user.tab();
+    expect(document.activeElement).toBe(trigger);
+    expect(sheetOf(view.baseElement)).toBe(sheet);
+  });
+
+  test("서랍은 Esc로 닫히지 않고, 키보드로 닫기를 누르면 연 단추로 초점이 돌아온다", async () => {
     const { user, view } = await openChatSheet();
+    const close = view.getByRole("button", { name: "닫기" });
+    await waitFor(() => {
+      expect(document.activeElement).toBe(close);
+    });
     await user.keyboard("{Escape}");
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(sheetOf(view.baseElement)).not.toBeNull();
+    await user.keyboard("{Enter}");
     await waitFor(() => {
       expect(sheetOf(view.baseElement)).toBeNull();
     });
@@ -225,14 +240,66 @@ describe("DetailPanel beside a conversation", () => {
     );
   });
 
-  test("열려 있는 동안 배경 스크롤을 잠그고, 닫으면 푼다", async () => {
-    const { user, view } = await openChatSheet();
-    expect(document.body.hasAttribute("data-scroll-locked")).toBe(true);
-    await user.click(view.getByRole("button", { name: "닫기" }));
-    await waitFor(() => {
+  test("767 이하 바닥 시트는 modal이다: 초점을 가두고 스크롤을 잠그며, Esc로 닫으면 연 단추로 초점이 돌아온다", async () => {
+    await atViewport(390, async () => {
+      const { user, view, sheet } = await openChatSheet();
+      expect(sheet.getAttribute("data-side")).toBe("bottom");
+      expect(sheet.getAttribute("role")).toBe("dialog");
+      expect(sheet.getAttribute("aria-modal")).toBe("true");
+      // The design draws the phone sheet flat; only the drawer casts a shadow.
+      expect(sheet.className).not.toContain("shadow");
+      expect(document.body.hasAttribute("data-scroll-locked")).toBe(true);
+      await waitFor(() => {
+        expect(sheet.contains(document.activeElement)).toBe(true);
+      });
+      // Three buttons in the sheet: two laps, and 바깥 버튼 never gets focus.
+      for (let index = 0; index < 6; index += 1) {
+        await user.tab();
+        expect(sheet.contains(document.activeElement)).toBe(true);
+      }
+      // Tab wraps even in a non-modal Radix dialog; only a trap pulls back
+      // focus that something outside takes.
+      act(() => {
+        view.getByText("바깥 버튼").focus();
+      });
+      expect(sheet.contains(document.activeElement)).toBe(true);
+      await user.keyboard("{Escape}");
+      await waitFor(() => {
+        expect(sheetOf(view.baseElement)).toBeNull();
+      });
+      expect(document.activeElement).toBe(view.getByText("옆 칸 열기"));
+      expect(document.body.hasAttribute("data-scroll-locked")).toBe(false);
+    });
+  });
+
+  test("단추는 화면 1023에서 서랍을 열고, 1024에서는 칸이 있어 시트를 열지 않는다", async () => {
+    await atViewport(1023, async () => {
+      const { view, sheet } = await openChatSheet();
+      expect(sheet.getAttribute("data-side")).toBe("right");
+      view.unmount();
+    });
+    await atViewport(1024, async () => {
+      const changes: boolean[] = [];
+      const user = await setupUser();
+      const view = render(<Chat onOpenChange={(next) => changes.push(next)} />);
+      await user.click(view.getByText("옆 칸 열기"));
+      await waitFor(() => {
+        expect(changes).toEqual([true, false]);
+      });
       expect(sheetOf(view.baseElement)).toBeNull();
     });
-    expect(document.body.hasAttribute("data-scroll-locked")).toBe(false);
+  });
+
+  test("화면 768은 오른쪽 서랍, 767은 바닥 시트다", async () => {
+    await atViewport(768, async () => {
+      const { view, sheet } = await openChatSheet();
+      expect(sheet.getAttribute("data-side")).toBe("right");
+      view.unmount();
+    });
+    await atViewport(767, async () => {
+      const { sheet } = await openChatSheet();
+      expect(sheet.getAttribute("data-side")).toBe("bottom");
+    });
   });
 
   test("시트가 열린 채 1024 이상으로 넓어지면 닫히고 내용은 패널로 돌아간다", async () => {
@@ -271,6 +338,11 @@ describe("DetailPanel beside a list", () => {
       );
       expect(title?.textContent).toBe("세션 상세");
       expect(title?.className).not.toContain("sr-only");
+      // 13px title and the kit's 28px icon button, as the design's sheet head.
+      expect(title?.className.split(" ")).toContain("text-control");
+      expect(
+        view.getByRole("button", { name: "닫기" }).getAttribute("data-size"),
+      ).toBe("icon-sm");
       await user.keyboard("{Escape}");
       await waitFor(() => {
         expect(sheetOf(view.baseElement)).toBeNull();

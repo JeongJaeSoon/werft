@@ -15,10 +15,13 @@ import {
 } from "./dialog.tsx";
 
 /*
- * A sheet for narrow screens: the Radix dialog with its focus trap, Escape
- * and scroll lock. From the bottom edge it is the console's phone sheet (top
- * corners 16px, up to 80% of the screen tall); from the right it is the
- * tablet's 344px side drawer, which leaves the page undimmed.
+ * A sheet for narrow screens. From the bottom edge it is the console's phone
+ * sheet (top corners 16px, up to 80% of the screen tall): a modal dialog with
+ * its focus trap, Escape and scroll lock. From the right it is the tablet's
+ * 344px side drawer, which the page stays usable beside: pair it with
+ * `<Sheet modal={false}>`. It is a named region, not a dialog; a click or
+ * focus outside and Escape leave it open, and only its close button or its
+ * trigger closes it.
  */
 
 export function Sheet(props: ComponentProps<typeof Dialog>): JSX.Element {
@@ -56,6 +59,9 @@ export function SheetContent({
   children,
   onOpenAutoFocus,
   onCloseAutoFocus,
+  onEscapeKeyDown,
+  onInteractOutside,
+  onKeyDown,
   ...props
 }: SheetContentProps): JSX.Element {
   /*
@@ -64,25 +70,50 @@ export function SheetContent({
    * focus when the sheet opened gets it back instead.
    */
   const opener = useRef<HTMLElement | null>(null);
+  const drawer = side === "right";
   return (
     <DialogPortal>
-      {/* Radix locks the page's scroll from the overlay, so the drawer keeps one, clear. */}
-      <DialogOverlay
-        className={side === "right" ? "bg-transparent" : undefined}
-      />
+      {/* Radix draws no overlay for a non-modal dialog, so only the phone sheet dims the page. */}
+      <DialogOverlay />
       <Content
         data-slot="sheet"
         data-side={side}
-        aria-modal="true"
+        role={drawer ? "complementary" : "dialog"}
+        aria-modal={drawer ? undefined : "true"}
         aria-describedby={undefined}
         className={cn(
           "fixed z-50 overflow-y-auto bg-background px-4 text-foreground outline-none",
-          side === "right"
+          drawer
             ? "inset-y-0 right-0 w-[21.5rem] border-l pb-4 shadow-pop"
             : "inset-x-0 bottom-0 max-h-[80vh] rounded-t-(--werft-radius-sheet) pb-6",
           showTitle ? "pt-2" : "pt-1",
           className,
         )}
+        onEscapeKeyDown={(event) => {
+          onEscapeKeyDown?.(event);
+          if (drawer) event.preventDefault();
+        }}
+        onInteractOutside={(event) => {
+          onInteractOutside?.(event);
+          if (drawer) event.preventDefault();
+        }}
+        onKeyDown={(event) => {
+          onKeyDown?.(event);
+          const from = opener.current;
+          if (!drawer || event.key !== "Tab" || !from?.isConnected) return;
+          // Radix loops Tab inside even a non-modal dialog. Past either end
+          // of the drawer, focus goes back to what opened it, the next stop
+          // before the page.
+          const stops = [
+            ...event.currentTarget.querySelectorAll<HTMLElement>("*"),
+          ].filter(
+            (element) => element.tabIndex >= 0 && !element.matches(":disabled"),
+          );
+          const edge = event.shiftKey ? stops[0] : stops.at(-1);
+          if (document.activeElement !== edge) return;
+          event.preventDefault();
+          from.focus();
+        }}
         onOpenAutoFocus={(event) => {
           const active = document.activeElement;
           opener.current =
@@ -107,14 +138,16 @@ export function SheetContent({
             showTitle ? "h-11 justify-between" : "h-10 justify-end",
           )}
         >
-          <DialogTitle className={showTitle ? "min-w-0 truncate" : "sr-only"}>
+          <DialogTitle
+            className={showTitle ? "min-w-0 truncate text-control" : "sr-only"}
+          >
             {title}
           </DialogTitle>
           <DialogClose asChild>
             <Button
               type="button"
               variant="ghost"
-              size="icon"
+              size="icon-sm"
               aria-label={closeLabel}
             >
               <X aria-hidden="true" />
