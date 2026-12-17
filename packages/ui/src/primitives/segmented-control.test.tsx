@@ -287,6 +287,51 @@ describe("SegmentedControl", () => {
     expect(item).not.toContain("text-subtle-foreground");
   });
 
+  test("size=sm은 시안 seg-sm 값(막대 28 = 2+24+2, 항목 높이 24·좌우 8·글자 12)이고 기본은 그대로다", () => {
+    function Bar({ size }: { readonly size?: "sm" }): JSX.Element {
+      return (
+        <SegmentedControl
+          aria-label="기간"
+          size={size}
+          value="a"
+          onValueChange={() => {}}
+        >
+          <SegmentedControlItem value="a">7일</SegmentedControlItem>
+        </SegmentedControl>
+      );
+    }
+    const sm = render(<Bar size="sm" />);
+    const smTrack = sm.getByRole("group").className.split(" ");
+    const smItem = sm.getByRole("button").className.split(" ");
+    // 12px text is --text-caption, 13px is --text-control.
+    for (const name of ["h-6", "px-2", "text-caption"]) {
+      expect(smItem).toContain(name);
+    }
+    for (const name of [
+      "h-[var(--werft-control-height-sm)]",
+      "px-3",
+      "text-control",
+    ]) {
+      expect(smItem).not.toContain(name);
+    }
+    // 2px padding around 24px items is the 28px bar.
+    expect(smTrack).toContain("p-0.5");
+    sm.unmount();
+
+    const regular = render(<Bar />);
+    const item = regular.getByRole("button").className.split(" ");
+    for (const name of [
+      "h-[var(--werft-control-height-sm)]",
+      "px-3",
+      "text-control",
+    ]) {
+      expect(item).toContain(name);
+    }
+    for (const name of ["h-6", "px-2", "text-caption"]) {
+      expect(item).not.toContain(name);
+    }
+  });
+
   test("countTone은 1 이상일 때만 색 배지이고 0이나 tone 없음은 흐린 숫자다", () => {
     const { getByRole } = render(
       <SegmentedControl aria-label="상태" value="all" onValueChange={() => {}}>
