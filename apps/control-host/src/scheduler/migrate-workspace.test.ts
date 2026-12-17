@@ -1,6 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { describe, expect, spyOn, test } from "bun:test";
 import { DEFAULT_MIGRATION_HELPER_IMAGE } from "@werft-ai/execution-local-docker";
-import { parseMigrateWorkspaceArgs } from "./migrate-workspace.ts";
+import { PARAMS_WITHHELD } from "@werft-ai/observability";
+import { failedQuery } from "../cli/test-support/failed-query.ts";
+import {
+  parseMigrateWorkspaceArgs,
+  runMigrateWorkspace,
+} from "./migrate-workspace.ts";
 
 describe("parseMigrateWorkspaceArgs", () => {
   test("takes session ids with the pinned helper and an hour by default", () => {
@@ -45,5 +50,29 @@ describe("parseMigrateWorkspaceArgs", () => {
     expect(() => parseMigrateWorkspaceArgs(["--force", "s-1"], {})).toThrow(
       "unknown option --force",
     );
+  });
+});
+
+describe("runMigrateWorkspace", () => {
+  test("prints a failed query it did not count without a parameter's value, exit 2", async () => {
+    const planted = `planted-${crypto.randomUUID()}`;
+    const failure = await failedQuery(planted);
+    const stderr = spyOn(console, "error").mockImplementation(() => {});
+    try {
+      expect(
+        await runMigrateWorkspace(["s-1"], async () => {
+          throw failure;
+        }),
+      ).toBe(2);
+      const printed = stderr.mock.calls
+        .map((call) => call.map(String).join(" "))
+        .join("\n");
+      expect(printed).not.toContain(planted);
+      expect(printed).toBe(
+        `Failed query: select $1::int4\nparams: ${PARAMS_WITHHELD}`,
+      );
+    } finally {
+      stderr.mockRestore();
+    }
   });
 });

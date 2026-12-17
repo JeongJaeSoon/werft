@@ -3141,8 +3141,15 @@
     {
       "idx": 543,
       "version": "7",
-      "when": 1797498632250,
-      "tag": "0543_checkpoint_context_retired",
+      "when": 1797498338806,
+      "tag": "0543_launch_seat_handover",
+      "breakpoints": true
+    },
+    {
+      "idx": 545,
+      "version": "7",
+      "when": 1797503464740,
+      "tag": "0545_checkpoint_context_retired",
       "breakpoints": true
     }
   ]
