@@ -149,7 +149,7 @@ describe("workspace shell", () => {
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", {
-        name: "Owner owner@example.com · 어드민",
+        name: "Owner · 어드민",
       }),
     );
     await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -181,7 +181,7 @@ describe("workspace shell", () => {
       );
       expect(
         await screen.findByRole("button", {
-          name: "Owner owner@example.com · 어드민",
+          name: "Owner · 어드민",
         }),
       ).toBeDefined();
       expect(callsTo(api.calls, "/v1/auth/me").length).toBe(3);
@@ -220,7 +220,7 @@ describe("workspace shell", () => {
       const user = await setupUser();
       await user.click(
         await screen.findByRole("button", {
-          name: "Owner owner@example.com · 어드민",
+          name: "Owner · 어드민",
         }),
       );
       await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -241,7 +241,7 @@ describe("workspace shell", () => {
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", {
-        name: "Owner owner@example.com · 어드민",
+        name: "Owner · 어드민",
       }),
     );
     await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -265,7 +265,7 @@ describe("workspace shell", () => {
     const user = await setupUser();
     await user.click(
       await screen.findByRole("button", {
-        name: "Owner owner@example.com · 어드민",
+        name: "Owner · 어드민",
       }),
     );
     await user.click(screen.getByRole("menuitem", { name: "로그아웃" }));
@@ -676,7 +676,7 @@ describe("i18n·반응형·키보드", () => {
       expect(await screen.findByRole("heading", { name: "홈" })).toBeDefined();
       expect(
         screen.getByRole("button", {
-          name: "Owner owner@example.com · 어드민",
+          name: "Owner · 어드민",
         }),
       ).toBeDefined();
       expect(window.innerWidth).toBe(width);
@@ -689,11 +689,10 @@ describe("i18n·반응형·키보드", () => {
     // axe label-content-name-mismatch compares an aria-label with the
     // visible text, avatar letter included; the name comes from content.
     expect(trigger.hasAttribute("aria-label")).toBe(false);
-    expect(trigger.textContent).toBe("OOwner owner@example.com · 어드민");
-    // A long address is cut on screen; the title holds all of it.
-    expect(
-      within(trigger).getByText("owner@example.com").getAttribute("title"),
-    ).toBe("owner@example.com");
+    expect(trigger.textContent).toBe("OOwner · 어드민");
+    // The address is not written on the row; its title holds it.
+    expect(within(trigger).queryByText("owner@example.com")).toBeNull();
+    expect(trigger.getAttribute("title")).toBe("owner@example.com");
   });
 
   test("세션을 읽는 사람은 탭마다 콘솔 스트림 하나를 연다", async () => {

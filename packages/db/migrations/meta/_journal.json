@@ -3134,8 +3134,78 @@
     {
       "idx": 542,
       "version": "7",
-      "when": 1797479033018,
-      "tag": "0542_routine_look_around",
+      "when": 1797467162554,
+      "tag": "0542_budget_agent_account",
+      "breakpoints": true
+    },
+    {
+      "idx": 543,
+      "version": "7",
+      "when": 1797498338806,
+      "tag": "0543_launch_seat_handover",
+      "breakpoints": true
+    },
+    {
+      "idx": 545,
+      "version": "7",
+      "when": 1797503464740,
+      "tag": "0545_checkpoint_context_retired",
+      "breakpoints": true
+    },
+    {
+      "idx": 546,
+      "version": "7",
+      "when": 1797505950408,
+      "tag": "0546_attempt_egress_ca_fingerprints",
+      "breakpoints": true
+    },
+    {
+      "idx": 547,
+      "version": "7",
+      "when": 1797507398364,
+      "tag": "0547_egress_denial_reasons",
+      "breakpoints": true
+    },
+    {
+      "idx": 548,
+      "version": "7",
+      "when": 1797510614532,
+      "tag": "0548_egress_allow_request_denied_methods",
+      "breakpoints": true
+    },
+    {
+      "idx": 549,
+      "version": "7",
+      "when": 1797516143123,
+      "tag": "0549_egress_accesses",
+      "breakpoints": true
+    },
+    {
+      "idx": 551,
+      "version": "7",
+      "when": 1797516143124,
+      "tag": "0551_session_forked_from_idx",
+      "breakpoints": true
+    },
+    {
+      "idx": 562,
+      "version": "7",
+      "when": 1797519631425,
+      "tag": "0562_thread_personal_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 563,
+      "version": "7",
+      "when": 1797538007202,
+      "tag": "0563_slack_people_kinds",
+      "breakpoints": true
+    },
+    {
+      "idx": 570,
+      "version": "7",
+      "when": 1797541158000,
+      "tag": "0570_routine_look_around",
       "breakpoints": true
     }
   ]

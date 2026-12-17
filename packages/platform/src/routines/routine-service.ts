@@ -101,6 +101,23 @@ const sourceView = (
   }
 };
 
+/**
+ * Whether the thread a routine is made in starts with a message of its
+ * channel, as Slack answers the agent's app now. Slack takes a reply to a
+ * thread it does not have without a refusal, so a run there would end quietly.
+ */
+export type RoutineThreadFinder = {
+  find(input: {
+    workspaceId: string;
+    agentId: string;
+    channelId: string;
+    threadTs: string;
+  }): Promise<
+    // `retryAfterSeconds`: Slack rate limited the ask and said how long to wait.
+    "found" | "not_found" | "unavailable" | { retryAfterSeconds: number }
+  >;
+};
+
 /** `readable`: the caller may read the agent; a start-only caller gets no instructions or places. */
 function routineView(routine: RoutineRecord, readable: boolean): Routine {
   if (routine.state === "deleted") throw NOT_FOUND();
@@ -133,9 +150,10 @@ function routineView(routine: RoutineRecord, readable: boolean): Routine {
 }
 
 /**
- * Routines from the console. Making one, and stopping one, is judged as a
- * start in its channel; turning one on again and deleting it is for those
- * with `routine.manage` on its agent and the person who made it. Reading,
+ * Routines from the console. Making one is judged as a start in its channel;
+ * stopping one is also for those with `routine.manage` on its agent and the
+ * person who made it, who need no channel; turning one on again and deleting
+ * it are for those with `routine.manage` and the person who made it. Reading,
  * instructions included, is for whoever sees the agent. A look-around
  * routine watches only what the agent may read when it is made: a repository
  * its GitHub settings turn on, a workspace MCP server it has on.
@@ -146,6 +164,7 @@ export function createRoutineService(deps: {
   bindings: Pick<SurfaceBindingLookup, "findBinding" | "findLiveSlackChannel">;
   github: Pick<AgentGitHubStore, "enabled" | "settings">;
   workspaceMcp: Pick<AgentWorkspaceMcpStore, "list">;
+  threads: RoutineThreadFinder;
   now?: () => number;
 }) {
   const { authorization, store, bindings, github, workspaceMcp } = deps;
@@ -346,11 +365,15 @@ export function createRoutineService(deps: {
     }
   };
 
+  const madeBy = (caller: Caller, routine: RoutineRecord) => {
+    const person = personOf(caller);
+    return person !== null && person === routine.createdByUserId;
+  };
+
   /** routine.manage on its agent, or the person who made it. */
   const requireOwnerOrManager = (caller: Caller, routine: RoutineRecord) =>
     unlessUnseen(caller, routine.agentId, async () => {
-      const person = personOf(caller);
-      if (person !== null && person === routine.createdByUserId) return;
+      if (madeBy(caller, routine)) return;
       await requirePermitted(authorization, caller, "routine.manage", {
         kind: "agent",
         id: routine.agentId,
@@ -398,6 +421,30 @@ export function createRoutineService(deps: {
       const agentId = rawAgentId.toLowerCase();
       const { body } = input;
       const place = await channelOf(caller, agentId, body.binding_id);
+      if (body.thread_ts !== null) {
+        const thread = await deps.threads.find({
+          workspaceId: caller.ownerId,
+          agentId,
+          channelId: place.channelId,
+          threadTs: body.thread_ts,
+        });
+        if (thread === "not_found") {
+          throw badRequest(
+            "thread_not_found",
+            "The thread is not a message of the routine's channel",
+          );
+        }
+        if (thread !== "found") {
+          throw new SessionServiceError(
+            "BACKEND_UNAVAILABLE",
+            "Slack could not be asked for the thread, retry later",
+            {
+              afterSeconds:
+                thread === "unavailable" ? 1 : thread.retryAfterSeconds,
+            },
+          );
+        }
+      }
       const { schedule, timeZone } = scheduleOf(body.schedule, body.time_zone);
       const first = nextRunAt(schedule, timeZone, now());
       if (first === null) {
@@ -482,28 +529,33 @@ export function createRoutineService(deps: {
       };
     },
 
-    /** Anyone who may start work in its channel, or who manages it. */
+    /**
+     * Anyone who may start work in its channel, who manages it, or who made
+     * it: a maker who lost the channel can still stop their own routine.
+     */
     async pause(
       caller: Caller,
       routineId: string,
     ): Promise<RoutineReceiptResponse> {
       const routine = await liveRoutine(caller, routineId);
-      const binding = (await manages(caller, routine.agentId))
-        ? null
-        : await bindings.findLiveSlackChannel(
-            routine.installationId,
-            routine.channelId,
-          );
-      await unlessUnseen(caller, routine.agentId, () =>
-        requirePermitted(
-          authorization,
-          caller,
-          binding === null ? "routine.manage" : "session.submit",
-          binding === null
-            ? { kind: "agent", id: routine.agentId }
-            : { kind: "surface_binding", id: binding.id },
-        ),
-      );
+      if (!madeBy(caller, routine)) {
+        const binding = (await manages(caller, routine.agentId))
+          ? null
+          : await bindings.findLiveSlackChannel(
+              routine.installationId,
+              routine.channelId,
+            );
+        await unlessUnseen(caller, routine.agentId, () =>
+          requirePermitted(
+            authorization,
+            caller,
+            binding === null ? "routine.manage" : "session.submit",
+            binding === null
+              ? { kind: "agent", id: routine.agentId }
+              : { kind: "surface_binding", id: binding.id },
+          ),
+        );
+      }
       return moved(caller, routine, { to: "paused" });
     },
 

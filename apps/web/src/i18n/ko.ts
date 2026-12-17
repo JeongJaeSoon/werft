@@ -3,6 +3,7 @@ import { achievementRulesKo } from "./achievement-rules.ts";
 import { achievementsKo } from "./achievements.ts";
 import { agentAccessKo } from "./agent-access.ts";
 import { agentAdminsKo } from "./agent-admins.ts";
+import { agentBudgetKo } from "./agent-budget.ts";
 import { agentConversationsKo } from "./agent-conversations.ts";
 import { agentCredentialsKo } from "./agent-credentials.ts";
 import { agentEmergencyStopKo } from "./agent-emergency-stop.ts";
@@ -13,11 +14,13 @@ import { agentMemoryKo } from "./agent-memory.ts";
 import { agentNewKo } from "./agent-new.ts";
 import { agentOverviewKo } from "./agent-overview.ts";
 import { agentReleasesKo } from "./agent-releases.ts";
+import { agentRoutinesKo } from "./agent-routines.ts";
 import { agentSettingsKo } from "./agent-settings.ts";
 import { agentSkillsKo } from "./agent-skills.ts";
 import { apiKeysKo } from "./api-keys.ts";
 import { auditLogKo } from "./audit-log.ts";
 import { authKo } from "./auth.ts";
+import { budgetTimeZoneKo } from "./budget-time-zone.ts";
 import { commonKo } from "./common.ts";
 import { dmKo } from "./dm.ts";
 import { errorsKo } from "./errors.ts";
@@ -477,6 +480,7 @@ export const ko = {
   ...agentCredentialsKo,
   ...agentOverviewKo,
   ...agentAdminsKo,
+  ...agentBudgetKo,
   ...modelsKo,
   ...settingsKo,
   ...sessionsKo,
@@ -488,6 +492,7 @@ export const ko = {
   ...loginMethodsKo,
   ...loginProvidersKo,
   ...executionLimitsKo,
+  ...budgetTimeZoneKo,
   ...auditLogKo,
   ...outputsKo,
   ...sessionTaskKo,
@@ -511,6 +516,7 @@ export const ko = {
   ...agentAccessKo,
   ...agentConversationsKo,
   ...agentFollowUpsKo,
+  ...agentRoutinesKo,
   ...agentMemoryKo,
   ...memoryAccessKo,
   ...usageKo,

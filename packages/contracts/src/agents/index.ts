@@ -1,3 +1,4 @@
+export * from "./agent-budget.ts";
 export * from "./agent-emergency-stop.ts";
 export * from "./agents.ts";
 export * from "./builtin-mcp.ts";

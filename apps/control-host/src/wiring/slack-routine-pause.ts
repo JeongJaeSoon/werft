@@ -45,6 +45,8 @@ export function slackRoutinePauser(deps: {
     bindings: deps.bindings,
     github: createPostgresAgentGitHubStore(deps.db),
     workspaceMcp: createPostgresAgentWorkspaceMcpStore(deps.db),
+    // Only pause is asked of it; a create through it would answer 503.
+    threads: { find: async () => "unavailable" },
   });
   return {
     async pause(pressed) {

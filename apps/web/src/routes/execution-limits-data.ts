@@ -13,6 +13,7 @@ export type NumberKey = Exclude<
   | "turn_yield_enabled"
   | "packages_redirect_hosts"
   | "trace_content_mode"
+  | "budget_time_zone"
   | SwitchKey
 >;
 
