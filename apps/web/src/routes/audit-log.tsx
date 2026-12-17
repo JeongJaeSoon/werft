@@ -4,7 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
-import { useSearch } from "@tanstack/react-router";
+import { useNavigate, useSearch } from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
   AuditEvent,
@@ -34,10 +34,11 @@ import {
   Page,
   type StatusDotStatus,
   StatusText,
+  Switch,
   TableTime,
   Text,
 } from "@werft-ai/ui";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { agentsQuery, scopedKey } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
 import {
@@ -79,6 +80,8 @@ export type Filter = {
   readonly agent: string | undefined;
   /** Only from a link: there is no list of actions to pick one from. */
   readonly action: string | undefined;
+  /** The allowed reads and session writes the default list leaves out. */
+  readonly ordinary: boolean;
 };
 
 const ALL: Filter = {
@@ -88,6 +91,7 @@ const ALL: Filter = {
   actor: undefined,
   agent: undefined,
   action: undefined,
+  ordinary: false,
 };
 
 /** The filters the screen sends; the rest of the query is the server's. */
@@ -97,6 +101,7 @@ type AuditQuery = {
   actor_user_id?: string;
   agent_id?: string;
   action?: string;
+  include_ordinary_allows?: "true";
 };
 
 export function queryOf(filter: Filter): AuditQuery {
@@ -106,6 +111,7 @@ export function queryOf(filter: Filter): AuditQuery {
     ...(filter.actor ? { actor_user_id: filter.actor } : {}),
     ...(filter.agent ? { agent_id: filter.agent } : {}),
     ...(filter.action ? { action: filter.action } : {}),
+    ...(filter.ordinary ? { include_ordinary_allows: "true" as const } : {}),
   };
 }
 
@@ -121,6 +127,7 @@ export type AuditLogSearch = {
   readonly actor_user_id?: string;
   readonly agent_id?: string;
   readonly action?: string;
+  readonly include_ordinary_allows?: true;
 };
 
 /** A value the API would refuse is dropped, so a stale link still opens the list. */
@@ -141,12 +148,17 @@ export function auditLogSearch(
     search.action.length <= 128
       ? search.action
       : undefined;
+  // The router reads `=true` as JSON; a hand-written link may quote it.
+  const ordinary =
+    search.include_ordinary_allows === true ||
+    search.include_ordinary_allows === "true";
   return {
     ...(period ? { period } : {}),
     ...(kind ? { kind } : {}),
     ...(actor ? { actor_user_id: actor } : {}),
     ...(agent ? { agent_id: agent } : {}),
     ...(action ? { action } : {}),
+    ...(ordinary ? { include_ordinary_allows: true as const } : {}),
   };
 }
 
@@ -159,6 +171,19 @@ export function filterOf(search: AuditLogSearch, now: number): Filter {
     actor: search.actor_user_id,
     agent: search.agent_id,
     action: search.action,
+    ordinary: search.include_ordinary_allows === true,
+  };
+}
+
+/** The address of what the screen shows, so a reload or a link keeps it. */
+export function searchOf(filter: Filter): AuditLogSearch {
+  return {
+    ...(filter.period === "all" ? {} : { period: filter.period }),
+    ...(filter.kind ? { kind: filter.kind } : {}),
+    ...(filter.actor ? { actor_user_id: filter.actor } : {}),
+    ...(filter.agent ? { agent_id: filter.agent } : {}),
+    ...(filter.action ? { action: filter.action } : {}),
+    ...(filter.ordinary ? { include_ordinary_allows: true as const } : {}),
   };
 }
 
@@ -286,6 +311,8 @@ export function AuditLogScreen() {
 function AuditLog({ search }: { search: AuditLogSearch }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
+  const navigate = useNavigate();
+  const ordinaryId = useId();
   const [filter, setFilter] = useState<Filter>(() =>
     filterOf(search, Date.now()),
   );
@@ -477,6 +504,29 @@ function AuditLog({ search }: { search: AuditLogSearch }) {
             }}
           />
         }
+        filters={
+          <div className="flex h-8 items-center gap-2">
+            <Switch
+              id={ordinaryId}
+              checked={filter.ordinary}
+              onCheckedChange={(ordinary) =>
+                // Through the address, which remounts the list with it.
+                void navigate({
+                  to: ".",
+                  search: searchOf({ ...filter, ordinary }),
+                  replace: true,
+                })
+              }
+            />
+            {/* As Text's body, which renders no label. */}
+            <label
+              htmlFor={ordinaryId}
+              className="cursor-pointer whitespace-nowrap text-control text-foreground leading-5"
+            >
+              {t("auditLog.ordinaryAllows")}
+            </label>
+          </div>
+        }
         view={
           <ExportButton
             key={JSON.stringify(queryOf(filter))}
@@ -488,7 +538,8 @@ function AuditLog({ search }: { search: AuditLogSearch }) {
       <AppliedFilters
         facets={facets}
         onValueChange={pickFacet}
-        onClearAll={() => pick(ALL)}
+        // The toggle is no chip; its own switch turns it off.
+        onClearAll={() => pick({ ...ALL, ordinary: filter.ordinary })}
         returnFocus={filterButton}
         messages={{
           label: t("filters.chips"),

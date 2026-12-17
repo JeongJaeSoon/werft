@@ -52,6 +52,7 @@ export const auditLogKo = {
     "내보내기가 끝까지 오지 않아 파일을 저장하지 않았습니다. 다시 내보내세요.",
   "auditLog.exportBusy":
     "이 워크스페이스에서 다른 내보내기가 진행 중입니다. 잠시 뒤 다시 내보내세요.",
+  "auditLog.ordinaryAllows": "일반 허용도 보기",
 } as const;
 
 export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
@@ -109,6 +110,7 @@ export const auditLogEn: Record<keyof typeof auditLogKo, string> = {
     "The export did not arrive in full, so no file was saved. Export again.",
   "auditLog.exportBusy":
     "Another export is running in this workspace. Try again in a moment.",
+  "auditLog.ordinaryAllows": "Show ordinary allows too",
 };
 
 export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
@@ -166,4 +168,5 @@ export const auditLogJa: Record<keyof typeof auditLogKo, string> = {
     "エクスポートが最後まで届かなかったため、ファイルを保存しませんでした。もう一度エクスポートしてください。",
   "auditLog.exportBusy":
     "このワークスペースで別のエクスポートが進行中です。しばらくしてからもう一度お試しください。",
+  "auditLog.ordinaryAllows": "通常の許可も表示",
 };

@@ -793,6 +793,203 @@ describe("설정 › 감사 기록", () => {
     ).toContain("truncate");
   });
 
+  describe("일반 허용도 보기", () => {
+    const SESSION_ID = crypto.randomUUID();
+    const ordinary = row({
+      action: "session.read",
+      target: { kind: "session", id: SESSION_ID },
+    });
+    const refusal = row({ outcome: "deny", reason_code: "role" });
+    // As the API: the ordinary allows only when the query asks for them.
+    const events = (request?: Request) => {
+      const query = new URL(request?.url ?? "http://x").searchParams;
+      if (request?.headers.get("accept") === CONTRACT_MEDIA_TYPE) {
+        return new Response(`{"kind":"end","rows":0}\n`, {
+          headers: { "content-type": CONTRACT_MEDIA_TYPE },
+        });
+      }
+      return page(
+        query.get("include_ordinary_allows") === "true"
+          ? [ordinary, refusal]
+          : [refusal],
+      );
+    };
+    const counts = () =>
+      json(200, {
+        counts: {
+          decision: { count: 1, more: false },
+          receipt: { count: 0, more: false },
+        },
+        total: { count: 1, more: false },
+      });
+    const toggle = () =>
+      screen.findByRole("switch", { name: "일반 허용도 보기" });
+    const searches = (
+      calls: readonly { path: string; search: string; headers: Headers }[],
+      path: string,
+    ) =>
+      calls
+        .filter(
+          (call) =>
+            call.path === path &&
+            call.headers.get("accept") !== CONTRACT_MEDIA_TYPE,
+        )
+        .map((call) => call.search);
+
+    test("끔: 목록과 개수는 토글 전과 같은 요청이고 일반 허용 줄이 없다", async () => {
+      const { api, history } = renderAt(PAGE, {
+        ...routes(events),
+        [COUNTS]: counts,
+      });
+      const grid = await table();
+      const switchOff = await toggle();
+      expect(switchOff.getAttribute("aria-checked")).toBe("false");
+      expect(within(grid).queryByText("session.read")).toBeNull();
+      const user = await setupUser();
+      await user.click(screen.getByRole("button", { name: "필터" }));
+      await waitFor(() =>
+        expect(searches(api.calls, COUNTS_PATH).length).toBeGreaterThan(0),
+      );
+      expect(searches(api.calls, "/v1/audit/events")).toEqual([
+        `?limit=${AUDIT_PAGE_SIZE}`,
+      ]);
+      expect(
+        searches(api.calls, COUNTS_PATH).filter((search) =>
+          search.includes("include_ordinary_allows"),
+        ),
+      ).toEqual([]);
+      expect(history.location.search).toBe("");
+    });
+
+    test("켬: 목록·개수·내보내기가 일반 허용을 묻고, 주소에 실리며, 다시 끄면 처음 요청으로 돌아간다", async () => {
+      const { api, history } = renderAt(PAGE, {
+        ...routes(events),
+        [COUNTS]: counts,
+      });
+      await table();
+      const user = await setupUser();
+      await user.click(await toggle());
+      await waitFor(async () =>
+        expect(
+          within(await table()).getByText("session.read").textContent,
+        ).toBe("session.read"),
+      );
+      expect((await toggle()).getAttribute("aria-checked")).toBe("true");
+      expect(history.location.search).toBe("?include_ordinary_allows=true");
+      expect(searches(api.calls, "/v1/audit/events").at(-1)).toBe(
+        `?include_ordinary_allows=true&limit=${AUDIT_PAGE_SIZE}`,
+      );
+      const [, allowed] = within(await table()).getAllByRole("row");
+      expect(allowed?.textContent).toContain("허용");
+
+      await user.click(screen.getByRole("button", { name: "필터" }));
+      await waitFor(() =>
+        expect(searches(api.calls, COUNTS_PATH).length).toBeGreaterThan(0),
+      );
+      for (const search of searches(api.calls, COUNTS_PATH)) {
+        expect(new URLSearchParams(search).get("include_ordinary_allows")).toBe(
+          "true",
+        );
+      }
+      await user.keyboard("{Escape}");
+      await user.click(screen.getByRole("button", { name: "내보내기" }));
+      expect(await screen.findByText("0행을 내보냈습니다.")).toBeTruthy();
+      const exported = api.calls.filter(
+        (call) => call.headers.get("accept") === CONTRACT_MEDIA_TYPE,
+      );
+      expect(exported.map((call) => call.search)).toEqual([
+        "?include_ordinary_allows=true",
+      ]);
+
+      await user.click(await toggle());
+      await waitFor(() => expect(history.location.search).toBe(""));
+      await waitFor(() =>
+        expect(searches(api.calls, "/v1/audit/events").at(-1)).toBe(
+          `?limit=${AUDIT_PAGE_SIZE}`,
+        ),
+      );
+      await waitFor(async () =>
+        expect(within(await table()).queryByText("session.read")).toBeNull(),
+      );
+    });
+
+    test("켤 때 고른 다른 거르기도 주소에 실어 함께 남는다", async () => {
+      const { api, history } = renderAt(
+        `${PAGE}?agent_id=${AGENT_ID}&period=week`,
+        routes(events),
+      );
+      await table();
+      const user = await setupUser();
+      await user.click(await toggle());
+      await waitFor(() =>
+        expect(
+          new URLSearchParams(history.location.search).get(
+            "include_ordinary_allows",
+          ),
+        ).toBe("true"),
+      );
+      const address = new URLSearchParams(history.location.search);
+      expect(address.get("agent_id")).toBe(AGENT_ID);
+      expect(address.get("period")).toBe("week");
+      await waitFor(() =>
+        expect(
+          new URLSearchParams(
+            searches(api.calls, "/v1/audit/events").at(-1),
+          ).get("include_ordinary_allows"),
+        ).toBe("true"),
+      );
+      const last = new URLSearchParams(
+        searches(api.calls, "/v1/audit/events").at(-1),
+      );
+      expect(last.get("agent_id")).toBe(AGENT_ID);
+      expect(last.has("from")).toBe(true);
+    });
+
+    test("주소에 실린 켬은 새로 열어도 켠 채로 읽고, 모두 지우기는 토글을 끄지 않는다", async () => {
+      const { api } = renderAt(
+        `${PAGE}?include_ordinary_allows=true&kind=decision`,
+        routes(events),
+      );
+      const grid = await table();
+      expect(within(grid).getByText("session.read")).toBeTruthy();
+      expect((await toggle()).getAttribute("aria-checked")).toBe("true");
+      expect(searches(api.calls, "/v1/audit/events")).toEqual([
+        `?kind=decision&include_ordinary_allows=true&limit=${AUDIT_PAGE_SIZE}`,
+      ]);
+      const user = await setupUser();
+      await user.click(screen.getByRole("button", { name: "모두 지우기" }));
+      await waitFor(() =>
+        expect(searches(api.calls, "/v1/audit/events").at(-1)).toBe(
+          `?include_ordinary_allows=true&limit=${AUDIT_PAGE_SIZE}`,
+        ),
+      );
+    });
+
+    test("API가 모를 값은 버려 기본 목록으로 연다", async () => {
+      const { api } = renderAt(
+        `${PAGE}?include_ordinary_allows=yes`,
+        routes(events),
+      );
+      await table();
+      expect((await toggle()).getAttribute("aria-checked")).toBe("false");
+      expect(searches(api.calls, "/v1/audit/events")).toEqual([
+        `?limit=${AUDIT_PAGE_SIZE}`,
+      ]);
+    });
+
+    test("감사 기록을 못 보는 사람에게는 켬을 실은 주소도 아무것도 열지 않는다", async () => {
+      const { api } = renderAt(
+        `${PAGE}?include_ordinary_allows=true`,
+        routes(events, "member"),
+      );
+      expect(await screen.findByText("찾을 수 없는 화면입니다")).toBeTruthy();
+      expect(screen.queryByRole("switch")).toBeNull();
+      expect(
+        api.calls.filter((call) => call.path.startsWith("/v1/audit/")),
+      ).toEqual([]);
+    });
+  });
+
   test("owner의 설정 메뉴에 감사 기록이 있다", async () => {
     renderAt(
       PAGE,
@@ -1047,6 +1244,7 @@ describe("exportEnd", () => {
         actor: undefined,
         agent: undefined,
         action: undefined,
+        ordinary: false,
       }),
     ).toEqual({});
     expect(
@@ -1057,6 +1255,7 @@ describe("exportEnd", () => {
         actor: MEMBER_ID,
         agent: AGENT_ID,
         action: "call_mcp",
+        ordinary: true,
       }),
     ).toEqual({
       from: "2026-11-13T00:00:00.000Z",
@@ -1064,6 +1263,7 @@ describe("exportEnd", () => {
       actor_user_id: MEMBER_ID,
       agent_id: AGENT_ID,
       action: "call_mcp",
+      include_ordinary_allows: "true",
     });
   });
 
