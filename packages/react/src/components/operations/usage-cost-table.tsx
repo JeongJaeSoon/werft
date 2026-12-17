@@ -8,13 +8,13 @@ import {
   GridTableColumnHeader,
   GridTableHeader,
   GridTableRow,
-  Meter,
   Text,
 } from "@werft-ai/ui";
 import type { JSX, ReactElement, ReactNode } from "react";
 import { keepWithCount } from "./keep-with-count.tsx";
 import type { UsageCostTableMessages } from "./messages.ts";
-import { Box, Value } from "./placeholders.tsx";
+import { Value } from "./placeholders.tsx";
+import { UsageMeter } from "./usage-meter.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
 type Row = UsageBreakdownResponse["rows"][number];
@@ -197,17 +197,11 @@ export function UsageCostTable({
                   {name}
                 </Value>
               </Text>
-              {row === null ? (
-                <Box height="0.25rem" />
-              ) : (
-                <Meter
-                  size="inline"
-                  value={spent(row)}
-                  max={max || 1}
-                  label={messages.costShare(name)}
-                  className="w-full"
-                />
-              )}
+              <UsageMeter
+                value={row === null ? undefined : spent(row)}
+                max={max || 1}
+                label={messages.costShare(name)}
+              />
             </GridTableCell>
             <GridTableCell
               className={cn("tabular-nums", conversation && TALK_SESSIONS_HIDE)}

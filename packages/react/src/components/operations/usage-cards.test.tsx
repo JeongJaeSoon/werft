@@ -10,6 +10,7 @@ const { WerftProvider } = await import("../../provider.tsx");
 const { UsageCard } = await import("./usage-card.tsx");
 const { cacheHitRate, UsageTotalsCard } = await import("./usage-totals.tsx");
 const { UsageTrendCard } = await import("./usage-trend.tsx");
+const { UsageMeter } = await import("./usage-meter.tsx");
 
 function withPlatform(node: ReactNode, locale: "ko" | "en" | "ja" = "ko") {
   return render(
@@ -159,7 +160,7 @@ describe("세션 수·실행 시간·토큰 카드", () => {
       ["tokens", "일자별 토큰, 3일", ["3만", "0", "5만"]],
     ] as const) {
       const { getByRole, container, unmount } = withPlatform(
-        <UsageTrendCard kind={kind} buckets={BUCKETS} />,
+        <UsageTrendCard kind={kind} buckets={BUCKETS} unit="day" />,
       );
       expect(container.querySelector("[data-views]")).toBeNull();
       const table = getByRole("table", { name });
@@ -179,7 +180,7 @@ describe("세션 수·실행 시간·토큰 카드", () => {
 
   test("선은 색만으로 말하지 않는다: 그림은 통째로 숨기고 이름과 값은 표 하나가 읽는다", () => {
     const { getByRole, container } = withPlatform(
-      <UsageTrendCard kind="runTime" buckets={BUCKETS} />,
+      <UsageTrendCard kind="runTime" buckets={BUCKETS} unit="day" />,
     );
     const line = container.querySelector('[data-trend="line"]');
     expect(line?.getAttribute("aria-hidden")).toBe("true");
@@ -203,7 +204,11 @@ describe("세션 수·실행 시간·토큰 카드", () => {
 
   test("하루 자료는 굵은 점 하나와 한 줄 표, 빈 자료는 그래프·표 없이 안내 한 줄이다", () => {
     const one = withPlatform(
-      <UsageTrendCard kind="tokens" buckets={[day("2026-10-23", 2, "1.00")]} />,
+      <UsageTrendCard
+        kind="tokens"
+        buckets={[day("2026-10-23", 2, "1.00")]}
+        unit="day"
+      />,
     );
     const path = one.container.querySelector("path");
     expect(path?.getAttribute("d")).toMatch(/^M0\.5 [\d.]+h0$/);
@@ -215,7 +220,9 @@ describe("세션 수·실행 시간·토큰 카드", () => {
     ).toBe(1);
     one.unmount();
 
-    const none = withPlatform(<UsageTrendCard kind="sessions" buckets={[]} />);
+    const none = withPlatform(
+      <UsageTrendCard kind="sessions" buckets={[]} unit="day" />,
+    );
     expect(none.getByText("이 기간의 기록이 없습니다.")).toBeTruthy();
     expect(none.queryByRole("table")).toBeNull();
     expect(none.container.querySelector('[data-trend="line"]')).toBeNull();
@@ -224,9 +231,42 @@ describe("세션 수·실행 시간·토큰 카드", () => {
 
   test("세션 수 막대는 날짜와 함께 무엇을 센 값인지 말한다", () => {
     const { getByRole } = withPlatform(
-      <UsageTrendCard kind="sessions" buckets={BUCKETS} />,
+      <UsageTrendCard kind="sessions" buckets={BUCKETS} unit="day" />,
     );
     expect(getByRole("button", { name: "10/23 · 세션 수 5" })).toBeTruthy();
+  });
+
+  test("90일의 주 묶음 13개를 그대로 그리고, 첫 묶음 6일은 표의 날 수와 막대 이름이 말한다", () => {
+    // As the API answers bucket=auto for 90 days: weeks back from the last
+    // day, 2026-07-27 to 2026-10-24, so the first one is 6 days.
+    const until = Date.parse("2026-10-25T00:00:00.000Z");
+    const since = until - 90 * 86_400_000;
+    const weeks = Array.from({ length: 13 }, (_, i) => {
+      const end = until - (12 - i) * 7 * 86_400_000;
+      const start = Math.max(since, end - 7 * 86_400_000);
+      return {
+        ...day(new Date(start).toISOString().slice(0, 10), i + 1, "1.00"),
+        since: new Date(start).toISOString(),
+        until: new Date(end).toISOString(),
+        days: (end - start) / 86_400_000,
+      };
+    });
+    const { getByRole, getAllByRole } = withPlatform(
+      <UsageTrendCard kind="sessions" buckets={weeks} unit="week" />,
+    );
+    const rows = [
+      ...getByRole("table", { name: "주별 세션 수, 90일" }).querySelectorAll(
+        "tbody tr",
+      ),
+    ].map((row) => [...row.children].map((cell) => cell.textContent));
+    expect(rows.length).toBe(13);
+    expect(rows.slice(0, 2)).toEqual([
+      ["7/27–8/1", "6일", "1"],
+      ["8/2–8/8", "7일", "2"],
+    ]);
+    expect(rows.at(-1)).toEqual(["10/18–10/24", "7일", "13"]);
+    expect(getAllByRole("button").length).toBe(13);
+    expect(getByRole("button", { name: "7/27–8/1 · 세션 수 1" })).toBeTruthy();
   });
 
   test("세 말로 제목과 표 이름을 쓴다", () => {
@@ -235,12 +275,52 @@ describe("세션 수·실행 시간·토큰 카드", () => {
       ["ja", "日別実行時間、3日"],
     ] as const) {
       const { getByRole, unmount } = withPlatform(
-        <UsageTrendCard kind="runTime" buckets={BUCKETS} />,
+        <UsageTrendCard kind="runTime" buckets={BUCKETS} unit="day" />,
         locale,
       );
       expect(getByRole("table", { name })).toBeTruthy();
       unmount();
     }
+  });
+});
+
+describe("사용량 막대", () => {
+  test("한 가지 막대다: 6px 두께, 둥근 끝, 회색 바탕을 토큰으로 두고, 읽는 동안도 같은 높이다", () => {
+    const { getByRole, container, rerender } = withPlatform(
+      <UsageMeter value={1} max={4} label="입력의 몫" />,
+    );
+    const meter = getByRole("meter", { name: "입력의 몫" });
+    expect(meter.getAttribute("data-size")).toBe("share");
+    expect([...meter.classList]).toEqual(
+      expect.arrayContaining([
+        "h-(--werft-space-1-5)",
+        "rounded-(--werft-radius-pill)",
+        "bg-chart-track",
+      ]),
+    );
+    const mark = meter.querySelector('[data-slot="meter-mark"]');
+    expect([...(mark?.classList ?? [])]).toEqual(
+      expect.arrayContaining([
+        "rounded-(--werft-radius-pill)",
+        "bg-chart-mark",
+      ]),
+    );
+    expect((mark as HTMLElement).style.getPropertyValue("--meter-share")).toBe(
+      "25%",
+    );
+    rerender(
+      <WerftProvider
+        client={{} as ApiClient}
+        locale="ko"
+        renderLink={({ children }) => <span>{children}</span>}
+      >
+        <UsageMeter value={undefined} max={4} label="입력의 몫" />
+      </WerftProvider>,
+    );
+    expect(container.querySelector('[role="meter"]')).toBeNull();
+    expect(
+      (container.querySelector(".werft-skeleton") as HTMLElement).style.height,
+    ).toBe("var(--werft-space-1-5)");
   });
 });
 

@@ -481,6 +481,7 @@ type UsageSet = {
   readonly key: string;
   readonly scope: UsageSummaryScope;
   readonly series: Answer<UsageSeriesResponse>;
+  readonly trends: Answer<UsageSeriesResponse>;
   readonly models: Answer<UsageBreakdownResponse>;
   readonly agents: Answer<UsageBreakdownResponse>;
   readonly outcomes: Answer<UsageOutcomesResponse>;
@@ -496,6 +497,13 @@ export function OperationsUsageScreen() {
   const { since, until } = period;
   const series = useQuery({
     ...usageSeriesQuery(client, filters.scope, since, until),
+    placeholderData: keepPreviousData,
+    staleTime: USAGE_STALE_MS,
+  });
+  // The session, run time and token charts take the buckets the API picks
+  // for the period (weeks over 90 days); the cost cards keep days.
+  const trends = useQuery({
+    ...usageSeriesQuery(client, filters.scope, since, until, "auto"),
     placeholderData: keepPreviousData,
     staleTime: USAGE_STALE_MS,
   });
@@ -526,8 +534,8 @@ export function OperationsUsageScreen() {
   // picked scope and period and none is fetching, or at once when the picked
   // period is already cached; otherwise the set on screen stays.
   const queries = seesPeople
-    ? [series, models, agents, outcomes, people]
-    : [series, models, agents, outcomes];
+    ? [series, trends, models, agents, outcomes, people]
+    : [series, trends, models, agents, outcomes];
   const key = `${filters.scope} ${since} ${until}`;
   const answered = queries.every(
     (query) => !query.isPlaceholderData && (query.isSuccess || query.isError),
@@ -539,6 +547,7 @@ export function OperationsUsageScreen() {
       key,
       scope: filters.scope,
       series: { data: series.data, error: series.error },
+      trends: { data: trends.data, error: trends.error },
       models: { data: models.data, error: models.error },
       agents: { data: agents.data, error: agents.error },
       outcomes: { data: outcomes.data, error: outcomes.error },
@@ -662,7 +671,16 @@ export function OperationsUsageScreen() {
               <UsageCell key={kind} span={4}>
                 <UsageTrendCard
                   kind={kind}
-                  buckets={shown?.series.data?.buckets}
+                  buckets={shown?.trends.data?.buckets}
+                  unit={shown?.trends.data?.bucket}
+                  error={
+                    shown?.trends.error ? (
+                      <LoadFailure
+                        error={shown.trends.error}
+                        onRetry={() => void trends.refetch()}
+                      />
+                    ) : undefined
+                  }
                 />
               </UsageCell>
             ))}

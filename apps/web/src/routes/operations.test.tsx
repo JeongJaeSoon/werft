@@ -6,6 +6,7 @@ import { appHarness } from "../test-support/render-app.tsx";
 const { renderAt, screen, waitFor, within } = await appHarness();
 
 const NOW = new Date("2026-10-24T12:40:00.000Z");
+const DAY_MS = 86_400_000;
 
 const COUNTS = {
   counts: {
@@ -64,6 +65,53 @@ function series(scope: "me" | "installation", days: number) {
       conversation_cost_complete: true,
     })),
   };
+}
+
+/**
+ * The series as the API answers bucket=auto: days up to 31 days, past that
+ * weeks back from the period's last day, the first one cut short.
+ */
+function autoSeries(scope: "me" | "installation", days: number) {
+  const daily = series(scope, days);
+  if (days <= 31)
+    return {
+      ...daily,
+      bucket: "day",
+      buckets: daily.buckets.map((b) => ({
+        ...b,
+        since: `${b.date}T00:00:00.000Z`,
+        until: new Date(Date.parse(b.date) + DAY_MS).toISOString(),
+        days: 1,
+      })),
+    };
+  const since = Date.parse(daily.period.since);
+  const buckets = [];
+  for (
+    let end = Date.parse(daily.period.until);
+    end > since;
+    end -= 7 * DAY_MS
+  ) {
+    const start = Math.max(since, end - 7 * DAY_MS);
+    const inside = daily.buckets.filter(
+      (b) => Date.parse(b.date) >= start && Date.parse(b.date) < end,
+    );
+    const sum = (pick: (b: (typeof inside)[number]) => number) =>
+      inside.reduce((total, b) => total + pick(b), 0);
+    buckets.unshift({
+      date: new Date(start).toISOString().slice(0, 10),
+      since: new Date(start).toISOString(),
+      until: new Date(end).toISOString(),
+      days: inside.length,
+      session_count: sum((b) => b.session_count),
+      cost_usd: sum((b) => Number(b.cost_usd)).toFixed(6),
+      cost_complete: true,
+      token_count: sum((b) => b.token_count),
+      run_seconds: sum((b) => b.run_seconds),
+      conversation_cost_usd: "0",
+      conversation_cost_complete: true,
+    });
+  }
+  return { ...daily, bucket: "week", buckets };
 }
 
 function figures(sessions: number, cost: string) {
@@ -265,7 +313,13 @@ const usageRoutes = {
         Date.parse(query.get("since") ?? "")) /
         86_400_000,
     );
-    return json(200, series(query.get("scope") as "me" | "installation", days));
+    const scope = query.get("scope") as "me" | "installation";
+    return json(
+      200,
+      query.get("bucket") === "auto"
+        ? autoSeries(scope, days)
+        : series(scope, days),
+    );
   },
 };
 
@@ -1245,7 +1299,7 @@ describe("사용량·한도", () => {
     }
   });
 
-  test("사용량 탭: 일자별 비용·토큰 구성·모델별·에이전트별을 series 1회와 breakdown 2회로 그린다", async () => {
+  test("사용량 탭: 일자별 비용·토큰 구성·모델별·에이전트별을 날 series 1회와 breakdown 2회로, 세션 수·실행 시간·토큰은 bucket=auto series로 그린다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations/usage", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -1282,8 +1336,15 @@ describe("사용량·한도", () => {
       "/v1/usage/outcomes",
       "/v1/usage/people",
       "/v1/usage/series",
+      "/v1/usage/series",
       "/v1/usage/summary",
     ]);
+    expect(
+      usage
+        .filter((call) => call.path === "/v1/usage/series")
+        .map((call) => new URLSearchParams(call.search).get("bucket"))
+        .sort(),
+    ).toEqual(["auto", null]);
     expect(
       usage.find((call) => call.path === "/v1/usage/summary")?.search,
     ).toBe(
@@ -1565,6 +1626,29 @@ describe("사용량·한도", () => {
     );
   };
 
+  test("사용량 탭: 가로 막대는 모두 한 부품의 한 두께라, 들여 쓴 사람별 줄까지 같은 높이·둥근 끝·회색 바탕이다", async () => {
+    setSystemTime(NOW);
+    renderAt("/operations/usage", splitRoutes(me));
+    await splitRows();
+    const meters = [...document.querySelectorAll('[role="meter"]')];
+    // slack-helper's cost, the four token kinds, and who started it: the
+    // person part, Alice under it, the agent and the task sessions.
+    expect(meters.map((meter) => meter.getAttribute("aria-label"))).toEqual([
+      "slack-helper 비용 비율",
+      "입력 토큰 비율",
+      "출력 토큰 비율",
+      "캐시 읽기 토큰 비율",
+      "캐시 쓰기 토큰 비율",
+      "사람 비용 비율",
+      "Alice 비용 비율",
+      "에이전트 비용 비율",
+      "작업 세션 비용 비율",
+    ]);
+    expect(meters.map((meter) => meter.getAttribute("data-size"))).toEqual(
+      meters.map(() => "share"),
+    );
+  });
+
   test("사용량 탭: owner에게 '누가 시작했나'는 사람·사람별 몫·에이전트·작업 세션이고, 판단 줄은 에이전트의 판단 기록으로 간다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations/usage", splitRoutes(me));
@@ -1642,7 +1726,8 @@ describe("사용량·한도", () => {
     expect(await alice()).toEqual(["Alice", "$0.05", "50%"]);
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "7일" }));
-    // The new period's series and breakdowns have answered; its people not.
+    // The new period's two series (days and auto), breakdowns and outcomes
+    // have answered; its people not.
     await waitFor(() =>
       expect(
         api.calls.filter(
@@ -1653,7 +1738,7 @@ describe("사용량·한도", () => {
             call.path.startsWith("/v1/usage/") &&
             call.search.includes("2026-10-18"),
         ),
-      ).toHaveLength(4),
+      ).toHaveLength(5),
     );
     await new Promise((resolve) => setTimeout(resolve, 100));
     expect(screen.getByText(/^설치 전체 · 2026-09-25/)).toBeTruthy();
@@ -1831,6 +1916,44 @@ describe("사용량·한도", () => {
     expect(history.location.search).toBe("?days=90");
   });
 
+  test("사용량 탭: 90일이면 세션 수·실행 시간·토큰은 bucket=auto의 주 묶음 13개이고 첫 묶음은 6일이며, 일자별 비용은 날마다 그대로다", async () => {
+    setSystemTime(NOW);
+    const { api } = renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...usageRoutes,
+    });
+    await screen.findByRole("table", { name: "일자별 세션 수, 30일" });
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "90일" }));
+    const sessions = await screen.findByRole("table", {
+      name: "주별 세션 수, 90일",
+    });
+    const rows = [...sessions.querySelectorAll("tbody tr")].map((row) =>
+      [...row.children].map((cell) => cell.textContent),
+    );
+    // 2026-07-27 to 10-24: the member's one session a day for the first 17.
+    expect(rows.length).toBe(13);
+    expect(rows.slice(0, 3)).toEqual([
+      ["7/27–8/1", "6일", "6"],
+      ["8/2–8/8", "7일", "7"],
+      ["8/9–8/15", "7일", "4"],
+    ]);
+    for (const name of ["주별 실행 시간, 90일", "주별 토큰, 90일"])
+      expect(
+        screen.getByRole("table", { name }).querySelectorAll("tbody tr").length,
+      ).toBe(13);
+    expect(
+      screen.getByRole("figure", { name: "일자별 추정 비용, 90일" }),
+    ).toBeTruthy();
+    expect(
+      api.calls
+        .filter((call) => call.path === "/v1/usage/series")
+        .map((call) => new URLSearchParams(call.search))
+        .filter((query) => query.get("bucket") === "auto")
+        .map((query) => query.get("since")),
+    ).toEqual(["2026-09-25T00:00:00.000Z", "2026-07-27T00:00:00.000Z"]);
+  });
+
   test("사용량 탭: 새 기간·범위를 읽는 동안 남은 수치에는 그 수치의 기준 줄이 붙는다", async () => {
     setSystemTime(NOW);
     let release = () => {};
@@ -1942,8 +2065,12 @@ describe("사용량·한도", () => {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/limits": () => json(200, LIMITS),
       ...usageRoutes,
+      // The cost cards' series, by days; the charts' auto one answers.
       "GET /v1/usage/series": async (request: Request) => {
-        if (sevenDays(request)) {
+        if (
+          sevenDays(request) &&
+          !new URL(request.url).searchParams.has("bucket")
+        ) {
           sevenDayCalls += 1;
           if (sevenDayCalls === 1)
             return json(500, { error: { code: "INTERNAL", message: "x" } });
@@ -2059,7 +2186,8 @@ describe("사용량·한도", () => {
     ).toBeTruthy();
     await waitFor(() => expect(busy()).toBe("true"));
     expect(api.calls.length).toBeGreaterThan(before);
-    // The new series is in, but it waits for the breakdowns.
+    // The new series (days and auto, once each period) are in, but they wait
+    // for the breakdowns.
     await waitFor(() =>
       expect(
         api.calls.filter(
@@ -2067,7 +2195,7 @@ describe("사용량·한도", () => {
             call.path === "/v1/usage/series" &&
             call.search.includes("since=2026-09-25"),
         ),
-      ).toHaveLength(2),
+      ).toHaveLength(4),
     );
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.getByText(/오후 12:40에 읽은 값$/)).toBeTruthy();

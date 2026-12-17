@@ -1,4 +1,4 @@
-import type { SessionStatus } from "@werft-ai/contracts";
+import type { SessionStatus, UsageSeriesUnit } from "@werft-ai/contracts";
 
 import type { Locale } from "../../messages/index.ts";
 import type { UsageOutcomeKind } from "./usage-outcomes.tsx";
@@ -249,8 +249,15 @@ export interface UsageTrendMessages {
   readonly day: string;
   /** A y tick of the run time chart: "1.5시간". */
   readonly hours: (hours: string) => string;
-  /** The chart's name: what is counted and over how many days. */
-  readonly chart: (title: string, days: number) => string;
+  /** The chart's name: what is counted, per which unit, over how many days. */
+  readonly chart: (
+    title: string,
+    days: number,
+    unit: UsageSeriesUnit | undefined,
+  ) => string;
+  /** The hidden table's column of the days in each week. */
+  readonly days: string;
+  readonly dayCount: (days: number) => string;
   readonly empty: string;
 }
 
@@ -767,7 +774,10 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         tokens: "토큰",
         day: "날짜",
         hours: (hours) => `${hours}시간`,
-        chart: (title, days) => `일자별 ${title}, ${days}일`,
+        chart: (title, days, unit) =>
+          `${unit === "week" ? "주별" : unit === "hour" ? "시간별" : "일자별"} ${title}, ${days}일`,
+        days: "날 수",
+        dayCount: (days) => `${days}일`,
         empty: "이 기간의 기록이 없습니다.",
       },
       usageBasis: {
@@ -1057,7 +1067,10 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         tokens: "トークン",
         day: "日付",
         hours: (hours) => `${hours}時間`,
-        chart: (title, days) => `日別${title}、${days}日`,
+        chart: (title, days, unit) =>
+          `${unit === "week" ? "週別" : unit === "hour" ? "時間別" : "日別"}${title}、${days}日`,
+        days: "日数",
+        dayCount: (days) => `${days}日`,
         empty: "この期間の記録はありません。",
       },
       usageBasis: {
@@ -1347,7 +1360,10 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         tokens: "Tokens",
         day: "Date",
         hours: (hours) => `${hours}h`,
-        chart: (title, days) => `${title} per day, ${days} days`,
+        chart: (title, days, unit) =>
+          `${title} per ${unit ?? "day"}, ${days} days`,
+        days: "Days",
+        dayCount: (days) => (days === 1 ? "1 day" : `${days} days`),
         empty: "Nothing was recorded in this period.",
       },
       usageBasis: {

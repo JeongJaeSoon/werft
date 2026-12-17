@@ -40,6 +40,7 @@ import type {
   UsageBreakdownResponse,
   UsageOutcomesResponse,
   UsagePeopleResponse,
+  UsageSeriesQuery,
   UsageSeriesResponse,
   UsageSummaryScope,
 } from "@werft-ai/contracts";
@@ -270,7 +271,11 @@ export function queryKeysOf(client: ApiClient) {
       scope: UsageSummaryScope,
       since: string,
       until: string | null,
-    ) => [s, "usage-series", scope, since, until] as const,
+      bucket?: UsageSeriesQuery["bucket"],
+    ) =>
+      bucket === undefined
+        ? ([s, "usage-series", scope, since, until] as const)
+        : ([s, "usage-series", scope, since, until, bucket] as const),
     usageBreakdown: (
       scope: UsageSummaryScope,
       since: string,
@@ -1033,14 +1038,21 @@ export function usageSeriesQuery(
   scope: UsageSummaryScope,
   since: string,
   until: string | null = null,
+  /** Left out, the API reads days. */
+  bucket?: UsageSeriesQuery["bucket"],
 ) {
   return queryOptions({
-    queryKey: queryKeysOf(client).usageSeries(scope, since, until),
+    queryKey: queryKeysOf(client).usageSeries(scope, since, until, bucket),
     queryFn: () =>
       unwrap(
         client.GET("/v1/usage/series", {
           params: {
-            query: { scope, since, ...(until === null ? {} : { until }) },
+            query: {
+              scope,
+              since,
+              ...(until === null ? {} : { until }),
+              ...(bucket === undefined ? {} : { bucket }),
+            },
           },
         }),
       ) as Promise<UsageSeriesResponse>,

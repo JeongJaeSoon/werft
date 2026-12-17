@@ -1,10 +1,11 @@
 import type { UsageBreakdownResponse } from "@werft-ai/contracts";
-import { GridTable, GridTableCell, GridTableRow, Meter } from "@werft-ai/ui";
+import { GridTable, GridTableCell, GridTableRow } from "@werft-ai/ui";
 import type { JSX } from "react";
 
 import type { UsageTokenMixMessages } from "./messages.ts";
-import { Box, Value } from "./placeholders.tsx";
+import { Value } from "./placeholders.tsx";
 import { UsageCard } from "./usage-card.tsx";
+import { UsageMeter } from "./usage-meter.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
 const KINDS = [
@@ -77,17 +78,11 @@ export function UsageTokenMix({
             <GridTableRow key={column}>
               <GridTableCell>{label}</GridTableCell>
               <GridTableCell>
-                {loading ? (
-                  <Box height="0.25rem" />
-                ) : (
-                  <Meter
-                    size="inline"
-                    value={n}
-                    max={total || 1}
-                    label={messages.share(label)}
-                    className="w-full"
-                  />
-                )}
+                <UsageMeter
+                  value={loading ? undefined : n}
+                  max={total || 1}
+                  label={messages.share(label)}
+                />
               </GridTableCell>
               <GridTableCell className="tabular-nums">
                 <Value loading={loading}>{format.tokens(n)}</Value>

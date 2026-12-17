@@ -2,19 +2,13 @@ import type {
   UsageBreakdownResponse,
   UsagePeopleResponse,
 } from "@werft-ai/contracts";
-import {
-  cn,
-  GridTable,
-  GridTableCell,
-  GridTableRow,
-  Meter,
-  Text,
-} from "@werft-ai/ui";
+import { cn, GridTable, GridTableCell, GridTableRow, Text } from "@werft-ai/ui";
 import type { JSX, ReactElement, ReactNode } from "react";
 import { keepWithCount } from "./keep-with-count.tsx";
 import type { UsageInitiatorSplitMessages } from "./messages.ts";
-import { Box, Value } from "./placeholders.tsx";
+import { Value } from "./placeholders.tsx";
 import { UsageCard } from "./usage-card.tsx";
+import { UsageMeter } from "./usage-meter.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
 export interface UsageInitiatorSplitProps {
@@ -73,17 +67,11 @@ export function UsageInitiatorSplit({
         {label}
       </GridTableCell>
       <GridTableCell hideNarrow>
-        {loading ? (
-          <Box height="0.25rem" />
-        ) : (
-          <Meter
-            size="inline"
-            value={Number(usd)}
-            max={total || 1}
-            label={messages.share(share)}
-            className="w-full"
-          />
-        )}
+        <UsageMeter
+          value={loading ? undefined : Number(usd)}
+          max={total || 1}
+          label={messages.share(share)}
+        />
       </GridTableCell>
       <GridTableCell lines className="items-end tabular-nums">
         <Value loading={loading}>
