@@ -15657,19 +15657,6 @@ export interface components {
                             code: string;
                             message: string;
                         }[];
-                        /** @description How auto-approve judged the version this content is, while it is on: a new version (`created`) or one still `pending` (`unchanged`); null otherwise. */
-                        auto_approval: {
-                            /** @enum {string} */
-                            result: "approved" | "pending";
-                            reason: ("checks_failed" | "baseline_changed") | null;
-                            /** @description The fixed-rule checks the version failed against the approved version before it; empty when it failed none or was not checked. */
-                            checks: {
-                                /** @enum {string} */
-                                rule: "scripts_added" | "large_change" | "new_url" | "hidden_unicode" | "instruction_like" | "description_changed";
-                                paths: string[];
-                                samples: string[];
-                            }[];
-                        } | null;
                     } | null;
                 } | null;
                 pending_count: number;

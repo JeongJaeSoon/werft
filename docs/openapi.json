@@ -42526,84 +42526,6 @@
                                     "additionalProperties": false
                                   },
                                   "description": "Why the checker refused the tree; empty otherwise."
-                                },
-                                "auto_approval": {
-                                  "anyOf": [
-                                    {
-                                      "type": "object",
-                                      "properties": {
-                                        "result": {
-                                          "type": "string",
-                                          "enum": [
-                                            "approved",
-                                            "pending"
-                                          ]
-                                        },
-                                        "reason": {
-                                          "anyOf": [
-                                            {
-                                              "type": "string",
-                                              "enum": [
-                                                "checks_failed",
-                                                "baseline_changed"
-                                              ]
-                                            },
-                                            {
-                                              "type": "null"
-                                            }
-                                          ]
-                                        },
-                                        "checks": {
-                                          "type": "array",
-                                          "items": {
-                                            "type": "object",
-                                            "properties": {
-                                              "rule": {
-                                                "type": "string",
-                                                "enum": [
-                                                  "scripts_added",
-                                                  "large_change",
-                                                  "new_url",
-                                                  "hidden_unicode",
-                                                  "instruction_like",
-                                                  "description_changed"
-                                                ]
-                                              },
-                                              "paths": {
-                                                "type": "array",
-                                                "items": {
-                                                  "type": "string"
-                                                }
-                                              },
-                                              "samples": {
-                                                "type": "array",
-                                                "items": {
-                                                  "type": "string"
-                                                }
-                                              }
-                                            },
-                                            "required": [
-                                              "rule",
-                                              "paths",
-                                              "samples"
-                                            ],
-                                            "additionalProperties": false
-                                          },
-                                          "description": "The fixed-rule checks the version failed against the approved version before it; empty when it failed none or was not checked."
-                                        }
-                                      },
-                                      "required": [
-                                        "result",
-                                        "reason",
-                                        "checks"
-                                      ],
-                                      "additionalProperties": false
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ],
-                                  "description": "How auto-approve judged the version this content is, while it is on: a new version (`created`) or one still `pending` (`unchanged`); null otherwise."
                                 }
                               },
                               "required": [
@@ -42612,8 +42534,7 @@
                                 "commit",
                                 "result",
                                 "version_id",
-                                "issues",
-                                "auto_approval"
+                                "issues"
                               ],
                               "additionalProperties": false
                             },

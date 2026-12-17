@@ -91,14 +91,6 @@ function skillGitSourceView(source: GitSourceRow): SkillGitSource {
             result: check.result,
             version_id: check.versionId,
             issues: check.issues,
-            auto_approval:
-              check.autoApproval === null
-                ? null
-                : {
-                    result: check.autoApproval.result,
-                    reason: check.autoApproval.reason,
-                    checks: check.autoApproval.checks,
-                  },
           },
   };
 }
