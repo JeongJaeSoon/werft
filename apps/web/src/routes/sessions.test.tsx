@@ -692,6 +692,134 @@ describe("sessions list", () => {
     expect(screen.queryByText(/\/ 3009$/)).toBeNull();
   });
 
+  // GET /v1/sessions/counts gives `out_of_view` to an admin alone: the tabs
+  // count every session, the list holds what the admin can see.
+  const OUT_OF_VIEW_KO =
+    "볼 수 없는 세션 3개는 탭의 수에 들어 있고 이 목록에는 없습니다. 남의 비공개 세션과 내가 들어가 있지 않은 비공개 채널의 세션입니다.";
+  const outOfView = (counts: Partial<Record<string, number>>) => ({
+    queued: 0,
+    running: 0,
+    needs_input: 0,
+    idle: 0,
+    failed: 0,
+    stopped: 0,
+    cut_off: 0,
+    ...counts,
+  });
+
+  test("an admin's tabs count the sessions out of view, a line over the list says how many, and the pages hold only the list", async () => {
+    renderAt("/sessions", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/sessions": sessionPages(20),
+      "GET /v1/sessions/counts": () =>
+        json(200, {
+          ...sessionCounts(20),
+          out_of_view: outOfView({ running: 1, idle: 2 }),
+        }),
+    });
+    const tabs = await screen.findByRole("group", { name: "상태로 보기" });
+    await waitFor(() =>
+      expect(
+        within(tabs)
+          .getAllByRole("button")
+          .map((tab) => tab.textContent),
+      ).toEqual([
+        "전체 23",
+        "답변 대기 0",
+        "작업 중 21",
+        "쉬는 중 2",
+        "중단됨 0",
+        "멈춤 0",
+        "실패 0",
+      ]),
+    );
+    const line = await screen.findByText(OUT_OF_VIEW_KO);
+    const table = screen.getByRole("table");
+    expect(
+      line.compareDocumentPosition(table) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    expect(screen.getByText("1–15 / 20")).toBeTruthy();
+  });
+
+  test("an admin's line counts the tab picked, and a piled-up one past 1,000 reads 1,000+", async () => {
+    renderAt("/sessions?status=stopped", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/sessions": sessionPages(3),
+      "GET /v1/sessions/counts": () =>
+        json(200, {
+          ...sessionCounts(3),
+          out_of_view: outOfView({ running: 4, stopped: 1_001 }),
+        }),
+    });
+    expect(
+      await screen.findByText(/^볼 수 없는 세션 1,000\+개는 탭의 수에/),
+    ).toBeTruthy();
+    const tabs = screen.getByRole("group", { name: "상태로 보기" });
+    expect(
+      within(tabs).getByRole("button", { name: /^멈춤/ }).textContent,
+    ).toBe("멈춤 1,000+");
+  });
+
+  async function expectNoOutOfViewLine(counts: unknown) {
+    renderAt("/sessions", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/sessions": sessionPages(3),
+      "GET /v1/sessions/counts": () => json(200, counts),
+    });
+    const tabs = await screen.findByRole("group", { name: "상태로 보기" });
+    await waitFor(() =>
+      expect(within(tabs).getAllByRole("button")[0]?.textContent).toBe(
+        "전체 3",
+      ),
+    );
+    expect(screen.queryByText(/볼 수 없는 세션/)).toBeNull();
+  }
+
+  test("no line without out_of_view, as a member's counts come", async () => {
+    await expectNoOutOfViewLine(sessionCounts(3));
+  });
+
+  test("no line when none is out of view", async () => {
+    await expectNoOutOfViewLine({
+      ...sessionCounts(3),
+      out_of_view: outOfView({}),
+    });
+  });
+
+  async function outOfViewLineIn(locale: "en" | "ja") {
+    renderAt(
+      "/sessions",
+      {
+        "GET /v1/auth/me": () => json(200, me()),
+        "GET /v1/sessions": sessionPages(3),
+        "GET /v1/sessions/counts": () =>
+          json(200, {
+            ...sessionCounts(3),
+            out_of_view: outOfView({ idle: 3 }),
+          }),
+      },
+      locale,
+    );
+  }
+
+  test("the out-of-view line in en", async () => {
+    await outOfViewLineIn("en");
+    expect(
+      await screen.findByText(
+        "Sessions you can't see: 3. The tab count includes them; this list does not. They are others' private sessions and sessions in private channels you are not in.",
+      ),
+    ).toBeTruthy();
+  });
+
+  test("the out-of-view line in ja", async () => {
+    await outOfViewLineIn("ja");
+    expect(
+      await screen.findByText(
+        "見られないセッション 3件はタブの件数に含まれ、この一覧には出ません。他の人の非公開セッションと、参加していない非公開チャンネルのセッションです。",
+      ),
+    ).toBeTruthy();
+  });
+
   test("a list that fits on one page shows no page links", async () => {
     const { api } = renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),

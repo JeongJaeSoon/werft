@@ -1648,7 +1648,7 @@ export interface paths {
         };
         /**
          * Count the sessions a list would return, per status
-         * @description Counts, for each status, the sessions `GET /v1/sessions` would list with that `status` and the same `relation` and `q` when read to its last page; `total` is their sum. A session the caller cannot read is never counted. It changes nothing.
+         * @description Counts, for each status, the sessions `GET /v1/sessions` would list with that `status` and the same `relation` and `q` when read to its last page; `total` is their sum. A session the caller cannot read is never counted there; to a workspace admin, `out_of_view` gives how many of those there are per status, numbers only. It changes nothing.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -8213,6 +8213,20 @@ export interface components {
         CountSessionsResponse: {
             /** @description For each status, how many items GET /v1/sessions would list with that `status` and the same `relation` and `q`, read to the last page. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001: one above 1000 means more than 1000, and so does an `idle` above it. */
             counts: {
+                queued: number;
+                running: number;
+                needs_input: number;
+                idle: number;
+                failed: number;
+                stopped: number;
+                /**
+                 * @description How many of the `idle` items have `last_turn_cut_off` set: GET /v1/sessions with `status=idle&last_turn_cut_off=true`. They are counted in `idle` too. Absent from a server older than the field.
+                 * @default 0
+                 */
+                cut_off: number;
+            };
+            /** @description For a workspace admin, for each status, how many of the workspace's sessions the caller cannot read and `counts` leaves out: others' private sessions and those of private channels the caller is not in. Numbers only. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001: one above 1000 means more than 1000, and so does an `idle` above it. Present only to an admin and only with `relation` omitted or `all` and no `q`, since a count of unreadable sessions matching `q` would tell whether their titles hold it. Absent from a server older than the field. */
+            out_of_view?: {
                 queued: number;
                 running: number;
                 needs_input: number;

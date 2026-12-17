@@ -4682,7 +4682,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Count the sessions a list would return, per status",
     description:
-      "Counts, for each status, the sessions `GET /v1/sessions` would list with that `status` and the same `relation` and `q` when read to its last page; `total` is their sum. A session the caller cannot read is never counted. It changes nothing.",
+      "Counts, for each status, the sessions `GET /v1/sessions` would list with that `status` and the same `relation` and `q` when read to its last page; `total` is their sum. A session the caller cannot read is never counted there; to a workspace admin, `out_of_view` gives how many of those there are per status, numbers only. It changes nothing.",
     scope: "read",
     query: "CountSessionsQuery",
     success: {

@@ -2,12 +2,18 @@ import { describe, expect, test } from "bun:test";
 import {
   type AgentSummary,
   ANSWERABLE_PENDING_REQUESTS_MAX,
+  scopesForRole,
+  type WorkspaceRole,
 } from "@werft-ai/contracts";
 import { testCaller } from "@werft-ai/testkit/callers";
 import {
   type AuthorizationPolicy,
   AuthorizationUndecidedError,
 } from "../access-control/index.ts";
+import {
+  callerFor,
+  createAuthorizationPolicy,
+} from "../access-control/policy.ts";
 import { answerableOf, fleetCounts, withFleet } from "./fleet.ts";
 import type {
   OpenRequestRef,
@@ -79,6 +85,18 @@ function fakeFleet(
     costOf: async (...args) => {
       seen.push(["costOf", ...args]);
       return "3.500000";
+    },
+    outOfViewCounts: async (...args) => {
+      seen.push(["outOfViewCounts", ...args]);
+      return {
+        queued: 0,
+        running: 1,
+        needs_input: 0,
+        idle: 2,
+        failed: 0,
+        stopped: 1,
+        cut_off: 0,
+      };
     },
     agentFleet: async (_owner, agentIds) =>
       new Map(
@@ -322,6 +340,93 @@ describe("GET /v1/sessions/counts with the fleet", () => {
     });
     expect(listed[0]?.privateChannels).toEqual([CHANNEL]);
     expect(seen).toContainEqual(["costOf", "owner-a", {}, listed[0]]);
+  });
+});
+
+// The role table's own policy, so "admin" is the one GET /v1/admin/sessions
+// knows.
+describe("GET /v1/sessions/counts: the sessions out of an admin's view", () => {
+  const workspace = crypto.randomUUID();
+  const as = (role: WorkspaceRole) =>
+    callerFor(
+      {
+        kind: "user",
+        id: crypto.randomUUID(),
+        workspace_id: workspace,
+        role,
+        scopes: [...scopesForRole(role)],
+      },
+      { kind: "web" },
+      "r",
+    );
+  function counting() {
+    const seen: unknown[] = [];
+    const service = createSessionService({
+      authorization: createAuthorizationPolicy({
+        identity: {
+          reread: async (s) => ({ status: "ok", principal: s.principal }),
+        },
+        agents: { agentOf: async () => null, isAdmin: async () => false },
+      }),
+      reader: { countSessions: async () => ({ counts: {}, total: 2 }) },
+      fleet: fakeFleet([], seen),
+    } as unknown as Parameters<typeof createSessionService>[0]);
+    const outOfViewReads = () =>
+      seen.filter((read) => (read as unknown[])[0] === "outOfViewCounts");
+    return { service, outOfViewReads };
+  }
+
+  test("an admin gets the numbers per status, read with the list's viewer", async () => {
+    const { service, outOfViewReads } = counting();
+    const admin = as("admin");
+    const counts = await service.countSessions(admin, {});
+    expect(counts.out_of_view).toEqual({
+      queued: 0,
+      running: 1,
+      needs_input: 0,
+      idle: 2,
+      failed: 0,
+      stopped: 1,
+      cut_off: 0,
+    });
+    expect(outOfViewReads()).toEqual([
+      [
+        "outOfViewCounts",
+        admin.ownerId,
+        {
+          userId: admin.actor?.userId,
+          apiKeyId: null,
+          keyAgentId: null,
+          privateChannels: [],
+        },
+      ],
+    ]);
+    expect(
+      (await service.countSessions(admin, { relation: "all" })).out_of_view,
+    ).toBeDefined();
+  });
+
+  test("a member gets no such field and nothing is read for it", async () => {
+    const { service, outOfViewReads } = counting();
+    const counts = await service.countSessions(as("member"), {});
+    expect(counts).not.toHaveProperty("out_of_view");
+    expect(counts.total).toBe(2);
+    expect(outOfViewReads()).toEqual([]);
+  });
+
+  test("an admin's search gets none, since a count of unseen sessions matching it would tell what their titles hold", async () => {
+    const { service, outOfViewReads } = counting();
+    const counts = await service.countSessions(as("admin"), { q: "salary" });
+    expect(counts).not.toHaveProperty("out_of_view");
+    expect(outOfViewReads()).toEqual([]);
+  });
+
+  test("an admin's narrower relation gets none: it lists what relates to the admin", async () => {
+    const { service } = counting();
+    for (const relation of ["started", "shared", "administered"] as const) {
+      const counts = await service.countSessions(as("admin"), { relation });
+      expect(counts, relation).not.toHaveProperty("out_of_view");
+    }
   });
 });
 
