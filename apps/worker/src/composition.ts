@@ -385,8 +385,6 @@ export function runtimeStart(
       ...(launch.egressReportToken === undefined
         ? {}
         : { egressReportToken: launch.egressReportToken }),
-      // `launch.runtimeConfig.env`, which only an older server sends, is
-      // dropped unread: user variables are retired.
     },
     bindings: {
       ...profile.bindings,

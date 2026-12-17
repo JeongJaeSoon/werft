@@ -3125,10 +3125,24 @@
       "breakpoints": true
     },
     {
+      "idx": 541,
+      "version": "7",
+      "when": 1797449737061,
+      "tag": "0541_new_session_share_scope",
+      "breakpoints": true
+    },
+    {
       "idx": 542,
       "version": "7",
-      "when": 1797445596636,
-      "tag": "0542_attempt_egress_ca_fingerprints",
+      "when": 1797467162554,
+      "tag": "0542_budget_agent_account",
+      "breakpoints": true
+    },
+    {
+      "idx": 543,
+      "version": "7",
+      "when": 1797498384145,
+      "tag": "0543_attempt_egress_ca_fingerprints",
       "breakpoints": true
     }
   ]

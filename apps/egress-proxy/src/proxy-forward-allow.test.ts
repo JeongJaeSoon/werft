@@ -97,6 +97,8 @@ let upstream: TCPSocketListener<undefined>;
 let proxy: EgressProxyServer;
 let older: EgressProxyServer;
 const dialled: string[] = [];
+/** The request line of each request the upstream read. */
+const received: string[] = [];
 const reported: EgressDenial[] = [];
 
 beforeAll(async () => {
@@ -129,7 +131,9 @@ beforeAll(async () => {
     port: 0,
     socket: {
       data(socket, chunk) {
-        if (new TextDecoder().decode(chunk).startsWith("GET ")) {
+        const text = new TextDecoder().decode(chunk);
+        received.push(text.slice(0, text.indexOf("\r\n")));
+        if (text.startsWith("GET ")) {
           socket.write("HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\nok");
         }
       },
@@ -205,6 +209,7 @@ beforeEach(() => {
   authority.asked.length = 0;
   authority.marked.length = 0;
   dialled.length = 0;
+  received.length = 0;
   reported.length = 0;
   allowedLines.length = 0;
 });
@@ -587,6 +592,52 @@ describe("an address whose entries name methods or paths", () => {
     expect(tunnelled).toStartWith("HTTP/1.1 403");
     expect(tunnelled).toContain("method DELETE is not allowed");
     expect(dialled).toEqual([]);
+  });
+
+  test("a blocked method is refused in any case, on the request line or in an override", async () => {
+    authority.forward = ruled([
+      { kind: "allow", methods: null, path_patterns: [] },
+      { kind: "block", methods: ["DELETE"], path_patterns: [] },
+    ]);
+    for (const request of [
+      plain("delete", "/items/1"),
+      plain(
+        "POST",
+        "/items/1",
+        "content-length: 0",
+        "x-http-method-override: delete",
+      ),
+      plain("POST", "/items/1", "content-length: 0", "x-http-method: Delete"),
+    ]) {
+      const answer = await (await client(proxy.port)).send(request);
+      expect(answer).toStartWith("HTTP/1.1 403");
+      expect(answer).toContain("is blocked on this path");
+    }
+    const notToken = await (await client(proxy.port)).send(
+      plain("GET", "/", "x-http-method-override: DELETE, GET"),
+    );
+    expect(notToken).toStartWith("HTTP/1.1 403");
+    expect(notToken).toContain("method DELETE, GET is not allowed");
+    expect(dialled).toEqual([]);
+  });
+
+  test("a path is judged with unreserved characters decoded and its case kept, and sent as written", async () => {
+    authority.forward = ruled([
+      { kind: "allow", methods: null, path_patterns: [] },
+      { kind: "block", methods: null, path_patterns: ["^/admin"] },
+    ]);
+    const encoded = await (await client(proxy.port)).send(
+      plain("GET", "/%61dmin"),
+    );
+    expect(encoded).toStartWith("HTTP/1.1 403");
+    expect(encoded).toContain("method GET is blocked on this path");
+    expect(dialled).toEqual([]);
+    for (const path of ["/ADMIN", "/%41dmin"]) {
+      expect(
+        await (await client(proxy.port)).send(plain("GET", path)),
+      ).toStartWith("HTTP/1.1 200");
+    }
+    expect(received).toEqual(["GET /ADMIN HTTP/1.1", "GET /%41dmin HTTP/1.1"]);
   });
 
   test("a path off the patterns, or one read otherwise, is refused", async () => {

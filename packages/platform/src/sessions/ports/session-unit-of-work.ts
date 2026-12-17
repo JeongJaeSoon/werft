@@ -11,6 +11,7 @@ import type {
   InputOrigin,
   ListSessionsQuery,
   ListTurnsQuery,
+  NewSessionShareScope,
   PermissionWaitRequest,
   PostSessionMessageResponse,
   ReceiptRead,
@@ -137,6 +138,10 @@ export type AcceptSessionInput = {
   // A session started in a direct message is seen by its creator alone;
   // left out, by the whole workspace.
   shareScope?: "private" | "private_channel";
+  // What its creator, a person signed in to the console, chose: kept as
+  // their choice for the next session in this workspace, written with the
+  // session so a refused or replayed start leaves it as it was.
+  rememberShareScope?: NewSessionShareScope;
   // The conversation the session belongs to, kept with it; a task's open
   // tasks are counted per conversation. Left out, none (a standalone
   // session).
