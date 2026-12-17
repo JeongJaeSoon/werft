@@ -219,6 +219,26 @@ describe("DetailPanel beside a conversation", () => {
     expect(sheetOf(view.baseElement)).toBe(sheet);
   });
 
+  test("서랍 끝 Tab은 숨은 요소를 건너뛰고 보이는 마지막 요소 다음에 연 단추로 나간다", async () => {
+    const { user, view, sheet } = await openChatSheet();
+    const trigger = view.getByText("옆 칸 열기");
+    const hiddenByAttribute = document.createElement("button");
+    hiddenByAttribute.hidden = true;
+    const hiddenByStyle = document.createElement("button");
+    hiddenByStyle.style.display = "none";
+    const disabled = document.createElement("button");
+    disabled.disabled = true;
+    view
+      .getByText("세션 끝내기")
+      .parentElement?.append(hiddenByAttribute, hiddenByStyle, disabled);
+    act(() => {
+      view.getByText("세션 끝내기").focus();
+    });
+    await user.tab();
+    expect(document.activeElement).toBe(trigger);
+    expect(sheetOf(view.baseElement)).toBe(sheet);
+  });
+
   test("서랍은 Esc로 닫히지 않고, 키보드로 닫기를 누르면 연 단추로 초점이 돌아온다", async () => {
     const { user, view } = await openChatSheet();
     const close = view.getByRole("button", { name: "닫기" });

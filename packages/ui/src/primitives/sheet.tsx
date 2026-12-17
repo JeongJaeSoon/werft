@@ -104,10 +104,14 @@ export function SheetContent({
           // Radix loops Tab inside even a non-modal dialog. Past either end
           // of the drawer, focus goes back to what opened it, the next stop
           // before the page.
-          const stops = [
-            ...event.currentTarget.querySelectorAll<HTMLElement>("*"),
-          ].filter(
-            (element) => element.tabIndex >= 0 && !element.matches(":disabled"),
+          const stops = Array.from(
+            event.currentTarget.querySelectorAll<HTMLElement>("*"),
+          ).filter(
+            (element) =>
+              element.tabIndex >= 0 &&
+              !element.matches(":disabled") &&
+              !element.closest("[hidden]") &&
+              getComputedStyle(element).display !== "none",
           );
           const edge = event.shiftKey ? stops[0] : stops.at(-1);
           if (document.activeElement !== edge) return;
