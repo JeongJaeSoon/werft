@@ -5726,9 +5726,9 @@ export interface paths {
         };
         /**
          * The workspace's teams, by name
-         * @description Admins. Archived teams are left out. `q` keeps the teams whose name contains it, ignoring case. By `name`, then `id`, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A team renamed while the pages are read can show twice or not at all; every other team shows once.
+         * @description Every member reads it, and so does a member's personal key (`workspace.read`); an agent's key is 403. `member_count` counts the active people only. Archived teams are left out. `q` keeps the teams whose name contains it, ignoring case. By `name`, then `id`, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A team renamed while the pages are read can show twice or not at all; every other team shows once.
          *
-         *     **Auth:** cookie session only; no scope.
+         *     **Scope:** `sessions:read` (API key or cookie session).
          */
         get: operations["listTeams"];
         put?: never;
@@ -5776,9 +5776,9 @@ export interface paths {
         };
         /**
          * A team and its members
-         * @description An admin reads any team. Anyone else reads only a team they are in now, read only: changing it stays with admins. Any other team is 403.
+         * @description An admin, and a person in the team now, read all of it (`TeamDetail`), read only: changing it stays with admins. Any other member, and a member's personal key, read its public view (`TeamPublicDetail`): the active people in it, each by `user_id`, `display_name` and `role` alone. An agent's key is 403.
          *
-         *     **Auth:** cookie session only; no scope.
+         *     **Scope:** `sessions:read` (API key or cookie session).
          */
         get: operations["getTeam"];
         put?: never;
@@ -14770,6 +14770,26 @@ export interface components {
                 disabled_at: string | null;
             }[];
         };
+        TeamPublicDetail: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            workspace_id: string;
+            name: string;
+            member_count: number;
+            created_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+            revision: number;
+            members: {
+                /** Format: uuid */
+                user_id: string;
+                display_name: string | null;
+                /** @enum {string} */
+                role: "lead" | "member";
+            }[];
+        };
+        GetTeamResponse: components["schemas"]["TeamDetail"] | components["schemas"]["TeamPublicDetail"];
         TeamChangeResponse: {
             team: {
                 /** Format: uuid */
@@ -59761,7 +59781,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
+            /** @description - `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read. */
             403: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -60099,7 +60119,7 @@ export interface operations {
                      *       ]
                      *     }
                      */
-                    "application/json": components["schemas"]["TeamDetail"];
+                    "application/json": components["schemas"]["GetTeamResponse"];
                 };
             };
             /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
@@ -60117,7 +60137,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
+            /** @description - `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read. */
             403: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
