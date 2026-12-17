@@ -148,7 +148,9 @@ const STALE = {
   answer: { decision: "deny", reason: "stale" },
 } as const;
 
-const LISTED = (network: "public" | "private"): EgressForwardFinding => ({
+const LISTED = (
+  network: "public" | "private",
+): Extract<EgressForwardFinding, { outcome: "listed" }> => ({
   outcome: "listed",
   workspaceId: WORKSPACE,
   network,
@@ -164,6 +166,37 @@ describe("the proxy's question about a destination", () => {
         network: "public",
         deny: ["db.internal", "10.9.9.9"],
         credential_hosts: [],
+      },
+    });
+  });
+
+  test("an address's entry rules go out as the proxy reads them", async () => {
+    const { answer } = service({
+      ...LISTED("public"),
+      rules: [
+        {
+          kind: "allow",
+          methods: ["GET", "HEAD", "OPTIONS"],
+          pathPatterns: [],
+        },
+        { kind: "block", methods: null, pathPatterns: ["^/admin"] },
+      ],
+    });
+    expect(await answer()).toEqual({
+      kind: "answer",
+      answer: {
+        decision: "allow",
+        network: "public",
+        deny: ["db.internal", "10.9.9.9"],
+        credential_hosts: [],
+        rules: [
+          {
+            kind: "allow",
+            methods: ["GET", "HEAD", "OPTIONS"],
+            path_patterns: [],
+          },
+          { kind: "block", methods: null, path_patterns: ["^/admin"] },
+        ],
       },
     });
   });

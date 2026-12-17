@@ -57,6 +57,10 @@ const pendingRequestBase = {
     description:
       "Whether this caller may answer this request, by where its turn was asked: the person who asked it, and by the place its agent's admins and the workspace's admins (in a private channel only those in it; in a DM no one else). A key never may. A hint; the answer is judged again.",
   }),
+  closed_reason: z.literal("agent_emergency_stopped").optional().meta({
+    description:
+      "Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.",
+  }),
 };
 export const CLASSIFIER_REASON_MAX_LENGTH = 1000;
 
@@ -104,6 +108,10 @@ export const listPendingRequestsResponseSchema = z.object({
   answerable: z.boolean().meta({
     description:
       "Whether this caller answers for the session as a whole: its creator, its agent's admins and the workspace's admins do; someone who only sees it through its share does not. Each item's `answerable` decides a request and can differ either way. A hint for what to offer; the answer is judged again.",
+  }),
+  cancelled: z.array(pendingRequestSchema).optional().meta({
+    description:
+      "The session's requests an emergency stop of its agent cancelled, oldest first, kept once the agent is on again: each with `closed_reason` and `answerable: false`. Not in `items` and not counted in `pending_request_count`. Absent when there is none, and from a server older than the field.",
   }),
 });
 

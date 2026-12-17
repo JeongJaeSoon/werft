@@ -40,6 +40,7 @@ domains:
     localstack: false
     docker: false
     inputs:
+      - deploy/helm/werft/templates/migrate-job.yaml
       - infra/compose.core.yml
       - infra/datadog/conf.d/postgres.d/conf.yaml
       - tests/fixtures/golden/db/
@@ -385,6 +386,9 @@ domains:
       - tests/prepare-xfs.
       - tests/property-daily.
       - tests/verify-browser-path.
+      - tests/verify-design-compare-cleanup.
+      - tests/verify-design-compare.
+      - tests/verify-design-values.
       - tests/verify-werft-response-capture.
       - tests/verify-werft-keycloak.
       - tests/verify-slack-event-args.
@@ -403,6 +407,28 @@ domains:
       - tests/verify-stack.
       - tests/worker-protocol-compat.
     skips:
+      # skipIf(no browser): the runner has neither ego lite nor Playwright's
+      # chromium; these run wherever one is installed.
+      - file: tests/verify-design-compare-cleanup.test.ts
+        test: when a screen fails to load
+      - file: tests/verify-design-compare-cleanup.test.ts
+        test: when interrupted with SIGINT mid-run
+      - file: tests/verify-design-compare.test.ts
+        test: counts visible slots only, and reads colour as the painted value
+      - file: tests/verify-design-compare.test.ts
+        test: a matching pair passes, once per requested combination
+      - file: tests/verify-design-compare.test.ts
+        test: pages with no data-slot and a thrown error fail, not pass
+      - file: tests/verify-design-compare.test.ts
+        test: a run with only unconfirmed values and no FAIL exits 1, not 0
+      - file: tests/verify-design-compare.test.ts
+        test: a console that ignores the language key fails the shot
+      - file: tests/verify-design-compare.test.ts
+        test: a page error alone fails the shot
+      - file: tests/verify-design-compare.test.ts
+        test: a screen name that leaves --out is refused before any browser starts
+      - file: tests/verify-design-compare.test.ts
+        test: an empty widths list is refused, not an empty pass
       # skipIf(linux): the runner can enforce the limits.
       - file: packages/system/src/git-runner.test.ts
         test: where limits cannot be enforced git still runs, and says so once

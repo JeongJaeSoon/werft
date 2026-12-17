@@ -26,11 +26,8 @@ services:
   egress-proxy:
     environment:
       # As compose's defaults: the gateway alone on the forward
-      # proxy, the provider and repository on the credential routes only.
-      # The gateway is the one the scheduler hands workers.
+      # proxy. The gateway is the one the scheduler hands workers.
       WORKER_GATEWAY_URL: http://gate-gateway:3000
-      EGRESS_CREDENTIAL_ALLOWLIST: "api.anthropic.com:443"
-      EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "gate-messages:4010,fake-git:3000,gate-s3:4566"
       # The stop scenes read its info record of a cut for a stopped turn.
       LOG_LEVEL: info
   migrate:
@@ -43,11 +40,10 @@ services:
       - "127.0.0.1::3000"
     environment:
       AWS_ENDPOINT_URL: http://gate-s3:4566
-      # The proxy's credential lists above. A settings connection with no
-      # network mark (gate-messages) skips the API's public judgment only
-      # when its host:port is on the private one; else its internal address
-      # is refused as address_not_allowed.
-      EGRESS_CREDENTIAL_ALLOWLIST: "api.anthropic.com:443"
+      # The settings document marks no network: the API keeps the
+      # connection (gate-messages) and repository (fake-git) as private as
+      # it starts because they are named here; else they are judged public
+      # and their internal addresses refused as address_not_allowed.
       EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "gate-messages:4010,fake-git:3000,gate-s3:4566"
     depends_on:
       gate-chaos:

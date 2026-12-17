@@ -815,14 +815,26 @@ async function cloneStaged(root: string): Promise<boolean> {
 
 /**
  * What a session without a repository keeps out of its checkpoints, having
- * no `.gitignore` of its own: dependencies and caches an engine rebuilds,
- * which would otherwise fill the bundle up to its limit.
+ * no `.gitignore` of its own: dependencies, caches and build output an
+ * engine rebuilds, whose many small files would otherwise fill the bundle up
+ * to its limit. A restore does not bring them back. Build output is left out
+ * at the top only: a deeper folder of the same name (`src/build/`) is as
+ * likely the engine's own source. `out/` stays in: it is where an engine
+ * leaves what it made for the person.
  */
 const LOCAL_WORKSPACE_EXCLUDES = [
   "node_modules/",
   ".venv/",
   "__pycache__/",
   ".cache/",
+  "/dist/",
+  "/build/",
+  "/target/",
+  "/.next/",
+  "/.nuxt/",
+  "/.svelte-kit/",
+  "/.turbo/",
+  "/.gradle/",
 ] as const;
 
 const LOCAL_WORKSPACE_IDENTITY = {

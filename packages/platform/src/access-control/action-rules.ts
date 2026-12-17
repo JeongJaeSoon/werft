@@ -55,10 +55,13 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "agent.read": { judged: "agent_read" },
   "agent.settings_read": { judged: "agent_read" },
   "agent.manage": { roles: MANAGERS, agentAdmin: true },
+  "agent.emergency_stop": { roles: MANAGERS, agentAdmin: true },
   "agent.restore": { roles: MANAGERS },
   "agent.admin.manage": { roles: MANAGERS, agentAdmin: true },
   "agent.ownerless.manage": { roles: MANAGERS },
   "agent.usage.manage": { roles: MANAGERS, agentAdmin: true },
+  "agent.budget_read": { roles: MANAGERS, agentAdmin: true },
+  "agent.budget.manage": { roles: MANAGERS },
   "credential.bind": { roles: MANAGERS, agentAdmin: true },
   "variable.workspace.manage": { roles: MANAGERS },
   "variable.agent.manage": { roles: MANAGERS, agentAdmin: true },
@@ -80,6 +83,7 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "session.audit_read": { roles: MANAGERS, outOfShare: true },
   "session.admin_list": { roles: MANAGERS },
   "session.cleanup_restore": { roles: MANAGERS },
+  "session.execution_revoke": { roles: MANAGERS },
   // Each judged on its own, so seeing a conversation never lets anyone write
   // to it. No role or scope grants them, so they stay out of the console's
   // permission list.

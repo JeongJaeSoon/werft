@@ -43,10 +43,12 @@ import {
 } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
+  ADMIN_TERMINATED,
   type AuthorizationPolicy,
   agentPrivateError,
   type Caller,
   callerLimitedMessage,
+  EXECUTION_REVOKED,
   isAgentPrivate,
   NOT_FOUND,
   refusedUnlessUndecided,
@@ -121,6 +123,7 @@ import {
 } from "./receipt-agent-refs.ts";
 import { forkExtensionsChanged, forkNotCopied } from "./session-forks.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
+import { startShareOf } from "./session-share-service.ts";
 import { deriveSessionTitle } from "./session-title.ts";
 import { pendingField, viewerFor, viewerOf } from "./session-viewer.ts";
 import { startRepositoryRefusal } from "./start-repositories.ts";
@@ -418,15 +421,6 @@ export function createSessionService(deps: {
     );
   }
 
-  // 403 rather than a state conflict: no retry or later request by the
-  // owner changes the answer, only the operator's restore does.
-  function executionRevoked(): never {
-    throw new SessionServiceError(
-      "FORBIDDEN",
-      "An operator revoked this session's execution authority; it cannot run again until the operator restores it",
-    );
-  }
-
   // Who can fix what a session lacks: the agent's administrators.
   async function adminContactsOf(workspaceId: string, agentId: string) {
     return adminContactsFrom(
@@ -630,7 +624,8 @@ export function createSessionService(deps: {
     // A claim settles within the pass that took it unless the daemon did not
     // answer; then the next pass settles it.
     workspace_reclaiming: WORKSPACE_RECLAIMING,
-    execution_revoked: executionRevoked,
+    execution_revoked: EXECUTION_REVOKED,
+    admin_terminated: ADMIN_TERMINATED,
     not_restore_failed: (result: { admissionState: AdmissionState }) =>
       new SessionServiceError(
         "REQUEST_STALE",
@@ -1079,9 +1074,7 @@ export function createSessionService(deps: {
         ...(notRunnableReason === null ? {} : { notRunnableReason }),
         ...(preview
           ? { preview: true as const, shareScope: "private" as const }
-          : input.shareScope === undefined
-            ? {}
-            : { shareScope: input.shareScope }),
+          : startShareOf(input, signedInPerson(actor))),
         ...(input.parentConversationId === undefined
           ? {}
           : { parentConversationId: input.parentConversationId }),
@@ -1345,6 +1338,9 @@ export function createSessionService(deps: {
           ? {}
           : { expectedAdmissionState: input.body.expected_admission_state }),
         reason: input.body.reason ?? input.justification ?? null,
+        ...(input.justification === undefined
+          ? {}
+          : { adminReason: input.justification }),
         now: now(),
       });
       return {

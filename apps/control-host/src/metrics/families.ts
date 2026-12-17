@@ -2,7 +2,10 @@
 // Every name, label and help line lives here; apps/docs/content/docs/run-server/self-hosting/reference/metrics.mdx is
 // their reference for operators.
 import { ENDED_ADMISSION_STATES } from "@werft-ai/contracts";
-import type { PlatformMetricsSnapshot } from "@werft-ai/db";
+import {
+  type PlatformMetricsSnapshot,
+  SEAT_HANDOVER_BUCKETS,
+} from "@werft-ai/db";
 import {
   type ProviderCallGrade,
   publicStatus,
@@ -456,6 +459,37 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
           : [{ labels: {}, value: snapshot.launchQueue.oldestWaitSeconds }],
     },
     {
+      name: "seat_handover_requested_total",
+      type: "counter",
+      help: "Idle workers told to stop the background work their session left running so a waiting person gets their slot, each launch once. Less seat_handover_duration_seconds_count: the workers that kept their slot (a capture that failed, or one that stops for no one) and the few still stopping. One that kept it says so in its own log: worker.handover.kept, metric seat_handover_kept_total.",
+      samples: [{ labels: {}, value: snapshot.seatHandovers.told }],
+    },
+    {
+      name: "seat_handover_duration_seconds",
+      type: "histogram",
+      help: "From the scheduler's ask to the slot coming back, for the workers of seat_handover_requested_total that gave their slot up.",
+      samples: [
+        ...SEAT_HANDOVER_BUCKETS.map((bound, i) => ({
+          suffix: "_bucket",
+          labels: { le: String(bound) },
+          value: snapshot.seatHandovers.le[i] ?? 0,
+        })),
+        {
+          suffix: "_bucket",
+          labels: { le: "+Inf" },
+          value: snapshot.seatHandovers.handed,
+        },
+        { suffix: "_sum", labels: {}, value: snapshot.seatHandovers.seconds },
+        { suffix: "_count", labels: {}, value: snapshot.seatHandovers.handed },
+      ],
+    },
+    {
+      name: "seat_handover_late_total",
+      type: "counter",
+      help: "Of the workers of seat_handover_duration_seconds, those whose slot came back more than 120 seconds after they were told: the scheduler had stopped counting on that slot and asked the next worker for the same person.",
+      samples: [{ labels: {}, value: snapshot.seatHandovers.late }],
+    },
+    {
       name: "scheduler_pass_duration_seconds",
       type: "histogram",
       help: "Wall-clock time of each scheduler pass that ran under the pass lock, from taking the lock to its summary line.",
@@ -500,7 +534,7 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     {
       name: "scheduler_pass_phase_seconds_total",
       type: "counter",
-      help: "Time the scheduler passes spent in each phase: reconcile (rows against the provider, orphans, networks), make_room (idle stops, parks, yields), fill (launches), workspaces (volume reclaim).",
+      help: "Time the scheduler passes spent in each phase: reconcile (rows against the provider, orphans, networks), make_room (idle stops, parks, seat handovers, yields), fill (launches), workspaces (volume reclaim).",
       samples:
         passes === null
           ? []
@@ -547,6 +581,15 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       type: "counter",
       help: "Overheard channel posts removed from the judgment buffer before any judgment read them, because the agent stopped listening to the channel.",
       samples: [{ labels: {}, value: snapshot.overheardUnlistenedDropped }],
+    },
+    {
+      name: "conversation_repository_reads_total",
+      type: "counter",
+      help: "Repository reads by agents' own conversation turns, by tool and outcome: read, or the reason it was refused (such as private_repository, repository_not_allowed or unavailable).",
+      samples: snapshot.repositoryReads.map((row) => ({
+        labels: { tool: row.tool, outcome: row.outcome },
+        value: row.count,
+      })),
     },
     {
       name: "egress_denials_last_10m",

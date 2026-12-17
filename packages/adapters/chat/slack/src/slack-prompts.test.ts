@@ -895,11 +895,15 @@ describe("slackSettledCard", () => {
     }
   });
 
-  test("an expired or closed request names nobody", () => {
+  test("an expired or closed request, or one the agent's emergency stop cancelled, names nobody and says why", () => {
     for (const [closedReason, line] of [
       ["expired", ":hourglass: *만료됨*"],
       ["stale", ":white_circle: *더 이상 답할 수 없어요*"],
       ["session_closed", ":white_circle: *더 이상 답할 수 없어요*"],
+      [
+        "agent_emergency_stopped",
+        ":octagonal_sign: *에이전트가 긴급 정지되어 취소됨*",
+      ],
     ] as const) {
       const lines = settledLine(
         slackSettledCard(

@@ -8,6 +8,7 @@ export {
 } from "./action-notices.ts";
 export {
   adminByManagingRole,
+  administers,
   administersAsLiveMember,
   reachesBeforePublishNow,
 } from "./administers.ts";
@@ -21,6 +22,7 @@ export {
 } from "./agent-caller-limits.ts";
 export {
   agentIdentityOfInstall,
+  callerHoldsRight,
   installStillLive,
   liveIdentityOfInstall,
   revokeInstallationIdentities,
@@ -76,5 +78,6 @@ export {
   turnPlace,
   turnPlacesWithoutChannels,
   turnRowPlace,
+  writeStartShare,
 } from "./session-shares.ts";
 export { userDisplayName } from "./user-names.ts";

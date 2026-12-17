@@ -1,5 +1,34 @@
 {{- if .Values.scheduler.enabled }}
 {{- $health := list "bun" "run" "apps/control-host/src/main.ts" "scheduler" "--health" -}}
+{{- $workers := include "ap.workerNamespaces" . | fromJson }}
+{{- $workerNamespaces := compact (list $workers.current $workers.previous) }}
+{{- /* Only where lookup answers: under `helm template` a missing Secret shows when a worker cannot pull. */}}
+{{- if and (ne $workers.current .Release.Namespace) (lookup "v1" "ServiceAccount" .Release.Namespace "default") }}
+{{- range .Values.images.pullSecrets }}
+{{- if not (lookup "v1" "Secret" $workers.current .) }}
+{{- fail (printf "images.pullSecrets: Secret %s is not in the worker namespace %s, where worker Pods pull with it; the chart copies no Secret. Make the namespace and the Secret first, then install with worker.namespace.create=false:\n  kubectl create namespace %s\n  kubectl -n %s create secret docker-registry %s --docker-server=<registry> --docker-username=<user> --docker-password=<password>\nOr keep workers here with worker.namespace.name=%s." . $workers.current $workers.current $workers.current . $.Release.Namespace) }}
+{{- end }}
+{{- end }}
+{{- end }}
+{{- if and .Values.worker.namespace.create (ne $workers.current .Release.Namespace) }}
+{{- $podSecurity := include "ap.workerPodSecurity" . | fromJson }}
+# Kept on uninstall: it holds the sessions' workspaces.
+{{- if and (not $podSecurity.read) (empty .Values.worker.namespace.podSecurity) }}
+# {{ include "ap.workerPodSecurityUnread" . }}
+{{- end }}
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: {{ $workers.current }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" "worker") | nindent 4 }}
+    {{- range $key, $value := $podSecurity.labels }}
+    {{ $key }}: {{ $value | quote }}
+    {{- end }}
+  annotations:
+    helm.sh/resource-policy: keep
+---
+{{- end }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -33,9 +62,16 @@ spec:
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           args: ["bun", "run", "apps/control-host/src/main.ts", "scheduler"]
           env:
-            {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 12 }}
+            {{- include "ap.appDatabaseEnv" . | nindent 12 }}
             - name: EXECUTION_BACKEND
               value: kubernetes
+            # Read back by the next upgrade (ap.workerNamespaces).
+            - name: EXECUTION_K8S_NAMESPACE
+              value: {{ $workers.current | quote }}
+            {{- with $workers.previous }}
+            - name: EXECUTION_K8S_PREVIOUS_NAMESPACE
+              value: {{ . | quote }}
+            {{- end }}
             - name: EXECUTION_K8S_WORKER_SERVICE_ACCOUNT
               value: {{ include "ap.fullname" . }}-worker
             {{- with .Values.worker.storageClass }}
@@ -126,13 +162,17 @@ spec:
       affinity:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+{{- range $namespace := $workerNamespaces }}
+{{- with $ }}
 ---
 # Exactly what the kubernetes execution backend uses on worker Pods, their
-# nonce Secrets and workspace PVCs, in this namespace only.
+# nonce Secrets and workspace PVCs, in the worker namespace only (and the one
+# they are moving out of, until it is empty).
 apiVersion: rbac.authorization.k8s.io/v1
 kind: Role
 metadata:
   name: {{ include "ap.fullname" . }}-scheduler
+  namespace: {{ $namespace }}
   labels:
     {{- include "ap.labels" (dict "root" . "component" "scheduler") | nindent 4 }}
 rules:
@@ -155,6 +195,7 @@ apiVersion: rbac.authorization.k8s.io/v1
 kind: RoleBinding
 metadata:
   name: {{ include "ap.fullname" . }}-scheduler
+  namespace: {{ $namespace }}
   labels:
     {{- include "ap.labels" (dict "root" . "component" "scheduler") | nindent 4 }}
 roleRef:
@@ -178,6 +219,7 @@ apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
   name: {{ include "ap.fullname" . }}-worker
+  namespace: {{ $namespace }}
   labels:
     {{- include "ap.labels" (dict "root" . "component" "worker") | nindent 4 }}
 spec:
@@ -192,6 +234,8 @@ spec:
     matchExpressions:
       - key: werft.session-execution-id
         operator: Exists
+{{- end }}
+{{- end }}
 {{- end }}
 {{- if .Values.scheduler.nodeCapacityCheck.enabled }}
 {{- /* Cluster-scoped: named for the namespace and fullname both, hashed apart so "team"+"prod-werft" and "team-prod"+"werft" do not meet. */}}

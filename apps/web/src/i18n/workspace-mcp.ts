@@ -99,7 +99,7 @@ export const workspaceMcpKo = {
     "이 연결의 신원(계정 권한)으로 모든 에이전트가 읽고 씁니다. 워크스페이스 멤버 누구나 봐도 되는 정보에 닿는 계정만 연결하세요.",
   "workspaceMcp.register.url": "서버 URL",
   "workspaceMcp.register.urlHint":
-    "https 주소는 IP 주소가 아닌 호스트 이름이어야 하고, 풀린 주소가 모두 공개 주소여야 합니다. 예외는 운영자가 사설 목록에 둔 호스트 이름뿐이며, 이 호스트는 http와 사설 주소를 쓸 수 있습니다.",
+    "https 주소는 IP 주소가 아닌 호스트 이름이어야 하고, 풀린 주소가 모두 공개 주소여야 합니다. 예외는 사설 주소로만 풀리는 호스트 이름뿐이며, 이 호스트는 http와 사설 주소를 쓸 수 있습니다.",
   "workspaceMcp.register.discover": "탐색",
   "workspaceMcp.register.discovering": "탐색하는 중…",
   "workspaceMcp.register.found": "탐색 결과",
@@ -139,16 +139,16 @@ export const workspaceMcpKo = {
   "workspaceMcp.error.url_invalid":
     "URL이 올바르지 않습니다. URL 형식이어야 하고, 계정 정보(user@)나 #이 없어야 하며, https 주소는 IP 주소가 아닌 호스트 이름이어야 합니다.",
   "workspaceMcp.error.address_not_allowed":
-    "이 주소로는 연결할 수 없습니다. 공개 호스트는 풀린 주소가 모두 공개여야 하고(사설·loopback·link-local·metadata는 거절), 운영자가 사설 목록에 둔 호스트는 사설 주소로만 풀려야 합니다.",
+    "이 주소로는 연결할 수 없습니다. 이름은 공개 주소로만 또는 사설 주소로만 풀려야 하고, loopback·link-local·metadata 주소나 이 설치의 구성 요소 주소로 풀리면 거절합니다.",
   "workspaceMcp.error.endpoint_not_allowed":
-    "서버나 인가 서버가 알려 준 주소를 부를 수 없습니다. https가 아니거나(http는 운영자가 사설 목록에 둔 호스트만 됩니다), 계정 정보나 #이 들어 있거나, URL 형식이 아닙니다.",
+    "서버나 인가 서버가 알려 준 주소를 부를 수 없습니다. https가 아니거나(http는 사설 주소로만 풀리는 서버만 됩니다), 계정 정보나 #이 들어 있거나, URL 형식이 아닙니다.",
   // The next two stay one release: an API from before the address check still returns them.
   "workspaceMcp.error.credential_allowlist_unset":
-    "이 설치는 자격을 보낼 호스트 목록(EGRESS_CREDENTIAL_ALLOWLIST)이 없어 서버를 등록할 수 없습니다. 운영자에게 설정을 요청하세요.",
+    "이 설치의 API가 이 콘솔보다 오래되어, 운영자 설정 없이는 서버를 등록할 수 없습니다. 운영자에게 API 업그레이드를 요청하세요.",
   "workspaceMcp.error.host_not_allowed":
-    "이 서버의 host:port가 자격을 보낼 수 있는 목록에 없습니다. 운영자에게 API와 egress proxy의 EGRESS_CREDENTIAL_ALLOWLIST에 넣어 달라고 요청하세요.",
+    "이 설치의 API가 이 콘솔보다 오래되어, 운영자 설정에 없는 host:port의 서버는 등록할 수 없습니다. 운영자에게 API 업그레이드를 요청하세요.",
   "workspaceMcp.error.url_insecure":
-    "https 주소만 등록할 수 있습니다. http는 운영자가 사설 목록에 둔 호스트만 됩니다.",
+    "https 주소만 등록할 수 있습니다. http는 사설 주소로만 풀리는 호스트만 됩니다.",
   "workspaceMcp.error.discovery_failed":
     "서버가 요구하는 인증을 읽지 못했습니다. URL을 확인하세요.",
   "workspaceMcp.error.not_oauth":
@@ -255,7 +255,7 @@ export const workspaceMcpKo = {
   "agentWorkspaceMcp.notConnected": "연결 전에는 도구가 보이지 않습니다.",
   "agentWorkspaceMcp.needsReauth": "다시 연결해야 도구가 보입니다.",
   "agentWorkspaceMcp.denyHint":
-    "켠 서버의 도구 하나를 막으려면 릴리스 deny에 mcp__서버__도구를, 서버를 통째로 막으려면 mcp__서버__*를 넣으세요.",
+    "켠 서버의 도구 하나를 막으려면 에이전트 설정의 deny에 mcp__서버__도구를, 서버를 통째로 막으려면 mcp__서버__*를 넣으세요.",
   "agentWorkspaceMcp.saved": "켠 서버를 저장했습니다.",
   "agentWorkspaceMcp.error.server_unknown":
     "워크스페이스에 없는 서버입니다. 새로고침하세요.",
@@ -380,7 +380,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
     "Every agent reads and writes with this connection's identity (its account's permissions). Connect only an account whose data every workspace member may see.",
   "workspaceMcp.register.url": "Server URL",
   "workspaceMcp.register.urlHint":
-    "An https address must be a host name, not an IP address, and every address it resolves to must be public. The only exception is a host name the operator put on the private allowlist, which may use http and private addresses.",
+    "An https address must be a host name, not an IP address, and every address it resolves to must be public. The only exception is a host name that resolves to private addresses alone, which may use http and private addresses.",
   "workspaceMcp.register.discover": "Discover",
   "workspaceMcp.register.discovering": "Discovering…",
   "workspaceMcp.register.found": "What the server asks for",
@@ -420,16 +420,16 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.error.url_invalid":
     "That is not a valid URL. It must be a URL with no credentials (user@) and no #, and an https address must use a host name, not an IP address.",
   "workspaceMcp.error.address_not_allowed":
-    "That address cannot be reached: a public host must resolve only to public addresses (private, loopback, link-local and metadata are refused), and a host the operator put on the private allowlist must resolve only to private addresses.",
+    "That address cannot be reached. Its name must resolve to public addresses alone or to private addresses alone, and is refused when it resolves to a loopback, link-local or metadata address or to one of this installation's components.",
   "workspaceMcp.error.endpoint_not_allowed":
-    "The address the server or its authorization server gave cannot be called: it is not https (http works only for a host the operator put on the private allowlist), it carries credentials or a #, or it is not a URL.",
+    "The address the server or its authorization server gave cannot be called: it is not https (http works only for a server that resolves to private addresses alone), it carries credentials or a #, or it is not a URL.",
   // The next two stay one release: an API from before the address check still returns them.
   "workspaceMcp.error.credential_allowlist_unset":
-    "This installation has no list of hosts credentials may go to (EGRESS_CREDENTIAL_ALLOWLIST), so no server can be registered. Ask the operator to set it.",
+    "This installation's API is older than this console, so no server can be registered without an operator setting. Ask the operator to upgrade the API.",
   "workspaceMcp.error.host_not_allowed":
-    "This server's host:port is not on the list of hosts credentials may go to. Ask the operator to add it to EGRESS_CREDENTIAL_ALLOWLIST for the API and the egress proxy.",
+    "This installation's API is older than this console, so a server whose host:port is not in an operator setting cannot be registered. Ask the operator to upgrade the API.",
   "workspaceMcp.error.url_insecure":
-    "Only https addresses can be registered; http only for a host the operator put on the private allowlist.",
+    "Only https addresses can be registered; http only for a host that resolves to private addresses alone.",
   "workspaceMcp.error.discovery_failed":
     "Could not read what the server asks for. Check the URL.",
   "workspaceMcp.error.not_oauth":
@@ -538,7 +538,7 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.needsReauth":
     "Its tools are shown again once reconnected.",
   "agentWorkspaceMcp.denyHint":
-    "To block one tool of a server, put mcp__server__tool in the release's deny; to block the whole server, mcp__server__*.",
+    "To block one tool of a server, put mcp__server__tool in the agent settings' deny; to block the whole server, mcp__server__*.",
   "agentWorkspaceMcp.saved": "Saved the servers that are on.",
   "agentWorkspaceMcp.error.server_unknown":
     "That server is not the workspace's. Reload.",
@@ -664,7 +664,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
     "この接続の身元（アカウントの権限）で、すべてのエージェントが読み書きします。ワークスペースのメンバー全員が見てよい情報に届くアカウントだけを接続してください。",
   "workspaceMcp.register.url": "サーバー URL",
   "workspaceMcp.register.urlHint":
-    "https のアドレスは IP アドレスではなくホスト名で、解決されるアドレスがすべて公開アドレスである必要があります。例外は運用者がプライベート許可リストに入れたホスト名だけで、このホストは http とプライベートアドレスを使えます。",
+    "https のアドレスは IP アドレスではなくホスト名で、解決されるアドレスがすべて公開アドレスである必要があります。例外はプライベートアドレスにだけ解決されるホスト名だけで、このホストは http とプライベートアドレスを使えます。",
   "workspaceMcp.register.discover": "探索",
   "workspaceMcp.register.discovering": "探索しています…",
   "workspaceMcp.register.found": "探索結果",
@@ -705,16 +705,16 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.error.url_invalid":
     "URL が正しくありません。URL の形式で、認証情報（user@）や # を含まず、https のアドレスは IP アドレスではなくホスト名である必要があります。",
   "workspaceMcp.error.address_not_allowed":
-    "このアドレスには接続できません。公開ホストは解決されたアドレスがすべて公開である必要があり（プライベート・loopback・link-local・metadata は拒否）、運用者がプライベート許可リストに入れたホストはプライベートアドレスにだけ解決される必要があります。",
+    "このアドレスには接続できません。名前は公開アドレスだけ、またはプライベートアドレスだけに解決される必要があり、loopback・link-local・metadata のアドレスやこのインストールのコンポーネントのアドレスに解決されると拒否します。",
   "workspaceMcp.error.endpoint_not_allowed":
-    "サーバーか認可サーバーが示したアドレスを呼び出せません。https ではない（http は運用者がプライベート許可リストに入れたホストに限られます）、認証情報や # を含む、または URL ではありません。",
+    "サーバーか認可サーバーが示したアドレスを呼び出せません。https ではない（http はプライベートアドレスにだけ解決されるサーバーに限られます）、認証情報や # を含む、または URL ではありません。",
   // The next two stay one release: an API from before the address check still returns them.
   "workspaceMcp.error.credential_allowlist_unset":
-    "このインストールには資格情報を送れるホストのリスト（EGRESS_CREDENTIAL_ALLOWLIST）がないため、サーバーを登録できません。運用者に設定を依頼してください。",
+    "このインストールの API がこのコンソールより古いため、運用者の設定なしではサーバーを登録できません。運用者に API のアップグレードを依頼してください。",
   "workspaceMcp.error.host_not_allowed":
-    "このサーバーの host:port が資格情報を送れるリストにありません。運用者に API と egress proxy の EGRESS_CREDENTIAL_ALLOWLIST への追加を依頼してください。",
+    "このインストールの API がこのコンソールより古いため、運用者の設定にない host:port のサーバーは登録できません。運用者に API のアップグレードを依頼してください。",
   "workspaceMcp.error.url_insecure":
-    "登録できるのは https のアドレスだけです。http は運用者がプライベート許可リストに入れたホストに限られます。",
+    "登録できるのは https のアドレスだけです。http はプライベートアドレスにだけ解決されるホストに限られます。",
   "workspaceMcp.error.discovery_failed":
     "サーバーが求める認証を読み取れませんでした。URL を確認してください。",
   "workspaceMcp.error.not_oauth":
@@ -823,7 +823,7 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "agentWorkspaceMcp.notConnected": "接続するまでツールは表示されません。",
   "agentWorkspaceMcp.needsReauth": "再接続するとツールが表示されます。",
   "agentWorkspaceMcp.denyHint":
-    "オンにしたサーバーのツールをひとつ止めるにはリリースの deny に mcp__サーバー__ツール を、サーバーごと止めるには mcp__サーバー__* を入れてください。",
+    "オンにしたサーバーのツールをひとつ止めるにはエージェントの設定の deny に mcp__サーバー__ツール を、サーバーごと止めるには mcp__サーバー__* を入れてください。",
   "agentWorkspaceMcp.saved": "オンにしたサーバーを保存しました。",
   "agentWorkspaceMcp.error.server_unknown":
     "ワークスペースにないサーバーです。再読み込みしてください。",
