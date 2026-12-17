@@ -1,5 +1,9 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
+import {
+  egressDenialReasonSchema,
+  listSessionEgressDenialsResponseSchema,
+} from "@werft-ai/contracts";
 import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -25,6 +29,19 @@ import {
  */
 
 const OWNER = testCaller(crypto.randomUUID());
+
+// The reasons the api knew before rows kept a cut host (main 9feb750653),
+// frozen here: a reason added later must not be one such a row holds.
+const OLDER_API_REASONS = [
+  "not_listed",
+  "blocked",
+  "method",
+  "path",
+  "traversal",
+  "rule_error",
+  "websocket",
+  "tls_handshake_failed",
+] as const;
 const CATALOG: SessionCatalog = testSessionCatalog({
   provider: {
     kind: "litellm",
@@ -134,17 +151,52 @@ describe("a refusal the proxy reports", () => {
     ]);
   });
 
-  test("of a name longer than DNS allows is kept cut to 253 characters, with the reason host_truncated", async () => {
+  test("of a name longer than DNS allows is kept cut to 253 characters and marked host_truncated, its reason kept", async () => {
     const { attemptId, report } = await reporting();
     const long = Array.from({ length: 6 }, () => "a".repeat(60)).join(".");
     expect(long.length).toBeGreaterThan(253);
     expect(await report(long, { reason: "path" })).toBe("recorded");
+    expect(await report("api.example.com")).toBe("recorded");
     expect(
       await db
-        .select({ host: egressDenials.host, reason: egressDenials.reason })
+        .select({
+          host: egressDenials.host,
+          hostTruncated: egressDenials.hostTruncated,
+          reason: egressDenials.reason,
+        })
         .from(egressDenials)
-        .where(eq(egressDenials.attemptId, attemptId)),
-    ).toEqual([{ host: long.slice(0, 253), reason: "host_truncated" }]);
+        .where(eq(egressDenials.attemptId, attemptId))
+        .orderBy(egressDenials.host),
+    ).toEqual([
+      { host: long.slice(0, 253), hostTruncated: true, reason: "path" },
+      { host: "api.example.com", hostTruncated: false, reason: null },
+    ]);
+  });
+
+  test("a cut host's refusal reads under the contract of an api from before the cut", async () => {
+    const { worker, report } = await reporting();
+    const long = Array.from({ length: 6 }, () => "b".repeat(60)).join(".");
+    expect(await report(long)).toBe("recorded");
+    expect(await report(`x${long}`, { reason: "method" })).toBe("recorded");
+    const { items, nextCursor } = await createPostgresEgressDenialRead(
+      db,
+    ).listOfSession({ sessionId: worker.sessionId, limit: 10 });
+    expect(items).toHaveLength(2);
+    // An older api pod reads these rows during a rollout, or after a
+    // rollback until audit retention takes them, and answers 500 on any
+    // reason its contract does not list.
+    const olderReason = egressDenialReasonSchema.extract(OLDER_API_REASONS);
+    for (const item of items) {
+      expect([item.reason, olderReason.safeParse(item.reason).success]).toEqual(
+        [item.reason, true],
+      );
+    }
+    expect(
+      listSessionEgressDenialsResponseSchema.safeParse({
+        items,
+        next_cursor: nextCursor,
+      }).success,
+    ).toBe(true);
   });
 
   test("of a host longer than 253 characters written straight to the table is refused", async () => {

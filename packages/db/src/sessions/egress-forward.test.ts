@@ -778,17 +778,21 @@ describe("the forward token held to the address that first asked", () => {
     ]);
   });
 
-  test("a revoking question about a name longer than DNS allows keeps its refusal, cut to 253 characters", async () => {
+  test("a revoking question about a name longer than DNS allows keeps its refusal, cut to 253 characters and marked, with no reason", async () => {
     const { attemptId, answer } = await forwarding();
     const long = Array.from({ length: 6 }, () => "a".repeat(60)).join(".");
     expect(await answer(WORKER)).toBe("allow");
     expect(await answer(THIEF, long)).toBe("stale");
     expect(
       await db
-        .select({ host: egressDenials.host, reason: egressDenials.reason })
+        .select({
+          host: egressDenials.host,
+          hostTruncated: egressDenials.hostTruncated,
+          reason: egressDenials.reason,
+        })
         .from(egressDenials)
         .where(eq(egressDenials.attemptId, attemptId)),
-    ).toEqual([{ host: long.slice(0, 253), reason: "host_truncated" }]);
+    ).toEqual([{ host: long.slice(0, 253), hostTruncated: true, reason: null }]);
   });
 
   test("questions from two proxies at once bind one address and revoke once", async () => {

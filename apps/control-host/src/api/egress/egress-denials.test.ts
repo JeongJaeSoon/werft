@@ -197,7 +197,7 @@ describe("egress denial reports", () => {
     for (const off of [
       // Off the lists is told by leaving the reason out.
       { reason: "not_listed" },
-      // The store says it of a host it cut; the proxy never does.
+      // A cut host is no reason: the store marks it in a column of its own.
       { reason: "host_truncated" },
       { reason: "because" },
       { reason: "method", method: "M-SEARCH" },

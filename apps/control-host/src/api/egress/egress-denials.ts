@@ -37,10 +37,7 @@ const reportSchema = z
     // Of a request to an address the workspace allows, which the proxy
     // read and refused all the same; left out, the destination is off the
     // lists. Its path is never sent: `hint` is all that is said of it.
-    // `host_truncated` is the store's to say, of the host it cut.
-    reason: egressDenialReasonSchema
-      .exclude(["not_listed", "host_truncated"])
-      .optional(),
+    reason: egressDenialReasonSchema.exclude(["not_listed"]).optional(),
     method: egressDenialMethodSchema.optional(),
     hint: egressDenialHintSchema.optional(),
   })

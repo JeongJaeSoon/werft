@@ -795,6 +795,10 @@ export const egressDenials = pgTable(
     method: text(),
     // What the refused request's path said that an admin can act on.
     hint: text().$type<EgressDenialHint>(),
+    // As on egress_accesses: the host was longer than a DNS name may be and
+    // is kept cut to 253. Not a reason, so a reader that knows only the
+    // reasons reads the row as before.
+    hostTruncated: boolean("host_truncated").notNull().default(false),
   },
   (table) => [
     check(

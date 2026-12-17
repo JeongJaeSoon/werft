@@ -159,8 +159,9 @@ export function recordEgressDenial(
         attemptId: token.attemptId,
         turnId,
         host: stored.host,
+        hostTruncated: stored.truncated,
         port: report.port,
-        reason: stored.truncated ? "host_truncated" : (report.reason ?? null),
+        reason: report.reason ?? null,
         method: report.method ?? null,
         hint: report.hint ?? null,
       })

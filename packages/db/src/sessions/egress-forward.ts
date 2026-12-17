@@ -486,8 +486,8 @@ export function createPostgresEgressForwardBinding(
                 attemptId: revoked.attemptId,
                 turnId: turn?.id ?? null,
                 host: stored.host,
+                hostTruncated: stored.truncated,
                 port: entrance.port,
-                ...(stored.truncated ? { reason: "host_truncated" } : {}),
               })
               .onConflictDoNothing();
           }
