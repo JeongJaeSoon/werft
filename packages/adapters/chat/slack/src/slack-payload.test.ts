@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
+  type McpAskChoice,
   type PendingQuestion,
   routineNoticeText,
   SLACK_NOTICE_MESSAGES,
@@ -25,6 +26,7 @@ import type {
 } from "@werft-ai/platform";
 import { asWerftNotice } from "@werft-ai/platform";
 import { createRowDelivery } from "./outbox-delivery.ts";
+import { slackMcpAskCard } from "./slack-account-ask.ts";
 import { settleSlackCards } from "./slack-card-settle.ts";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
 import { drainSlackOutbox } from "./slack-outbox.ts";
@@ -396,6 +398,41 @@ describe("Slack payload fixtures: cards", () => {
         proposalId: SESSION,
         text: "x".repeat(3001),
       }).text.length,
+    });
+  });
+
+  test("the MCP account question its requester alone sees, in every language", () => {
+    const card = (
+      locale: UserLocale,
+      reason: "failed" | "write",
+      offered: McpAskChoice[],
+    ) =>
+      slackMcpAskCard({
+        locale,
+        askId: SESSION,
+        channelId: "C0ROOM",
+        requesterSlackUserId: "U0ASKER",
+        serverName: "Linear",
+        reason,
+        offered,
+        connectUrl: "https://app.example/linked-accounts",
+      });
+    expectFixture("mcp-ask-card", {
+      failed: Object.fromEntries(
+        LOCALES.map((locale) => [
+          locale,
+          card(locale, "failed", ["agent", "personal", "decline"]),
+        ]),
+      ),
+      write: Object.fromEntries(
+        LOCALES.map((locale) => [locale, card(locale, "write", ["decline"])]),
+      ),
+      channel: Object.fromEntries(
+        LOCALES.map((locale) => [
+          locale,
+          card(locale, "failed", ["allow", "review", "decline"]),
+        ]),
+      ),
     });
   });
 
