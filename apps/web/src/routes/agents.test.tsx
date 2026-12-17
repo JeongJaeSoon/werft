@@ -2450,8 +2450,10 @@ describe("게시 전 에이전트", () => {
     const { api } = renderAt(CARD_TAB, { ...meOk, ...server.routes });
     const user = await setupUser();
     const card = await screen.findByRole("tabpanel", { name: "설정" });
+    // The basics' retry; a section that failed to read has its own.
+    const basics = document.getElementById("set-basic") as HTMLElement;
     await user.click(
-      await within(card).findByRole("button", { name: "다시 시도" }),
+      await within(basics).findByRole("button", { name: "다시 시도" }),
     );
     const done = await within(card).findByText("이제 이 설정을 씁니다.");
     // The alert and its button are gone; the keyboard lands on the result.

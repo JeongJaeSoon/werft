@@ -302,6 +302,8 @@ describe("에이전트 상세 탭", () => {
           `?tab=${tab}&judgment_answer=replied`,
         );
         expect(history.location.hash).toBe(`#${section}`);
+        // Replaced, not pushed: Back leaves the page instead of redirecting again.
+        expect(history.length).toBe(1);
         expect(visiblePanel().contains(document.getElementById(section))).toBe(
           true,
         );
@@ -312,6 +314,35 @@ describe("에이전트 상세 탭", () => {
       }
     });
   }
+
+  test("옛 주소의 구역 위쪽이 늦게 채워지면, 다 읽은 뒤 그 구역으로 한 번 더 스크롤한다", async () => {
+    const scrolled: string[] = [];
+    const scroll = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      scrolled.push(this.id);
+    };
+    let answer: (response: Response) => void = () => {};
+    try {
+      renderAt(`${DETAIL}?tab=release`, {
+        ...meOk,
+        ...agentServer().routes,
+        [`GET /v1/agents/${AGENT_ID}/mcp/workspace-servers`]: () =>
+          new Promise<Response>((resolve) => {
+            answer = resolve;
+          }),
+      });
+      await waitFor(() => expect(scrolled).toContain("set-release"));
+      const before = scrolled.filter((id) => id === "set-release").length;
+      answer(json(200, { items: [] }));
+      await waitFor(() =>
+        expect(scrolled.filter((id) => id === "set-release").length).toBe(
+          before + 1,
+        ),
+      );
+    } finally {
+      HTMLElement.prototype.scrollIntoView = scroll;
+    }
+  });
 
   test("카드 탭은 읽기 두 칸으로 시작하고, 카드 편집은 제자리에서 열고 취소하면 버튼으로 돌아간다", async () => {
     renderAt(`${DETAIL}?tab=card`, { ...meOk, ...agentServer().routes });

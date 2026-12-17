@@ -1,7 +1,6 @@
 import { useQuery } from "@tanstack/react-query";
 import {
   Link,
-  useLocation,
   useNavigate,
   useParams,
   useSearch,
@@ -65,6 +64,7 @@ import {
 import { OverviewTab } from "./agent-detail/overview-tab.tsx";
 import { PermissionsTab } from "./agent-detail/permissions-tab.tsx";
 import {
+  LandOnHash,
   type Place,
   type Placed,
   PlacedOutcome,
@@ -167,11 +167,6 @@ function AgentView({
     onOutcome: outcomeAt("releases"),
     openRelease: () => open("settings"),
   });
-  // An old tab's address names the section that took its contents in.
-  const hash = useLocation({ select: (location) => location.hash });
-  useEffect(() => {
-    if (hash) document.getElementById(hash)?.scrollIntoView?.();
-  }, [hash]);
   const newSession = useNewSessionStart(detail);
 
   // Every panel stays mounted, so leaving a tab never drops an unsaved card;
@@ -235,6 +230,7 @@ function AgentView({
       onValueChange={(next) => open(next as AgentTab)}
       className="min-w-0 gap-[var(--werft-space-block)]"
     >
+      <LandOnHash />
       {/* overflow-y-hidden: the active underline overhangs the row by 1px, and
           overflow-x alone makes y `auto` (a vertical scrollbar where scrollbars
           take space). */}

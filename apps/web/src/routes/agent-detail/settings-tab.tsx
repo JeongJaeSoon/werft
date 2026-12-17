@@ -230,6 +230,7 @@ export function SettingsTab({
   readonly onGoCredentials: () => void;
   readonly releaseSection: RefObject<HTMLDivElement | null>;
 }) {
+  const { t } = useI18n();
   return (
     <>
       <TabSection anchor="set-basic">
@@ -253,7 +254,11 @@ export function SettingsTab({
         onOutcome={outcomeAt("skills")}
       />
       <AgentPackages detail={detail} />
-      <TabSection anchor="set-release" ref={releaseSection}>
+      <TabSection
+        anchor="set-release"
+        ref={releaseSection}
+        label={t("agent.releases.title")}
+      >
         <ReleaseSection
           detail={detail}
           shown={shown}

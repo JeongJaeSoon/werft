@@ -1167,9 +1167,11 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       await waitFor(() =>
         expect(history.location.search).toContain("tab=settings"),
       );
+      // Landing says where it is: the change history, by name.
       expect(document.activeElement).toBe(
-        document.getElementById("set-release"),
+        screen.getByRole("group", { name: "변경 이력" }),
       );
+      expect(document.activeElement?.id).toBe("set-release");
     });
   }
 
