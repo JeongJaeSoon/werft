@@ -93,6 +93,22 @@ describe("GET /v1/task-proposals", () => {
     expect(asked).toEqual([{ limit: 5 }]);
   });
 
+  test("passes one agent's narrowing on, and refuses an agent id that is no id", async () => {
+    const asked: unknown[] = [];
+    const response = await app(unpressed, async (_caller, query) => {
+      asked.push(query);
+      return { items: [], next_cursor: null };
+    }).request(`/v1/task-proposals?agent_id=${AGENT}`, { headers: owner });
+
+    expect(response.status).toBe(200);
+    expect(asked).toEqual([{ agent_id: AGENT, limit: 50 }]);
+    const refused = await app(unpressed).request(
+      "/v1/task-proposals?agent_id=nope",
+      { headers: owner },
+    );
+    expect(refused.status).toBe(400);
+  });
+
   test("answers 400 for a limit past the page's most", async () => {
     const response = await app(unpressed).request(
       "/v1/task-proposals?limit=101",

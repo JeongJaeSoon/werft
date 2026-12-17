@@ -482,9 +482,17 @@ export function createPostgresTaskProposalStore(
     async openPage(input) {
       const cursor = input.cursor ? decodeCreatedAtCursor(input.cursor) : null;
       // A malformed id names nobody; it must not reach a uuid comparison.
-      if (!UUID.test(input.userId) || !UUID.test(input.workspaceId)) {
+      if (
+        !UUID.test(input.userId) ||
+        !UUID.test(input.workspaceId) ||
+        (input.agentId !== undefined && !UUID.test(input.agentId))
+      ) {
         return { items: [], nextCursor: null };
       }
+      const ofAgent =
+        input.agentId === undefined
+          ? sql`true`
+          : sql`p.agent_id = ${input.agentId}::uuid`;
       const after =
         cursor === null
           ? sql`true`
@@ -526,6 +534,7 @@ export function createPostgresTaskProposalStore(
               AND NOT EXISTS (SELECT 1 FROM task_proposal_skips s
                 WHERE s.proposal_id = p.id
                   AND s.user_id = ${input.userId.toLowerCase()}::uuid)
+              AND ${ofAgent}
               AND ${after}
             ORDER BY p.opened_at, p.id
             LIMIT ${input.limit + 1}`)
