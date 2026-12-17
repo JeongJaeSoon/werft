@@ -5,7 +5,6 @@ export const agentOverviewKo = {
   "agent.tabs.release": "변경 이력",
   "agent.tabs.admins": "관리자",
   "agent.tabs.toRelease": "변경 이력 탭으로",
-  "agent.back": "에이전트 목록",
   "agent.delete": "에이전트 삭제",
   "agent.deleteHint":
     "새 세션을 더 받지 않고, Slack 연결과 에이전트 API 키도 함께 끊깁니다. 지난 세션은 그대로 볼 수 있습니다.",
@@ -15,9 +14,7 @@ export const agentOverviewKo = {
   "agent.panel.none": "없음",
   "agent.overview.notActive":
     "아직 게시하지 않았습니다. 저장한 설정을 시험해 본 뒤 게시하면 담당 팀의 새 세션이 이 에이전트를 씁니다.",
-  "agent.overview.newerVersion":
-    "지금 설정: 버전 {active}. 더 새로 저장한 버전 {latest}은(는) 쓰지 않는 중입니다.",
-  "agent.overview.upToDate": "지금 설정: 버전 {active}",
+  "agent.overview.upToDate": "지금 설정을 씁니다.",
   "agent.newSession": "이 에이전트로 새 세션",
   "agent.newSession.title": "새 세션 시작",
   "agent.newSession.description":
@@ -91,7 +88,6 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.tabs.release": "Change history",
   "agent.tabs.admins": "Admins",
   "agent.tabs.toRelease": "Go to the Change history tab",
-  "agent.back": "Agents",
   "agent.delete": "Delete agent",
   "agent.deleteHint":
     "It takes no new sessions, and its Slack connection and agent API keys are cut too. Past sessions stay readable.",
@@ -101,9 +97,7 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.panel.none": "None",
   "agent.overview.notActive":
     "Not published yet. Test your saved settings, then publish them, and the responsible team's new sessions will use this agent.",
-  "agent.overview.newerVersion":
-    "Current settings: version {active}. Version {latest}, saved later, is not in use.",
-  "agent.overview.upToDate": "Current settings: version {active}",
+  "agent.overview.upToDate": "The current settings are in use.",
   "agent.newSession": "New session with this agent",
   "agent.newSession.title": "Start a new session",
   "agent.newSession.description":
@@ -179,9 +173,7 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.tabs.toRelease": "「変更履歴」タブへ移動",
   "agent.overview.notActive":
     "まだ公開していません。保存した設定をテストしてから公開すると、担当チームの新しいセッションでこのエージェントが使われます。",
-  "agent.overview.newerVersion":
-    "現在の設定: バージョン {active}。後から保存したバージョン {latest} は使われていません。",
-  "agent.overview.upToDate": "現在の設定: バージョン {active}",
+  "agent.overview.upToDate": "現在の設定を使っています。",
   "agent.newSession": "このエージェントで新しいセッション",
   "agent.newSession.title": "新しいセッションを開始",
   "agent.newSession.description":
@@ -244,7 +236,6 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.sessions.release": "設定",
   "agent.sessions.open": "セッションを開く: {name}",
   "agent.sessions.all": "すべてのセッション",
-  "agent.back": "エージェント一覧",
   "agent.delete": "エージェントを削除",
   "agent.deleteHint":
     "新しいセッションを受け付けなくなり、Slack の接続とエージェントの API キーも切れます。過去のセッションはそのまま見られます。",

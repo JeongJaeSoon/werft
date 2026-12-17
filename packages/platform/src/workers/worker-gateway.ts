@@ -208,6 +208,7 @@ import {
   createMcpEgress,
   type McpEgressRequest,
 } from "./mcp-egress/mcp-egress.ts";
+import { mcpServerRefusalRecorder } from "./mcp-egress/mcp-server-refusal.ts";
 import {
   createWorkspaceMcpEgress,
   type WorkspaceMcpCallCredential,
@@ -2381,14 +2382,7 @@ export function createWorkerGateway(deps: {
         );
       }
       if (decision.kind === "unavailable") {
-        throw new WorkerGatewayError(
-          503,
-          "BACKEND_UNAVAILABLE",
-          decision.message,
-          true,
-          undefined,
-          decision.reasonCode,
-        );
+        throw unanswerable(decision.message, decision.reasonCode, true);
       }
       if (decision.kind === "refused") {
         throw new WorkerGatewayError(
@@ -2405,6 +2399,11 @@ export function createWorkerGateway(deps: {
         upstream: decision.upstream,
       };
     },
+
+    recordMcpServerRefusal: mcpServerRefusalRecorder(
+      deps.workspaceMcp?.store,
+      authorizedEgress,
+    ),
 
     // A public registry carries no credential, so the gateway's part is the
     // fence: only a token whose attempt still owns its session reaches one.

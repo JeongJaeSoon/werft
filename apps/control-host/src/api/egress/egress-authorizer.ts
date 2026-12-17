@@ -29,6 +29,10 @@ import {
   REGISTERED_UPSTREAM_ROUTES,
 } from "./headers.ts";
 import { problem, readAtMost, undecided } from "./http.ts";
+import {
+  answerMcpServerRefusal,
+  EGRESS_MCP_SERVER_REFUSALS_PATH,
+} from "./mcp-server-refusals.ts";
 import { authorizeObjectStore } from "./object-store.ts";
 import { authorizeProvider, lineFailedFor } from "./provider.ts";
 import { noteThrottle } from "./throttle.ts";
@@ -278,6 +282,8 @@ export function createEgressAuthorizer(
       request.method !== "POST" ||
       (url.pathname !== EGRESS_AUTHORIZER_PATH &&
         url.pathname !== EGRESS_USAGE_PATH &&
+        (url.pathname !== EGRESS_MCP_SERVER_REFUSALS_PATH ||
+          deps.gateway.recordMcpServerRefusal === undefined) &&
         (url.pathname !== EGRESS_EXCHANGES_PATH || exchanges === undefined) &&
         (url.pathname !== EGRESS_PRIVATE_DENY_PATH ||
           deps.privateDeny === undefined))
@@ -359,6 +365,9 @@ export function createEgressAuthorizer(
       return answerWithin(() => recordUsage(deps, report, firstHeaderMs), {
         purpose: "usage",
       });
+    }
+    if (url.pathname === EGRESS_MCP_SERVER_REFUSALS_PATH) {
+      return answerMcpServerRefusal(deps, text, answerWithin);
     }
     if (url.pathname === EGRESS_EXCHANGES_PATH && exchanges !== undefined) {
       let body: z.infer<typeof exchangeRequestSchema>;

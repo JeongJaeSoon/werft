@@ -66,7 +66,7 @@ export const agentNewKo = {
   "agents.summary.next.channels":
     "Slack을 연결하면 채널에서 이 에이전트를 부릅니다. 나중에 에이전트 화면에서 해도 됩니다.",
   "agent.created":
-    "에이전트를 만들었습니다(버전 1). 세션에서 쓰려면 상세 설정에서 모델 연결과 모델을 골라 저장하세요. 저장하면 첫 설정이 만들어집니다.",
+    "에이전트를 만들었습니다. 세션에서 쓰려면 상세 설정에서 모델 연결과 모델을 골라 저장하세요. 저장하면 첫 설정이 만들어집니다.",
   "agents.flow.team": "담당 팀",
   "agents.flow.teamHint":
     "이 팀의 구성원 모두가 에이전트를 관리합니다. 활성 구성원이 없는 팀은 고를 수 없습니다.",
@@ -150,7 +150,7 @@ export const agentNewEn: Record<keyof typeof agentNewKo, string> = {
   "agents.summary.next.channels":
     "Connect Slack to call this agent from a channel. You can also do it later on the agent's page.",
   "agent.created":
-    "Agent created as version 1. To use it in sessions, choose a model connection and model in Settings and save. Saving makes the first settings.",
+    "Agent created. To use it in sessions, choose a model connection and model in Settings and save. Saving makes the first settings.",
   "agents.flow.team": "Responsible team",
   "agents.flow.teamHint":
     "Every member of this team manages the agent. A team with no active member can't be picked.",
@@ -233,7 +233,7 @@ export const agentNewJa: Record<keyof typeof agentNewKo, string> = {
   "agents.summary.next.channels":
     "Slack を接続するとチャンネルからこのエージェントを呼べます。あとでエージェント画面から接続してもかまいません。",
   "agent.created":
-    "エージェントを作成しました（バージョン 1）。セッションで使うには、「詳細設定」でモデル接続とモデルを選んで保存してください。保存すると最初の設定が作成されます。",
+    "エージェントを作成しました。セッションで使うには、「詳細設定」でモデル接続とモデルを選んで保存してください。保存すると最初の設定が作成されます。",
   "agents.flow.team": "担当チーム",
   "agents.flow.teamHint":
     "このチームのメンバー全員がエージェントを管理します。有効なメンバーがいないチームは選べません。",

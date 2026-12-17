@@ -116,7 +116,6 @@ export {
 export { MoreLink, type MoreLinkProps } from "./more-link.tsx";
 export {
   PageBreadcrumb,
-  PageBreadcrumbCurrent,
   PageBreadcrumbLink,
   type PageBreadcrumbLinkProps,
   type PageBreadcrumbProps,
@@ -127,7 +126,13 @@ export {
   type PageFrameProps,
   type PageProps,
 } from "./page-frame.tsx";
-export { PageHeader, type PageHeaderProps } from "./page-header.tsx";
+export {
+  PageBreadcrumbProvider,
+  type PageBreadcrumbProviderProps,
+  PageHeader,
+  type PageHeaderProps,
+  usePageBreadcrumb,
+} from "./page-header.tsx";
 export {
   Pagination,
   type PaginationMessages,
