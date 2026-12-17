@@ -1035,6 +1035,19 @@ exports[`컴포넌트 갤러리 360px 1`] = `
                 <span class="sr-only">, 실패</span>
               </span>
             </a>
+            <a href="/tasks" data-slot="app-nav-item" title="2개 더 보기" class="relative flex h-8 w-full flex-none items-center gap-2 whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current text-muted-foreground tabular-nums overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0 [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+              <span aria-hidden="true" class="grid size-6 flex-none place-items-center">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-ellipsis lucide-more-horizontal size-4 stroke-[1.5]" aria-hidden="true">
+                  <circle cx="12" cy="12" r="1">
+                  </circle>
+                  <circle cx="19" cy="12" r="1">
+                  </circle>
+                  <circle cx="5" cy="12" r="1">
+                  </circle>
+                </svg>
+              </span>
+              <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">2개 더 보기</span>
+            </a>
           </div>
         </nav>
         <div data-slot="app-nav-foot" class="mt-2 flex flex-none flex-col gap-1 border-t pt-2">
@@ -1274,6 +1287,19 @@ exports[`컴포넌트 갤러리 360px 1`] = `
                 </span>
                 <span class="sr-only">, 실패</span>
               </span>
+            </a>
+            <a href="/tasks" data-slot="app-nav-item" title="2개 더 보기" class="relative flex h-8 w-full flex-none items-center gap-2 whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current text-muted-foreground tabular-nums overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0 [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+              <span aria-hidden="true" class="grid size-6 flex-none place-items-center">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-ellipsis lucide-more-horizontal size-4 stroke-[1.5]" aria-hidden="true">
+                  <circle cx="12" cy="12" r="1">
+                  </circle>
+                  <circle cx="19" cy="12" r="1">
+                  </circle>
+                  <circle cx="5" cy="12" r="1">
+                  </circle>
+                </svg>
+              </span>
+              <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">2개 더 보기</span>
             </a>
           </div>
         </nav>
@@ -1588,6 +1614,298 @@ exports[`컴포넌트 갤러리 360px 1`] = `
       </div>
     </div>
     <div class="h-[900px]">
+      <div data-slot="app-sidebar" data-collapsed="false" class="group/app-nav flex h-full w-[var(--werft-layout-sidebar-width)] min-w-0 flex-none flex-col overflow-hidden border-r bg-sidebar p-2 text-control text-foreground leading-5 transition-[width] data-[collapsed=true]:w-[var(--werft-layout-sidebar-rail-width)] data-[collapsed=true]:pr-[calc(var(--werft-space-2)_-_1px)] duration-[var(--werft-motion-normal)]">
+        <div data-slot="app-nav-head" class="mb-2 flex min-h-9 flex-none flex-wrap items-center justify-between gap-y-1 px-1">
+          <div title="한빛랩 · Werft" class="flex h-9 min-w-6 flex-[1_1_1.5rem] items-center gap-2 overflow-hidden font-medium">
+            <span aria-hidden="true" class="grid size-6 flex-none place-items-center rounded-[var(--werft-radius-sm)] bg-primary text-caption text-primary-foreground">한</span>
+            <span class="truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">한빛랩 · Werft</span>
+          </div>
+          <button data-slot="button" data-size="icon-sm" class="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control font-medium text-control transition-[background-color,border-color] duration-[var(--werft-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-invalid:border-destructive motion-reduce:transition-none [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 border border-transparent text-muted-foreground hover:bg-hover hover:text-foreground size-[var(--werft-control-height-sm)] group-data-[collapsed=true]/app-nav:-ml-0.5" type="button" aria-expanded="true" aria-label="사이드바 접기" title="사이드바 접기" data-werft-button="">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-panel-left lucide-sidebar" aria-hidden="true">
+              <rect width="18" height="18" x="3" y="3" rx="2">
+              </rect>
+              <path d="M9 3v18">
+              </path>
+            </svg>
+          </button>
+        </div>
+        <div role="group" data-slot="segmented-control" class="max-w-full items-center gap-0.5 rounded-control bg-segment-track p-0.5 mb-2 flex h-[var(--werft-control-height)] w-full flex-none flex-nowrap transition-[height] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:h-[calc(2*var(--werft-control-height-sm)+3*var(--werft-space-0-5))] group-data-[collapsed=true]/app-nav:flex-col group-data-[collapsed=true]/app-nav:items-stretch" aria-label="쪽">
+          <button type="button" data-slot="segmented-control-item" aria-pressed="true" class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[var(--werft-radius-sm)] border-0 bg-transparent px-3 font-normal text-control text-muted-foreground transition-[color,background-color,box-shadow] hover:text-foreground motion-reduce:transition-none h-[var(--werft-control-height-sm)] aria-pressed:bg-segment-thumb aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-segment-thumb aria-pressed:[&amp;_[data-slot=item-count]:not([data-tone])]:text-muted-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50 [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 min-w-0 flex-1 justify-center [&amp;>svg]:hidden [&amp;>svg]:stroke-[1.5] group-data-[collapsed=true]/app-nav:flex-none group-data-[collapsed=true]/app-nav:px-0 group-data-[collapsed=true]/app-nav:[&amp;>svg]:block" title="업무">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-briefcase" aria-hidden="true">
+              <path d="M16 20V4a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16">
+              </path>
+              <rect width="20" height="14" x="2" y="6" rx="2">
+              </rect>
+            </svg>
+            <span class="min-w-0 truncate group-data-[collapsed=true]/app-nav:sr-only">업무</span>
+          </button>
+          <button type="button" data-slot="segmented-control-item" aria-pressed="false" class="inline-flex items-center gap-1.5 whitespace-nowrap rounded-[var(--werft-radius-sm)] border-0 bg-transparent px-3 font-normal text-control text-muted-foreground transition-[color,background-color,box-shadow] hover:text-foreground motion-reduce:transition-none h-[var(--werft-control-height-sm)] aria-pressed:bg-segment-thumb aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-segment-thumb aria-pressed:[&amp;_[data-slot=item-count]:not([data-tone])]:text-muted-foreground focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 disabled:pointer-events-none disabled:opacity-50 [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 min-w-0 flex-1 justify-center [&amp;>svg]:hidden [&amp;>svg]:stroke-[1.5] group-data-[collapsed=true]/app-nav:flex-none group-data-[collapsed=true]/app-nav:px-0 group-data-[collapsed=true]/app-nav:[&amp;>svg]:block" title="관리">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-sliders-horizontal" aria-hidden="true">
+              <path d="M10 5H3">
+              </path>
+              <path d="M12 19H3">
+              </path>
+              <path d="M14 3v4">
+              </path>
+              <path d="M16 17v4">
+              </path>
+              <path d="M21 12h-9">
+              </path>
+              <path d="M21 19h-5">
+              </path>
+              <path d="M21 5h-7">
+              </path>
+              <path d="M8 10v4">
+              </path>
+              <path d="M8 12H3">
+              </path>
+            </svg>
+            <span class="min-w-0 truncate group-data-[collapsed=true]/app-nav:sr-only">관리</span>
+          </button>
+        </div>
+        <button type="button" aria-keyshortcuts="Meta+K" data-slot="app-nav-item" title="검색" class="relative flex h-8 w-full flex-none items-center gap-2 overflow-hidden whitespace-nowrap rounded-control border-0 px-2 text-left font-normal text-control no-underline aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current bg-sidebar-accent text-muted-foreground hover:bg-sidebar-accent hover:shadow-[inset_0_0_0_1px_var(--werft-color-border-strong)] [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-search" aria-hidden="true">
+            <path d="m21 21-4.34-4.34">
+            </path>
+            <circle cx="11" cy="11" r="8">
+            </circle>
+          </svg>
+          <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">검색</span>
+          <span class="inline-flex max-w-1/2 shrink-0 items-center overflow-hidden transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">
+            <span aria-hidden="true" data-slot="app-nav-key" class="flex-none rounded-[var(--werft-radius-key)] border px-1 text-2xs text-subtle-foreground leading-4">⌘K</span>
+          </span>
+        </button>
+        <nav data-slot="app-nav-list" class="-mx-2 -mb-1 flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto px-2 pt-2 pb-1" aria-label="주 메뉴">
+          <button type="button" data-slot="app-nav-item" title="새 대화" class="relative flex h-8 w-full flex-none items-center gap-2 overflow-hidden whitespace-nowrap rounded-control border-0 px-2 text-left text-control no-underline aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] aria-[current=page]:[&amp;>svg]:text-current mb-1 bg-primary font-medium text-primary-foreground hover:bg-primary-hover [&amp;>svg]:text-current [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-square-pen lucide-pen-box lucide-edit lucide-pen-square" aria-hidden="true">
+              <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7">
+              </path>
+              <path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z">
+              </path>
+            </svg>
+            <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">새 대화</span>
+          </button>
+          <a href="/inbox" data-slot="app-nav-item" title="수신함 · 5" class="relative flex h-8 w-full flex-none items-center gap-2 overflow-hidden whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control text-foreground no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1" aria-current="page">
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-inbox" aria-hidden="true">
+              <polyline points="22 12 16 12 14 15 10 15 8 12 2 12">
+              </polyline>
+              <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z">
+              </path>
+            </svg>
+            <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">수신함</span>
+            <span class="inline-flex flex-none items-center group-data-[collapsed=true]/app-nav:absolute group-data-[collapsed=true]/app-nav:top-0.5 group-data-[collapsed=true]/app-nav:right-0.5"> <span data-slot="item-count" data-tone="attention" aria-hidden="true" class="tabular-nums inline-flex h-4 min-w-4 items-center justify-center gap-0.5 rounded-full border font-medium text-2xs leading-[14px] px-1.5 border-(color:--werft-tone-attention-border) bg-(color:--werft-tone-attention-bg) text-(color:--werft-tone-attention-fg)">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-triangle-alert lucide-alert-triangle size-3 shrink-0" aria-hidden="true">
+                  <path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3">
+                  </path>
+                  <path d="M12 9v4">
+                  </path>
+                  <path d="M12 17h.01">
+                  </path>
+                </svg>5</span>
+              <span class="sr-only">답변 대기 5건</span>
+            </span>
+          </a>
+          <div role="group" aria-labelledby="_id34_" class="contents">
+            <div data-slot="app-nav-group" class="flex h-11 flex-none items-center justify-between gap-2 whitespace-nowrap px-2 pt-6 pb-1 font-medium text-caption text-muted-foreground leading-4 group-data-[collapsed=true]/app-nav:text-transparent [[data-slot=app-nav-title]+*>&amp;]:h-9 [[data-slot=app-nav-title]+*>&amp;]:pt-4 overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0">
+              <span id="_id34_" class="min-w-0 truncate">에이전트</span>
+              <span class="flex-none group-data-[collapsed=true]/app-nav:invisible">
+                <a href="/roster" class="font-normal text-subtle-foreground no-underline">전체 30</a>
+              </span>
+            </div>
+            <a href="/roster" data-slot="app-nav-item" title="에이전트 모두 보기 · 30" class="relative flex h-8 w-full flex-none items-center gap-2 overflow-hidden whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control text-foreground no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current transition-[opacity,height,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=false]/app-nav:invisible group-data-[collapsed=false]/app-nav:-mt-0.5 group-data-[collapsed=false]/app-nav:h-0 group-data-[collapsed=false]/app-nav:opacity-0 group-data-[collapsed=true]/app-nav:overflow-visible [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-bot" aria-hidden="true">
+                <path d="M12 8V4H8">
+                </path>
+                <rect width="16" height="12" x="4" y="8" rx="2">
+                </rect>
+                <path d="M2 14h2">
+                </path>
+                <path d="M20 14h2">
+                </path>
+                <path d="M15 13v2">
+                </path>
+                <path d="M9 13v2">
+                </path>
+              </svg>
+              <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">에이전트 모두 보기</span>
+              <span class="inline-flex flex-none items-center group-data-[collapsed=true]/app-nav:absolute group-data-[collapsed=true]/app-nav:top-0.5 group-data-[collapsed=true]/app-nav:pointer-events-none group-data-[collapsed=true]/app-nav:left-[calc(100%-1rem)]"> <span data-slot="item-count" class="tabular-nums text-caption text-subtle-foreground">30</span>
+              </span>
+            </a>
+            <a href="/chat/0" data-slot="app-nav-item" title="배포 지기" class="relative flex h-8 w-full flex-none items-center gap-2 whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control text-foreground no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0 [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+              <span data-slot="avatar" class="inline-grid flex-none select-none place-items-center font-medium size-6 text-2xs bg-(color:--werft-avatar-1-bg) text-(color:--werft-avatar-1-fg) rounded-[var(--werft-radius-sm)]" aria-hidden="true">배지</span>
+              <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">배포 지기</span>
+              <span class="inline-flex max-w-1/2 shrink-0 items-center overflow-hidden transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">
+                <span data-slot="status-dot" data-status="wait" aria-hidden="true" class="size-2 flex-none rounded-full bg-(color:--werft-color-status-dot-wait)">
+                </span>
+                <span class="sr-only">, 답변 대기</span>
+              </span>
+            </a>
+            <a href="/chat/1" data-slot="app-nav-item" title="문서 지기" class="relative flex h-8 w-full flex-none items-center gap-2 whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control text-foreground no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0 [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+              <span data-slot="avatar" class="inline-grid flex-none select-none place-items-center font-medium size-6 text-2xs bg-(color:--werft-avatar-1-bg) text-(color:--werft-avatar-1-fg) rounded-[var(--werft-radius-sm)]" aria-hidden="true">문지</span>
+              <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">문서 지기</span>
+              <span class="inline-flex max-w-1/2 shrink-0 items-center overflow-hidden transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">
+                <span data-slot="status-dot" data-status="run" aria-hidden="true" class="size-2 flex-none rounded-full animate-spin border-[1.5px] border-(color:--werft-color-status-dot-run) border-r-transparent motion-reduce:animate-none motion-reduce:border-r-(color:--werft-color-status-dot-run) motion-reduce:bg-(color:--werft-color-status-dot-run)" style="animation-duration: 0.9s;">
+                </span>
+                <span class="sr-only">, 작업 중</span>
+              </span>
+            </a>
+            <a href="/chat/2" data-slot="app-nav-item" title="문의 분류" class="relative flex h-8 w-full flex-none items-center gap-2 whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control text-foreground no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0 [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+              <span data-slot="avatar" class="inline-grid flex-none select-none place-items-center font-medium size-6 text-2xs bg-(color:--werft-avatar-1-bg) text-(color:--werft-avatar-1-fg) rounded-[var(--werft-radius-sm)]" aria-hidden="true">문분</span>
+              <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">문의 분류</span>
+              <span class="inline-flex max-w-1/2 shrink-0 items-center overflow-hidden transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">
+                <span data-slot="status-dot" data-status="idle" aria-hidden="true" class="size-2 flex-none rounded-full bg-(color:--werft-color-status-dot-idle)">
+                </span>
+                <span class="sr-only">, 쉬는 중</span>
+              </span>
+            </a>
+            <a href="/chat/3" data-slot="app-nav-item" title="리뷰 도우미" class="relative flex h-8 w-full flex-none items-center gap-2 whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control text-foreground no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0 [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+              <span data-slot="avatar" class="inline-grid flex-none select-none place-items-center font-medium size-6 text-2xs bg-(color:--werft-avatar-1-bg) text-(color:--werft-avatar-1-fg) rounded-[var(--werft-radius-sm)]" aria-hidden="true">리도</span>
+              <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">리뷰 도우미</span>
+              <span class="inline-flex max-w-1/2 shrink-0 items-center overflow-hidden transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">
+                <span data-slot="status-dot" data-status="idle" aria-hidden="true" class="size-2 flex-none rounded-full bg-(color:--werft-color-status-dot-idle)">
+                </span>
+                <span class="sr-only">, 쉬는 중</span>
+              </span>
+            </a>
+            <a href="/chat/4" data-slot="app-nav-item" title="보안 점검" class="relative flex h-8 w-full flex-none items-center gap-2 whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control text-foreground no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0 [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+              <span data-slot="avatar" class="inline-grid flex-none select-none place-items-center font-medium size-6 text-2xs bg-(color:--werft-avatar-1-bg) text-(color:--werft-avatar-1-fg) rounded-[var(--werft-radius-sm)]" aria-hidden="true">보점</span>
+              <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">보안 점검</span>
+              <span class="inline-flex max-w-1/2 shrink-0 items-center overflow-hidden transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">
+                <span data-slot="status-dot" data-status="idle" aria-hidden="true" class="size-2 flex-none rounded-full bg-(color:--werft-color-status-dot-idle)">
+                </span>
+                <span class="sr-only">, 쉬는 중</span>
+              </span>
+            </a>
+            <a href="/chat/5" data-slot="app-nav-item" title="데이터 정리" class="relative flex h-8 w-full flex-none items-center gap-2 whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control text-foreground no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0 [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+              <span data-slot="avatar" class="inline-grid flex-none select-none place-items-center font-medium size-6 text-2xs bg-(color:--werft-avatar-1-bg) text-(color:--werft-avatar-1-fg) rounded-[var(--werft-radius-sm)]" aria-hidden="true">데정</span>
+              <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">데이터 정리</span>
+              <span class="inline-flex max-w-1/2 shrink-0 items-center overflow-hidden transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">
+                <span data-slot="status-dot" data-status="idle" aria-hidden="true" class="size-2 flex-none rounded-full bg-(color:--werft-color-status-dot-idle)">
+                </span>
+                <span class="sr-only">, 쉬는 중</span>
+              </span>
+            </a>
+            <a href="/roster" data-slot="app-nav-item" title="24개 더 보기" class="relative flex h-8 w-full flex-none items-center gap-2 whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current text-muted-foreground tabular-nums overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0 [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+              <span aria-hidden="true" class="grid size-6 flex-none place-items-center">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-ellipsis lucide-more-horizontal size-4 stroke-[1.5]" aria-hidden="true">
+                  <circle cx="12" cy="12" r="1">
+                  </circle>
+                  <circle cx="19" cy="12" r="1">
+                  </circle>
+                  <circle cx="5" cy="12" r="1">
+                  </circle>
+                </svg>
+              </span>
+              <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">24개 더 보기</span>
+            </a>
+          </div>
+          <div role="group" aria-labelledby="_id35_" class="contents">
+            <div data-slot="app-nav-group" class="flex h-11 flex-none items-center justify-between gap-2 whitespace-nowrap px-2 pt-6 pb-1 font-medium text-caption text-muted-foreground leading-4 group-data-[collapsed=true]/app-nav:text-transparent [[data-slot=app-nav-title]+*>&amp;]:h-9 [[data-slot=app-nav-title]+*>&amp;]:pt-4 overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0">
+              <span id="_id35_" class="min-w-0 truncate">세션</span>
+              <span class="flex-none group-data-[collapsed=true]/app-nav:invisible">
+                <a href="/tasks" class="font-normal text-subtle-foreground no-underline">전체 128</a>
+              </span>
+            </div>
+            <a href="/tasks" data-slot="app-nav-item" title="세션 모두 보기 · 128" class="relative flex h-8 w-full flex-none items-center gap-2 overflow-hidden whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control text-foreground no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current transition-[opacity,height,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=false]/app-nav:invisible group-data-[collapsed=false]/app-nav:-mt-0.5 group-data-[collapsed=false]/app-nav:h-0 group-data-[collapsed=false]/app-nav:opacity-0 group-data-[collapsed=true]/app-nav:overflow-visible [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list" aria-hidden="true">
+                <path d="M3 5h.01">
+                </path>
+                <path d="M3 12h.01">
+                </path>
+                <path d="M3 19h.01">
+                </path>
+                <path d="M8 5h13">
+                </path>
+                <path d="M8 12h13">
+                </path>
+                <path d="M8 19h13">
+                </path>
+              </svg>
+              <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">세션 모두 보기</span>
+              <span class="inline-flex flex-none items-center group-data-[collapsed=true]/app-nav:absolute group-data-[collapsed=true]/app-nav:top-0.5 group-data-[collapsed=true]/app-nav:pointer-events-none group-data-[collapsed=true]/app-nav:-right-1.5"> <span data-slot="item-count" class="tabular-nums text-caption text-subtle-foreground">128</span>
+              </span>
+            </a>
+            <a href="/tasks/0" data-slot="app-nav-item" title="결제 웹훅 재시도 고치기" class="relative flex h-8 w-full flex-none items-center gap-2 whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control text-foreground no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0 [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+              <span data-slot="avatar" class="inline-grid flex-none select-none place-items-center font-medium size-6 text-2xs bg-(color:--werft-avatar-1-bg) text-(color:--werft-avatar-1-fg) rounded-[var(--werft-radius-sm)]" aria-hidden="true">배지</span>
+              <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">결제 웹훅 재시도 고치기</span>
+              <span class="inline-flex max-w-1/2 shrink-0 items-center overflow-hidden transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">
+                <span data-slot="status-dot" data-status="wait" aria-hidden="true" class="size-2 flex-none rounded-full bg-(color:--werft-color-status-dot-wait)">
+                </span>
+                <span class="sr-only">, 답변 대기</span>
+              </span>
+            </a>
+            <a href="/tasks/1" data-slot="app-nav-item" title="12월 릴리스 노트 초안" class="relative flex h-8 w-full flex-none items-center gap-2 whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control text-foreground no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0 [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+              <span data-slot="avatar" class="inline-grid flex-none select-none place-items-center font-medium size-6 text-2xs bg-(color:--werft-avatar-1-bg) text-(color:--werft-avatar-1-fg) rounded-[var(--werft-radius-sm)]" aria-hidden="true">문지</span>
+              <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">12월 릴리스 노트 초안</span>
+              <span class="inline-flex max-w-1/2 shrink-0 items-center overflow-hidden transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">
+                <span data-slot="status-dot" data-status="wait" aria-hidden="true" class="size-2 flex-none rounded-full bg-(color:--werft-color-status-dot-wait)">
+                </span>
+                <span class="sr-only">, 답변 대기</span>
+              </span>
+            </a>
+            <a href="/tasks/2" data-slot="app-nav-item" title="주문 테이블에 환불 사유 칸 추가" class="relative flex h-8 w-full flex-none items-center gap-2 whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control text-foreground no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0 [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+              <span data-slot="avatar" class="inline-grid flex-none select-none place-items-center font-medium size-6 text-2xs bg-(color:--werft-avatar-1-bg) text-(color:--werft-avatar-1-fg) rounded-[var(--werft-radius-sm)]" aria-hidden="true">배지</span>
+              <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">주문 테이블에 환불 사유 칸 추가</span>
+              <span class="inline-flex max-w-1/2 shrink-0 items-center overflow-hidden transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">
+                <span data-slot="status-dot" data-status="run" aria-hidden="true" class="size-2 flex-none rounded-full animate-spin border-[1.5px] border-(color:--werft-color-status-dot-run) border-r-transparent motion-reduce:animate-none motion-reduce:border-r-(color:--werft-color-status-dot-run) motion-reduce:bg-(color:--werft-color-status-dot-run)" style="animation-duration: 0.9s;">
+                </span>
+                <span class="sr-only">, 작업 중</span>
+              </span>
+            </a>
+            <a href="/tasks/3" data-slot="app-nav-item" title="온보딩 문서 정리" class="relative flex h-8 w-full flex-none items-center gap-2 whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control text-foreground no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0 [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+              <span data-slot="avatar" class="inline-grid flex-none select-none place-items-center font-medium size-6 text-2xs bg-(color:--werft-avatar-1-bg) text-(color:--werft-avatar-1-fg) rounded-[var(--werft-radius-sm)]" aria-hidden="true">문지</span>
+              <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">온보딩 문서 정리</span>
+              <span class="inline-flex max-w-1/2 shrink-0 items-center overflow-hidden transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">
+                <span data-slot="status-dot" data-status="run" aria-hidden="true" class="size-2 flex-none rounded-full animate-spin border-[1.5px] border-(color:--werft-color-status-dot-run) border-r-transparent motion-reduce:animate-none motion-reduce:border-r-(color:--werft-color-status-dot-run) motion-reduce:bg-(color:--werft-color-status-dot-run)" style="animation-duration: 0.9s;">
+                </span>
+                <span class="sr-only">, 작업 중</span>
+              </span>
+            </a>
+            <a href="/tasks/4" data-slot="app-nav-item" title="주간 문의 요약" class="relative flex h-8 w-full flex-none items-center gap-2 whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control text-foreground no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0 [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+              <span data-slot="avatar" class="inline-grid flex-none select-none place-items-center font-medium size-6 text-2xs bg-(color:--werft-avatar-1-bg) text-(color:--werft-avatar-1-fg) rounded-[var(--werft-radius-sm)]" aria-hidden="true">문분</span>
+              <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">주간 문의 요약</span>
+              <span class="inline-flex max-w-1/2 shrink-0 items-center overflow-hidden transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">
+                <span data-slot="status-dot" data-status="done" aria-hidden="true" class="size-2 flex-none rounded-full bg-(color:--werft-color-status-dot-done)">
+                </span>
+                <span class="sr-only">, 완료</span>
+              </span>
+            </a>
+            <a href="/tasks/5" data-slot="app-nav-item" title="야간 빌드 실패 원인" class="relative flex h-8 w-full flex-none items-center gap-2 whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control text-foreground no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0 [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+              <span data-slot="avatar" class="inline-grid flex-none select-none place-items-center font-medium size-6 text-2xs bg-(color:--werft-avatar-1-bg) text-(color:--werft-avatar-1-fg) rounded-[var(--werft-radius-sm)]" aria-hidden="true">리도</span>
+              <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">야간 빌드 실패 원인</span>
+              <span class="inline-flex max-w-1/2 shrink-0 items-center overflow-hidden transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">
+                <span data-slot="status-dot" data-status="failed" aria-hidden="true" class="size-2 flex-none rounded-full bg-(color:--werft-color-status-dot-failed)">
+                </span>
+                <span class="sr-only">, 실패</span>
+              </span>
+            </a>
+            <a href="/tasks" data-slot="app-nav-item" title="122개 더 보기" class="relative flex h-8 w-full flex-none items-center gap-2 whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current text-muted-foreground tabular-nums overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0 [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+              <span aria-hidden="true" class="grid size-6 flex-none place-items-center">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-ellipsis lucide-more-horizontal size-4 stroke-[1.5]" aria-hidden="true">
+                  <circle cx="12" cy="12" r="1">
+                  </circle>
+                  <circle cx="19" cy="12" r="1">
+                  </circle>
+                  <circle cx="5" cy="12" r="1">
+                  </circle>
+                </svg>
+              </span>
+              <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">122개 더 보기</span>
+            </a>
+          </div>
+        </nav>
+        <div data-slot="app-nav-foot" class="mt-2 flex flex-none flex-col gap-1 border-t pt-2">
+          <a href="/settings/preferences" data-slot="app-nav-item" title="정서윤" class="relative flex h-8 w-full flex-none items-center gap-2 overflow-hidden whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control text-foreground no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+            <span data-slot="avatar" class="inline-grid flex-none select-none place-items-center font-medium size-6 text-2xs rounded-full bg-(color:--werft-avatar-2-bg) text-(color:--werft-avatar-2-fg)" aria-hidden="true">서윤</span>
+            <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">정서윤</span>
+            <span class="inline-flex max-w-1/2 shrink-0 items-center overflow-hidden transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">
+              <span class="text-subtle-foreground">어드민</span>
+            </span>
+          </a>
+        </div>
+      </div>
+    </div>
+    <div class="h-[900px]">
       <div data-slot="app-sidebar" data-collapsed="true" class="group/app-nav flex h-full w-[var(--werft-layout-sidebar-width)] min-w-0 flex-none flex-col overflow-hidden border-r bg-sidebar p-2 text-control text-foreground leading-5 transition-[width] data-[collapsed=true]:w-[var(--werft-layout-sidebar-rail-width)] data-[collapsed=true]:pr-[calc(var(--werft-space-2)_-_1px)] duration-[var(--werft-motion-normal)]">
         <div data-slot="app-nav-head" class="mb-2 flex min-h-9 flex-none flex-wrap items-center justify-between gap-y-1 px-1">
           <div title="한빛랩 · Werft" class="flex h-9 min-w-6 flex-[1_1_1.5rem] items-center gap-2 overflow-hidden font-medium">
@@ -1671,9 +1989,9 @@ exports[`컴포넌트 갤러리 360px 1`] = `
               <span class="sr-only">답변 대기 5건</span>
             </span>
           </a>
-          <div role="group" aria-labelledby="_id34_" class="contents">
+          <div role="group" aria-labelledby="_id36_" class="contents">
             <div data-slot="app-nav-group" class="flex h-11 flex-none items-center justify-between gap-2 whitespace-nowrap px-2 pt-6 pb-1 font-medium text-caption text-muted-foreground leading-4 group-data-[collapsed=true]/app-nav:text-transparent [[data-slot=app-nav-title]+*>&amp;]:h-9 [[data-slot=app-nav-title]+*>&amp;]:pt-4 overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0">
-              <span id="_id34_" class="min-w-0 truncate">에이전트</span>
+              <span id="_id36_" class="min-w-0 truncate">에이전트</span>
               <span class="flex-none group-data-[collapsed=true]/app-nav:invisible">
                 <a href="/roster" class="font-normal text-subtle-foreground no-underline">전체 30</a>
               </span>
@@ -1733,10 +2051,41 @@ exports[`컴포넌트 갤러리 360px 1`] = `
                 <span class="sr-only">, 쉬는 중</span>
               </span>
             </a>
+            <a href="/chat/4" data-slot="app-nav-item" title="보안 점검" class="relative flex h-8 w-full flex-none items-center gap-2 whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control text-foreground no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0 [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+              <span data-slot="avatar" class="inline-grid flex-none select-none place-items-center font-medium size-6 text-2xs bg-(color:--werft-avatar-1-bg) text-(color:--werft-avatar-1-fg) rounded-[var(--werft-radius-sm)]" aria-hidden="true">보점</span>
+              <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">보안 점검</span>
+              <span class="inline-flex max-w-1/2 shrink-0 items-center overflow-hidden transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">
+                <span data-slot="status-dot" data-status="idle" aria-hidden="true" class="size-2 flex-none rounded-full bg-(color:--werft-color-status-dot-idle)">
+                </span>
+                <span class="sr-only">, 쉬는 중</span>
+              </span>
+            </a>
+            <a href="/chat/5" data-slot="app-nav-item" title="데이터 정리" class="relative flex h-8 w-full flex-none items-center gap-2 whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control text-foreground no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0 [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+              <span data-slot="avatar" class="inline-grid flex-none select-none place-items-center font-medium size-6 text-2xs bg-(color:--werft-avatar-1-bg) text-(color:--werft-avatar-1-fg) rounded-[var(--werft-radius-sm)]" aria-hidden="true">데정</span>
+              <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">데이터 정리</span>
+              <span class="inline-flex max-w-1/2 shrink-0 items-center overflow-hidden transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">
+                <span data-slot="status-dot" data-status="idle" aria-hidden="true" class="size-2 flex-none rounded-full bg-(color:--werft-color-status-dot-idle)">
+                </span>
+                <span class="sr-only">, 쉬는 중</span>
+              </span>
+            </a>
+            <a href="/roster" data-slot="app-nav-item" title="24개 더 보기" class="relative flex h-8 w-full flex-none items-center gap-2 whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current text-muted-foreground tabular-nums overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0 [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+              <span aria-hidden="true" class="grid size-6 flex-none place-items-center">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-ellipsis lucide-more-horizontal size-4 stroke-[1.5]" aria-hidden="true">
+                  <circle cx="12" cy="12" r="1">
+                  </circle>
+                  <circle cx="19" cy="12" r="1">
+                  </circle>
+                  <circle cx="5" cy="12" r="1">
+                  </circle>
+                </svg>
+              </span>
+              <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">24개 더 보기</span>
+            </a>
           </div>
-          <div role="group" aria-labelledby="_id35_" class="contents">
+          <div role="group" aria-labelledby="_id37_" class="contents">
             <div data-slot="app-nav-group" class="flex h-11 flex-none items-center justify-between gap-2 whitespace-nowrap px-2 pt-6 pb-1 font-medium text-caption text-muted-foreground leading-4 group-data-[collapsed=true]/app-nav:text-transparent [[data-slot=app-nav-title]+*>&amp;]:h-9 [[data-slot=app-nav-title]+*>&amp;]:pt-4 overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0">
-              <span id="_id35_" class="min-w-0 truncate">세션</span>
+              <span id="_id37_" class="min-w-0 truncate">세션</span>
               <span class="flex-none group-data-[collapsed=true]/app-nav:invisible">
                 <a href="/tasks" class="font-normal text-subtle-foreground no-underline">전체 128</a>
               </span>
@@ -1813,6 +2162,19 @@ exports[`컴포넌트 갤러리 360px 1`] = `
                 </span>
                 <span class="sr-only">, 실패</span>
               </span>
+            </a>
+            <a href="/tasks" data-slot="app-nav-item" title="122개 더 보기" class="relative flex h-8 w-full flex-none items-center gap-2 whitespace-nowrap rounded-control border-0 bg-transparent px-2 text-left font-normal text-control no-underline hover:bg-sidebar-hover aria-[current=page]:bg-sidebar-selected aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2 [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground aria-[current=page]:[&amp;>svg]:text-current text-muted-foreground tabular-nums overflow-hidden transition-[opacity,height,padding,margin,visibility] duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:invisible group-data-[collapsed=true]/app-nav:-mt-0.5 group-data-[collapsed=true]/app-nav:mb-0 group-data-[collapsed=true]/app-nav:h-0! group-data-[collapsed=true]/app-nav:py-0! group-data-[collapsed=true]/app-nav:opacity-0 [&amp;>[data-slot=avatar]]:transition-[margin] [&amp;>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&amp;>[data-slot=avatar]]:-ml-1">
+              <span aria-hidden="true" class="grid size-6 flex-none place-items-center">
+                <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-ellipsis lucide-more-horizontal size-4 stroke-[1.5]" aria-hidden="true">
+                  <circle cx="12" cy="12" r="1">
+                  </circle>
+                  <circle cx="19" cy="12" r="1">
+                  </circle>
+                  <circle cx="5" cy="12" r="1">
+                  </circle>
+                </svg>
+              </span>
+              <span class="min-w-0 flex-1 truncate transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0">122개 더 보기</span>
             </a>
           </div>
         </nav>

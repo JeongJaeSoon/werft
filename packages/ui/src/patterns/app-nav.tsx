@@ -1,4 +1,4 @@
-import { PanelLeft } from "lucide-react";
+import { Ellipsis, PanelLeft } from "lucide-react";
 import {
   Children,
   type ComponentProps,
@@ -6,9 +6,15 @@ import {
   createContext,
   isValidElement,
   type JSX,
+  type ReactElement,
   type ReactNode,
+  type RefObject,
   useContext,
+  useEffect,
   useId,
+  useLayoutEffect,
+  useRef,
+  useState,
 } from "react";
 
 import { cn } from "../foundations/cn.ts";
@@ -252,6 +258,8 @@ const VARIANT = {
   search:
     "bg-sidebar-accent text-muted-foreground hover:bg-sidebar-accent hover:shadow-[inset_0_0_0_1px_var(--werft-color-border-strong)]",
   back: "text-muted-foreground",
+  // A list's "N more" row: quiet words, as the way back is.
+  more: "text-muted-foreground tabular-nums",
 } as const;
 
 export type AppNavItemVariant = keyof typeof VARIANT;
@@ -516,6 +524,110 @@ export function AppNavGroup({
       {children}
     </div>
   );
+}
+
+export interface AppNavMoreProps {
+  /** How many rows the list has. */
+  readonly total: number;
+  /** How many of them are drawn above this row. */
+  readonly shown: number;
+  /**
+   * The link to the whole list, given how many rows are not drawn, e.g.
+   * `(more) => <a href="/sessions">{`${more}개 더 보기`}</a>`.
+   */
+  readonly children: (more: number) => ReactElement;
+}
+
+/**
+ * A list's last row while it has more rows than it draws: how many more, and
+ * the way to all of them. With every row drawn it is not there, so its
+ * absence says that is all. Open only: folded, the list's own row carries the
+ * whole count.
+ */
+export function AppNavMore({
+  total,
+  shown,
+  children,
+}: AppNavMoreProps): JSX.Element | null {
+  if (total <= shown) return null;
+  return (
+    <AppNavItem
+      variant="more"
+      only="open"
+      // In the 24px place an avatar takes, so the words start where the
+      // names above start.
+      icon={
+        <span
+          aria-hidden="true"
+          className="grid size-6 flex-none place-items-center"
+        >
+          <Ellipsis className="size-4 stroke-[1.5]" />
+        </span>
+      }
+      asChild={true}
+    >
+      {children(total - shown)}
+    </AppNavItem>
+  );
+}
+
+/**
+ * How many rows each list under a heading draws: `most` while they fit, fewer
+ * in a short window, so that the lists' last rows (each list's "N more") stay
+ * in view rather than below the list's scroll. Put `ref` on the
+ * `AppNavList`; `totals` are the lists' lengths. Every list draws the same
+ * number, one at least.
+ */
+export function useAppNavRows(
+  totals: readonly number[],
+  most = 6,
+): { readonly ref: RefObject<HTMLElement | null>; readonly shown: number } {
+  const ref = useRef<HTMLElement | null>(null);
+  // An object, so that starting over re-renders and measures again even when
+  // `shown` is `most` already.
+  const [fit, setFit] = useState({ shown: most });
+  const lists = `${most}:${totals.join(" ")}`;
+  const [measured, setMeasured] = useState(lists);
+  if (measured !== lists) {
+    setMeasured(lists);
+    setFit({ shown: most });
+  }
+  // A row less in every list while the list scrolls. Each step re-renders
+  // before the browser paints, so no step in between is seen.
+  useLayoutEffect(() => {
+    const list = ref.current;
+    // Folded, the rows are closed up and say nothing about the room.
+    if (list === null || list.closest("[data-collapsed=true]") !== null) {
+      return;
+    }
+    if (fit.shown > 1 && list.scrollHeight > list.clientHeight) {
+      setFit({ shown: fit.shown - 1 });
+    }
+  });
+  // Start over when the room changes, and once the sidebar has opened: while
+  // it opens the rows are still growing, so the room cannot be read then.
+  useEffect(() => {
+    const list = ref.current;
+    if (list === null || typeof ResizeObserver === "undefined") return;
+    const again = () => setFit({ shown: most });
+    const sidebar = list.closest("[data-slot=app-sidebar]");
+    const opened = (event: Event) => {
+      if (
+        event.target === sidebar &&
+        (event as TransitionEvent).propertyName === "width"
+      ) {
+        again();
+      }
+    };
+    const watch = new ResizeObserver(again);
+    watch.observe(list);
+    sidebar?.addEventListener("transitionend", opened);
+    return () => {
+      watch.disconnect();
+      sidebar?.removeEventListener("transitionend", opened);
+    };
+  }, [most]);
+  return { ref, shown: fit.shown };
 }
 
 /** What the list is, when the rows are a page's own list (the settings). */

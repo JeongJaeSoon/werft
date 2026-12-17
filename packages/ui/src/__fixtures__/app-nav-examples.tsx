@@ -25,7 +25,7 @@ import {
   User,
   Users,
 } from "lucide-react";
-import type { JSX, ReactNode } from "react";
+import type { JSX, ReactNode, Ref } from "react";
 
 import {
   AppNav,
@@ -35,9 +35,11 @@ import {
   AppNavItem,
   AppNavKey,
   AppNavList,
+  AppNavMore,
   AppNavSwitch,
   AppNavSwitchItem,
   AppNavTitle,
+  useAppNavRows,
 } from "../patterns/app-nav.tsx";
 import { Avatar } from "../primitives/avatar.tsx";
 import { StatusDot, type StatusDotStatus } from "../primitives/status-dot.tsx";
@@ -69,6 +71,9 @@ const AGENT_ROWS: readonly (readonly [string, string, StatusDotStatus])[] = [
   ["문서 지기", "문지", "run"],
   ["문의 분류", "문분", "idle"],
   ["리뷰 도우미", "리도", "idle"],
+  // Drawn only when the list is longer than four.
+  ["보안 점검", "보점", "idle"],
+  ["데이터 정리", "데정", "idle"],
 ];
 
 const SESSION_ROWS: readonly (readonly [string, string, StatusDotStatus])[] = [
@@ -168,11 +173,13 @@ function Shell({
   side,
   collapsed,
   foot,
+  listRef,
   children,
 }: {
   readonly side: Side;
   readonly collapsed: boolean;
   readonly foot?: ReactNode;
+  readonly listRef?: Ref<HTMLElement>;
   readonly children: ReactNode;
 }): JSX.Element {
   return (
@@ -206,7 +213,9 @@ function Shell({
         >
           검색
         </AppNavItem>
-        <AppNavList aria-label="주 메뉴">{children}</AppNavList>
+        <AppNavList aria-label="주 메뉴" ref={listRef}>
+          {children}
+        </AppNavList>
         <AppNavFoot>
           {foot}
           <AppNavItem
@@ -249,8 +258,9 @@ function WorkNav({
   readonly agents?: number;
   readonly sessions?: number;
 }): JSX.Element {
+  const { ref, shown } = useAppNavRows([agents, sessions]);
   return (
-    <Shell side="work" collapsed={collapsed}>
+    <Shell side="work" collapsed={collapsed} listRef={ref}>
       <AppNavItem variant="filled" icon={<SquarePen aria-hidden="true" />}>
         새 대화
       </AppNavItem>
@@ -277,17 +287,22 @@ function WorkNav({
         >
           <a href="/roster">에이전트 모두 보기</a>
         </AppNavItem>
-        {AGENT_ROWS.map(([name, initials, state], index) => (
-          <AppNavItem
-            key={name}
-            only="open"
-            icon={tile(initials)}
-            end={status(state)}
-            asChild={true}
-          >
-            <a href={`/chat/${index}`}>{name}</a>
-          </AppNavItem>
-        ))}
+        {AGENT_ROWS.slice(0, Math.min(agents, shown)).map(
+          ([name, initials, state], index) => (
+            <AppNavItem
+              key={name}
+              only="open"
+              icon={tile(initials)}
+              end={status(state)}
+              asChild={true}
+            >
+              <a href={`/chat/${index}`}>{name}</a>
+            </AppNavItem>
+          ),
+        )}
+        <AppNavMore total={agents} shown={shown}>
+          {(more) => <a href="/roster">{`${more}개 더 보기`}</a>}
+        </AppNavMore>
       </AppNavGroup>
       <AppNavGroup
         label="세션"
@@ -302,17 +317,22 @@ function WorkNav({
         >
           <a href="/tasks">세션 모두 보기</a>
         </AppNavItem>
-        {SESSION_ROWS.map(([title, initials, state], index) => (
-          <AppNavItem
-            key={title}
-            only="open"
-            icon={tile(initials)}
-            end={status(state)}
-            asChild={true}
-          >
-            <a href={`/tasks/${index}`}>{title}</a>
-          </AppNavItem>
-        ))}
+        {SESSION_ROWS.slice(0, Math.min(sessions, shown)).map(
+          ([title, initials, state], index) => (
+            <AppNavItem
+              key={title}
+              only="open"
+              icon={tile(initials)}
+              end={status(state)}
+              asChild={true}
+            >
+              <a href={`/tasks/${index}`}>{title}</a>
+            </AppNavItem>
+          ),
+        )}
+        <AppNavMore total={sessions} shown={shown}>
+          {(more) => <a href="/tasks">{`${more}개 더 보기`}</a>}
+        </AppNavMore>
       </AppNavGroup>
     </Shell>
   );
@@ -360,7 +380,8 @@ export function AppNavExamples(): JSX.Element {
       <WorkNav collapsed={false} />
       <WorkNav collapsed={true} />
       <SettingsNav />
-      {/* Long lists: a two-figure total grows into the rail, a three-figure one stops inside its edge. */}
+      {/* Long lists. Open, each ends in a row saying how many more; folded, a two-figure total grows into the rail, a three-figure one stops inside its edge. */}
+      <WorkNav collapsed={false} agents={30} sessions={128} />
       <WorkNav collapsed={true} agents={30} sessions={128} />
     </div>
   );

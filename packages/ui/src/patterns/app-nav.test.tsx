@@ -13,9 +13,11 @@ const {
   AppNavItem,
   AppNavKey,
   AppNavList,
+  AppNavMore,
   AppNavSwitch,
   AppNavSwitchItem,
   AppNavTitle,
+  useAppNavRows,
 } = await import("./app-nav.tsx");
 
 // Stands in for a router link: `to` becomes href.
@@ -103,6 +105,85 @@ function slots(container: HTMLElement, name: string): HTMLElement[] {
   return Array.from(
     container.querySelectorAll<HTMLElement>(`[data-slot="${name}"]`),
   );
+}
+
+// Two lists under headings, each drawing the rows `useAppNavRows` gives and
+// ending in its "N more" row.
+function Lists({
+  agents,
+  sessions,
+}: {
+  readonly agents: number;
+  readonly sessions: number;
+}): JSX.Element {
+  const { ref, shown } = useAppNavRows([agents, sessions]);
+  const group = (label: string, to: string, total: number) => (
+    <AppNavGroup
+      label={label}
+      only="open"
+      action={<RouterLink to={to}>{`전체 ${total}`}</RouterLink>}
+    >
+      {Array.from({ length: Math.min(total, shown) }, (_, index) => {
+        const path = `${to}/${index}`;
+        return (
+          <AppNavItem key={path} only="open" asChild>
+            <RouterLink to={path}>{`${label} ${index + 1}`}</RouterLink>
+          </AppNavItem>
+        );
+      })}
+      <AppNavMore total={total} shown={shown}>
+        {(more) => <RouterLink to={to}>{`${more}개 더 보기`}</RouterLink>}
+      </AppNavMore>
+    </AppNavGroup>
+  );
+  return (
+    <AppNav>
+      <AppNavList aria-label="주 메뉴" ref={ref}>
+        {group("에이전트", "/agents", agents)}
+        {group("세션", "/sessions", sessions)}
+      </AppNavList>
+    </AppNav>
+  );
+}
+
+// Names of a group's links, heading's link first.
+function linksOf(group: HTMLElement): string[] {
+  return Array.from(group.querySelectorAll("a"), (link) => link.textContent);
+}
+
+/*
+ * happy-dom lays nothing out, so the list gets a stand-in: it is `rows` rows
+ * high and each row in it takes one. Rows are 32 high with 2 between them.
+ */
+function inRoom(rows: number, run: () => void): void {
+  const proto = HTMLElement.prototype;
+  const kept = ["clientHeight", "scrollHeight"].map(
+    (name) => [name, Object.getOwnPropertyDescriptor(proto, name)] as const,
+  );
+  const list = (element: HTMLElement) =>
+    element.getAttribute("data-slot") === "app-nav-list";
+  Object.defineProperty(proto, "clientHeight", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return list(this) ? rows * 34 : 0;
+    },
+  });
+  Object.defineProperty(proto, "scrollHeight", {
+    configurable: true,
+    get(this: HTMLElement) {
+      return list(this)
+        ? Math.max(rows, slots(this, "app-nav-item").length) * 34
+        : 0;
+    },
+  });
+  try {
+    run();
+  } finally {
+    for (const [name, descriptor] of kept) {
+      if (descriptor === undefined) Reflect.deleteProperty(proto, name);
+      else Object.defineProperty(proto, name, descriptor);
+    }
+  }
 }
 
 describe("AppNav", () => {
@@ -269,6 +350,115 @@ describe("AppNav", () => {
     }
     expect(heading?.className).not.toContain("uppercase");
     expect(heading?.className).not.toContain("tracking-");
+  });
+
+  test("목록이 넘칠 때만 끝에 'N개 더 보기' 줄이 있고, N은 전체에서 보인 줄 수를 뺀 수이며 '전체 N'과 같은 곳으로 간다", () => {
+    const { getByRole, unmount } = render(<Lists agents={4} sessions={8} />);
+    // Four of four: no last row, and the heading's link stays.
+    expect(linksOf(getByRole("group", { name: "에이전트" }))).toEqual([
+      "전체 4",
+      "에이전트 1",
+      "에이전트 2",
+      "에이전트 3",
+      "에이전트 4",
+    ]);
+    const sessions = getByRole("group", { name: "세션" });
+    expect(linksOf(sessions)).toEqual([
+      "전체 8",
+      "세션 1",
+      "세션 2",
+      "세션 3",
+      "세션 4",
+      "세션 5",
+      "세션 6",
+      "2개 더 보기",
+    ]);
+    expect(
+      getByRole("link", { name: "2개 더 보기" }).getAttribute("href"),
+    ).toBe("/sessions");
+    expect(getByRole("link", { name: "전체 8" }).getAttribute("href")).toBe(
+      "/sessions",
+    );
+    unmount();
+    // Six of six fit exactly.
+    const exact = render(<Lists agents={0} sessions={6} />);
+    expect(exact.queryByRole("link", { name: /더 보기/ })).toBeNull();
+  });
+
+  test("'더 보기' 줄은 흐린 보통 굵기 글자이고, ⋯는 아바타 자리(24) 가운데에 서며, 접으면 닫힌다", () => {
+    const { getByRole } = render(<Lists agents={4} sessions={8} />);
+    const more = getByRole("link", { name: "2개 더 보기" });
+    const classes = more.className.split(" ");
+    for (const name of [
+      "h-8",
+      "font-normal",
+      "text-muted-foreground",
+      "tabular-nums",
+      "group-data-[collapsed=true]/app-nav:invisible",
+      "group-data-[collapsed=true]/app-nav:h-0!",
+      "group-data-[collapsed=true]/app-nav:-mt-0.5",
+    ]) {
+      expect(classes).toContain(name);
+    }
+    expect(classes).not.toContain("font-medium");
+    const lead = more.firstElementChild;
+    expect(lead?.getAttribute("aria-hidden")).toBe("true");
+    expect(lead?.className.split(" ")).toEqual([
+      "grid",
+      "size-6",
+      "flex-none",
+      "place-items-center",
+    ]);
+    expect(lead?.querySelector("svg")?.getAttribute("class")).toContain(
+      "size-4",
+    );
+  });
+
+  test("창이 낮으면 묶음마다 보이는 줄이 함께 줄어 끝 줄이 목록 안에 남고, 그만큼 N이 늘어난다", () => {
+    const shown = (rows: number, agents: number, sessions: number) => {
+      let names: string[][] = [];
+      inRoom(rows, () => {
+        const { getByRole, unmount } = render(
+          <Lists agents={agents} sessions={sessions} />,
+        );
+        names = ["에이전트", "세션"].map((name) =>
+          linksOf(getByRole("group", { name })).slice(1),
+        );
+        unmount();
+      });
+      return names;
+    };
+    // Room for six and a last row in each.
+    expect(shown(14, 30, 128)).toEqual([
+      [
+        "에이전트 1",
+        "에이전트 2",
+        "에이전트 3",
+        "에이전트 4",
+        "에이전트 5",
+        "에이전트 6",
+        "24개 더 보기",
+      ],
+      [
+        "세션 1",
+        "세션 2",
+        "세션 3",
+        "세션 4",
+        "세션 5",
+        "세션 6",
+        "122개 더 보기",
+      ],
+    ]);
+    // Four rows less: each list draws two fewer and says two more.
+    expect(shown(10, 30, 128)).toEqual([
+      ["에이전트 1", "에이전트 2", "에이전트 3", "에이전트 4", "26개 더 보기"],
+      ["세션 1", "세션 2", "세션 3", "세션 4", "124개 더 보기"],
+    ]);
+    // A list that fits under the lower number gets no last row.
+    expect(shown(9, 4, 8)).toEqual([
+      ["에이전트 1", "에이전트 2", "에이전트 3", "에이전트 4"],
+      ["세션 1", "세션 2", "세션 3", "세션 4", "4개 더 보기"],
+    ]);
   });
 
   test("접기 단추는 이름과 aria-expanded가 바뀌고, 누르면 알림이 한 번 온다", async () => {
