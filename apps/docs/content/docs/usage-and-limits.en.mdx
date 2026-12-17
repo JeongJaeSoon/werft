@@ -107,7 +107,7 @@ API callers do not receive this `403` directly. The blocked turn fails, the sess
 | Team monthly budget | `attention.code: BUDGET_EXCEEDED`, `budget_owner: team` (plus Slack thread notice) | 1st of next month (UTC), or sooner if an admin raises **Monthly budget limit** |
 | Model with unknown price | `attention.session_limit: unknown_price_tokens` (billed public endpoints only) | Start a new session on a priced model (if team budget affected, lifts 1st of next month UTC) |
 
-On private-network connections, models without a known price are counted at 0 cost. `budget_owner` identifies the refusing account (`team` or `user`), and mention turns refused by a budget account post one notice line without retrying ([Slack](/integrations/slack)).
+On private-network connections, models without a known price are counted at 0 cost. `budget_owner` identifies the refusing account (`team`, `user`, or `agent` for an agent's monthly budget), and mention turns refused by a budget account post one notice line without retrying ([Slack](/integrations/slack)).
 
 ## Read next
 
