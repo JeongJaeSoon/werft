@@ -34,6 +34,7 @@ import { eq, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresConversationCalls } from "./conversations/conversation-call-store.ts";
 import { reserveBudgetIn, saveBudgetLimit } from "./limits/budget-accounts.ts";
+import { unknownPriceCallsIn } from "./limits/conversation-calls.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
@@ -43,6 +44,7 @@ import {
   conversations,
   conversationTopics,
   conversationTurnPermits,
+  installationConfig,
   memberTeams,
 } from "./schema.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
@@ -632,6 +634,23 @@ describe("a conversation call and a model of unknown price, by account and month
       sql`UPDATE conversation_calls SET created_at = created_at - interval '40 days' WHERE agent_id = ${one.agentId}::uuid`,
     );
     expect((await issue(one.agentId, agentKey, PRICED)).outcome).toBe("issued");
+  });
+
+  test("a call held on no account counts in its agent's month as the budget time zone cuts it", async () => {
+    const { agentId } = await agentOf({ teamArchived: true });
+    await used(await issued(agentId, agentKey, PRICED), usageOf(UNPRICED, 900));
+    // 23:30 on December 31st in Seoul.
+    await db.execute(
+      sql`UPDATE conversation_calls SET created_at = '2026-12-31T14:30:00Z' WHERE agent_id = ${agentId}::uuid`,
+    );
+    const heldAt = (iso: string) =>
+      unknownPriceCallsIn(db, null, agentId, new Date(iso));
+    expect(await heldAt("2026-12-31T15:00:00.000Z")).toBe(1);
+    await db
+      .insert(installationConfig)
+      .values({ key: "budget_time_zone", value: "Asia/Seoul" });
+    expect(await heldAt("2026-12-31T14:59:59.999Z")).toBe(1);
+    expect(await heldAt("2026-12-31T15:00:00.000Z")).toBe(0);
   });
 
   test("a report again answers with what its first settlement stored", async () => {

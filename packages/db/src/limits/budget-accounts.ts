@@ -32,6 +32,7 @@ import {
   budgetReservations,
   conversationCalls,
 } from "../schema.ts";
+import { budgetMonthStart } from "./budget-month.ts";
 
 /** What a budget limit row is for. */
 export type BudgetLimitTarget =
@@ -147,8 +148,8 @@ export async function budgetLimitOf(
     : personLimitOf(of("user"), of("person_default"));
 }
 
-// The month an account period covers. a0 cuts months in UTC.
-const periodStartNow = sql<string>`date_trunc('month', ${DB_NOW} AT TIME ZONE 'UTC')::date::text`;
+// The month an account period covers, in the installation's budget zone.
+const periodStartNow = budgetMonthStart(DB_NOW);
 
 // Read once per reserve so the insert and the lock name the same month
 // across a boundary.
