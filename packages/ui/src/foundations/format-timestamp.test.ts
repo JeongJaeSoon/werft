@@ -4,6 +4,7 @@ import {
   formatDuration,
   formatTableDateTime,
   formatTimestamp,
+  zonedDay,
 } from "./format-timestamp.ts";
 
 // 2026-11-11 09:42 and 15:05 in Seoul.
@@ -11,9 +12,9 @@ const MORNING = "2026-11-11T00:42:00.000Z";
 const AFTERNOON = "2026-11-11T06:05:00.000Z";
 
 describe("formatTableDateTime", () => {
-  test("연도 없이 월·일과 오전/오후 시각을 언어마다의 순서로 적는다", () => {
-    expect(formatTableDateTime(MORNING, "ko")).toBe("11월 11일 오전 09:42");
-    expect(formatTableDateTime(AFTERNOON, "ko")).toBe("11월 11일 오후 03:05");
+  test("연도 없이 월·일과 시각을 적는다: ko·ja는 24시간제, en은 12시간제", () => {
+    expect(formatTableDateTime(MORNING, "ko")).toBe("11월 11일 09:42");
+    expect(formatTableDateTime(AFTERNOON, "ko")).toBe("11월 11일 15:05");
     expect(formatTableDateTime(MORNING, "en")).toBe("Nov 11, 9:42 AM");
     expect(formatTableDateTime(AFTERNOON, "en")).toBe("Nov 11, 3:05 PM");
     expect(formatTableDateTime(MORNING, "ja")).toBe("11月11日 9:42");
@@ -22,15 +23,144 @@ describe("formatTableDateTime", () => {
 
   test("시각이 아니면 받은 글자를 그대로 돌려준다", () => {
     expect(formatTableDateTime("not-a-time")).toBe("not-a-time");
+    expect(formatTableDateTime("not-a-time", "ko", { now: Date.now() })).toBe(
+      "not-a-time",
+    );
   });
 
   test("서울 시각으로 날짜가 넘어간다", () => {
     expect(formatTableDateTime("2026-11-10T15:30:00.000Z", "ko")).toBe(
-      "11월 11일 오전 12:30",
+      "11월 11일 00:30",
     );
     expect(formatTimestamp("2026-11-10T15:30:00.000Z", "ko")).toBe(
       "2026. 11. 11. 00:30",
     );
+  });
+});
+
+describe("formatTableDateTime 오늘·어제", () => {
+  // 2026-12-18 14:00 in Seoul.
+  const NOW = Date.parse("2026-12-18T05:00:00.000Z");
+  const SEOUL = { now: NOW, timeZone: "Asia/Seoul" };
+
+  test("오늘과 어제는 말과 시각만, 그보다 앞은 날짜와 시각을 적는다", () => {
+    const today = "2026-12-18T04:52:00.000Z";
+    const yesterday = "2026-12-17T08:31:00.000Z";
+    const older = "2026-12-09T00:02:00.000Z";
+    expect(formatTableDateTime(today, "ko", SEOUL)).toBe("오늘 13:52");
+    expect(formatTableDateTime(yesterday, "ko", SEOUL)).toBe("어제 17:31");
+    expect(formatTableDateTime(older, "ko", SEOUL)).toBe("12월 9일 09:02");
+    expect(formatTableDateTime(today, "en", SEOUL)).toBe("Today 1:52 PM");
+    expect(formatTableDateTime(yesterday, "en", SEOUL)).toBe(
+      "Yesterday 5:31 PM",
+    );
+    expect(formatTableDateTime(older, "en", SEOUL)).toBe("Dec 9, 9:02 AM");
+    expect(formatTableDateTime(today, "ja", SEOUL)).toBe("今日 13:52");
+    expect(formatTableDateTime(yesterday, "ja", SEOUL)).toBe("昨日 17:31");
+    expect(formatTableDateTime(older, "ja", SEOUL)).toBe("12月9日 9:02");
+  });
+
+  test("그저께 자정 직전은 날짜로 적는다", () => {
+    expect(formatTableDateTime("2026-12-16T14:59:59.000Z", "ko", SEOUL)).toBe(
+      "12월 16일 23:59",
+    );
+  });
+
+  test("now 없이는 오늘이어도 날짜를 적는다", () => {
+    expect(formatTableDateTime("2026-12-18T04:52:00.000Z", "ko")).toBe(
+      "12월 18일 13:52",
+    );
+  });
+
+  test("서울 자정 직전과 직후에 오늘과 어제가 갈린다", () => {
+    const beforeMidnight = "2026-12-17T14:59:59.000Z";
+    const atMidnight = "2026-12-17T15:00:00.000Z";
+    const justAfter = { now: Date.parse(atMidnight), timeZone: "Asia/Seoul" };
+    expect(formatTableDateTime(beforeMidnight, "ko", justAfter)).toBe(
+      "어제 23:59",
+    );
+    expect(formatTableDateTime(atMidnight, "ko", justAfter)).toBe("오늘 00:00");
+    const justBefore = {
+      now: Date.parse("2026-12-17T14:59:59.999Z"),
+      timeZone: "Asia/Seoul",
+    };
+    expect(formatTableDateTime(beforeMidnight, "ko", justBefore)).toBe(
+      "오늘 23:59",
+    );
+    expect(
+      formatTableDateTime("2026-12-16T15:00:00.000Z", "ko", justBefore),
+    ).toBe("오늘 00:00");
+    expect(
+      formatTableDateTime("2026-12-16T14:59:59.000Z", "ko", justBefore),
+    ).toBe("어제 23:59");
+  });
+
+  test("같은 순간도 시간대가 다른 두 사람에게는 다른 날이다", () => {
+    const at = "2026-12-17T20:00:00.000Z";
+    const now = Date.parse("2026-12-18T01:00:00.000Z");
+    expect(formatTableDateTime(at, "ko", { now, timeZone: "Asia/Seoul" })).toBe(
+      "오늘 05:00",
+    );
+    expect(formatTableDateTime(at, "ko", { now, timeZone: "UTC" })).toBe(
+      "어제 20:00",
+    );
+    expect(formatTableDateTime(at, "en", { now, timeZone: "UTC" })).toBe(
+      "Yesterday 8:00 PM",
+    );
+  });
+
+  test("UTC 자정 직전과 직후에 오늘과 어제가 갈린다", () => {
+    const now = Date.parse("2026-12-18T00:00:00.000Z");
+    const beforeMidnight = "2026-12-17T23:59:59.000Z";
+    expect(
+      formatTableDateTime(beforeMidnight, "ko", { now, timeZone: "UTC" }),
+    ).toBe("어제 23:59");
+    expect(
+      formatTableDateTime(beforeMidnight, "ko", {
+        now,
+        timeZone: "Asia/Seoul",
+      }),
+    ).toBe("오늘 08:59");
+    expect(
+      formatTableDateTime("2026-12-16T23:59:59.000Z", "ko", {
+        now,
+        timeZone: "UTC",
+      }),
+    ).toBe("12월 16일 23:59");
+  });
+
+  test("새해 첫날의 어제는 지난해 12월 31일이다", () => {
+    const newYear = {
+      now: Date.parse("2027-01-01T03:00:00.000Z"),
+      timeZone: "Asia/Seoul",
+    };
+    expect(formatTableDateTime("2026-12-31T14:00:00.000Z", "ko", newYear)).toBe(
+      "어제 23:00",
+    );
+    expect(formatTableDateTime("2026-12-30T14:00:00.000Z", "ko", newYear)).toBe(
+      "12월 30일 23:00",
+    );
+  });
+
+  test("오늘 안의 뒤 시각은 오늘로, 내일은 날짜로 적는다", () => {
+    expect(formatTableDateTime("2026-12-18T08:00:00.000Z", "ko", SEOUL)).toBe(
+      "오늘 17:00",
+    );
+    expect(formatTableDateTime("2026-12-19T00:00:00.000Z", "ko", SEOUL)).toBe(
+      "12월 19일 09:00",
+    );
+  });
+});
+
+describe("zonedDay", () => {
+  test("시간대의 벽시계로 날과 그날 안의 시각을 센다", () => {
+    const at = Date.parse("2026-12-17T15:00:00.250Z");
+    const seoul = zonedDay(at, "Asia/Seoul");
+    const utc = zonedDay(at, "UTC");
+    expect(seoul.day - utc.day).toBe(1);
+    expect(seoul.msIntoDay).toBe(250);
+    expect(utc.msIntoDay).toBe(15 * 3_600_000 + 250);
+    expect(utc.day).toBe(Date.UTC(2026, 11, 17) / 86_400_000);
   });
 });
 

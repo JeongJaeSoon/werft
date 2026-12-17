@@ -862,7 +862,7 @@ describe("팀 화면", () => {
       "mate@example.com",
       "구성원",
       "활성",
-      "10월 11일 오전 09:0010/11",
+      "10월 11일 09:0010/11",
     ]);
     for (const control of ["팀 이름 바꾸기", "구성원 추가", "팀 삭제"])
       expect(
@@ -1141,7 +1141,7 @@ describe("팀 화면", () => {
       "mate@example.com",
       "구성원",
       "활성",
-      "10월 11일 오전 09:0010/11",
+      "10월 11일 09:0010/11",
       "",
     ]);
     expect(within(mateRow).queryByRole("combobox")).toBeNull();

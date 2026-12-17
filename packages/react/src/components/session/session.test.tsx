@@ -721,7 +721,7 @@ describe("SessionOverviewRow", () => {
       created_at: "2026-11-11T00:42:00.000Z",
     });
     const time = cellsOf(getAllByRole("row")[1])[4]?.querySelector("time");
-    expect(time?.textContent).toBe("11월 11일 오전 09:42");
+    expect(time?.textContent).toBe("11월 11일 09:42");
     expect(time?.getAttribute("dateTime")).toBe("2026-11-11T00:42:00.000Z");
     expect(time?.getAttribute("data-slot")).toBe("table-time");
     expect(time?.tabIndex).toBe(0);
