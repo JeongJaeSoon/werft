@@ -411,6 +411,11 @@ export const USAGE_BREAKDOWN_BY_VALUES = [
 export const USAGE_BREAKDOWN_LIMIT_MAX = 1000;
 export const USAGE_SERIES_TOP_DEFAULT = 4;
 export const USAGE_SERIES_TOP_MAX = 10;
+// What a series top key is: `none` the null key (no agent, no person, no
+// team, or by model the cost from before proxy metering), `deleted` an
+// agent deleted since, `key` any other.
+export const USAGE_SERIES_TOP_KIND_VALUES = ["key", "none", "deleted"] as const;
+export type UsageSeriesTopKind = (typeof USAGE_SERIES_TOP_KIND_VALUES)[number];
 
 /**
  * GET /v1/usage/series: the summary's sessions, one bucket per UTC hour, day
@@ -975,9 +980,11 @@ export const usageSeriesResponseSchema = z
     // The unit read; an older API leaves it out and reads days.
     bucket: z.enum(USAGE_SERIES_UNIT_VALUES).optional(),
     // Only with `by`: the keys of largest sessions' plus conversation cost
-    // over the whole period, largest first, as the breakdown names them
-    // (the null key too). Each bucket's `top` holds the same keys in this
-    // order, so a key keeps its place from the first bucket to the last.
+    // over the whole period, largest first, then by key with the null key
+    // last, as the breakdown names them. The null key is one of them and
+    // `kind` tells it from the others, and a deleted agent too. Each
+    // bucket's `top` holds the same keys in this order, so a key keeps its
+    // place from the first bucket to the last.
     by: z.enum(USAGE_BREAKDOWN_BY_VALUES).optional(),
     top: z
       .array(
@@ -985,6 +992,7 @@ export const usageSeriesResponseSchema = z
           .object({
             key: z.string().nullable(),
             label: z.string().nullable(),
+            kind: z.enum(USAGE_SERIES_TOP_KIND_VALUES),
             cost_usd: costUsdSchema,
           })
           .strict(),
@@ -1018,10 +1026,9 @@ export const usageSeriesResponseSchema = z
           // was resolved is added as its adjustment.
           conversation_cost_complete: z.boolean(),
           // Only with `by`: the period's top keys' share of `cost_usd` plus
-          // `conversation_cost_usd`, and the rest of the two, so the top
-          // and the rest add up to them. By model the sessions' share comes
-          // from the per-model rollup; were it ever above the sessions' own
-          // cost, the rest stays 0.
+          // `conversation_cost_usd`, and the rest: the sum of every other
+          // key's, so the top and the rest add up to the two. By model a
+          // session's cost counts under each model its metered calls used.
           top: z
             .array(
               z

@@ -6790,7 +6790,7 @@ export interface paths {
          *
          *     `conversation_cost_usd` is the conversation calls (a Slack mention or DM an agent answers, not a session) created in the bucket, apart from `cost_usd`: the bucket's whole spend is the two together. It counts a call as it settled, as `GET /v1/usage/breakdown?by=agent` `conversation` does, under the same `scope` (`me`: the calls asked for by the caller as a person; a key no person created has none). `conversation_cost_complete` is false on a bucket with a call reserved, in flight, timed out or resolved without a report. A report that came after its call was resolved is added as its adjustment, in the bucket the call was made in.
          *
-         *     `by` (`agent`, `model`, `user` or `team`) splits each bucket's whole spend, `cost_usd` plus `conversation_cost_usd`, into the `top` keys (4 when left out, at most 10) and the rest. The keys are picked once, by their spend over the whole period, as `GET /v1/usage/breakdown` orders its rows by sessions' plus conversation cost, so every bucket names the same keys in the same order; the response's `top` lists them with their label and period spend, the null key (no agent, no person) among them when it is one of the largest. Each bucket's `top` holds their spend in it, 0 when none, and `rest_cost_usd` the rest of the bucket, so the two add up to the bucket. `user` is the person who started a session or asked for a call, `team` the agent's managing team now. By `model` a session's spend is read per model from the metered calls, the spend from before proxy metering under the null key, and a conversation call counts under the model it called; a session with neither is in the rest, and were the metered spend ever above a session's own cost, the rest stays 0. `top` without `by` is refused.
+         *     `by` (`agent`, `model`, `user` or `team`) splits each bucket's whole spend, `cost_usd` plus `conversation_cost_usd`, into the `top` keys (4 when left out, at most 10) and the rest. The keys are picked once, by their spend over the whole period, largest first and then by key with the null key last, so every bucket names the same keys in the same order; the response's `top` lists them with their label, `kind` and period spend. The null key (no agent, no person, no team, or by `model` the spend from before proxy metering) is picked as any other, with `kind` `none`; a deleted agent has `kind` `deleted`, any other key `key`. Each bucket's `top` holds their spend in it, 0 when none, and `rest_cost_usd` the sum of every other key's spend in the bucket, so the two add up to the bucket and neither is below 0. `user` is the person who started a session or asked for a call, `team` the agent's managing team now. By `model` a session's spend counts under each model its metered calls used, not the one the session was set to, so a session on two models is split between them; a conversation call counts under the model it called. `top` without `by` is refused.
          *
          *     `unknown_price` is of the whole period, as the summary gives it: the sessions' calls on a model nothing prices, which have no amount and are in no bucket's `cost_usd`. It changes nothing.
          *
@@ -13293,6 +13293,8 @@ export interface components {
             top?: {
                 key: string | null;
                 label: string | null;
+                /** @enum {string} */
+                kind: "key" | "none" | "deleted";
                 cost_usd: string;
             }[];
             unknown_price: {

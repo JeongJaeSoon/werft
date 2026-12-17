@@ -1,4 +1,8 @@
-import type { UsageBreakdownBy, UsageSeriesUnit } from "@werft-ai/contracts";
+import type {
+  UsageBreakdownBy,
+  UsageSeriesTopKind,
+  UsageSeriesUnit,
+} from "@werft-ai/contracts";
 import type { LimitsReader } from "../../limits/index.ts";
 import type { SessionViewer } from "../../sessions/ports/session-share-store.ts";
 
@@ -148,7 +152,12 @@ export type UsageSeriesRecord = {
   until: Date;
   buckets: UsageSeriesBucketRecord[];
   /** With a split: its keys over the whole period, largest cost first. */
-  top?: { key: string | null; label: string | null; costUsd: string }[];
+  top?: {
+    key: string | null;
+    label: string | null;
+    kind: UsageSeriesTopKind;
+    costUsd: string;
+  }[];
 };
 
 /** The summary's sessions with the pull requests they opened. */

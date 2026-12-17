@@ -21,6 +21,7 @@ import {
   agentReleases,
   memberTeams,
   sessionModelUsage,
+  sessionPreMeteringCost,
   sessions,
   users,
 } from "../schema.ts";
@@ -35,7 +36,9 @@ const micro = (usd: string) => Math.round(Number(usd) * 1e6);
 
 // The series split by agent, person, team and model: each bucket's top keys
 // and rest. Over the three days agents A and B cost the most, yet on the
-// first day C does, so a top picked per bucket would name C there.
+// first day C does, so a top picked per bucket would name C there. The two
+// days after hold a session on two models, one on three, the null key and a
+// deleted agent.
 describe("usage series split into the period's top keys and the rest", () => {
   let client: PGlite;
   let db: Database;
@@ -47,10 +50,15 @@ describe("usage series split into the period's top keys and the rest", () => {
     b: randomUUID(),
     c: randomUUID(),
     d: randomUUID(),
+    e: randomUUID(),
   };
   const days3 = {
     since: "2026-10-20T00:00:00Z",
     until: "2026-10-23T00:00:00Z",
+  };
+  const days2 = {
+    since: "2026-10-25T00:00:00Z",
+    until: "2026-10-27T00:00:00Z",
   };
 
   const service = () =>
@@ -102,12 +110,26 @@ describe("usage series split into the period's top keys and the rest", () => {
       rest: micro(bucket.rest_cost_usd ?? "-1"),
     }));
 
+  // Every bucket: its top and rest add up to its sessions' and calls' cost.
+  const addsUp = (read: UsageSeriesResponse) =>
+    read.buckets.map((bucket) => {
+      const top = (bucket.top ?? []).reduce(
+        (sum, key) => sum + micro(key.cost_usd),
+        0,
+      );
+      return [
+        top + micro(bucket.rest_cost_usd ?? "-1"),
+        micro(bucket.cost_usd) + micro(bucket.conversation_cost_usd),
+      ];
+    });
+
+  // A null model is the session's cost from before proxy metering.
   async function session(
     at: string,
     agentId: string | null,
     userId: string | null,
     cost: number,
-    models: [model: string, cost: number][],
+    models: [model: string | null, cost: number][],
   ) {
     let releaseId: string | null = null;
     if (agentId !== null) {
@@ -137,17 +159,43 @@ describe("usage series split into the period's top keys and the rest", () => {
       createdAt: new Date(at),
     });
     for (const [model, modelCost] of models)
-      await db.insert(sessionModelUsage).values({
-        sessionId: id,
-        model,
-        sessionCreatedAt: new Date(at),
-        agentId,
-        inputTokens: 1,
-        outputTokens: 1,
-        cacheReadInputTokens: 0,
-        cacheCreationInputTokens: 0,
-        costUsd: modelCost,
-      });
+      if (model === null)
+        await db.insert(sessionPreMeteringCost).values({
+          sessionId: id,
+          sessionCreatedAt: new Date(at),
+          costUsd: modelCost,
+        });
+      else
+        await db.insert(sessionModelUsage).values({
+          sessionId: id,
+          model,
+          sessionCreatedAt: new Date(at),
+          agentId,
+          inputTokens: 1,
+          outputTokens: 1,
+          cacheReadInputTokens: 0,
+          cacheCreationInputTokens: 0,
+          costUsd: modelCost,
+        });
+  }
+
+  async function call(
+    at: string,
+    agentId: string,
+    userId: string,
+    model: string,
+    cost: string,
+  ) {
+    await db.execute(sql`
+      INSERT INTO conversation_calls (id, workspace_id, agent_id, token_hash,
+        root_kind, requester_user_id, connection_id, path, model, max_tokens,
+        max_request_bytes, state, exchange_id, expires_at, usage, cost_usd,
+        tokens, created_at, started_at, ended_at)
+      VALUES (${randomUUID()}, ${ws}, ${agentId},
+        convert_to(${randomUUID()}, 'UTF8'), 'user', ${userId}, 'conn',
+        '/v1/messages', ${model}, 100, 1000, 'settled', ${randomUUID()},
+        ${at}::timestamptz + interval '1 minute', '{}'::jsonb, ${cost}, 10,
+        ${at}::timestamptz, ${at}::timestamptz, ${at}::timestamptz)`);
   }
 
   beforeAll(async () => {
@@ -177,6 +225,16 @@ describe("usage series split into the period's top keys and the rest", () => {
         slug: `a-${id.slice(0, 8)}`,
         name: `Agent ${name}`,
       });
+    await fixtureAgent(db, {
+      id: agent.e,
+      workspaceId: ws,
+      managingTeamId: teamAB,
+      slug: `a-${agent.e.slice(0, 8)}`,
+      name: "Agent E",
+      status: "archived",
+      deletedAt: new Date("2026-10-30T00:00:00Z"),
+      deletedBy: p1,
+    });
     const [d1, d2, d3] = [
       "2026-10-20T09:00:00Z",
       "2026-10-21T09:00:00Z",
@@ -190,22 +248,28 @@ describe("usage series split into the period's top keys and the rest", () => {
     await session(d2, agent.d, p2, 4, [["m-d", 4]]);
     await session(d3, agent.a, p2, 3, [["m-a", 3]]);
     await session(d3, agent.b, p1, 3, [["m-b", 3]]);
-    // No agent, no person and no model: the null key, and the model
-    // split's rest.
-    await session(d3, null, null, 0.5, []);
-    // A conversation call of agent C asked by person 1 on m-c.
-    await db.execute(sql`
-      INSERT INTO conversation_calls (id, workspace_id, agent_id, token_hash,
-        root_kind, requester_user_id, connection_id, path, model, max_tokens,
-        max_request_bytes, state, exchange_id, expires_at, usage, cost_usd,
-        tokens, created_at, started_at, ended_at)
-      VALUES (${randomUUID()}, ${ws}, ${agent.c},
-        convert_to(${randomUUID()}, 'UTF8'), 'user', ${p1}, 'conn',
-        '/v1/messages', 'm-c', 100, 1000, 'settled', ${randomUUID()},
-        ${d2}::timestamptz + interval '1 minute', '{}'::jsonb, 0.25, 10,
-        ${d2}::timestamptz, ${d2}::timestamptz, ${d2}::timestamptz)`);
-    // Outside the three days: a rollup above its session's cost.
-    await session("2026-10-25T09:00:00Z", agent.a, p1, 1, [["m-x", 1.5]]);
+    // No agent, no person, all from before metering: the null key.
+    await session(d3, null, null, 0.5, [[null, 0.5]]);
+    await call(d2, agent.c, p1, "m-c", "0.25");
+    const [d25, d26] = ["2026-10-25T09:00:00Z", "2026-10-26T09:00:00Z"];
+    // The deleted agent E's session on two models.
+    await session(d25, agent.e, p1, 3, [
+      ["m-a", 2],
+      ["m-b", 1],
+    ]);
+    await session(d25, null, null, 3.5, [[null, 3.5]]);
+    // Three models, one of them the null key; m-c and m-d tie.
+    await session(d26, agent.a, p2, 2.25, [
+      ["m-c", 1],
+      ["m-d", 1],
+      [null, 0.25],
+    ]);
+    await call(d26, agent.e, p1, "m-b", "0.5");
+    // Apart: a rollup above its session's cost.
+    await session("2026-10-28T09:00:00Z", agent.a, p1, 1, [
+      ["m-x", 1.5],
+      ["m-y", 0.25],
+    ]);
   });
 
   afterAll(async () => {
@@ -216,8 +280,8 @@ describe("usage series split into the period's top keys and the rest", () => {
     const read = await series({ by: "agent", top: "2" });
     expect(read.by).toBe("agent");
     expect(read.top).toEqual([
-      { key: agent.a, label: "Agent A", cost_usd: "7.000001" },
-      { key: agent.b, label: "Agent B", cost_usd: "6.000000" },
+      { key: agent.a, label: "Agent A", kind: "key", cost_usd: "7.000001" },
+      { key: agent.b, label: "Agent B", kind: "key", cost_usd: "6.000000" },
     ]);
     expect(tops(read)).toEqual([
       {
@@ -251,9 +315,9 @@ describe("usage series split into the period's top keys and the rest", () => {
       await series({ by: "model" }),
     ];
     expect(byUser.top).toEqual([
-      { key: p1, label: "Person 1", cost_usd: "12.250001" },
-      { key: p2, label: "Person 2", cost_usd: "10.000000" },
-      { key: null, label: null, cost_usd: "0.500000" },
+      { key: p1, label: "Person 1", kind: "key", cost_usd: "12.250001" },
+      { key: p2, label: "Person 2", kind: "key", cost_usd: "10.000000" },
+      { key: null, label: null, kind: "none", cost_usd: "0.500000" },
     ]);
     expect(tops(byUser)).toEqual([
       {
@@ -286,7 +350,8 @@ describe("usage series split into the period's top keys and the rest", () => {
       ["Team CD", 9_250_000],
       [null, 500_000],
     ]);
-    // The call counts under its model; the session with no model is rest.
+    // The call counts under its model; the cost from before metering is
+    // the null key, fifth and so the rest.
     expect(byModel.top?.map((key) => [key.label, micro(key.cost_usd)])).toEqual(
       [
         ["m-a", 7_000_001],
@@ -299,25 +364,111 @@ describe("usage series split into the period's top keys and the rest", () => {
   });
 
   test.each(["agent", "user", "team", "model"] as const)(
-    "by=%s: each bucket's top and rest add up to its sessions' and calls' cost, by hour, day and week",
+    "by=%s: each bucket's top and rest add up to its sessions' and calls' cost, by hour, day and week, narrowed or not",
     async (by) => {
       for (const bucket of ["hour", "day", "week"]) {
         const read = await series({ by, top: "2", bucket });
         expect(read.buckets).toHaveLength(
           { hour: 72, day: 3, week: 1 }[bucket] ?? -1,
         );
-        for (const b of read.buckets) {
-          const top = (b.top ?? []).reduce(
-            (sum, key) => sum + micro(key.cost_usd),
-            0,
-          );
-          expect(top + micro(b.rest_cost_usd ?? "-1")).toBe(
-            micro(b.cost_usd) + micro(b.conversation_cost_usd),
-          );
-        }
+        for (const [split, whole] of addsUp(read)) expect(split).toBe(whole);
+      }
+      for (const query of [
+        { ...days2, top: "1", bucket: "hour" },
+        { ...days2, top: "1" },
+        { ...days2, top: "3", agent_id: agent.e },
+        { ...days2, top: "1", team_id: teamAB },
+        { top: "1", team_id: teamCD },
+        { top: "1", agent_id: agent.c },
+      ]) {
+        const read = await series({ by, ...query });
+        expect(read.buckets.some((b) => micro(b.cost_usd) > 0)).toBe(true);
+        for (const [split, whole] of addsUp(read)) expect(split).toBe(whole);
       }
     },
   );
+
+  test("by=model: a session on two models splits its cost between them, and top 1 of five leaves the rest to the other four", async () => {
+    const top1 = await series({ ...days2, by: "model", top: "1" });
+    expect(top1.top).toEqual([
+      { key: null, label: null, kind: "none", cost_usd: "3.750000" },
+    ]);
+    expect(tops(top1)).toEqual([
+      { top: [[null, 3_500_000]], rest: 3_000_000 },
+      { top: [[null, 250_000]], rest: 2_500_000 },
+    ]);
+    // m-c and m-d tie: the lower key first.
+    const top5 = await series({ ...days2, by: "model", top: "5" });
+    expect(top5.top?.map((key) => [key.key, key.kind, key.cost_usd])).toEqual([
+      [null, "none", "3.750000"],
+      ["m-a", "key", "2.000000"],
+      ["m-b", "key", "1.500000"],
+      ["m-c", "key", "1.000000"],
+      ["m-d", "key", "1.000000"],
+    ]);
+    expect(tops(top5)).toEqual([
+      {
+        top: [
+          [null, 3_500_000],
+          ["m-a", 2_000_000],
+          ["m-b", 1_000_000],
+          ["m-c", 0],
+          ["m-d", 0],
+        ],
+        rest: 0,
+      },
+      {
+        top: [
+          [null, 250_000],
+          ["m-a", 0],
+          ["m-b", 500_000],
+          ["m-c", 1_000_000],
+          ["m-d", 1_000_000],
+        ],
+        rest: 0,
+      },
+    ]);
+  });
+
+  test("by=agent: the null key and a deleted agent are top keys of their own kind, the tie putting null last", async () => {
+    const read = await series({ ...days2, by: "agent", top: "2" });
+    expect(read.top).toEqual([
+      { key: agent.e, label: "Agent E", kind: "deleted", cost_usd: "3.500000" },
+      { key: null, label: null, kind: "none", cost_usd: "3.500000" },
+    ]);
+    expect(tops(read)).toEqual([
+      {
+        top: [
+          [agent.e, 3_000_000],
+          [null, 3_500_000],
+        ],
+        rest: 0,
+      },
+      {
+        top: [
+          [agent.e, 500_000],
+          [null, 0],
+        ],
+        rest: 2_250_000,
+      },
+    ]);
+  });
+
+  test("agent_id narrows the models to the agent's sessions and calls", async () => {
+    const read = await series({
+      ...days2,
+      by: "model",
+      top: "1",
+      agent_id: agent.e,
+    });
+    expect(read.top).toEqual([
+      { key: "m-a", label: "m-a", kind: "key", cost_usd: "2.000000" },
+    ]);
+    expect(tops(read)).toEqual([
+      { top: [["m-a", 2_000_000]], rest: 1_000_000 },
+      { top: [["m-a", 0]], rest: 500_000 },
+    ]);
+  });
 
   test("bucket=week: one bucket of the three days", async () => {
     const read = await series({ by: "agent", top: "2", bucket: "week" });
@@ -360,17 +511,18 @@ describe("usage series split into the period's top keys and the rest", () => {
     ]);
   });
 
-  test("by=model: a rollup above the sessions' cost leaves the rest at 0", async () => {
+  test("by=model: the rest is the other models' sum, never the bucket less the top, even with a rollup above the session's cost", async () => {
     const read = await series({
       by: "model",
-      since: "2026-10-25T00:00:00Z",
-      until: "2026-10-26T00:00:00Z",
+      top: "1",
+      since: "2026-10-28T00:00:00Z",
+      until: "2026-10-29T00:00:00Z",
     });
     expect(read.top).toEqual([
-      { key: "m-x", label: "m-x", cost_usd: "1.500000" },
+      { key: "m-x", label: "m-x", kind: "key", cost_usd: "1.500000" },
     ]);
     expect(read.buckets.map((b) => [b.cost_usd, b.rest_cost_usd])).toEqual([
-      ["1.000000", "0"],
+      ["1.000000", "0.250000"],
     ]);
   });
 

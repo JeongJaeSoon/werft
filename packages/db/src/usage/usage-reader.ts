@@ -1248,6 +1248,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
               top: (parts[0]?.keys ?? []).map((key) => ({
                 key: key.key,
                 label: key.label,
+                kind: key.kind,
                 costUsd: key.cost_usd,
               })),
             }),

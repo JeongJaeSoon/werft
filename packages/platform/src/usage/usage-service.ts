@@ -589,6 +589,7 @@ export function createUsageService(deps: {
               top: series.top.map((key) => ({
                 key: key.key,
                 label: key.label,
+                kind: key.kind,
                 cost_usd: key.costUsd,
               })),
             }),

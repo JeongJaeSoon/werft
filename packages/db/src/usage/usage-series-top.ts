@@ -1,6 +1,8 @@
+import type { UsageSeriesTopKind } from "@werft-ai/contracts";
 import type { UsageSeriesSplit } from "@werft-ai/platform";
 import { type AnyColumn, type SQL, sql } from "drizzle-orm";
 import {
+  agents,
   conversationCalls,
   sessionModelUsage,
   sessionPreMeteringCost,
@@ -37,7 +39,14 @@ export type SeriesSplitKey = {
 export type SeriesTopRow = {
   top: string[];
   rest: string;
-  keys: { key: string | null; label: string | null; cost_usd: string }[] | null;
+  keys:
+    | {
+        key: string | null;
+        label: string | null;
+        kind: UsageSeriesTopKind;
+        cost_usd: string;
+      }[]
+    | null;
 };
 
 /** One bucket's top and rest, its keys in the period's order (row 0's). */
@@ -56,13 +65,14 @@ export function seriesPart(rows: SeriesTopRow[] | undefined, index: number) {
 /**
  * Each series bucket's cost (the sessions' plus the conversation calls')
  * split into the `top` keys of the whole period and the rest, one row per
- * bucket in the series' order. The keys are ranked once, as the breakdown
- * ranks its rows, so every bucket names the same ones. By model the
- * sessions' share is the per-model rollup and the cost from before proxy
- * metering the null key, as the model breakdown reads them, and a call
- * counts under the model it called. The rest is the bucket's cost less the
- * top's, never below 0, so the two add up to the bucket whatever the rollup
- * holds.
+ * bucket in the series' order. Every key's cost per bucket is read once,
+ * and the top and the rest both sum those rows, so the two add up to the
+ * bucket and neither is ever below 0. The keys are ranked once over the
+ * period, largest cost first, then by key with the null key last, so every
+ * bucket names the same ones. By model a session counts under each model
+ * its metered calls used (the per-model rollup of provider_usage), the cost
+ * from before proxy metering under the null key, and a call under the model
+ * it called.
  */
 export function seriesTop(read: {
   split: UsageSeriesSplit;
@@ -100,47 +110,46 @@ export function seriesTop(read: {
         FROM ${key.talkFrom}
         WHERE ${talk.where}`;
   const label = key === undefined ? sql`keyed.group_key` : key.label;
+  const deleted =
+    read.split.by === "agent"
+      ? sql`${agents.deletedAt} IS NOT NULL`
+      : sql`FALSE`;
   return sql`
     WITH split AS (${parts}),
     per AS (
-      SELECT day, group_key, sum(cost) AS cost FROM split GROUP BY day, group_key
+      SELECT day, group_key, coalesce(sum(cost), 0) AS cost
+      FROM split
+      GROUP BY day, group_key
     ),
     picked AS (
-      SELECT group_key, coalesce(sum(cost), 0) AS cost,
+      SELECT group_key, sum(cost) AS cost,
              row_number() OVER (
-               ORDER BY coalesce(sum(cost), 0) DESC, group_key::text NULLS LAST
+               ORDER BY sum(cost) DESC, group_key::text COLLATE "C" NULLS LAST
              ) AS rank
       FROM per
       GROUP BY group_key
       ORDER BY rank
       LIMIT ${read.split.top}
     ),
-    whole AS (
-      SELECT day, sum(cost) AS cost
-      FROM (
-        SELECT ${bucketOf(sessions.createdAt)} AS day, ${sessions.costUsd} AS cost
-        FROM ${sessions}
-        WHERE ${read.inPeriod}
-        UNION ALL
-        SELECT ${bucketOf(conversationCalls.createdAt)}, ${talk.cost}
-        FROM ${talk.from}
-        WHERE ${talk.where}
-      ) costs
-      GROUP BY day
-    ),
     days AS (${read.slots})
-    SELECT coalesce(array_agg(coalesce(per.cost, 0)::text ORDER BY picked.rank)
-             FILTER (WHERE picked.rank IS NOT NULL), '{}') AS top,
-           greatest(coalesce(max(whole.cost), 0) - coalesce(sum(per.cost), 0), 0)::text AS rest,
+    SELECT coalesce((
+             SELECT array_agg(coalesce(per.cost, 0)::text ORDER BY picked.rank)
+             FROM picked
+             LEFT JOIN per ON per.day = days.start
+               AND per.group_key IS NOT DISTINCT FROM picked.group_key
+           ), '{}') AS top,
+           coalesce((
+             SELECT sum(per.cost) FROM per
+             WHERE per.day = days.start AND NOT EXISTS (
+               SELECT 1 FROM picked
+               WHERE picked.group_key IS NOT DISTINCT FROM per.group_key)
+           ), 0)::text AS rest,
            (SELECT json_agg(json_build_object(
                      'key', keyed.group_key::text, 'label', ${label},
+                     'kind', CASE WHEN keyed.group_key IS NULL THEN 'none'
+                                  WHEN ${deleted} THEN 'deleted' ELSE 'key' END,
                      'cost_usd', keyed.cost::text) ORDER BY keyed.rank)
             FROM picked keyed ${key?.named ?? sql``}) AS keys
     FROM days
-    LEFT JOIN picked ON TRUE
-    LEFT JOIN per ON picked.rank IS NOT NULL AND per.day = days.start
-      AND per.group_key IS NOT DISTINCT FROM picked.group_key
-    LEFT JOIN whole ON whole.day = days.start
-    GROUP BY days.start
     ORDER BY days.start`;
 }
