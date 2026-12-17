@@ -615,6 +615,12 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
               session_id: null,
               tokens_used: null,
             }),
+            run({
+              state: "skipped",
+              reason: "place_unreachable",
+              session_id: null,
+              tokens_used: null,
+            }),
           ],
           next_cursor: null,
         }),
@@ -634,7 +640,7 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
         .getAllByRole("columnheader")
         .map((header) => header.textContent),
     ).toEqual(["정해진 시각", "결과", "쓴 토큰", "세션"]);
-    const rows = await bodyRows(runs, 4);
+    const rows = await bodyRows(runs, 5);
     expect(rows[0]?.textContent).toContain("끝남");
     expect(rows[0]?.textContent).toContain("48,210");
     expect(
@@ -648,9 +654,12 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
     expect(rows[2]?.textContent).not.toContain("건너뜀");
     expect(rows[3]?.textContent).toContain("건너뜀");
     expect(rows[3]?.textContent).toContain("앞 회차가 아직 열려 있었습니다");
+    expect(rows[4]?.textContent).toContain("건너뜀");
+    expect(rows[4]?.textContent).toContain("채널이나 스레드에 닿지 못했습니다");
     expect(rows.map((row) => stateOf(row as HTMLElement).dot)).toEqual([
       "done",
       "failed",
+      "idle",
       "idle",
       "idle",
     ]);

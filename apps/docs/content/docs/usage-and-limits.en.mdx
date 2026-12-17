@@ -25,6 +25,8 @@ A team monthly budget limit applies only to autonomous work started by the team'
 
 Through the API, read with `GET /v1/teams/{team_id}/budget-limit` and update with `PUT /v1/teams/{team_id}/budget-limit` (admins only). `PUT` replaces `cost_usd` and `tokens` together, and setting both to `null` removes the limit. Saved limits apply from the next model-call reservation against that month's spent and reserved totals and write a `set_team_budget_limit` receipt on change.
 
+An agent's monthly budget is read with `GET /v1/agents/{id}/budget-limit` and updated with `PUT /v1/agents/{id}/budget-limit`. Admins and the agent's admins can read it; only admins can update it. `PUT` replaces `cost_usd` and `tokens` together, and setting both to `null` removes the budget; send the `revision` you read as `expected_revision`, and a budget changed in the meantime is refused with 409. A saved budget applies from the next model-call reservation, is not part of an agent release, and writes a `set_agent_budget_limit` receipt on change. The response's `usage` shows, per part, whether 80% was reached (`agent_stopped`) and whether 100% was reached (`stopped`).
+
 ## Configure execution settings
 
 **Execution settings** (`/settings/workspace/limits`) apply across every workspace in the installation and are accessible to admins only.
@@ -105,7 +107,7 @@ API callers do not receive this `403` directly. The blocked turn fails, the sess
 | Cause | Session · API indicator | How it lifts |
 | --- | --- | --- |
 | Session cost or token limit | `attention.code: BUDGET_EXCEEDED`, `budget_exceeded: true`, `attention.session_limit` | Admin raises the reached limit in **Execution settings** (applies on next worker assignment) |
-| Team monthly budget | `attention.code: BUDGET_EXCEEDED`, `budget_owner: team` (plus Slack thread notice) | 1st of next month in the budget month time zone (UTC by default; notices name the zone), or sooner if an admin raises **Monthly budget limit** |
+| Team monthly budget | `attention.code: BUDGET_EXCEEDED`, `budget_owner: team` (plus Slack thread notice) | 1st of next month in the budget month time zone (UTC by default; notices name the day and the zone, and `attention.budget_lifts_on` gives the day), or sooner if an admin raises **Monthly budget limit** |
 | Model with unknown price | `attention.session_limit: unknown_price_tokens` (billed public endpoints only) | Start a new session on a priced model (if team budget affected, lifts 1st of next month in the budget month time zone) |
 
 On private-network connections, models without a known price are counted at 0 cost. `budget_owner` identifies the refusing account (`team`, `user`, or `agent` for an agent's monthly budget), and mention turns refused by a budget account post one notice line without retrying ([Slack](/integrations/slack)).

@@ -445,6 +445,7 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    * reserve took the account over its line; null when it spent to the line,
    * or an older image kept the refusal. `timeZone`: the budget time zone its
    * month lifts in; absent when an older image kept it, which lifts in UTC.
+   * `liftsOn`: the day it lifts on there, absent likewise.
    * Null or absent otherwise.
    */
   budgetRefusal?: {
@@ -452,6 +453,7 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
     first: boolean;
     reserveCost?: string | null;
     timeZone?: string | null;
+    liftsOn?: string | null;
   } | null;
   /**
    * Which of the session's own limits refused a call of the turn, as

@@ -132,6 +132,7 @@ import {
 import { releaseStartableIn } from "../wiring/release-startable.ts";
 import {
   wireSlackChannelMembers,
+  wireSlackRoutineThreadFinder,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
 import { slackConnectUrl } from "../wiring/slack-shared.ts";
@@ -705,6 +706,12 @@ export function slackRoutineRuns(deps: {
   });
   const pass: Parameters<typeof runRoutinePass>[0] = {
     store,
+    threadFinder: wireSlackRoutineThreadFinder({
+      apiUrl: deps.slackApiUrl ?? slackApiUrlFrom(deps.environment),
+      ...(deps.fetch === undefined ? {} : { fetch: deps.fetch }),
+      appStore: createPostgresSlackAppStore(db, deps.secretKey),
+      secrets: () => createPostgresSecretStore(db, deps.secretKey),
+    }),
     placeOf: routineRunPlaces({
       agents: createPostgresAgentStore(db),
       identities: createPostgresAgentIdentityStore(db),

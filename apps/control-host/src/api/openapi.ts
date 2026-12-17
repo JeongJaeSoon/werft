@@ -26,6 +26,7 @@ import {
   agentAdminChangeResponseSchema,
   agentAdminParamsSchema,
   agentAdminsViewSchema,
+  agentBudgetLimitResponseSchema,
   agentCallerLimitsSchema,
   agentDetailSchema,
   agentDmSettingsSchema,
@@ -294,6 +295,8 @@ import {
   pullRequestReviewParamsSchema,
   pushRequestParamsSchema,
   pushRequestSchema,
+  putAgentBudgetLimitRequestSchema,
+  putAgentBudgetLimitResponseSchema,
   putAgentCallerLimitsRequestSchema,
   putAgentCallerLimitsResponseSchema,
   putAgentGitHubEnabledRequestSchema,
@@ -703,6 +706,7 @@ const requestComponents = {
   EmergencyStopSlackBindingRequest: emergencyStopSlackBindingRequestSchema,
   ReenableSlackBindingRequest: reenableSlackBindingRequestSchema,
   AgentEmergencyStopRequest: agentEmergencyStopRequestSchema,
+  PutAgentBudgetLimitRequest: putAgentBudgetLimitRequestSchema,
 } satisfies Record<string, z.ZodType>;
 const responseComponents = {
   ApiErrorResponse: apiErrorResponseSchema,
@@ -1029,6 +1033,8 @@ const responseComponents = {
   AgentDmSettings: agentDmSettingsSchema,
   AgentEmergencyStopResponse: agentEmergencyStopResponseSchema,
   ReenableAgentResponse: reenableAgentResponseSchema,
+  AgentBudgetLimitResponse: agentBudgetLimitResponseSchema,
+  PutAgentBudgetLimitResponse: putAgentBudgetLimitResponseSchema,
   ListRoutinesResponse: listRoutinesResponseSchema,
   PreviewRoutineRequest: previewRoutineRequestSchema,
   RoutineCounts: routineCountsSchema,
@@ -1458,7 +1464,7 @@ const WORKSPACE_MCP_MANAGERS =
 const EGRESS_DESTINATION_MANAGERS =
   "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403.";
 const EGRESS_DENIAL_LINES =
-  "The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). The hint `git_fetch` says a git clone or fetch was among them. A line goes with the workspace's audit retention (`audit_retention_days`) of its last refusal.";
+  "The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line goes with the workspace's audit retention (`audit_retention_days`) of its last refusal.";
 const EXAMPLE_EGRESS_DENIAL_SUMMARY = {
   agent_id: EXAMPLE_AGENT_ID,
   host: "api.example.com",
@@ -9094,6 +9100,74 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [400, 401, 403, 404, 413, 503],
     idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/agents/{id}/budget-limit",
+    operationId: "getAgentBudgetLimit",
+    tag: "Agents",
+    summary: "An agent's monthly budget limit",
+    description:
+      "Admins and the agent's admins (`agent.budget_read`); anyone else is 403. An id that is no live agent of this workspace is 404. What the agent's calls are held to each month, months cut in the installation's budget time zone (`usage.time_zone`). Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the agent has no limit. `usage` is the agent's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate, `reserved` what running calls hold. `agent_stopped` judges the two together against `agent_stop_percent` of the part's limit, and `stopped` against all of it, as a reservation does.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "AgentBudgetLimitResponse",
+      description: "The agent's limit and its account this month.",
+      example: {
+        agent_id: EXAMPLE_AGENT_ID,
+        limit: { cost_usd: 50, tokens: null },
+        revision: "1764892800123456",
+        usage: {
+          period_start: "2026-12-01",
+          time_zone: "Asia/Seoul",
+          agent_stop_percent: 80,
+          estimated_call_count: 1,
+          cost_usd: {
+            spent: 41.6,
+            reserved: 0.5,
+            agent_stopped: true,
+            stopped: false,
+          },
+          tokens: {
+            spent: 1250000,
+            reserved: 8000,
+            agent_stopped: null,
+            stopped: null,
+          },
+        },
+      },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "put",
+    path: "/v1/agents/{id}/budget-limit",
+    operationId: "putAgentBudgetLimit",
+    tag: "Agents",
+    summary: "Set an agent's monthly budget limit",
+    description:
+      "Admins (`agent.budget.manage`); the agent's admins and anyone else are 403. An id that is no live agent of this workspace is 404. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. A `cost_usd` above 0 and below 0.0000005 is kept as 0, a $0 limit. It holds from the next reservation on, against what the agent's account has spent and holds this month, and is no part of a release. Writes a `set_agent_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a limit changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written. Left out, the limit is replaced whatever it is now.",
+    auth: "session",
+    body: "PutAgentBudgetLimitRequest",
+    requestExample: {
+      cost_usd: 50,
+      tokens: null,
+      expected_revision: "1764892800123456",
+    },
+    success: {
+      status: 200,
+      schema: "PutAgentBudgetLimitResponse",
+      description: "The limit now held.",
+      example: {
+        agent_id: EXAMPLE_AGENT_ID,
+        limit: { cost_usd: 50, tokens: null },
+        revision: "1764892800234567",
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
   },
   {
     method: "get",

@@ -33,6 +33,7 @@ import {
   routineRunChoice,
   routineRunNext,
 } from "./routine-run-queue.ts";
+import type { RoutineThreadFinder } from "./routine-service.ts";
 import { routineTick } from "./routine-tick.ts";
 
 // The pass that opens a routine's runs: holds each routine whose time has
@@ -195,6 +196,8 @@ export type RoutinePassDeps = {
     | "runBudgetRefused"
     | "skipRun"
   >;
+  /** Whether the thread a routine was made in is still there, as Slack says. */
+  threadFinder: RoutineThreadFinder;
   /** Why no run of the routine may open now, or where one opens. */
   placeOf(
     routine: RoutineRecord,
@@ -220,9 +223,14 @@ export type RoutinePassDeps = {
   ): Promise<void>;
   /**
    * One line where the routine's runs go, written once per run that paused
-   * it for misses in a row: it stopped itself, and who should know.
+   * it for misses in a row: it stopped itself, and who should know. A run
+   * whose thread could not be reached leaves it at the top of the channel.
    */
-  pausedMissed(routine: RoutineRecord, run: RoutineRunRecord): Promise<void>;
+  pausedMissed(
+    routine: RoutineRecord,
+    run: RoutineRunRecord,
+    threadGone?: boolean,
+  ): Promise<void>;
   /** The run's turns in its thread's line. */
   turns: RoutineRunTurns;
   threads: Pick<
@@ -322,6 +330,7 @@ export async function runRoutinePass(
   const paused = async (
     routine: RoutineRecord | null,
     run: RoutineRunRecord,
+    threadGone = false,
   ) => {
     if (routine === null) return;
     deps.logger.info("Routine paused for misses in a row", {
@@ -329,7 +338,7 @@ export async function runRoutinePass(
       run_id: run.id,
       misses: routine.consecutiveMisses,
     });
-    await deps.pausedMissed(routine, run);
+    await deps.pausedMissed(routine, run, threadGone);
   };
   // `why` is logged; the run keeps `reason`, a value its API answers with.
   const fail = async (
@@ -337,7 +346,7 @@ export async function runRoutinePass(
     why: string,
     reason: RoutineSkipReason = "failed",
   ) => {
-    const { stopped } = await deps.store.finishRun(run.id, "failed", reason);
+    const finished = await deps.store.finishRun(run.id, "failed", reason);
     result.failed += 1;
     deps.logger.info("Routine run failed", {
       routine_id: run.routineId,
@@ -345,15 +354,34 @@ export async function runRoutinePass(
       reason: why,
       run_reason: reason,
     });
-    await paused(stopped, run);
+    // The ended row: where the pause line goes reads the run's reason.
+    await paused(finished.stopped, finished.run);
+  };
+  // Slack takes a run's lines into a thread it no longer has without a
+  // refusal, so the thread is asked for once per scheduled time. A Slack
+  // that cannot answer now lets the run go: one failed ask loses no run.
+  // A Slack that asked to wait is not asked again by this pass.
+  let slackAskedToWait = false;
+  const threadGone = async (routine: RoutineRecord) => {
+    if (routine.threadTs === null || slackAskedToWait) return false;
+    const answer = await deps.threadFinder.find({
+      workspaceId: routine.workspaceId,
+      agentId: routine.agentId,
+      channelId: routine.channelId,
+      threadTs: routine.threadTs,
+    });
+    if (typeof answer === "object") slackAskedToWait = true;
+    return answer === "not_found";
   };
 
   for (const routine of await deps.store.due(options.limit)) {
     if (now() >= options.deadline) return result;
     try {
       const read = await deps.placeOf(routine);
+      const gone = read.block === null && (await threadGone(routine));
+      const block = gone ? "place_unreachable" : read.block;
       const claim = await deps.store.claim(
-        (claimed) => routineRunDecision(claimed, read.block),
+        (claimed) => routineRunDecision(claimed, block),
         { routineId: routine.id },
       );
       if (claim?.run == null) continue;
@@ -364,7 +392,7 @@ export async function runRoutinePass(
           run_id: claim.run.id,
           reason: claim.run.reason,
         });
-        await paused(claim.stopped ? claim.routine : null, claim.run);
+        await paused(claim.stopped ? claim.routine : null, claim.run, gone);
       } else {
         result.opened += 1;
       }

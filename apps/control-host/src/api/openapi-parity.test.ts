@@ -10,6 +10,7 @@ import type {
 import type {
   AchievementRuleService,
   AgentAdminService,
+  AgentBudgetService,
   AgentCallerLimitsService,
   AgentEmergencyStopService,
   AgentGitHubService,
@@ -113,6 +114,7 @@ import {
 import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-request.ts";
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerPushRequestRoutes } from "./routes/action/push-requests.ts";
+import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
@@ -276,6 +278,7 @@ function apiApp() {
       registerWorkspaceEmergencyStopRoutes(router, {
         service: {} as WorkspaceEmergencyStopService,
       });
+      registerAgentBudgetRoutes(router, {} as AgentBudgetService);
       registerSlackInstructionsHeadRoutes(
         router,
         {} as InstructionsHeadService,

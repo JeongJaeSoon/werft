@@ -89,6 +89,8 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_agent_managing_team",
   // A team's monthly budget limit, set, changed or taken off.
   "set_team_budget_limit",
+  // An agent's monthly budget limit, set, changed or taken off.
+  "set_agent_budget_limit",
   // Who may use an agent: its scope and teams.
   "set_agent_usage",
   // What a caller may do through an agent, per caller target.
