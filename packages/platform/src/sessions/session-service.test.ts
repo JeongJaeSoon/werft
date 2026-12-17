@@ -278,6 +278,16 @@ const EMERGENCY_STOPPED = error(
   "An admin emergency-stopped this agent where the session works; it takes no input and cannot be resumed until that is turned on again",
   403,
 );
+const WORKSPACE_STOPPED_WORDS =
+  "An admin emergency-stopped this workspace; it starts no session, takes no input and makes no call out until it is turned on again";
+const workspaceStopped = (method: Method): Row => [
+  method,
+  { outcome: "emergency_stopped", workspaceStopped: true, receiptId: RECEIPT },
+  error("FORBIDDEN", WORKSPACE_STOPPED_WORDS, 403, {
+    reason_code: "workspace_stopped",
+    receipt_id: RECEIPT,
+  }),
+];
 const STORAGE = error(
   "STORAGE_LIMIT_EXCEEDED",
   "The installation has no storage left for this message",
@@ -405,6 +415,15 @@ const ROWS: Row[] = [
   ],
   [
     "create",
+    { outcome: "not_runnable", reason: "workspace_stopped" },
+    error("AGENT_NOT_RUNNABLE", WORKSPACE_STOPPED_WORDS, 409, {
+      reason_code: "workspace_stopped",
+      agent_id: AGENT,
+      release_id: "rel-1",
+    }),
+  ],
+  [
+    "create",
     { outcome: "credential_unbound", receiptId: RECEIPT },
     credentialUnbound(RECEIPT),
   ],
@@ -459,6 +478,7 @@ const ROWS: Row[] = [
     ),
   ],
   ["append", { outcome: "emergency_stopped" }, EMERGENCY_STOPPED],
+  workspaceStopped("append"),
   ["append", { outcome: "actor_inactive" }, ACTOR_INACTIVE],
   [
     "append",
@@ -676,6 +696,7 @@ const ROWS: Row[] = [
   ["recover", { outcome: "execution_revoked" }, REVOKED],
   ["recover", { outcome: "source_deleted" }, SESSION_SOURCE_DELETED],
   ["recover", { outcome: "emergency_stopped" }, EMERGENCY_STOPPED],
+  workspaceStopped("recover"),
   ["recover", { outcome: "admin_terminated" }, ADMIN_TERMINATED],
   [
     "recover",
@@ -755,6 +776,7 @@ const ROWS: Row[] = [
     ),
   ],
   ["resume", { outcome: "emergency_stopped" }, EMERGENCY_STOPPED],
+  workspaceStopped("resume"),
   [
     "resume",
     { outcome: "budget_exceeded" },

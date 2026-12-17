@@ -1,40 +1,53 @@
 ---
 title: "HTTP API guide"
-description: Walk through auth, sessions, approvals, messages, SSE, control, recovery, usage, push, and outputs with executable curl commands.
+description: Create, answer, watch, stop and collect sessions with curl, one task at a time.
 ---
 
 {/*
-Every ```bash block below runs, in order, in one `bash -euo pipefail`, in CI
-(the `quickstart` job, tests/e2e/quickstart.sh) on a fresh clone. Keep commands
-that are illustrative rather than executable in `sh`, `json`, or `text` blocks.*/}
+Every ```bash block on this page runs, in order, in one `bash -euo pipefail`,
+in CI (the `quickstart` job, tests/e2e/quickstart.sh), the hidden ones in the
+comments below included: they start the local stack, wait and check. Keep
+illustrative commands in `sh`, `json`, or `text` blocks. Code blocks must stay
+byte-identical in the en and ja pages, and no comment may hold a star-slash.*/}
 
-This page walks SDK and HTTP API developers through the entire Werft `/v1` HTTP API using executable `curl` commands—from authentication and sessions through approvals, SSE streaming, control, recovery, usage, push, and `out/` downloads.
+This page shows how to call the Werft `/v1` API with `curl`, one task at a time. Each section covers one task and the one or two requests it needs.
 
-The canonical schema is `docs/openapi.json`, served at unauthenticated `GET /docs` (`src="/docs/scalar.js"`) and in the [HTTP API reference](/reference/http-api/auth/getApiRoot). Every `bash` block below runs against `http://127.0.0.1:3000` with the local fake model (change `API` for deployed servers).
+For every field and error code, see the [HTTP API reference](/reference/http-api/auth/getApiRoot). The server also serves the same reference at `GET /docs`.
 
-## 1. Authenticate with an API key and check the scopes
+## Before you start
 
-OpenAPI: [`getApiRoot`](/reference/http-api/auth/getApiRoot)
+Every example uses the three variables below. Set them once.
 
-Start the local stack with `--fake-model` ([Run a development server](/run-server/dev-server)) and obtain a key (`KEY`) with `sessions:read`, `sessions:write`, `sessions:approve`, `sessions:control`, and `sessions:recover`, the ID of the agent `release-notes` (`WERFT_AGENT_ID`), and a second key (`APPROVER_KEY`) for reading push receipts. Because workspace API keys cannot answer permission requests or questions (`403 FORBIDDEN`, `reason_code: role`), the demo owner signs in via web cookie (`ANSWER`, requiring `X-Requested-With: werft-web` on non-GET requests). Against a deployed stack, skip `scripts/local.sh` and supply your own key and the agent's ID (the ID in its detail page's address).
+- `API`: the address of your Werft server.
+- `KEY`: a key made on the **API keys** screen of the console.
+- `H`: the auth and format headers every request carries.
 
+```sh
+API=https://werft.example.com
+KEY=<api-key>
+H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
+```
+
+POST requests also carry an `Idempotency-Key` header. The examples make a new one with `$(uuidgen)` ([section 9](#9-retry-safely-with-an-idempotency-key)).
+
+{/*
 ```bash
 scripts/local.sh up --fake-model
 KEY=$(scripts/local.sh demo-key \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)
-export WERFT_AGENT_ID=$(scripts/local.sh demo-agent release-notes)
+AGENT=$(scripts/local.sh demo-agent release-notes)
 # The receipt of a push request is read with a second key, not the key that opened the session.
 APPROVER_KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:approve)
 API=http://127.0.0.1:3000
-AUTH=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
+H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
+AUTH=("${H[@]}")
 APPROVE=(-H "Authorization: Bearer $APPROVER_KEY" -H 'Content-Type: application/json')
-# A key cannot answer a permission request or a question. The person who opened the session (the demo owner) answers with the cookie of a web login.
+# A key cannot answer a permission request or a question; the demo owner answers with a web login cookie.
 OWNER_COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" -H 'Content-Type: application/json' \
   -H 'X-Requested-With: werft-web' -d '{"email":"demo-owner@example.test","password":"demo-local-only"}' |
-  sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
+  sed -n 's#^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*#\1#p')
 test -n "$OWNER_COOKIE"
-ANSWER=(-H "Cookie: $OWNER_COOKIE" -H 'X-Requested-With: werft-web' -H 'Content-Type: application/json')
-
+WEB=(-H "Cookie: $OWNER_COOKIE" -H 'X-Requested-With: werft-web' -H 'Content-Type: application/json')
 DOCS_STATUS=$(curl -sS -o /tmp/werft-api-docs.html -w '%{http_code}' "$API/docs")
 SCALAR_STATUS=$(curl -sS -o /tmp/werft-scalar.js -w '%{http_code}' "$API/docs/scalar.js")
 printf 'GET /docs %s, GET /docs/scalar.js %s\n' "$DOCS_STATUS" "$SCALAR_STATUS"
@@ -42,10 +55,9 @@ test "$DOCS_STATUS" = 200
 test "$SCALAR_STATUS" = 200
 grep -q 'src="/docs/scalar.js"' /tmp/werft-api-docs.html
 test -s /tmp/werft-scalar.js
-
 wait_for() {
   local -a as=("${AUTH[@]}")
-  [ "${4:-}" = answerer ] && as=("${ANSWER[@]}")
+  [ "${4:-}" = answerer ] && as=("${WEB[@]}")
   for _ in $(seq 1 180); do
     [ "$(curl -sS "$API$1" "${as[@]}" | jq -r "$2")" = "$3" ] && return 0
     sleep 1
@@ -67,62 +79,121 @@ wait_for_pending() {
 revision() {
   curl -sS "$API/v1/sessions/$SID" "${AUTH[@]}" | jq .revision
 }
-
 curl -sS "$API/v1" "${AUTH[@]}" | jq -e '.owner_id != null'
 ```
+*/}
 
-`GET /v1` returns `200` with `owner_id`. Missing or wrong keys return `401 UNAUTHORIZED`; missing scopes return `403 FORBIDDEN`.
+## 1. Authenticate with an API key and check the scopes
 
-## 2. Create a session: choose an agent and a repository
+OpenAPI: [`getApiRoot`](/reference/http-api/auth/getApiRoot)
 
-OpenAPI: [`createSession`](/reference/http-api/sessions/createSession), [`getSession`](/reference/http-api/sessions/getSession)
-
-Send required `agent_id` and `message` ([Create](/agents/create)), plus optional `model` (shown in `runtime.model`) and `repository_id`. Omitting `repository_id` for a GitHub-configured agent starts in an empty workspace (`repository_id: null`, push returns `409 PUSH_SOURCE_MISSING`, no repo `CLAUDE.md`; see [Start a session](/sessions/start)).
-
-The session starts on the agent's settings as they are now, the last saved; a save made later applies from its next turn. An agent in another workspace, a private agent you may not use, and an agent not published yet all answer `404 NOT_FOUND`, as an agent that does not exist does.
-
-`agent_release_id` (any release ID of the agent) still works, but it is deprecated and removed in the next release; a `201` for a session created with it carries a `Deprecation: true` header. Move to `agent_id`. Sending both fields, or neither, answers `400 BAD_REQUEST`. Only a preview (`preview: true`) names the release it tries, with `agent_release_id`.
-
-```json
-{ "agent_id": "019a…", "message": "회의 메모를 세 줄로 요약해 줘." }
-```
+Check the key before you send anything else.
 
 ```bash
-CREATE_BODY=$(jq -nc --arg message 'GATE-SPEC {"id":"guide-permission","steps":[{"tool":"Write","input":{"file_path":".claude/api-guide.txt","content":"guide\n"}}],"final":"wrote .claude/api-guide.txt"}' \
-  '{agent_id:env.WERFT_AGENT_ID, repository_id:"sample-app", message:$message}')
-CREATE_KEY=$(uuidgen)
+curl -sS "$API/v1" "${H[@]}"
+```
+
+- A good key gets `200` with `owner_id`.
+- A missing or wrong key gets `401 UNAUTHORIZED`.
+- A key without the scope a request needs gets `403 FORBIDDEN`.
+
+The tasks on this page need these scopes. Pick only the ones you use when you make the key.
+
+| scope | What it allows |
+| --- | --- |
+| `sessions:read` | Read sessions, turns, events, usage and outputs |
+| `sessions:write` | Create sessions, send messages, request a push |
+| `sessions:approve` | Answer permission requests and questions (signed-in people only, [section 3](#3-answer-approvals-and-questions-in-pending-requests)) |
+| `sessions:control` | interrupt, pause, resume, terminate, close |
+| `sessions:recover` | Recovery decisions |
+
+## 2. Create a session
+
+OpenAPI: [`listUsableAgents`](/reference/http-api/agents/listUsableAgents), [`createSession`](/reference/http-api/sessions/createSession)
+
+To hand an agent some work, create a session. The first message becomes the first turn.
+
+First, list the agents this key can start and their ids.
+
+```bash
+curl -sS "$API/v1/usable-agents" "${H[@]}" | jq '.items[] | {slug, id}'
+```
+
+Pass the `id` you got as `agent_id` to create the session. A session always runs the agent's current settings, the ones saved last.
+
+```sh
+curl -sS "$API/v1/sessions" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"agent_id":"<agent-id>","message":"Summarize the meeting notes in three lines."}'
+```
+
+{/*
+```bash
+CREATE_BODY=$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-permission","steps":[{"tool":"Write","input":{"file_path":".claude/api-guide.txt","content":"guide\n"}}],"final":"wrote .claude/api-guide.txt"}' \
+  '{agent_id:$agent, repository_id:"sample-app", message:$message}')
 created=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
-  -H "Idempotency-Key: $CREATE_KEY" --data "$CREATE_BODY")
-echo "$created" | jq .
+  -H "Idempotency-Key: $(uuidgen)" --data "$CREATE_BODY")
 echo "$created" | jq -e '.status == "queued" and .turn_id == "1"'
 SID=$(echo "$created" | jq -r .session_id)
 ```
+*/}
 
-The response is `201` with `session_id`, `turn_id: "1"`, `receipt_id`, `receipt_status: "accepted"`, and `status: "queued"`.
+- The response is `201` with `session_id`, `turn_id: "1"`, `receipt_id` and `status: "queued"`.
+- With `repository_id`, the session works in that repository. Without it, an agent with GitHub settings starts with no repository ([Start a session](/sessions/start)).
+- With `model`, the session uses that model instead of the one on the agent's card.
+- When no worker is free, the session waits as `queued` instead of being refused.
+- An agent in another workspace, a private agent you may not use, and an agent not yet published all answer `404 NOT_FOUND`, the same as an agent that does not exist.
+- The old `agent_release_id` is still accepted for one release. A session created with it gets a `Deprecation: true` header on the `201` response, and the field goes away in the next release, so move to `agent_id`. Sending both fields, or neither, is `400 BAD_REQUEST`. Only a preview (`preview: true`) still names the release to try with `agent_release_id`.
+
+Common errors:
+
+- `400`: the body is wrong, or `Idempotency-Key` is missing.
+- `404`: the agent cannot be found.
+- `409 IDEMPOTENCY_CONFLICT`: the same key was sent with a different body.
+- `422 UNSUPPORTED_CAPABILITY`: this server cannot serve the model or the repository.
 
 ### Session title
 
-Optional `title` collapses whitespace, trims ends, and rejects empty strings or values over 80 grapheme clusters (`400`). Omitting it derives the title deterministically from the first `message` (first 79 characters + `…`, or `null` if whitespace-only). Rename via `PATCH /v1/sessions/{id}` (`updateSession`, no `Idempotency-Key`, `revision` unchanged, emits SSE `status` with `data.data.title` when changed). Creators, agent admins, and workspace admins may rename (keys need both `sessions:write` and `sessions:read`; view-only shares get `403` `reason_code: role`, invisible sessions `404`).
+Without a title, one is made from the first message. To change it later, send a `PATCH`.
 
 ```bash
-curl -sS -X PATCH "$API/v1/sessions/$SID" "${AUTH[@]}" \
-  --data '{"title":"권한 요청 예시 세션"}' | jq '{id, title, revision}'
+curl -sS -X PATCH "$API/v1/sessions/$SID" "${H[@]}" -d '{"title":"Weekly meeting summary"}'
 ```
 
-Common errors: `422 UNSUPPORTED_CAPABILITY` (invalid model or repo), `409 RELEASE_SPEC_UNAVAILABLE` (connection disabled or model removed), `400` (`repository_id: null`), `429 RATE_LIMITED`, `413 STORAGE_LIMIT_EXCEEDED`, `409 IDEMPOTENCY_CONFLICT`. When no slot is free, sessions queue as `queued`; exceeding budgets sets `attention: BUDGET_EXCEEDED` and `budget_exceeded: true` in `/usage`.
+- A title is up to 80 characters. An empty or longer one gets `400`.
+- Only the person who created the session, the agent's admins and workspace admins can change it.
 
 ## 3. Answer approvals and questions in pending-requests
 
-OpenAPI: [`listPendingRequests`](/reference/http-api/pending-requests/listPendingRequests), [`answerPendingRequest`](/reference/http-api/pending-requests/answerPendingRequest), [`getReceipt`](/reference/http-api/limits-and-receipts/getReceipt)
+OpenAPI: [`listPendingRequests`](/reference/http-api/pending-requests/listPendingRequests), [`answerPendingRequest`](/reference/http-api/pending-requests/answerPendingRequest)
 
-Read `request_id` from `GET /v1/sessions/{id}/pending-requests`, then answer permissions with `action` (`allow`/`deny`) or questions with `selected_option_ids` or `free_text`.
+When the agent asks permission to use a tool, or asks a question, the turn waits for an answer. Read the open requests and answer them so the turn goes on.
 
+{/*
 ```bash
 wait_for_pending permission
-echo "$pending" | jq -e '.items[0].kind == "permission"'
-PERMISSION_REQUEST_ID=$(echo "$pending" | jq -r '.items[0].request_id')
+```
+*/}
 
-permission_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${ANSWER[@]}" \
+```bash
+curl -sS "$API/v1/sessions/$SID/pending-requests" "${H[@]}"
+```
+
+An API key cannot send the answer: it gets `403 FORBIDDEN`. Answer in the console or Slack, or send it with a signed-in person's cookie.
+
+- With a cookie, add the `X-Requested-With: werft-web` header.
+- Answer a permission request with `action` (`allow` or `deny`).
+- Answer a question with `answers`: `selected_option_ids` or `free_text` for each question.
+
+```sh
+WEB=(-H "Cookie: <login-cookie>" -H 'X-Requested-With: werft-web' -H 'Content-Type: application/json')
+curl -sS "$API/v1/sessions/$SID/answers" "${WEB[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"request_id":"<request_id>","kind":"permission","action":"allow"}'
+```
+
+{/*
+```bash
+PERMISSION_REQUEST_ID=$(echo "$pending" | jq -r '.items[0].request_id')
+permission_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${WEB[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --arg request_id "$PERMISSION_REQUEST_ID" \
     '{request_id:$request_id, kind:"permission", action:"allow"}')")
@@ -131,19 +202,16 @@ echo "$permission_answer" | jq -e '.approval.surface == "web" and (.approval.dec
 wait_for "/v1/sessions/$SID/turns/1" .status completed
 wait_for "/v1/receipts/$(echo "$permission_answer" | jq -r .receipt_id)" .status succeeded answerer
 curl -sS "$API/v1/receipts/$(echo "$permission_answer" | jq -r .receipt_id)" \
-  "${ANSWER[@]}" | jq -e '.operation == "answer" and .status == "succeeded"'
-
+  "${WEB[@]}" | jq -e '.operation == "answer" and .status == "succeeded"'
 question_message=$(jq -nc --arg message 'GATE-SPEC {"id":"guide-question","steps":[{"tool":"AskUserQuestion","input":{"questions":[{"question":"Which environment?","header":"Environment","options":[{"label":"staging","description":"safe"},{"label":"production","description":"live"}],"multiSelect":false}]}}],"final":"selected"}' \
   '{message:$message}')
 curl -sS "$API/v1/sessions/$SID/messages" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" --data "$question_message" | jq -e '.turn_id == "2"'
 wait_for_pending question
-echo "$pending" | jq -e '.items[0].kind == "question"'
 QUESTION_REQUEST_ID=$(echo "$pending" | jq -r '.items[0].request_id')
 QUESTION_ID=$(echo "$pending" | jq -r '.items[0].questions[0].question_id')
 OPTION_ID=$(echo "$pending" | jq -r '.items[0].questions[0].options[0].option_id')
-
-question_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${ANSWER[@]}" \
+question_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${WEB[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --arg request_id "$QUESTION_REQUEST_ID" --arg question_id "$QUESTION_ID" --arg option_id "$OPTION_ID" \
     '{request_id:$request_id, kind:"question", answers:[{question_id:$question_id, selected_option_ids:[$option_id]}]}')")
@@ -151,15 +219,23 @@ echo "$question_answer" | jq -e '.receipt_status == "accepted"'
 wait_for "/v1/sessions/$SID/turns/2" .status completed
 wait_for "/v1/receipts/$(echo "$question_answer" | jq -r .receipt_id)" .status succeeded answerer
 ```
+*/}
 
-Answers return a `202` receipt with `approval` (`answered_by`, `surface`: `web`/`api`/`slack`, `decision_id`) and settle to `succeeded` once consumed by the worker (poll the receipt even if the turn finishes first). Passing `reason` on `allow` fails with `400` (`note_not_accepted`). If capturing the approval checkpoint fails, SSE emits `system` (`subtype: "approval_checkpoint_failed"`, `request_id`, `reason`: `capture_failed` | `capture_timed_out` | `verification_failed`), and worker loss before a later checkpoint yields `outcome_unknown`. Errors: `409 REQUEST_EXPIRED`, `404 NOT_FOUND`, `403 FORBIDDEN`.
+- The response is `202` with a receipt. The receipt becomes `succeeded` once the agent has the answer.
+- `409 REQUEST_EXPIRED`: the request was already answered or closed when its time ran out.
 
 ## 4. Send messages and read the turn status
 
 OpenAPI: [`appendSessionMessage`](/reference/http-api/messages-and-turns/appendSessionMessage), [`getSessionTurn`](/reference/http-api/messages-and-turns/getSessionTurn)
 
-Append a message, save `turn_id`, and wait for a terminal turn `status` (`completed`, `failed`, `interrupted`, `cancelled`, or `outcome_unknown`).
+To give the session more work, send a message. Each message becomes one turn.
 
+```sh
+curl -sS "$API/v1/sessions/$SID/messages" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"message":"Turn the summary into a table."}'
+```
+
+{/*
 ```bash
 message=$(curl -sS "$API/v1/sessions/$SID/messages" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
@@ -167,45 +243,73 @@ message=$(curl -sS "$API/v1/sessions/$SID/messages" "${AUTH[@]}" \
 TURN_ID=$(echo "$message" | jq -r .turn_id)
 echo "$message" | jq -e '.receipt_status == "accepted" and .turn_id == "3"'
 wait_for "/v1/sessions/$SID/turns/$TURN_ID" .status completed
-curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${AUTH[@]}" \
-  | jq -e '.status == "completed"'
+```
+*/}
+
+Read the turn's status with the `turn_id` from the response.
+
+```bash
+curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${H[@]}"
 ```
 
-`completed` only means the engine exited normally—verify actual work in `assistant`, `tool_use`, and `tool_result` events filtered by `data.turn_id` ([section 5](#5-watching-progress-over-sse-and-reconnecting-with-last-event-id)). Errors: `409 SESSION_PAUSED`, `409 RECOVERY_REQUIRED`, `413 STORAGE_LIMIT_EXCEEDED` (queued messages are not rejected by count).
+- The turn has ended when `status` is one of `completed`, `failed`, `interrupted`, `cancelled` or `outcome_unknown`.
+- `completed` only means the engine ended normally. Whether the work got done shows in the events of [section 5](#5-watching-progress-over-sse-and-reconnecting-with-last-event-id).
 
-Key lifecycle events for long sessions and background work:
+Common errors:
 
-- **Transcript size warnings**: At ≥ 80% of the max transcript size, `attention` becomes `{ code: "TRANSCRIPT_LIMIT", reason: "transcript_near_limit", transcript_bytes, limit_bytes }` and SSE emits `system` (`subtype: "transcript_near_limit"`, `warn_bytes`, `checkpoint_revision`). Exceeding max size sets `durability.checkpoint_pending_reason` and `attention.reason` to `transcript_too_large` (or `transcript_part_too_large` per part), emits `system` (`subtype: "transcript_limit_reached"`, `reason`, `limit_bytes`), and causes new messages and `close` to return `409 CHECKPOINT_UNAVAILABLE` (start a new session or `terminate` + recovery `close`/`start_fresh`).
-- **Background tasks and idle shutdown**: Live background processes at turn end set `durability.checkpoint_pending_reason: "background_writer"` until they exit (later engine output carries `data.after_turn: true`). On idle timeout the worker waits 30 min (0 min on stop signal), stops them, waits up to 1 min for engine output, commits a checkpoint, and emits `system` (`subtype: "background_tasks_stopped"`, `commands`), with `reason: "seat_handover"` when they were stopped before the wait to give the slot to a waiting person. Failed idle checkpoints keep the worker attached and retry next idle; transient `publish_failed` retries for up to 2 min.
-- **Restores, slot yields, and long turns**: Omitted `.gitignore` paths emit `system` (`subtype: "workspace_paths_not_restored"`, `restored_revision`, up to 20 safe ≤128-char `paths`, total `count`). Slot yield ends the turn `interrupted` (`slot_yielded`, `turn_yielded` with `continued_by`, `turn_yield_resumed` with `yielded_turn`); exceeding the `max_turn_seconds` execution setting ends it `interrupted` (`ran_long`, `turn_ran_long` with `continued_by`); unexecuted tool calls emit `tool_result` with `data.tool_result.not_run: true` (`is_error: true`).
+- `409 SESSION_PAUSED`: the session is paused. `resume` it first.
+- `409 RECOVERY_REQUIRED`: make a recovery decision first ([section 7](#7-recovery-decisions-for-outcome_unknown-and-recovery_required)).
+- `409 SESSION_CLOSED`: the session is closed.
 
 ## 5. Watching progress over SSE and reconnecting with Last-Event-ID
 
 OpenAPI: [`streamSessionEvents`](/reference/http-api/events/streamSessionEvents)
 
-Store the last frame `id` and pass it as `Last-Event-ID` on reconnect (streams stay open with 15-second keepalives, so the example uses `--max-time`).
+To see what the agent does as it happens, open the event stream.
 
+```sh
+curl -sSN "$API/v1/sessions/$SID/events" -H "Authorization: Bearer $KEY"
+```
+
+{/*
 ```bash
 FIRST_CODE=$(curl -sSN --max-time 5 "$API/v1/sessions/$SID/events" \
   -H "Authorization: Bearer $KEY" -o /tmp/api-guide-events.txt -w '%{http_code}' || true)
 test "$FIRST_CODE" = 200
 LAST_EVENT_ID=$(awk '/^id: / { id=$2 } END { sub(/\r$/, "", id); print id }' /tmp/api-guide-events.txt)
 test -n "$LAST_EVENT_ID"
-
 RECONNECT_CODE=$(curl -sSN --max-time 2 "$API/v1/sessions/$SID/events" \
   -H "Authorization: Bearer $KEY" -H "Last-Event-ID: $LAST_EVENT_ID" \
   -o /tmp/api-guide-reconnected-events.txt -w '%{http_code}' || true)
 test "$RECONNECT_CODE" = 200
 ```
+*/}
 
-Returns `200 text/event-stream` with `id`, `event`, and `data` frames. Errors: `410 CURSOR_EXPIRED` (reload state over HTTP and reconnect), `429` (reduce concurrent streams).
+- Each frame has an `id`, an `event` and `data`. The main events are `assistant`, `tool_use`, `tool_result`, `question` and `status`.
+- If the connection drops, reconnect with the last `id` you got in the `Last-Event-ID` header. The stream goes on from the next event.
+- `410 CURSOR_EXPIRED`: the stream cannot go on from that `id`. Read the session again and open a new stream.
 
 ## 6. interrupt, pause/resume, terminate and checking the receipt
 
 OpenAPI: [`interruptSession`](/reference/http-api/session-control/interruptSession), [`pauseSession`](/reference/http-api/session-control/pauseSession), [`resumeSession`](/reference/http-api/session-control/resumeSession), [`terminateSession`](/reference/http-api/session-control/terminateSession), [`getReceipt`](/reference/http-api/limits-and-receipts/getReceipt)
 
-`interrupt` targets a running `target_turn_id`; `pause`, `resume`, and `terminate` send the current `revision` as `expected_revision`. Poll every `202` receipt until settled.
+Use these to cut off a turn going the wrong way, or to hold a session for a while.
 
+| Request | What it does | Body |
+| --- | --- | --- |
+| `interrupt` | Cuts off one running turn | `target_turn_id` |
+| `pause` | Holds the session; it takes no messages | `expected_revision` |
+| `resume` | Runs a paused session again | `expected_revision` |
+| `terminate` | Takes the execution down at once | `expected_revision` |
+
+For `expected_revision`, send the `revision` from `GET /v1/sessions/{id}`.
+
+```sh
+curl -sS "$API/v1/sessions/$SID/pause" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"expected_revision":12}'
+```
+
+{/*
 ```bash
 slow=$(curl -sS "$API/v1/sessions/$SID/messages" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
@@ -218,19 +322,16 @@ wait_for "/v1/sessions/$SID/turns/$SLOW_TURN" .status interrupted
 wait_for "/v1/receipts/$(echo "$interrupt" | jq -r .receipt_id)" .status succeeded
 curl -sS "$API/v1/receipts/$(echo "$interrupt" | jq -r .receipt_id)" "${AUTH[@]}" \
   | jq -e '.result.terminal == "interrupted" and .result.no_op == false'
-
 pause=$(curl -sS "$API/v1/sessions/$SID/pause" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --argjson revision "$(revision)" '{expected_revision:$revision, reason:"api guide"}')")
 wait_for "/v1/receipts/$(echo "$pause" | jq -r .receipt_id)" .status succeeded
 wait_for "/v1/sessions/$SID" .admission_state paused
-
 resume=$(curl -sS "$API/v1/sessions/$SID/resume" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --argjson revision "$(revision)" '{expected_revision:$revision}')")
 wait_for "/v1/receipts/$(echo "$resume" | jq -r .receipt_id)" .status succeeded
 wait_for "/v1/sessions/$SID" .admission_state active
-
 doomed=$(curl -sS "$API/v1/sessions/$SID/messages" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --arg message 'GATE-SPEC {"id":"guide-terminate","steps":[],"final":"never","finalDelayMs":300000}' '{message:$message}')")
@@ -242,35 +343,46 @@ terminate=$(curl -sS "$API/v1/sessions/$SID/terminate" "${AUTH[@]}" \
 echo "$terminate" | jq -e '.receipt_status == "accepted" and .external_effects_reverted == false'
 wait_for "/v1/receipts/$(echo "$terminate" | jq -r .receipt_id)" .status succeeded
 ```
+*/}
 
-Errors: `409 TURN_NOT_STARTED`, `409 REVISION_CONFLICT`, `409 RECOVERY_REQUIRED`.
+Every control request returns `202` and a `receipt_id`. Read the receipt to see whether it took effect.
+
+```sh
+curl -sS "$API/v1/receipts/<receipt_id>" "${H[@]}"
+```
+
+- Read it again until `status` is `succeeded` or `failed`.
+- `409 REVISION_CONFLICT`: the session changed in the meantime. Read it again and send the new `revision`.
+- `409 TURN_NOT_STARTED`: the turn to cut off is still `queued`.
+- `terminate` does not undo what a tool already did outside (`external_effects_reverted: false`).
 
 ### Ending a session: close, terminate and recovery close
 
 OpenAPI: [`closeSession`](/reference/http-api/session-control/closeSession), [`terminateSession`](/reference/http-api/session-control/terminateSession), [`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRecovery)
 
-| Aspect | `close` | `terminate` | `recovery close` |
+There are three ways to end a session. `close` is the usual one.
+
+| | `close` | `terminate` | `recovery close` |
 | --- | --- | --- | --- |
 | Path | `POST …/close` | `POST …/terminate` | `POST …/recovery-decisions` (`decision: "close"`) |
-| When to use | Close a session that has finished its work | Take down at once an execution that runs away or must stop | An operator ends a session that cannot be recovered |
-| Scope | `sessions:control` | `sessions:control` | `sessions:recover` |
-| Accepted states | `active`, `paused`, resumable `stopped` | Everything except `closed` | `recovery_required`, `stopping`, non-resumable `stopped` |
-| Active turn | Finishes and commits checkpoint | Killed (`outcome_unknown` possible) | Already stopped |
-| Queued input | Cancelled on close (`SESSION_CLOSED`) | Cancelled immediately (`SESSION_STOPPED` / `SESSION_CLOSED`) | Cancelled immediately (`SESSION_CLOSED`) |
-| Result state | `closing` → `closed` | `stopping` → `stopped` (`closed` if `recovery_required`) | `closed` |
-| Receipt | `close` (`resulting_admission_state`, `checkpoint_revision`, `cancelled_turn_count`) | `terminate` (`execution_gone`, `checkpoint_revision`, `unconfirmed_turn_id`, `external_effects_reverted`) | `recovery_decision` (`resulting_admission_state`, `checkpoint_revision`, `resumable`) |
-| Events | `status` `closing`/`closed`, `session_closed` (`closed_by: "close"`) | `status` `stopping`/`stopped` (`session_closed`, `closed_by: "terminate"` if `recovery_required`) | `system` `recovery_decision` (`decision: "close"`) |
+| When | The work is done | A run must stop now | A session cannot be recovered |
+| scope | `sessions:control` | `sessions:control` | `sessions:recover` |
+| Running turn | Runs to its end and is saved | Ends at once (may become `outcome_unknown`) | For a session that has already stopped |
+| Resulting state | `closing` → `closed` | `stopping` → `stopped` | `closed` |
 
-Passing `expected_admission_state` on `terminate` checks in order: idempotency (`IDEMPOTENCY_CONFLICT`) → `SESSION_CLOSED` → `expected_revision` → `expected_admission_state` (`409 REVISION_CONFLICT`). Draining `close` over 60 s sets `attention: CLOSE_BLOCKED` (`long_turn`, `pending_request`, `mirror_error`, `checkpoint_unavailable`, `execution_pending`); failed drains revert to `active` keeping queued input, and `terminate` supersedes (`CONTROL_SUPERSEDED`). A self-closing turn must not wait on its receipt; request a push after `close` succeeds.
+```sh
+curl -sS "$API/v1/sessions/$SID/close" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"expected_revision":12,"reason":"work is done"}'
+```
 
+{/*
 ```bash
 close_session=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
-  --data "$(jq -nc --arg message 'GATE-SPEC {"id":"guide-close","steps":[],"final":"work is done"}' \
-    '{agent_id:env.WERFT_AGENT_ID, repository_id:"sample-app", message:$message}')")
+  --data "$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-close","steps":[],"final":"work is done"}' \
+    '{agent_id:$agent, repository_id:"sample-app", message:$message}')")
 CSID=$(echo "$close_session" | jq -r .session_id)
 wait_for "/v1/sessions/$CSID/turns/1" .status completed
-
 CLOSE_KEY=$(uuidgen)
 CLOSE_BODY=$(jq -nc --argjson revision "$(curl -sS "$API/v1/sessions/$CSID" "${AUTH[@]}" | jq .revision)" \
   '{expected_revision:$revision, reason:"work is done"}')
@@ -281,8 +393,6 @@ wait_for "/v1/receipts/$CLOSE_RECEIPT" .status succeeded
 wait_for "/v1/sessions/$CSID" .admission_state closed
 curl -sS "$API/v1/receipts/$CLOSE_RECEIPT" "${AUTH[@]}" \
   | jq -e '.operation == "close" and .result.resulting_admission_state == "closed" and .result.checkpoint_revision != null'
-
-# The same key and body answer the same receipt.
 curl -sS "$API/v1/sessions/$CSID/close" "${AUTH[@]}" \
   -H "Idempotency-Key: $CLOSE_KEY" --data "$CLOSE_BODY" \
   | jq -e --arg receipt "$CLOSE_RECEIPT" '.receipt_id == $receipt'
@@ -292,20 +402,36 @@ CLOSED_STATUS=$(curl -sS -o /tmp/werft-closed.json -w '%{http_code}' \
 test "$CLOSED_STATUS" = 409
 jq -e '.error.code == "SESSION_CLOSED"' /tmp/werft-closed.json
 ```
+*/}
 
-Errors: `409 SESSION_CLOSED`, `409 SESSION_CLOSING`, `409 CHECKPOINT_UNAVAILABLE`, `409 RECOVERY_REQUIRED`, `409 SESSION_PAUSED`, `409 SESSION_STOPPED`.
+- A closed session cannot be opened again. Messages and controls after it get `409 SESSION_CLOSED`.
+- An open permission request or question holds `close` until it is answered.
+- To push the result, request it after the `close` receipt is `succeeded` ([section 10](#10-request-the-push-of-a-sessions-result)).
 
 ## 7. Recovery decisions for outcome_unknown and RECOVERY_REQUIRED
 
-OpenAPI: [`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRecovery), [`resumeSession`](/reference/http-api/session-control/resumeSession), [`getSessionTurn`](/reference/http-api/messages-and-turns/getSessionTurn)
+OpenAPI: [`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRecovery), [`resumeSession`](/reference/http-api/session-control/resumeSession)
 
-Verify `admission_state: recovery_required` and turn `outcome_unknown`, then submit `abandon`, `confirm_completed` (requires `evidence_ref`), `close` ([section 6 table](#ending-a-session-close-terminate-and-recovery-close)), `start_fresh`, or `retry_restore`.
+When a turn is cut off and no one knows what it did outside, the session becomes `admission_state: recovery_required` and the turn `outcome_unknown`. A person checks, then decides how to go on.
 
+| `decision` | When |
+| --- | --- |
+| `abandon` | Drop that turn and go on |
+| `confirm_completed` | You checked that the turn finished (needs `evidence_ref`) |
+| `start_fresh` | Drop the earlier context and start over |
+| `retry_restore` | Load the saved state again |
+| `close` | End the session |
+
+```sh
+curl -sS "$API/v1/sessions/$SID/recovery-decisions" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"decision":"abandon","target_turn_id":"6","expected_revision":15,"reason":"no external effect"}'
+```
+
+{/*
 ```bash
 wait_for "/v1/sessions/$SID" .admission_state recovery_required
 curl -sS "$API/v1/sessions/$SID/turns/$DOOMED_TURN" "${AUTH[@]}" \
   | jq -e '.status == "outcome_unknown"'
-
 decision=$(curl -sS "$API/v1/sessions/$SID/recovery-decisions" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --arg turn "$DOOMED_TURN" --argjson revision "$(revision)" \
@@ -313,42 +439,54 @@ decision=$(curl -sS "$API/v1/sessions/$SID/recovery-decisions" "${AUTH[@]}" \
 wait_for "/v1/receipts/$(echo "$decision" | jq -r .receipt_id)" .status succeeded
 curl -sS "$API/v1/receipts/$(echo "$decision" | jq -r .receipt_id)" "${AUTH[@]}" \
   | jq -e '.result.resumable == true'
-
 recovery_resume=$(curl -sS "$API/v1/sessions/$SID/resume" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --argjson revision "$(revision)" '{expected_revision:$revision}')")
 wait_for "/v1/receipts/$(echo "$recovery_resume" | jq -r .receipt_id)" .status succeeded
 wait_for "/v1/sessions/$SID" .admission_state active
 ```
+*/}
 
-When `result.resumable` is `true`, call `resume`. Errors: `409 RECOVERY_REQUIRED`, `409 CHECKPOINT_UNAVAILABLE`.
+When the receipt's `result.resumable` is `true`, `resume` the session to run it again.
 
 ## 8. Read usage, cost and budgets
 
-OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`getUsageSummary`](/reference/http-api/limits-and-receipts/getUsageSummary), [`getInstallationLimits`](/reference/http-api/limits-and-receipts/getInstallationLimits)
+OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`getUsageSummary`](/reference/http-api/limits-and-receipts/getUsageSummary)
 
-Read per-session `/usage`, period totals `/v1/usage/summary` (`scope=me`, `scope=agent&agent_id=…`, `scope=installation`; summary, outcomes, series, breakdown and people narrow to the workspace agents' sessions and conversation calls with `team_id` and `agent_id`, an unknown id reading empty, except that `scope=agent` and the `agent_id` of people return `404` for an agent that does not exist), per-person conversation spend `GET /v1/usage/people` (workspace admin or agent admin with own `agent_id`, metadata only; unreported `resolved` calls add 0 with `cost_complete: false` until a late report adjusts them), and installation settings `/v1/limits` (signed-in workspace admin only, `403` for API keys, including `usage.outputs.used_bytes`, `outputs.complete`, `session_token_limit`; `GET /v1/limits?scope=me` returns per-session values for signed-in members).
+See what one session, or a whole period, has cost.
 
 ```bash
-usage=$(curl -sS "$API/v1/sessions/$SID/usage" "${AUTH[@]}")
-echo "$usage" | jq .
-echo "$usage" | jq -e '.period == "session_lifetime" and .cost.kind == "estimated"'
-
-summary=$(curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${AUTH[@]}")
-echo "$summary" | jq .
-echo "$summary" | jq -e '.scope == "me" and .basis.sessions == "created_in_period"'
-
-curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/limits" "${AUTH[@]}" | grep -qx 403
+curl -sS "$API/v1/sessions/$SID/usage" "${H[@]}"
+curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${H[@]}"
 ```
 
-Session usage reports `cost.amount_usd`, `complete`, `token_count`, `token_limit`, `budget_exceeded`, and `unknown_price` (`call_count`, `token_count`; metered sessions refuse subsequent model calls). Unmetered connections (`billing: none`) report `cost.kind: "unmetered"` and `cost_limit_usd: null` while keeping token budgets ([Model connections](/run-server/self-hosting/model-connections)). Summaries return UTC `period`, `cost_usd`, `cost_complete`, and `run_seconds`. Errors: `404 NOT_FOUND`, `403 FORBIDDEN`, `400`, `503`.
+{/*
+```bash
+curl -sS "$API/v1/sessions/$SID/usage" "${AUTH[@]}" \
+  | jq -e '.period == "session_lifetime" and .cost.kind == "estimated"'
+curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${AUTH[@]}" \
+  | jq -e '.scope == "me" and .basis.sessions == "created_in_period"'
+curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/limits" "${AUTH[@]}" | grep -qx 403
+```
+*/}
+
+- Session: `cost.amount_usd`, `token_count`, and whether it went over its budget (`budget_exceeded`).
+- Period: `scope` is `me`, `agent` (with `agent_id`) or `installation`. An API key can read only `me`; `agent` and `installation` get `403`. It returns `cost_usd` and `run_seconds`.
+- A model connection with no billing reports `cost.kind: "unmetered"` ([Model connections](/run-server/self-hosting/model-connections)).
 
 ## 9. Retry safely with an Idempotency-Key
 
-OpenAPI: [`appendSessionMessage`](/reference/http-api/messages-and-turns/appendSessionMessage), [`getReceipt`](/reference/http-api/limits-and-receipts/getReceipt)
+OpenAPI: [`appendSessionMessage`](/reference/http-api/messages-and-turns/appendSessionMessage)
 
-Retry after a timeout or dropped response with the exact same `Idempotency-Key` and body to get the original acceptance response without duplicating turns.
+When a response is lost, this keeps the same work from happening twice. Send the same key with the same body and you get the first response back.
 
+```sh
+RETRY_KEY=$(uuidgen)
+curl -sS "$API/v1/sessions/$SID/messages" "${H[@]}" -H "Idempotency-Key: $RETRY_KEY" \
+  -d '{"message":"Turn the summary into a table."}'
+```
+
+{/*
 ```bash
 RETRY_KEY=$(uuidgen)
 RETRY_BODY=$(jq -nc --arg message 'GATE-SPEC {"id":"guide-idempotency","steps":[],"final":"once"}' '{message:$message}')
@@ -360,45 +498,67 @@ test "$first" = "$second"
 RETRY_TURN=$(echo "$first" | jq -r .turn_id)
 wait_for "/v1/sessions/$SID/turns/$RETRY_TURN" .status completed
 ```
+*/}
 
-Sending a different body with the same key returns `409 IDEMPOTENCY_CONFLICT`. On `429` or `503 BACKEND_UNAVAILABLE` (DB issue or 30 s deadline), wait the `Retry-After` seconds header before retrying with the same key and body.
+- The same key with a different body gets `409 IDEMPOTENCY_CONFLICT`. Use a new key for new work.
+- `429` and `503` carry a `Retry-After` header. Wait that many seconds, then send the same key and body again.
 
 ## 10. Request the push of a session's result
 
-OpenAPI: [`createPushRequest`](/reference/http-api/push-requests/createPushRequest), [`listPushRequests`](/reference/http-api/push-requests/listPushRequests), [`getPushRequest`](/reference/http-api/push-requests/getPushRequest), [`getReceipt`](/reference/http-api/limits-and-receipts/getReceipt)
+OpenAPI: [`createPushRequest`](/reference/http-api/push-requests/createPushRequest), [`getPushRequest`](/reference/http-api/push-requests/getPushRequest)
 
-Export session commits to `agent/<session-id>` through the platform API (no human approval step: policy `allow` approves immediately, `deny` returns `403 FORBIDDEN` with `repository_not_allowed`). Sending `{}` pins the latest checkpoint; pass `checkpoint_revision` to require a specific revision. Only one request (`requested`, `approved`, `pushing`, or PR `due`/`opening`) may be open per repo and branch.
+Push the session's commits to the `agent/<session-id>` branch of the GitHub repository.
 
+```sh
+curl -sS "$API/v1/sessions/$SID/push-requests" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" -d '{}'
+```
+
+{/*
 ```bash
 push_request=$(curl -sS "$API/v1/sessions/$SID/push-requests" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" --data '{}')
 echo "$push_request" | jq -e --arg branch "agent/$SID" \
   '.state == "approved" and .resolved_by.kind == "policy" and .target_branch == $branch and (.git_commit | test("^[0-9a-f]{40}$"))'
 PUSH_ID=$(echo "$push_request" | jq -r .id)
-PUSH_COMMIT=$(echo "$push_request" | jq -r .git_commit)
 curl -sS "$API/v1/receipts/$(echo "$push_request" | jq -r .resolution_receipt_id)" "${APPROVE[@]}" \
   | jq -e '.operation == "resolve_push" and .result.verdict == "allow"'
-
 for _ in $(seq 1 30); do
   pushed=$(curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID" "${AUTH[@]}")
   echo "$pushed" | jq -e '.state == "pushed" or .state == "failed"' >/dev/null && break
   sleep 1
 done
 curl -sS "$API/v1/receipts/$(echo "$pushed" | jq -r .push_receipt_id)" "${APPROVE[@]}" \
-  | jq '{operation, status, refusal: .result.refusal, remote_ref: .result.remote_ref, git_commit: .result.git_commit, approved_by: .result.approved_by}'
+  | jq '{operation, status, refusal: .result.refusal, remote_ref: .result.remote_ref, git_commit: .result.git_commit}'
 ```
+*/}
 
-Receipts (`request_push`, `resolve_push`, `push`) record `verdict`, `refusal`, `remote_ref`, `git_commit`, and `approved_by`; refusals include `error.details.receipt_id` (see [When a push is refused](/integrations/github#when-a-push-is-refused)). Errors: `409 PUSH_SOURCE_MISSING`, `409 PUSH_REQUEST_OPEN`, `409 CHECKPOINT_MOVED`, `403 FORBIDDEN`, `401` (worker credentials).
+- An empty body `{}` pushes the latest saved state.
+- When the agent's push policy is `allow`, the request is approved at once. With `deny` it gets `403 FORBIDDEN`.
+- Read `GET …/push-requests/{id}` with the `id` from the response until `state` is `pushed` or `failed`.
+- `409 PUSH_REQUEST_OPEN`: a request to the same branch is already open.
+- `409 PUSH_SOURCE_MISSING`: the session has no repository.
+
+For refusals, see [When a push is refused](/integrations/github#when-a-push-is-refused).
 
 ## 11. List and download session outputs
 
 OpenAPI: [`listSessionOutputs`](/reference/http-api/sessions/listSessionOutputs), [`downloadSessionOutput`](/reference/http-api/sessions/downloadSessionOutput)
 
-List `out/` files from the latest committed checkpoint (`sessions:read`) and percent-encode the entire `path` as a single path segment (`out%2Freport.md`).
+Get the files the agent left in `out/`.
 
 ```bash
+curl -sS "$API/v1/sessions/$SID/outputs" "${H[@]}"
+```
+
+URL-encode the whole `path` from the list (`out/report.md` → `out%2Freport.md`) and download it.
+
+```sh
+curl -sS -o report.md "$API/v1/sessions/$SID/outputs/out%2Freport.md" "${H[@]}"
+```
+
+{/*
+```bash
 outputs=$(curl -sS "$API/v1/sessions/$SID/outputs" "${AUTH[@]}")
-echo "$outputs" | jq .
 echo "$outputs" | jq -e --arg sid "$SID" '.session_id == $sid and (.items | type == "array")'
 OUT_PATH=$(echo "$outputs" | jq -r '[.items[] | select(.omitted == null)][0].path // empty')
 if [ -n "$OUT_PATH" ]; then
@@ -407,16 +567,11 @@ if [ -n "$OUT_PATH" ]; then
   test "$(shasum -a 256 /tmp/werft-output | cut -d' ' -f1)" = \
     "$(echo "$outputs" | jq -r --arg path "$OUT_PATH" '.items[] | select(.path == $path) | .sha256')"
 fi
-```
-
-The list returns `checkpoint_revision` and `items` (`path`, `bytes`, `sha256`; oversized files appear with `omitted: "too_large"` and `sha256: null`). Downloads send `application/octet-stream`, `Content-Disposition: attachment` (`filename*`), and `X-Content-Type-Options: nosniff`, disconnecting on hash mismatch. Errors: `404 NOT_FOUND`, `409 CHECKPOINT_UNAVAILABLE`. Restart truncated downloads; resume truncated audit exports (missing `{"kind":"end","rows":N}`) from the last row's `cursor`.
-
-## 12. Clean up the local example
-
-Remove the local compose stack and data volumes (never run on production; see [Prerequisites](/run-server/dev-server#prerequisites) for port checks).
-
-```bash
 scripts/local.sh down
 ```
+*/}
 
-Prints `local.sh: deleted` on success.
+- Each item has `path`, `bytes` and `sha256`. A file left out for its size has `omitted: "too_large"`.
+- Compare the file's `sha256` with the list to know you got all of it.
+- If a download breaks off, start it again from the beginning.
+- `409 CHECKPOINT_UNAVAILABLE`: there is no saved state to read.
