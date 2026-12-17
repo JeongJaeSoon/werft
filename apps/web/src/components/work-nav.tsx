@@ -416,6 +416,14 @@ const SESSION_STATUS_LABEL = {
   stopped: "sessions.status.stopped",
 } as const satisfies Record<SessionSummary["status"], MessageKey>;
 
+// The status comes from the server, and this layout is on every work screen:
+// one the build has not learned must not take them all down.
+function sessionStatusLabel(status: string): MessageKey {
+  return Object.hasOwn(SESSION_STATUS_LABEL, status)
+    ? SESSION_STATUS_LABEL[status as SessionSummary["status"]]
+    : "shell.statusUnknown";
+}
+
 function SessionNavRow({
   session,
   onNavigate,
@@ -439,7 +447,7 @@ function SessionNavRow({
       icon={<AgentTile name={agent ?? ""} />}
       end={
         <Dot status={statusDot("session", session.status)}>
-          {t(SESSION_STATUS_LABEL[session.status])}
+          {t(sessionStatusLabel(session.status))}
         </Dot>
       }
       title={agent ? `${agent} · ${title}` : title}

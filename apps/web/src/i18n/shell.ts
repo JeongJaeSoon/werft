@@ -24,6 +24,7 @@ export const shellKo = {
   "shell.agentsAll": "에이전트 모두 보기",
   "shell.sessionsAll": "세션 모두 보기",
   "shell.more": "{count}개 더 보기",
+  "shell.statusUnknown": "상태를 알지 못함",
   "shell.start.lead":
     "에이전트를 고르고 첫 글을 씁니다. 세션이 하나 생기고 내 세션에 보입니다.",
   "shell.start.agent": "에이전트",
@@ -74,6 +75,7 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.agentsAll": "View all agents",
   "shell.sessionsAll": "View all sessions",
   "shell.more": "{count} more",
+  "shell.statusUnknown": "Status unknown",
   "shell.start.lead":
     "Pick an agent and write the first message. A session is created and shows in My sessions.",
   "shell.start.agent": "Agent",
@@ -125,6 +127,7 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.agentsAll": "エージェントをすべて表示",
   "shell.sessionsAll": "セッションをすべて表示",
   "shell.more": "ほか {count} 件",
+  "shell.statusUnknown": "状態不明",
   "shell.start.lead":
     "エージェントを選んで最初のメッセージを書きます。セッションが1件作成され、自分のセッションに表示されます。",
   "shell.start.agent": "エージェント",
