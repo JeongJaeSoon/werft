@@ -88,7 +88,7 @@ export const sessionPaused = sql<boolean>`${sessions.admissionState} = 'paused'`
 // The refusal recordBudgetAccountRefusal kept on a failed turn, and whether
 // it is the session's first while the limit holds: no refusal told before
 // it (on an earlier turn that ended with a post, so not completed, stopped
-// or turnless) after the last completed turn ended, in the same UTC month.
+// or turnless) after the last completed turn ended, in the same budget month.
 // Found by the turn's attempt, the one its refused call ran in, so the
 // partial (session, attempt) index bounds the read to that attempt.
 export const budgetRefusalOfTurn = sql<NonNullable<
