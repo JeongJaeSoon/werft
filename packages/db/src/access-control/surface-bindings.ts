@@ -94,6 +94,7 @@ const columns = {
   membershipState: surfaceBindings.membership,
   membershipError: surfaceBindings.membershipError,
   muted: surfaceBindings.muted,
+  externalShared: surfaceBindings.externalShared,
   sharingObservedAt: surfaceBindings.externalSharedAt,
   emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
   emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,

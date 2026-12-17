@@ -373,6 +373,8 @@ const routineOf = (fixture: Fixture, more: Partial<RoutineCreateInput> = {}) =>
     channelId: CHANNEL,
     threadTs: null,
     runTokenMax: null,
+    kind: "task",
+    sources: null,
     nextRunAt: Date.now() - 1_000,
     ...more,
   });

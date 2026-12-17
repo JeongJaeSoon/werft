@@ -1,6 +1,8 @@
 import {
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
+  type LookAroundSource,
   type ReceiptOperation,
+  type RoutineKind,
   type RoutineSchedule,
   type RoutineSkipReason,
   type RoutineTimeZone,
@@ -76,6 +78,8 @@ type RoutineRow = {
   channel_id: string;
   thread_ts: string | null;
   run_token_max: Big | null;
+  kind: RoutineKind;
+  sources: LookAroundSource[] | null;
   state: RoutineState;
   paused_reason: RoutinePausedReason | null;
   next_run_at: Instant | null;
@@ -128,6 +132,8 @@ function routineOf(row: RoutineRow): RoutineRecord {
     channelId: row.channel_id,
     threadTs: row.thread_ts,
     runTokenMax: numberOrNull(row.run_token_max),
+    kind: row.kind,
+    sources: row.sources,
     state: row.state,
     pausedReason: row.paused_reason,
     nextRunAt: msOrNull(row.next_run_at),
@@ -189,14 +195,16 @@ async function insertRoutine(
     await executor.execute(sql`
       INSERT INTO routines (id, workspace_id, agent_id, created_by_user_id,
         name, instructions, schedule, time_zone, installation_id,
-        channel_id, thread_ts, run_token_max, state, next_run_at)
+        channel_id, thread_ts, run_token_max, kind, sources, state,
+        next_run_at)
       VALUES (${input.id}::uuid, ${input.workspaceId}::uuid,
         ${input.agentId}::uuid, ${input.createdByUserId}::uuid,
         ${input.name}, ${input.instructions},
         ${JSON.stringify(input.schedule)}::jsonb, ${input.timeZone},
         ${input.installationId}::uuid, ${input.channelId},
-        ${input.threadTs}, ${input.runTokenMax}::bigint, 'on',
-        ${instant(input.nextRunAt)}::timestamptz)
+        ${input.threadTs}, ${input.runTokenMax}::bigint, ${input.kind},
+        ${input.sources === null ? null : JSON.stringify(input.sources)}::jsonb,
+        'on', ${instant(input.nextRunAt)}::timestamptz)
       RETURNING *`),
   );
   if (row === undefined) throw new Error("routine store: insert lost");
@@ -230,12 +238,14 @@ export function createPostgresRoutineStore(db: Database): RoutineStore {
       return row === undefined ? null : routineOf(row);
     },
 
-    // Only routines made in a channel: one made in a thread is not run yet.
+    // Only task routines made in a channel: one made in a thread, and a
+    // look-around one, is not run yet.
     async due(limit) {
       return rowsOf<RoutineRow>(
         await db.execute(sql`
           SELECT * FROM routines
           WHERE state = 'on' AND next_run_at <= now() AND thread_ts IS NULL
+            AND kind = 'task'
           ORDER BY next_run_at, id
           LIMIT ${limit}`),
       ).map(routineOf);

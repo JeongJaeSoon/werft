@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type AgentGitHubSettingsRow,
   type AuthorizationDecision,
   type AuthorizationRequest,
   type CreateRoutineRequest,
@@ -13,6 +14,7 @@ import {
   type Caller,
   callerFor,
 } from "../access-control/policy.ts";
+import type { AgentWorkspaceMcpServerRow } from "../extensions/ports/agent-workspace-mcp-store.ts";
 import type { SurfaceBindingRecord } from "../surface/ports/surface-binding-store.ts";
 import type {
   RoutineRecord,
@@ -28,6 +30,11 @@ const INSTALL = crypto.randomUUID();
 const BINDING = crypto.randomUUID();
 const DM_BINDING = crypto.randomUUID();
 const OTHER_BINDING = crypto.randomUUID();
+const SHARED_BINDING = crypto.randomUUID();
+const REPO = "repo-payments";
+const OTHER_REPO = "repo-ledger";
+const SERVER = crypto.randomUUID();
+const SERVER_OFF = crypto.randomUUID();
 const MAKER = crypto.randomUUID();
 const MANAGER = crypto.randomUUID();
 const READER = crypto.randomUUID();
@@ -86,9 +93,10 @@ const binding = (
   }) as SurfaceBindingRecord;
 
 const BINDINGS = [
-  binding(BINDING, AGENT, "C1"),
+  { ...binding(BINDING, AGENT, "C1"), externalShared: false },
   binding(DM_BINDING, AGENT, null),
   binding(OTHER_BINDING, OTHER_AGENT, "C2"),
+  { ...binding(SHARED_BINDING, AGENT, "C3"), externalShared: true },
 ];
 
 const daily = (time: string) => ({
@@ -110,6 +118,8 @@ function routine(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
     channelId: "C1",
     threadTs: null,
     runTokenMax: null,
+    kind: "task",
+    sources: null,
     state: "on",
     pausedReason: null,
     nextRunAt: NOW + 3_600_000,
@@ -120,7 +130,26 @@ function routine(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
   };
 }
 
-function world(allowed: readonly string[], routines: RoutineRecord[] = []) {
+/** What the agent may read: its GitHub switch and settings, its workspace servers. */
+type Reach = {
+  githubOn: boolean;
+  repositories: unknown;
+  servers: { id: string; on: boolean }[];
+};
+const REACH: Reach = {
+  githubOn: true,
+  repositories: [REPO, OTHER_REPO],
+  servers: [
+    { id: SERVER, on: true },
+    { id: SERVER_OFF, on: false },
+  ],
+};
+
+function world(
+  allowed: readonly string[],
+  routines: RoutineRecord[] = [],
+  reach: Reach = REACH,
+) {
   const { authorization, asked } = policy(allowed);
   const created: RoutineRecord[] = [];
   const moves: string[] = [];
@@ -184,6 +213,26 @@ function world(allowed: readonly string[], routines: RoutineRecord[] = []) {
           (b) =>
             b.installationId === installationId && b.channelId === channelId,
         ) ?? null,
+    },
+    github: {
+      enabled: async (workspaceId, agentId) =>
+        workspaceId === WORKSPACE && agentId === AGENT ? reach.githubOn : null,
+      settings: async (agentId) =>
+        agentId === AGENT
+          ? ({ repositories: reach.repositories } as AgentGitHubSettingsRow)
+          : null,
+    },
+    workspaceMcp: {
+      list: async (workspaceId, agentId) =>
+        workspaceId === WORKSPACE && agentId === AGENT
+          ? reach.servers.map(
+              (server) =>
+                ({
+                  serverId: server.id,
+                  on: server.on,
+                }) as AgentWorkspaceMcpServerRow,
+            )
+          : null,
     },
     now: () => NOW,
   });
@@ -426,6 +475,146 @@ describe("making a routine", () => {
       "BAD_REQUEST no_run_left",
       "ok",
     ]);
+  });
+});
+
+const lookAround = (sources: unknown[], overrides = {}) =>
+  createBody({ kind: "look_around", sources, ...overrides });
+
+describe("making a look-around routine", () => {
+  test("keeps its places in order, each under a new id of its own; a task routine keeps none", async () => {
+    const { service, created } = world([
+      startIn(BINDING, MAKER),
+      readAgent(MAKER),
+    ]);
+    const made = await service.create(person(MAKER), AGENT, {
+      idempotencyKey: "a",
+      body: lookAround([
+        { kind: "code", repository_id: REPO },
+        { kind: "issues", repository_id: REPO },
+        { kind: "ci", repository_id: OTHER_REPO },
+        { kind: "connector", server_id: SERVER.toUpperCase() },
+        { kind: "past_tasks" },
+      ]),
+    });
+    await service.create(person(MAKER), AGENT, {
+      idempotencyKey: "b",
+      body: createBody(),
+    });
+    const [kept, task] = created;
+    expect(kept?.kind).toBe("look_around");
+    expect(kept?.sources?.map(({ id: _, ...place }) => place)).toEqual([
+      { kind: "code", repositoryId: REPO },
+      { kind: "issues", repositoryId: REPO },
+      { kind: "ci", repositoryId: OTHER_REPO },
+      { kind: "connector", serverId: SERVER },
+      { kind: "past_tasks" },
+    ]);
+    const ids = kept?.sources?.map((source) => source.id) ?? [];
+    expect(new Set(ids).size).toBe(5);
+    expect(ids.every((id) => /^[0-9a-f-]{36}$/.test(id))).toBe(true);
+    expect([task?.kind, task?.sources]).toEqual(["task", null]);
+    expect(made.response.routine.kind).toBe("look_around");
+    const id = (at: number) => ids[at] ?? "none";
+    expect(made.response.routine.sources).toEqual([
+      { id: id(0), kind: "code", repository_id: REPO },
+      { id: id(1), kind: "issues", repository_id: REPO },
+      { id: id(2), kind: "ci", repository_id: OTHER_REPO },
+      { id: id(3), kind: "connector", server_id: SERVER },
+      { id: id(4), kind: "past_tasks" },
+    ]);
+  });
+
+  test("is refused with no place, in a thread, in a channel another organization shares, or naming one place twice; a task routine is refused places", async () => {
+    const { service, created } = world([
+      startIn(BINDING, MAKER),
+      startIn(SHARED_BINDING, MAKER),
+    ]);
+    const made = (body: CreateRoutineRequest) =>
+      outcome(
+        service.create(person(MAKER), AGENT, { idempotencyKey: "k", body }),
+      );
+    const code = { kind: "code", repository_id: REPO };
+    expect([
+      await made(createBody({ kind: "look_around" })),
+      await made(lookAround([code], { thread_ts: "1700000000.000100" })),
+      await made(lookAround([code], { binding_id: SHARED_BINDING })),
+      await made(
+        lookAround([code, { kind: "issues", repository_id: REPO }, code]),
+      ),
+      await made(
+        lookAround([
+          { kind: "connector", server_id: SERVER },
+          { kind: "connector", server_id: SERVER.toUpperCase() },
+        ]),
+      ),
+      await made(lookAround([{ kind: "past_tasks" }, { kind: "past_tasks" }])),
+      await made(createBody({ sources: [code] })),
+    ]).toEqual([
+      "BAD_REQUEST no_sources",
+      "BAD_REQUEST look_around_in_thread",
+      "BAD_REQUEST look_around_shared_channel",
+      "BAD_REQUEST source_repeated",
+      "BAD_REQUEST source_repeated",
+      "BAD_REQUEST source_repeated",
+      "BAD_REQUEST sources_not_look_around",
+    ]);
+    expect(created).toEqual([]);
+  });
+
+  test("watches only what the agent may read now: a repository its GitHub settings turn on while GitHub is on, a workspace server it has on", async () => {
+    const made = async (reach: Reach, source: unknown) => {
+      const { service, created } = world([startIn(BINDING, MAKER)], [], reach);
+      const result = await outcome(
+        service.create(person(MAKER), AGENT, {
+          idempotencyKey: "k",
+          body: lookAround([{ kind: "past_tasks" }, source]),
+        }),
+      );
+      return `${result} ${created.length}`;
+    };
+    const code = { kind: "code", repository_id: REPO };
+    const server = (id: string) => ({ kind: "connector", server_id: id });
+    expect([
+      await made(REACH, code),
+      await made(REACH, { kind: "issues", repository_id: "repo-elsewhere" }),
+      await made({ ...REACH, githubOn: false }, code),
+      await made({ ...REACH, repositories: "not a list" }, code),
+      await made(REACH, server(SERVER)),
+      await made(REACH, server(SERVER_OFF)),
+      await made(REACH, server(crypto.randomUUID())),
+    ]).toEqual([
+      "ok 1",
+      "BAD_REQUEST source_unreadable 0",
+      "BAD_REQUEST source_unreadable 0",
+      "BAD_REQUEST source_unreadable 0",
+      "ok 1",
+      "BAD_REQUEST source_unreadable 0",
+      "BAD_REQUEST source_unreadable 0",
+    ]);
+  });
+
+  test("its places are shown to whoever may read the agent, like its instructions, and to no one else", async () => {
+    const place = crypto.randomUUID();
+    const watching = routine({
+      kind: "look_around",
+      sources: [{ id: place, kind: "past_tasks" }],
+    });
+    const { service } = world(
+      [readAgent(READER), startIn(BINDING, OUTSIDER)],
+      [watching],
+    );
+    const read = await service.get(person(READER), watching.id, { limit: 20 });
+    const stopped = await service.pause(person(OUTSIDER), watching.id);
+    expect([read.routine.kind, read.routine.sources]).toEqual([
+      "look_around",
+      [{ id: place, kind: "past_tasks" }],
+    ]);
+    expect([
+      stopped.routine.kind,
+      stopped.routine.sources,
+      stopped.routine.instructions,
+    ]).toEqual(["look_around", null, null]);
   });
 });
 

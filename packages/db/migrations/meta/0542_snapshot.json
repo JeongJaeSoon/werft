@@ -1,6 +1,6 @@
 {
-  "id": "64a46b99-f929-445e-b35c-9618af617d9a",
-  "prevId": "e737dc5e-6531-4abc-b1a7-6e959b193a59",
+  "id": "9ec3451f-7f4d-4f90-b801-67a193fc8143",
+  "prevId": "64a46b99-f929-445e-b35c-9618af617d9a",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -15645,6 +15645,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'task'"
+        },
+        "sources": {
+          "name": "sources",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "state": {
           "name": "state",
           "type": "text",
@@ -15759,6 +15772,10 @@
         "routines_value_check": {
           "name": "routines_value_check",
           "value": "\"routines\".\"name\" <> '' AND \"routines\".\"instructions\" <> '' AND \"routines\".\"time_zone\" <> '' AND \"routines\".\"schedule\"->>'kind' IN ('once','daily','weekdays','weekly','monthly','every_hours') AND \"routines\".\"channel_id\" ~ '^[A-Za-z0-9_-]{1,64}$' AND (\"routines\".\"thread_ts\" IS NULL OR \"routines\".\"thread_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$') AND \"routines\".\"consecutive_misses\" >= 0"
+        },
+        "routines_kind_check": {
+          "name": "routines_kind_check",
+          "value": "\"routines\".\"kind\" IN ('task','look_around') AND CASE WHEN \"routines\".\"kind\" = 'look_around' THEN \"routines\".\"thread_ts\" IS NULL AND \"routines\".\"sources\" IS NOT NULL AND CASE WHEN jsonb_typeof(\"routines\".\"sources\") = 'array' THEN jsonb_array_length(\"routines\".\"sources\") >= 1 ELSE false END ELSE \"routines\".\"sources\" IS NULL END"
         },
         "routines_run_token_max_check": {
           "name": "routines_run_token_max_check",

@@ -1,4 +1,9 @@
-import { createPostgresRoutineStore, type Database } from "@werft-ai/db";
+import {
+  createPostgresAgentGitHubStore,
+  createPostgresAgentWorkspaceMcpStore,
+  createPostgresRoutineStore,
+  type Database,
+} from "@werft-ai/db";
 import {
   type AgentIdentityStore,
   type AuthorizationPolicy,
@@ -38,6 +43,8 @@ export function slackRoutinePauser(deps: {
     authorization: deps.authorization,
     store,
     bindings: deps.bindings,
+    github: createPostgresAgentGitHubStore(deps.db),
+    workspaceMcp: createPostgresAgentWorkspaceMcpStore(deps.db),
   });
   return {
     async pause(pressed) {

@@ -1,5 +1,7 @@
 import {
   createPostgresAgentEmergencyStopStore,
+  createPostgresAgentGitHubStore,
+  createPostgresAgentWorkspaceMcpStore,
   createPostgresDmSettingsStore,
   createPostgresMemoryAccessStore,
   createPostgresMemoryRefusalListStore,
@@ -54,6 +56,8 @@ export function agentSettingRoutes(
     authorization,
     store: createPostgresRoutineStore(db),
     bindings: createPostgresSurfaceBindingStore(db),
+    github: createPostgresAgentGitHubStore(db),
+    workspaceMcp: createPostgresAgentWorkspaceMcpStore(db),
   });
   const emergencyStop = createAgentEmergencyStopService({
     authorization,

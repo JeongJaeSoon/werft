@@ -42,6 +42,43 @@ export const routineScheduleSchema = z.discriminatedUnion("kind", [
 ]);
 export type RoutineScheduleInput = z.infer<typeof routineScheduleSchema>;
 
+export const ROUTINE_KIND_VALUES = ["task", "look_around"] as const;
+
+/** A repository by its catalog id, as the agent's GitHub settings name it. */
+const repositorySource = <K extends "code" | "issues" | "ci">(kind: K) =>
+  z
+    .object({
+      kind: z.literal(kind),
+      repository_id: z.string().min(1).max(128),
+    })
+    .strict();
+
+const connectorSource = z
+  .object({ kind: z.literal("connector"), server_id: z.uuid() })
+  .strict();
+const pastTasksSource = z.object({ kind: z.literal("past_tasks") }).strict();
+
+/** A place a look-around routine watches, as a request names it. */
+export const lookAroundSourceInputSchema = z.discriminatedUnion("kind", [
+  repositorySource("code"),
+  repositorySource("issues"),
+  repositorySource("ci"),
+  connectorSource,
+  pastTasksSource,
+]);
+export type LookAroundSourceInput = z.infer<typeof lookAroundSourceInputSchema>;
+
+const sourceId = { id: z.uuid() };
+
+/** A watched place under the id its routine gave it. */
+export const lookAroundSourceSchema = z.discriminatedUnion("kind", [
+  repositorySource("code").extend(sourceId),
+  repositorySource("issues").extend(sourceId),
+  repositorySource("ci").extend(sourceId),
+  connectorSource.extend(sourceId),
+  pastTasksSource.extend(sourceId),
+]);
+
 const placeFields = {
   schedule: routineScheduleSchema,
   time_zone: z.string().min(1),
@@ -63,6 +100,13 @@ export const createRoutineRequestSchema = z
       .nullable()
       .default(null),
     run_token_max: z.int().positive().nullable().default(null),
+    kind: z.enum(ROUTINE_KIND_VALUES).default("task"),
+    /** The places a `look_around` routine watches; null for a `task` one. */
+    sources: z
+      .array(lookAroundSourceInputSchema)
+      .min(1)
+      .nullable()
+      .default(null),
   })
   .strict();
 export type CreateRoutineRequest = z.infer<typeof createRoutineRequestSchema>;
@@ -88,6 +132,9 @@ export const routineSchema = z
     channel_id: z.string(),
     thread_ts: z.string().nullable(),
     run_token_max: z.int().nullable(),
+    kind: z.enum(ROUTINE_KIND_VALUES),
+    /** Null for a `task` routine, and for a caller `instructions` is null for. */
+    sources: z.array(lookAroundSourceSchema).nullable(),
     state: z.enum(["on", "paused"]),
     paused_reason: z.enum(["person", "misses"]).nullable(),
     next_run_at: timestampSchema.nullable(),
