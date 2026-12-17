@@ -3195,16 +3195,23 @@
       "breakpoints": true
     },
     {
+      "idx": 563,
+      "version": "7",
+      "when": 1797538007202,
+      "tag": "0563_slack_people_kinds",
+      "breakpoints": true
+    },
+    {
       "idx": 565,
       "version": "7",
-      "when": 1797539127850,
+      "when": 1797540530690,
       "tag": "0565_mcp_connection_subjects",
       "breakpoints": true
     },
     {
       "idx": 566,
       "version": "7",
-      "when": 1797540299693,
+      "when": 1797540830239,
       "tag": "0566_mcp_connection_auth_kinds",
       "breakpoints": true
     }
