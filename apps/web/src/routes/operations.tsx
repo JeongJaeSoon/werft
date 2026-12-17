@@ -55,8 +55,9 @@ import {
   ToolsFilter,
   ToolsSummary,
   ToolTable,
+  USAGE_BREAKDOWN_LIMIT,
   UsageBasis,
-  UsageCard,
+  UsageBreakdown,
   UsageCell,
   UsageCostTable,
   UsageDailyCost,
@@ -67,6 +68,7 @@ import {
   UsageOutcomes,
   type UsagePeriod,
   type UsagePickOption,
+  type UsageSplit,
   UsageTokenMix,
   UsageTotalsCard,
   UsageTrendCard,
@@ -584,6 +586,12 @@ type UsageSet = {
   readonly trends: Answer<UsageSeriesResponse>;
   readonly models: Answer<UsageBreakdownResponse>;
   readonly agents: Answer<UsageBreakdownResponse>;
+  /** With the split, the search and the unfolding it was read for. */
+  readonly splits: Answer<UsageBreakdownResponse> & {
+    readonly by: UsageSplit;
+    readonly find: string | undefined;
+    readonly all: boolean;
+  };
   readonly outcomes: Answer<UsageOutcomesResponse>;
   /** Absent when the reader may not see each person's share. */
   readonly people: Answer<UsagePeopleResponse> | undefined;
@@ -616,6 +624,38 @@ export function OperationsUsageScreen() {
   });
   const models = useQuery(breakdown("model"));
   const agents = useQuery(breakdown("agent"));
+  // The breakdown card's own read: its split, and the first rows unless
+  // every row or a name is asked for.
+  const split: UsageSplit =
+    useSearch({ from: "/authed/operations/usage" }).by ?? "agent";
+  const [find, setFind] = useState<string>();
+  const [all, setAll] = useState(false);
+  const splits = useQuery({
+    ...usageBreakdownQuery(
+      client,
+      filters.scope,
+      since,
+      split,
+      until,
+      narrow,
+      find !== undefined
+        ? { q: find }
+        : all
+          ? {}
+          : { limit: USAGE_BREAKDOWN_LIMIT },
+    ),
+    placeholderData: keepPreviousData,
+    staleTime: USAGE_STALE_MS,
+  });
+  const navigate = useNavigate();
+  const setSplit = (next: UsageSplit) => {
+    setFind(undefined);
+    setAll(false);
+    void navigate({
+      to: ".",
+      search: (prev: OperationsUsageSearch) => ({ ...prev, by: next }),
+    });
+  };
   const outcomes = useQuery({
     ...usageOutcomesQuery(client, filters.scope, since, until, narrow),
     placeholderData: keepPreviousData,
@@ -642,8 +682,8 @@ export function OperationsUsageScreen() {
   // picked scope and period and none is fetching, or at once when the picked
   // period is already cached; otherwise the set on screen stays.
   const queries = seesPeople
-    ? [series, trends, models, agents, outcomes, people]
-    : [series, trends, models, agents, outcomes];
+    ? [series, trends, models, agents, splits, outcomes, people]
+    : [series, trends, models, agents, splits, outcomes];
   const key = `${filters.scope} ${since} ${until} ${narrow.team_id} ${narrow.agent_id}`;
   const answered =
     !picks.settling &&
@@ -660,6 +700,13 @@ export function OperationsUsageScreen() {
       trends: { data: trends.data, error: trends.error },
       models: { data: models.data, error: models.error },
       agents: { data: agents.data, error: agents.error },
+      splits: {
+        data: splits.data,
+        error: splits.error,
+        by: split,
+        find,
+        all,
+      },
       outcomes: { data: outcomes.data, error: outcomes.error },
       people: seesPeople
         ? { data: people.data, error: people.error }
@@ -689,45 +736,6 @@ export function OperationsUsageScreen() {
       <LoadFailure error={error} onRetry={() => void retry()} />
     </Card>
   );
-  // Inside a card, which frames it already.
-  const cardFailure = (error: Error, retry: () => unknown) => (
-    <div className="px-4">
-      <LoadFailure error={error} onRetry={() => void retry()} />
-    </div>
-  );
-  const table = (
-    shownAnswer: Answer<UsageBreakdownResponse> | undefined,
-    retry: () => unknown,
-    by: "model" | "agent",
-    label: string,
-    head: string,
-  ) => (
-    <UsageCard card={by === "agent" ? "byAgent" : "byModel"} title={label}>
-      {shownAnswer?.error ? (
-        cardFailure(shownAnswer.error, retry)
-      ) : (
-        <UsageCostTable
-          label={label}
-          head={head}
-          by={by}
-          rows={shownAnswer?.data?.rows}
-          conversation={by === "agent"}
-          framed={false}
-          judgmentLink={(agentId, children) => (
-            <Link
-              to="/agents/$id"
-              params={{ id: agentId }}
-              search={{ tab: "slack" }}
-              hash="slack-judgments"
-              className={linkVariants()}
-            >
-              {children}
-            </Link>
-          )}
-        />
-      )}
-    </UsageCard>
-  );
   const totals = (
     <UsageTotalsCard
       buckets={shown?.series.data?.buckets}
@@ -746,6 +754,8 @@ export function OperationsUsageScreen() {
         team={picks.team}
         agent={picks.agent}
         onClear={picks.onClear}
+        split={split}
+        onSplitChange={setSplit}
       />
       {shown?.series.error ? (
         <div aria-busy={fetching || undefined}>
@@ -797,28 +807,43 @@ export function OperationsUsageScreen() {
                 />
               </UsageCell>
             ))}
-            {/* The agents' rows run long with their conversation lines; the
-                models' and the token mix stack beside them. */}
-            <UsageCell span={7} tall>
-              {table(
-                shown?.agents,
-                agents.refetch,
-                "agent",
-                t("operations.byAgent"),
-                t("operations.agent"),
-              )}
+            <UsageCell span={7}>
+              <UsageBreakdown
+                // A new split starts with an empty search box.
+                key={shown?.splits.by ?? split}
+                by={shown?.splits.by ?? split}
+                answer={shown?.splits.error ? undefined : shown?.splits.data}
+                error={
+                  shown?.splits.error ? (
+                    <LoadFailure
+                      error={shown.splits.error}
+                      onRetry={() => void splits.refetch()}
+                    />
+                  ) : undefined
+                }
+                find={shown?.splits.find}
+                onFind={setFind}
+                all={shown?.splits.all ?? false}
+                onShowAll={() => setAll(true)}
+                judgmentLink={(agentId, children) => (
+                  <Link
+                    to="/agents/$id"
+                    params={{ id: agentId }}
+                    search={{ tab: "slack" }}
+                    hash="slack-judgments"
+                    className={linkVariants()}
+                  >
+                    {children}
+                  </Link>
+                )}
+              />
             </UsageCell>
             <UsageCell span={5}>
-              {table(
-                shown?.models,
-                models.refetch,
-                "model",
-                t("operations.byModel"),
-                t("operations.model"),
-              )}
-            </UsageCell>
-            <UsageCell span={5}>
-              {shown?.models.error ? null : (
+              {/* The models' read fills the token mix: its failure, and the
+                  retry, take the card's place. */}
+              {shown?.models.error ? (
+                failure(shown.models.error, models.refetch)
+              ) : (
                 <UsageTokenMix totals={shown?.models.data?.totals} />
               )}
             </UsageCell>

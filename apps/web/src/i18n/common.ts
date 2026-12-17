@@ -43,9 +43,6 @@ export const commonKo = {
   "operations.topAgents": "비용이 큰 에이전트",
   "operations.topAgentsNote": "최근 {days}일 추정 비용 순",
   "operations.agent": "에이전트",
-  "operations.model": "모델",
-  "operations.byModel": "모델별",
-  "operations.byAgent": "에이전트별",
   "operations.usageEmpty": "이 기간에 시작한 세션이 없습니다.",
 
   "role.admin": "어드민",
@@ -139,9 +136,6 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
   "operations.topAgents": "Agents that cost the most",
   "operations.topAgentsNote": "Estimated cost, last {days} days",
   "operations.agent": "Agent",
-  "operations.model": "Model",
-  "operations.byModel": "By model",
-  "operations.byAgent": "By agent",
   "operations.usageEmpty": "No sessions started in this period.",
 
   "role.admin": "Admin",
@@ -236,9 +230,6 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "operations.topAgents": "コストが大きいエージェント",
   "operations.topAgentsNote": "直近{days}日の推定コスト順",
   "operations.agent": "エージェント",
-  "operations.model": "モデル",
-  "operations.byModel": "モデル別",
-  "operations.byAgent": "エージェント別",
   "operations.usageEmpty": "この期間に開始したセッションはありません。",
 
   "role.admin": "アドミン",

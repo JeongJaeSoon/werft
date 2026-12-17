@@ -1476,10 +1476,19 @@ describe("UsageCostTable", () => {
         rows={[{ ...row("a1", "triage", "3.00"), conversation: talk("0") }]}
       />,
     );
+    // The column's line, and the phone line's, shown only below 460px.
+    const links = linked.getAllByRole("link");
+    expect(links.map((link) => link.textContent)).toEqual([
+      "판단 $0.01",
+      "판단 $0.01",
+    ]);
+    expect(links.map((link) => link.getAttribute("href"))).toEqual([
+      "/agents/a1/slack#slack-judgments",
+      "/agents/a1/slack#slack-judgments",
+    ]);
     expect(
-      linked.getByRole("link", { name: "판단 $0.01" }).getAttribute("href"),
-    ).toBe("/agents/a1/slack#slack-judgments");
-    expect(linked.getAllByRole("link")).toHaveLength(1);
+      links.map((link) => link.closest(".hidden") !== null).sort(),
+    ).toEqual([false, true]);
   });
 
   test("누가 시작했나: 사람·에이전트·작업 세션이 합계를 나누고, 사람 아래 사람별 줄을 둔다", () => {

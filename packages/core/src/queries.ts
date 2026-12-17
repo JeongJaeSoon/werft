@@ -201,6 +201,15 @@ function narrowKey(narrow: UsageNarrow) {
     : ([] as const);
 }
 
+/**
+ * A breakdown's first `limit` rows with the others summed into its rest, or
+ * the rows whose name holds `q`. An API from before them answers every row.
+ */
+export interface UsageBreakdownRows {
+  readonly limit?: number | undefined;
+  readonly q?: string | undefined;
+}
+
 function narrowQuery(narrow: UsageNarrow) {
   return {
     ...(narrow.team_id === undefined ? {} : { team_id: narrow.team_id }),
@@ -317,16 +326,29 @@ export function queryKeysOf(client: ApiClient) {
       until: string | null,
       by: UsageBreakdownBy,
       narrow: UsageNarrow = {},
+      rows: UsageBreakdownRows = {},
     ) =>
-      [
-        s,
-        "usage-breakdown",
-        scope,
-        since,
-        until,
-        by,
-        ...narrowKey(narrow),
-      ] as const,
+      rows.limit === undefined && rows.q === undefined
+        ? ([
+            s,
+            "usage-breakdown",
+            scope,
+            since,
+            until,
+            by,
+            ...narrowKey(narrow),
+          ] as const)
+        : ([
+            s,
+            "usage-breakdown",
+            scope,
+            since,
+            until,
+            by,
+            ...narrowKey(narrow),
+            rows.limit ?? null,
+            rows.q ?? null,
+          ] as const),
     usageOutcomes: (
       scope: UsageSummaryScope,
       since: string,
@@ -1126,6 +1148,7 @@ export function usageBreakdownQuery(
   by: UsageBreakdownBy,
   until: string | null = null,
   narrow: UsageNarrow = {},
+  rows: UsageBreakdownRows = {},
 ) {
   return queryOptions({
     queryKey: queryKeysOf(client).usageBreakdown(
@@ -1134,6 +1157,7 @@ export function usageBreakdownQuery(
       until,
       by,
       narrow,
+      rows,
     ),
     queryFn: () =>
       unwrap(
@@ -1145,6 +1169,8 @@ export function usageBreakdownQuery(
               by,
               ...(until === null ? {} : { until }),
               ...narrowQuery(narrow),
+              ...(rows.limit === undefined ? {} : { limit: rows.limit }),
+              ...(rows.q === undefined ? {} : { q: rows.q }),
             },
           },
         }),

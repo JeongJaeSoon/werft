@@ -84,7 +84,15 @@ describe("데모 픽스처", () => {
     const talk = agents.totals.conversation;
     if (!talk) throw new Error("no conversation totals");
 
-    for (const breakdown of [agents, models]) {
+    const teams = answer<UsageBreakdownResponse>(
+      "/v1/usage/breakdown",
+      "by=team",
+    );
+    const users = answer<UsageBreakdownResponse>(
+      "/v1/usage/breakdown",
+      "by=user",
+    );
+    for (const breakdown of [agents, models, teams, users]) {
       for (const column of [
         "input_tokens",
         "output_tokens",
@@ -170,7 +178,9 @@ describe("데모 픽스처", () => {
     }
 
     expect(missing).toEqual([]);
-    const table = await screen.findByRole("table", { name: "에이전트별" });
+    const table = await screen.findByRole("table", {
+      name: "에이전트 나눠 보기",
+    });
     for (const name of ["문의 분류", "배포 지기", "리뷰 도우미", "문서 지기"])
       expect(within(table).getByText(name)).toBeDefined();
   }, 60_000);

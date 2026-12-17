@@ -122,6 +122,12 @@ export {
 } from "./operations/tools-summary.tsx";
 export { UsageBasis, type UsageBasisProps } from "./operations/usage-basis.tsx";
 export {
+  USAGE_BREAKDOWN_LIMIT,
+  UsageBreakdown,
+  type UsageBreakdownProps,
+} from "./operations/usage-breakdown.tsx";
+export type { UsageBreakdownMessages } from "./operations/usage-breakdown-messages.ts";
+export {
   UsageCard,
   type UsageCardId,
   type UsageCardProps,

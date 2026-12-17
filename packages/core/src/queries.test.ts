@@ -111,6 +111,51 @@ test("a usage read narrowed to a team or an agent keys and asks for it; unnarrow
   );
 });
 
+test("a breakdown's limit and name search key and ask for it; without them the key stays", async () => {
+  const { client, calls } = recordingClient();
+  const keys = queries.queryKeysOf(client);
+  const since = "2026-07-26";
+  expect(keys.usageBreakdown("me", since, null, "team", {}, {})).toEqual(
+    keys.usageBreakdown("me", since, null, "team"),
+  );
+  const reads = [
+    queries.usageBreakdownQuery(
+      client,
+      "me",
+      since,
+      "team",
+      null,
+      {},
+      {
+        limit: 11,
+      },
+    ),
+    queries.usageBreakdownQuery(
+      client,
+      "me",
+      since,
+      "user",
+      null,
+      {},
+      {
+        q: "kim",
+      },
+    ),
+  ];
+  expect(reads.map((read) => read.queryKey.slice(1))).toEqual([
+    ["usage-breakdown", "me", since, null, "team", 11, null],
+    ["usage-breakdown", "me", since, null, "user", null, "kim"],
+  ]);
+  for (const read of reads)
+    await (read.queryFn as unknown as () => Promise<unknown>)();
+  expect(calls.map(([, init]) => (init as { params: unknown }).params)).toEqual(
+    [
+      { query: { scope: "me", since, by: "team", limit: 11 } },
+      { query: { scope: "me", since, by: "user", q: "kim" } },
+    ],
+  );
+});
+
 test("an answer's lists and the console frame are keyed as the reads that fill them", () => {
   const client = scoped({});
   const keys = queries.queryKeysOf(client);

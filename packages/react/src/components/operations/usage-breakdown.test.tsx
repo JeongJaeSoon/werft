@@ -1,0 +1,177 @@
+import { describe, expect, test } from "bun:test";
+import type { ApiClient } from "@werft-ai/client";
+import type { UsageBreakdownResponse } from "@werft-ai/contracts";
+import { setupDom } from "@werft-ai/ui/test-support/dom";
+import type { ReactNode } from "react";
+
+const { render, within } = await setupDom();
+// After setupDom: these load @werft-ai/ui, whose Radix decides at import time
+// whether a DOM exists, for every later file in the run too.
+const { WerftProvider } = await import("../../provider.tsx");
+const { foldBreakdown, UsageBreakdown, USAGE_BREAKDOWN_LIMIT } = await import(
+  "./usage-breakdown.tsx"
+);
+
+function withPlatform(node: ReactNode, locale: "ko" | "en" | "ja" = "ko") {
+  return render(
+    <WerftProvider
+      client={{} as ApiClient}
+      locale={locale}
+      renderLink={({ children }) => <span>{children}</span>}
+    >
+      {node}
+    </WerftProvider>,
+  );
+}
+
+const figures = (sessions: number, cost: string) => ({
+  session_count: sessions,
+  input_tokens: 0,
+  output_tokens: 0,
+  cache_read_input_tokens: 0,
+  cache_creation_input_tokens: 0,
+  token_count: 1000 * sessions,
+  cost_usd: cost,
+});
+
+const rows = (count: number) =>
+  Array.from({ length: count }, (_, i) => ({
+    key: `a${i + 1}`,
+    label: `agent-${i + 1}`,
+    ...figures(1, (100 - i).toFixed(2)),
+  }));
+
+// What the API answers with limit=11 over `count` rows.
+function limited(count: number): UsageBreakdownResponse {
+  const all = rows(count);
+  const past = all.slice(USAGE_BREAKDOWN_LIMIT);
+  return {
+    rows: all.slice(0, USAGE_BREAKDOWN_LIMIT),
+    totals: figures(count, "1000"),
+    rest: {
+      row_count: past.length,
+      ...figures(
+        past.length,
+        past.reduce((sum, row) => sum + Number(row.cost_usd), 0).toFixed(2),
+      ),
+    },
+  };
+}
+
+const names = (table: HTMLElement) =>
+  within(table)
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) => row.querySelector('[role="cell"] span')?.textContent);
+
+const card = (answer: UsageBreakdownResponse, by = "agent" as const) =>
+  withPlatform(
+    <UsageBreakdown
+      by={by}
+      answer={answer}
+      find={undefined}
+      onFind={() => {}}
+      all={false}
+      onShowAll={() => {}}
+    />,
+  );
+
+describe("나눠 보기 카드", () => {
+  test("11개는 접지 않고 다 보이며 찾기 칸이 없다", () => {
+    const { getByRole, queryByRole } = card(limited(11));
+    const table = getByRole("table", { name: "에이전트 나눠 보기" });
+    expect(names(table)).toEqual(
+      Array.from({ length: 11 }, (_, i) => `agent-${i + 1}`),
+    );
+    expect(queryByRole("searchbox")).toBeNull();
+    expect(foldBreakdown(limited(11), true, false).rest).toBeUndefined();
+  });
+
+  test("12개는 10줄과 11째 줄·API의 나머지를 더한 '나머지 2개'이고 찾기 칸이 있다", () => {
+    const answer = limited(12);
+    expect(answer.rest?.row_count).toBe(1);
+    const { getByRole } = card(answer);
+    const table = getByRole("table", { name: "에이전트 나눠 보기" });
+    expect(names(table)).toEqual([
+      ...Array.from({ length: 10 }, (_, i) => `agent-${i + 1}`),
+      "나머지 2개모두 보기",
+    ]);
+    // agent-11 $90.00 + agent-12 $89.00, of $1,000.
+    expect(foldBreakdown(answer, true, false).rest).toEqual({
+      count: 2,
+      sessionCount: 2,
+      tokenCount: 2000,
+      costUsd: 179,
+      conversationUsd: 0,
+      totalUsd: 1000,
+    });
+    const rest = within(table)
+      .getByText("나머지 2개")
+      .closest('[role="row"]') as HTMLElement;
+    expect(within(rest).getByText("비용 $179.00 · 전체의 17.9%")).toBeTruthy();
+    expect(
+      within(rest).getByRole("button", { name: "모두 보기" }),
+    ).toBeTruthy();
+    expect(getByRole("searchbox", { name: "이름으로 찾기" })).toBeTruthy();
+  });
+
+  test("다 연 답이나 찾은 답은 접지 않는다", () => {
+    const all: UsageBreakdownResponse = {
+      rows: rows(30),
+      totals: figures(30, "1000"),
+    };
+    expect(foldBreakdown(all, true, true).rows).toHaveLength(30);
+    expect(foldBreakdown(all, true, false).rows).toHaveLength(10);
+    expect(foldBreakdown(all, true, false).rest?.count).toBe(20);
+  });
+
+  test("휴대폰 줄 꼴: 이름 아래 비용과 세션 한 줄", () => {
+    const { getByRole } = card(limited(3));
+    const table = getByRole("table", { name: "에이전트 나눠 보기" });
+    const first = within(table).getAllByRole("row")[1] as HTMLElement;
+    const line = within(first).getByText("비용 $100.00 · 세션 1");
+    expect(line.className).toContain("hidden");
+    expect(line.className).toContain("[@container(width<460px)]:block");
+  });
+
+  test("사람·팀 나눔은 제목·첫 열·빈 줄 이름을 그 나눔으로 쓴다", () => {
+    const people = {
+      rows: [
+        { key: "u1", label: "Alice", ...figures(1, "3.00") },
+        { key: null, label: null, ...figures(1, "1.00") },
+      ],
+      totals: figures(2, "4.00"),
+    };
+    const ko = withPlatform(
+      <UsageBreakdown
+        by="user"
+        answer={people}
+        find={undefined}
+        onFind={() => {}}
+        all={false}
+        onShowAll={() => {}}
+      />,
+    );
+    const table = ko.getByRole("table", { name: "사람 나눠 보기" });
+    expect(within(table).getAllByRole("columnheader")[0]?.textContent).toBe(
+      "사람",
+    );
+    expect(names(table)).toEqual(["Alice", "사람 없이 시작"]);
+    ko.unmount();
+    const ja = withPlatform(
+      <UsageBreakdown
+        by="team"
+        answer={{ rows: [], totals: figures(0, "0") }}
+        find={undefined}
+        onFind={() => {}}
+        all={false}
+        onShowAll={() => {}}
+      />,
+      "ja",
+    );
+    expect(ja.getByText("チーム別の内訳")).toBeTruthy();
+    expect(
+      ja.getByText("この期間に費用を使ったチームはありません。"),
+    ).toBeTruthy();
+  });
+});

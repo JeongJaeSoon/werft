@@ -1,0 +1,73 @@
+import type { Locale } from "../../messages/index.ts";
+import type { UsageSplit } from "./usage-filters.tsx";
+
+export interface UsageBreakdownMessages {
+  /** The card's title, after the split the page picked. */
+  readonly title: (split: UsageSplit) => string;
+  /** The first column's head. */
+  readonly head: Readonly<Record<UsageSplit, string>>;
+  /** The row of sessions no person started: a routine's, a bare key's. */
+  readonly noPerson: string;
+  /** The row of the agents no team manages. */
+  readonly noTeam: string;
+  readonly emptyPerson: string;
+  readonly emptyTeam: string;
+  /** The row the rows past the first ten are summed in. */
+  readonly rest: (count: string) => string;
+  readonly showAll: string;
+  /** The rest's share of the whole cost. */
+  readonly ofAll: (percent: string) => string;
+  readonly find: string;
+  readonly noMatch: string;
+}
+
+const HEAD = {
+  ko: { agent: "에이전트", model: "모델", user: "사람", team: "팀" },
+  en: { agent: "Agent", model: "Model", user: "Person", team: "Team" },
+  ja: { agent: "エージェント", model: "モデル", user: "人", team: "チーム" },
+} as const;
+
+export const USAGE_BREAKDOWN_MESSAGES: Readonly<
+  Record<Locale, UsageBreakdownMessages>
+> = {
+  ko: {
+    title: (split) => `${HEAD.ko[split]} 나눠 보기`,
+    head: HEAD.ko,
+    noPerson: "사람 없이 시작",
+    noTeam: "팀 없음",
+    emptyPerson: "이 기간에 비용을 쓴 사람이 없습니다.",
+    emptyTeam: "이 기간에 비용을 쓴 팀이 없습니다.",
+    rest: (count) => `나머지 ${count}개`,
+    showAll: "모두 보기",
+    ofAll: (percent) => `전체의 ${percent}`,
+    find: "이름으로 찾기",
+    noMatch: "맞는 이름이 없습니다",
+  },
+  en: {
+    title: (split) => `${HEAD.en[split]} breakdown`,
+    head: HEAD.en,
+    noPerson: "Not started by a person",
+    noTeam: "No team",
+    emptyPerson: "No person spent anything in this period.",
+    emptyTeam: "No team spent anything in this period.",
+    rest: (count) => `${count} more`,
+    showAll: "Show all",
+    ofAll: (percent) => `${percent} of all`,
+    find: "Find by name",
+    noMatch: "No name matches",
+  },
+  ja: {
+    // Japanese joins the split's name and 別の内訳 without a space.
+    title: (split) => `${HEAD.ja[split]}別の内訳`,
+    head: HEAD.ja,
+    noPerson: "人以外が開始",
+    noTeam: "チームなし",
+    emptyPerson: "この期間に費用を使った人はいません。",
+    emptyTeam: "この期間に費用を使ったチームはありません。",
+    rest: (count) => `残り ${count} 件`,
+    showAll: "すべて表示",
+    ofAll: (percent) => `全体の${percent}`,
+    find: "名前で検索",
+    noMatch: "一致する名前はありません",
+  },
+};
