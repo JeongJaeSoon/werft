@@ -72,7 +72,6 @@ import {
   sanitizeToolDecision,
 } from "@werft-ai/contracts";
 import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
-import { messageOf } from "@werft-ai/runtime-core";
 import {
   type AuthorizationPolicy,
   AuthorizationUndecidedError,
@@ -208,6 +207,7 @@ import {
   createMcpEgress,
   type McpEgressRequest,
 } from "./mcp-egress/mcp-egress.ts";
+import { mcpServerRefusalRecorder } from "./mcp-egress/mcp-server-refusal.ts";
 import {
   createWorkspaceMcpEgress,
   type WorkspaceMcpCallCredential,
@@ -515,13 +515,21 @@ async function checkpointInfrastructure<T>(call: () => Promise<T>): Promise<T> {
     return await call();
   } catch (error) {
     if (error instanceof WorkerGatewayError) throw error;
-    throw new WorkerGatewayError(
-      503,
-      "BACKEND_UNAVAILABLE",
-      `Checkpoint storage could not be read: ${messageOf(error)}`,
-      true,
-    );
+    throw unreadable("Checkpoint storage", error);
   }
+}
+
+// The answer names only what could not be read: a failed query's parameters
+// are another session's data. The cause is for the API's masked log line.
+function unreadable(what: string, cause: unknown): WorkerGatewayError {
+  const error = new WorkerGatewayError(
+    503,
+    "BACKEND_UNAVAILABLE",
+    `${what} could not be read`,
+    true,
+  );
+  error.cause = cause;
+  return error;
 }
 
 // Both the replay lookup and the commit answer in the same shape.
@@ -1107,13 +1115,6 @@ export function createWorkerGateway(deps: {
   const leaseTtlMs = deps.options.leaseTtlMs ?? DEFAULT_LEASE_TTL_MS;
   const sessionTokenTtlMs =
     deps.options.sessionTokenTtlMs ?? DEFAULT_SESSION_TOKEN_TTL_MS;
-  const unreadable = (what: string, error: unknown): WorkerGatewayError =>
-    new WorkerGatewayError(
-      503,
-      "BACKEND_UNAVAILABLE",
-      `${what} could not be read: ${messageOf(error)}`,
-      true,
-    );
   const budgetNow = async (): Promise<SessionBudget> => {
     try {
       return await readSetting(deps.options.sessionBudget);
@@ -2381,14 +2382,7 @@ export function createWorkerGateway(deps: {
         );
       }
       if (decision.kind === "unavailable") {
-        throw new WorkerGatewayError(
-          503,
-          "BACKEND_UNAVAILABLE",
-          decision.message,
-          true,
-          undefined,
-          decision.reasonCode,
-        );
+        throw unanswerable(decision.message, decision.reasonCode, true);
       }
       if (decision.kind === "refused") {
         throw new WorkerGatewayError(
@@ -2405,6 +2399,11 @@ export function createWorkerGateway(deps: {
         upstream: decision.upstream,
       };
     },
+
+    recordMcpServerRefusal: mcpServerRefusalRecorder(
+      deps.workspaceMcp?.store,
+      authorizedEgress,
+    ),
 
     // A public registry carries no credential, so the gateway's part is the
     // fence: only a token whose attempt still owns its session reaches one.
@@ -2840,19 +2839,19 @@ export function createWorkerGateway(deps: {
       const due = () => stop.aborted || now().getTime() >= deadline;
       const ask = async (budget: SessionBudget) =>
         work.nextInputPending({ fence, budget });
+      let unread = false; // the last fenced read's `handoverUnread`
       // The first read is the fenced one, and so is every read a poll
       // answers on. A poll that waits asks in between, without a lock,
       // whether the fenced read would say anything new: the session row was
       // otherwise locked four times a second for every idle worker.
       for (let first = true; ; first = false) {
-        // Armed before the read, so a notification that lands between the
-        // read and the wait still ends the wait.
+        // Armed before the read: a notification between read and wait ends it.
         const waiting = new AbortController();
         const woken = AbortSignal.any([waiting.signal, stop]);
         const notified = deps.wakeup?.wait(fence.sessionId, woken);
         try {
           const budget = await budgetNow();
-          const pending = first || due() || (await ask(budget));
+          const pending = first || unread || due() || (await ask(budget));
           if (pending) {
             // Read first: a failure leaves the input where it was.
             const stallAfterSec = await turnSettings.stallAfterSec();
@@ -2870,12 +2869,12 @@ export function createWorkerGateway(deps: {
                 : { skillCalling: deps.skillCalling }),
             });
             if (result.outcome !== "ok") rejected(result);
-            // A draining attempt is never handed new input, and neither is a
-            // session over budget, so waiting out the poll would only hold up
-            // the shutdown.
+            unread = result.handoverUnread === true;
+            // No new input comes to a draining attempt or a session over
+            // budget, and a seat handover is told at once: the poll ends now.
             if (
               result.input ||
-              result.draining === true ||
+              (result.draining ?? result.stopBackground) === true ||
               result.blocked !== undefined ||
               due()
             ) {
@@ -2913,17 +2912,17 @@ export function createWorkerGateway(deps: {
                   : result.draining === true
                     ? { draining: true }
                     : {}),
+                ...(result.stopBackground ? { stop_background: true } : {}),
               };
             }
           }
-          // Something is queued that the fenced read did not hand over: a
-          // pause, a takeover, a checkpoint owed. What holds it back can
-          // lift without a word to this session, so it is read as often as
-          // it always was. A poll waits long only while the head of the
-          // queue is nothing it could be given.
-          const held = first ? await ask(budget) : pending;
-          // Never sleep past the deadline the caller asked for: a one
-          // millisecond wait must not cost a whole poll interval.
+          // Something is queued that the fenced read did not hand over (a
+          // pause, a takeover, a checkpoint owed), or a seat handover's launch
+          // row was held: what holds it back can lift without a word to this
+          // session, so it is read as often as it always was. A poll waits
+          // long only while the head of the queue is nothing it could be given.
+          const held = unread || (first ? await ask(budget) : pending);
+          // Not past the caller's deadline: a 1 ms wait costs no poll interval.
           const nap = sleep(
             Math.min(
               held ? shortPollIntervalMs : pollIntervalMs(),

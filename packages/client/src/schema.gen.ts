@@ -5726,9 +5726,9 @@ export interface paths {
         };
         /**
          * The workspace's teams, by name
-         * @description Admins. Archived teams are left out. `q` keeps the teams whose name contains it, ignoring case. By `name`, then `id`, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A team renamed while the pages are read can show twice or not at all; every other team shows once.
+         * @description Every member reads it, and so does a member's personal key (`workspace.read`); an agent's key is 403. `member_count` counts the active people only. Archived teams are left out. `q` keeps the teams whose name contains it, ignoring case. By `name`, then `id`, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A team renamed while the pages are read can show twice or not at all; every other team shows once.
          *
-         *     **Auth:** cookie session only; no scope.
+         *     **Scope:** `sessions:read` (API key or cookie session).
          */
         get: operations["listTeams"];
         put?: never;
@@ -5776,9 +5776,9 @@ export interface paths {
         };
         /**
          * A team and its members
-         * @description An admin reads any team. Anyone else reads only a team they are in now, read only: changing it stays with admins. Any other team is 403.
+         * @description An admin, and a person in the team now, read all of it (`TeamDetail`), read only: changing it stays with admins. Any other member, and a member's personal key, read its public view (`TeamPublicDetail`): the active people in it, each by `user_id`, `display_name` and `role` alone. An agent's key is 403.
          *
-         *     **Auth:** cookie session only; no scope.
+         *     **Scope:** `sessions:read` (API key or cookie session).
          */
         get: operations["getTeam"];
         put?: never;
@@ -6781,12 +6781,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The usage summary of a period, one bucket per UTC day
-         * @description Splits `GET /v1/usage/summary` by the UTC day each session was created on: one bucket per day the period `[since, until)` touches, oldest first, days without sessions included. `scope`, `since`, `until` and who may read which scope are exactly the summary's; the period spans at most 366 days. `bucket` is `day`, the only size.
+         * The usage summary of a period, one bucket per UTC hour, day or week
+         * @description Splits `GET /v1/usage/summary` by the UTC hour, day or week each session was created in: one bucket per span the period `[since, until)` touches, oldest first, empty ones included. `scope`, `since`, `until` and who may read which scope are exactly the summary's; the period spans at most 366 days.
          *
-         *     The buckets of one response add up to the summary of the same period: `session_count`, `cost_usd` and `token_count` sum, and `cost_complete` is false on a day whose sessions include one the summary would mark incomplete. `run_seconds` is the floor of the running total of turn time minus the floor of the one before it, so two days of 0.6 seconds read 0 and 1, as the summary reads 1. A long session's cost and time count on the day it started.
+         *     `bucket` is `day` when left out, or `hour`, `week` or `auto`. `hour` takes a period of at most 31 days. Weeks are seven UTC days counted back from the period's last day, so the last week ends at `until` and the first may be shorter (90 days read as 13 weeks, the first of 6 days). `auto` reads hours for a period of up to a day, days up to 31 days and weeks past that. The response's `bucket` is the unit read. Each bucket's `since` and `until` are its span cut to the period, `date` is its first UTC day and `days` the UTC days it touches.
          *
-         *     `conversation_cost_usd` is the conversation calls (a Slack mention or DM an agent answers, not a session) created that day, apart from `cost_usd`: the day's whole spend is the two together. It counts a call as it settled, as `GET /v1/usage/breakdown?by=agent` `conversation` does, under the same `scope` (`me`: the calls asked for by the caller as a person; a key no person created has none). `conversation_cost_complete` is false on a day with a call reserved, in flight, timed out or resolved without a report. A report that came after its call was resolved is added as its adjustment, on the day the call was made.
+         *     The buckets of one response add up to the summary of the same period: `session_count`, `cost_usd` and `token_count` sum, and `cost_complete` is false on a bucket whose sessions include one the summary would mark incomplete. `run_seconds` is the floor of the running total of turn time minus the floor of the one before it, so two days of 0.6 seconds read 0 and 1, as the summary reads 1, and weeks add up to the same seconds as days. A long session's cost and time count in the bucket it started in.
+         *
+         *     `conversation_cost_usd` is the conversation calls (a Slack mention or DM an agent answers, not a session) created in the bucket, apart from `cost_usd`: the bucket's whole spend is the two together. It counts a call as it settled, as `GET /v1/usage/breakdown?by=agent` `conversation` does, under the same `scope` (`me`: the calls asked for by the caller as a person; a key no person created has none). `conversation_cost_complete` is false on a bucket with a call reserved, in flight, timed out or resolved without a report. A report that came after its call was resolved is added as its adjustment, in the bucket the call was made in.
          *
          *     `unknown_price` is of the whole period, as the summary gives it: the sessions' calls on a model nothing prices, which have no amount and are in no bucket's `cost_usd`. It changes nothing.
          *
@@ -7221,7 +7223,7 @@ export interface components {
              * @default day
              * @enum {string}
              */
-            bucket: "day";
+            bucket: "hour" | "day" | "week" | "auto";
         };
         UsageBreakdownQuery: {
             /** @enum {string} */
@@ -13277,6 +13279,8 @@ export interface components {
             };
             /** Format: date-time */
             refreshed_at: string;
+            /** @enum {string} */
+            bucket?: "hour" | "day" | "week";
             unknown_price: {
                 call_count: number;
                 token_count: number;
@@ -13284,6 +13288,11 @@ export interface components {
             buckets: {
                 /** Format: date */
                 date: string;
+                /** Format: date-time */
+                since?: string;
+                /** Format: date-time */
+                until?: string;
+                days?: number;
                 session_count: number;
                 cost_usd: string;
                 cost_complete: boolean;
@@ -14761,6 +14770,26 @@ export interface components {
                 disabled_at: string | null;
             }[];
         };
+        TeamPublicDetail: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            workspace_id: string;
+            name: string;
+            member_count: number;
+            created_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+            revision: number;
+            members: {
+                /** Format: uuid */
+                user_id: string;
+                display_name: string | null;
+                /** @enum {string} */
+                role: "lead" | "member";
+            }[];
+        };
+        GetTeamResponse: components["schemas"]["TeamDetail"] | components["schemas"]["TeamPublicDetail"];
         TeamChangeResponse: {
             team: {
                 /** Format: uuid */
@@ -59752,7 +59781,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
+            /** @description - `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read. */
             403: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -60090,7 +60119,7 @@ export interface operations {
                      *       ]
                      *     }
                      */
-                    "application/json": components["schemas"]["TeamDetail"];
+                    "application/json": components["schemas"]["GetTeamResponse"];
                 };
             };
             /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
@@ -60108,7 +60137,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
+            /** @description - `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read. */
             403: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -67473,7 +67502,7 @@ export interface operations {
                 /** @description Counts only the sessions of this agent, any of its releases. */
                 agent_id?: string;
                 /** @description The size of one bucket; `day` is the only one. */
-                bucket?: "day";
+                bucket?: "hour" | "day" | "week" | "auto";
             };
             header?: never;
             path?: never;
@@ -67495,6 +67524,7 @@ export interface operations {
                      *         "until": "2026-10-11T08:15:43.000Z"
                      *       },
                      *       "refreshed_at": "2026-10-11T08:15:43.000Z",
+                     *       "bucket": "day",
                      *       "unknown_price": {
                      *         "call_count": 3,
                      *         "token_count": 41200
@@ -67502,6 +67532,9 @@ export interface operations {
                      *       "buckets": [
                      *         {
                      *           "date": "2026-10-09",
+                     *           "since": "2026-10-09T00:00:00.000Z",
+                     *           "until": "2026-10-10T00:00:00.000Z",
+                     *           "days": 1,
                      *           "session_count": 5,
                      *           "cost_usd": "1.204100",
                      *           "cost_complete": true,
@@ -67512,6 +67545,9 @@ export interface operations {
                      *         },
                      *         {
                      *           "date": "2026-10-10",
+                     *           "since": "2026-10-10T00:00:00.000Z",
+                     *           "until": "2026-10-11T00:00:00.000Z",
+                     *           "days": 1,
                      *           "session_count": 0,
                      *           "cost_usd": "0",
                      *           "cost_complete": true,
@@ -67522,6 +67558,9 @@ export interface operations {
                      *         },
                      *         {
                      *           "date": "2026-10-11",
+                     *           "since": "2026-10-11T00:00:00.000Z",
+                     *           "until": "2026-10-11T08:15:43.000Z",
+                     *           "days": 1,
                      *           "session_count": 2,
                      *           "cost_usd": "0.381000",
                      *           "cost_complete": false,
