@@ -66,6 +66,30 @@ describe("데모 픽스처", () => {
     expect(broken).toEqual([]);
   });
 
+  test("비용 추이의 에이전트 나눔은 날마다 그날 비용과, 에이전트마다 에이전트별 줄과 맞는다", () => {
+    const split = answer<UsageSeriesResponse>("/v1/usage/series", "by=agent");
+    const agents = answer<UsageBreakdownResponse>(
+      "/v1/usage/breakdown",
+      "by=agent",
+    );
+    for (const bucket of split.buckets)
+      expect(
+        total(bucket.top ?? [], (part) => micros(part.cost_usd)) +
+          micros(bucket.rest_cost_usd ?? "0"),
+      ).toBe(micros(bucket.cost_usd) + micros(bucket.conversation_cost_usd));
+    expect(
+      (split.top ?? []).map((top, index) => [
+        top.key,
+        total(split.buckets, (b) => micros(b.top?.[index]?.cost_usd ?? "0")),
+      ]),
+    ).toEqual(
+      agents.rows.map((row) => [
+        row.key,
+        micros(row.cost_usd ?? "0") + micros(row.conversation?.cost_usd ?? "0"),
+      ]),
+    );
+  });
+
   test("사용량의 나눔은 전체와 맞는다: 에이전트·모델·날·사람의 합", () => {
     const agents = answer<UsageBreakdownResponse>(
       "/v1/usage/breakdown",

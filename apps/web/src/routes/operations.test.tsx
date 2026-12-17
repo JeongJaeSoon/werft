@@ -2,6 +2,7 @@ import { afterEach, describe, expect, setSystemTime, test } from "bun:test";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { apiError, json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { operationsToolsSearch } from "./operations-search.ts";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
 
@@ -314,14 +315,41 @@ const usageRoutes = {
         86_400_000,
     );
     const scope = query.get("scope") as "me" | "installation";
-    return json(
-      200,
+    const body =
       query.get("bucket") === "auto"
         ? autoSeries(scope, days)
-        : series(scope, days),
+        : series(scope, days);
+    return json(
+      200,
+      query.get("by") === null ? body : splitSeries(body, query.get("by")),
     );
   },
 };
+
+/** The series as S4 splits it by: two names and the rest share each bucket. */
+function splitSeries<T extends ReturnType<typeof series>>(
+  body: T,
+  by: string | null,
+) {
+  const share = (b: T["buckets"][number], part: number) =>
+    ((Number(b.cost_usd) + Number(b.conversation_cost_usd)) * part).toFixed(6);
+  return {
+    ...body,
+    by,
+    top: [
+      { key: "a-1", label: "triage-bot", kind: "key", cost_usd: "0" },
+      { key: "a-2", label: "deploy-bot", kind: "key", cost_usd: "0" },
+    ],
+    buckets: body.buckets.map((b) => ({
+      ...b,
+      top: [
+        { key: "a-1", cost_usd: share(b, 0.5) },
+        { key: "a-2", cost_usd: share(b, 0.25) },
+      ],
+      rest_cost_usd: share(b, 0.25),
+    })),
+  };
+}
 
 describe("사용량·한도", () => {
   afterEach(() => {
@@ -1299,7 +1327,7 @@ describe("사용량·한도", () => {
     }
   });
 
-  test("사용량 탭: 일자별 비용·토큰 구성·모델별·에이전트별을 날 series 1회와 breakdown 2회로, 세션 수·실행 시간·토큰은 bucket=auto series로 그린다", async () => {
+  test("사용량 탭: 모든 카드가 bucket=auto series를 읽고, 비용 추이만 나눠 보기 상위 4로 한 번 더 읽으며, 모델별·에이전트별은 breakdown 2회다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations/usage", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -1313,7 +1341,7 @@ describe("사용량·한도", () => {
     expect(within(agents).getByText("에이전트 없음")).toBeTruthy();
     expect(within(agents).getByText("triage-bot")).toBeTruthy();
     expect(
-      screen.getByRole("figure", { name: "일자별 추정 비용, 30일" }),
+      screen.getByRole("figure", { name: "비용 추이 · 에이전트별, 30일" }),
     ).toBeTruthy();
     expect(screen.getByRole("table", { name: "토큰 구성" })).toBeTruthy();
     expect(
@@ -1342,9 +1370,15 @@ describe("사용량·한도", () => {
     expect(
       usage
         .filter((call) => call.path === "/v1/usage/series")
-        .map((call) => new URLSearchParams(call.search).get("bucket"))
+        .map((call) => {
+          const query = new URLSearchParams(call.search);
+          return [query.get("bucket"), query.get("by"), query.get("top")];
+        })
         .sort(),
-    ).toEqual(["auto", null]);
+    ).toEqual([
+      ["auto", null, null],
+      ["auto", "agent", "4"],
+    ]);
     expect(
       usage.find((call) => call.path === "/v1/usage/summary")?.search,
     ).toBe(
@@ -1366,7 +1400,7 @@ describe("사용량·한도", () => {
     ).toEqual(["agent", "model"]);
   });
 
-  test("사용량 탭: 모든 칸이 제목을 안에 둔 카드이고, 보기 단추는 비용·도구·예산 카드에만 있어 이 화면에는 없으며, 그래프만 카드 셋은 숨긴 표를 둔다", async () => {
+  test("사용량 탭: 모든 칸이 제목을 안에 둔 카드이고, 보기 단추는 비용 추이 카드 하나에만 있으며, 그래프만 카드 셋은 숨긴 표를 둔다", async () => {
     setSystemTime(NOW);
     renderAt("/operations/usage", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -1395,7 +1429,11 @@ describe("사용량·한도", () => {
       const heading = card.querySelector("h2");
       expect(heading?.id).toBe(card.getAttribute("aria-labelledby") ?? "");
     }
-    expect(document.querySelectorAll("[data-views]").length).toBe(0);
+    expect(
+      [...document.querySelectorAll("[data-views]")].map((views) =>
+        views.closest("[data-card]")?.getAttribute("data-card"),
+      ),
+    ).toEqual(["cost"]);
     for (const name of ["일자별 실행 시간, 30일", "일자별 토큰, 30일"])
       expect(screen.getByRole("table", { name }).classList).toContain(
         "sr-only",
@@ -1492,31 +1530,35 @@ describe("사용량·한도", () => {
     await within(table).findByText("$17.14");
   });
 
-  test("사용량 탭: 비용 보고가 안 끝난 지난 날의 막대만 빗금이다", async () => {
+  test("사용량 탭: 비용 보고가 안 끝난 지난 날의 막대만 이름에 '보고 안 된 비용 있음'이 붙는다", async () => {
     setSystemTime(NOW);
     renderAt("/operations/usage?days=7", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       ...usageRoutes,
-      "GET /v1/usage/series": () => {
-        const body = series("me", 7);
-        return json(200, {
+      "GET /v1/usage/series": (request: Request) => {
+        const body = autoSeries("me", 7);
+        const late = {
           ...body,
           buckets: body.buckets.map((bucket) =>
             bucket.date === "2026-10-20"
               ? { ...bucket, cost_complete: false }
               : bucket,
           ),
-        });
+        };
+        const by = new URL(request.url).searchParams.get("by");
+        return json(200, by === null ? late : splitSeries(late, by));
       },
     });
     const chart = await screen.findByRole("figure", {
-      name: "일자별 추정 비용, 7일",
+      name: "비용 추이 · 에이전트별, 7일",
     });
-    const partial = [...chart.querySelectorAll("[data-partial]")].map(
-      (bar) => bar.getAttribute("aria-label") ?? "",
-    );
+    const partial = [
+      ...chart.querySelectorAll('[data-slot="bar-chart-plot"] button'),
+    ]
+      .map((bar) => bar.getAttribute("aria-label") ?? "")
+      .filter((label) => label.includes("보고 안 된 비용 있음"));
     expect(partial).toHaveLength(1);
-    expect(partial[0]).toContain("10/20");
+    expect(partial[0]?.startsWith("10/20 · ")).toBe(true);
   });
 
   test("사용량 탭: 에이전트별에만 대화 열이 있고, 세션 없이 대화만 있는 기간도 비지 않는다", async () => {
@@ -1898,9 +1940,7 @@ describe("사용량·한도", () => {
       await screen.findByText("이 기간에 시작한 세션이 없습니다."),
     ).toBeTruthy();
     expect(screen.queryByRole("table", { name: "모델별" })).toBeNull();
-    expect(
-      screen.queryByRole("figure", { name: /일자별 추정 비용/ }),
-    ).toBeNull();
+    expect(screen.queryByRole("figure", { name: /비용 추이/ })).toBeNull();
   });
 
   test("사용량 탭에서 90일을 고르면 URL과 차트가 함께 바뀐다", async () => {
@@ -1909,50 +1949,117 @@ describe("사용량·한도", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
       ...usageRoutes,
     });
-    await screen.findByRole("figure", { name: "일자별 추정 비용, 30일" });
+    await screen.findByRole("figure", { name: "비용 추이 · 에이전트별, 30일" });
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "90일" }));
     expect(
-      await screen.findByRole("figure", { name: "일자별 추정 비용, 90일" }),
+      await screen.findByRole("figure", {
+        name: "비용 추이 · 에이전트별, 90일",
+      }),
     ).toBeTruthy();
     expect(history.location.pathname).toBe("/operations/usage");
     expect(history.location.search).toBe("?days=90");
   });
 
-  test("사용량 탭: bucket=auto 읽기가 실패하면 세 그래프 카드에만 실패와 다시 시도가 나오고 비용 카드는 남는다", async () => {
+  test("사용량 탭: 24시간은 다음 UTC 정시에서 끊은 지난 24시간을 bucket=auto로 읽고, 도구 탭에는 24시간이 없다", async () => {
     setSystemTime(NOW);
-    let autoCalls = 0;
+    const { api } = renderAt("/operations/usage?days=1", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...usageRoutes,
+    });
+    expect(
+      await screen.findByRole("figure", {
+        name: "비용 추이 · 에이전트별, 24시간",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen
+        .getByRole("button", { name: "24시간" })
+        .getAttribute("aria-pressed"),
+    ).toBe("true");
+    expect(
+      api.calls
+        .filter((call) => call.path === "/v1/usage/series")
+        .map((call) => {
+          const query = new URLSearchParams(call.search);
+          return [query.get("since"), query.get("until"), query.get("bucket")];
+        }),
+    ).toEqual([
+      ["2026-10-23T13:00:00.000Z", "2026-10-24T13:00:00.000Z", "auto"],
+      ["2026-10-23T13:00:00.000Z", "2026-10-24T13:00:00.000Z", "auto"],
+    ]);
+    expect(operationsToolsSearch({ days: "1" })).toEqual({});
+  });
+
+  test("사용량 탭: 주소의 by를 따라 비용 추이를 나누고, 나머지 수는 같은 by의 breakdown 줄 수에서 상위 수를 뺀 것이다", async () => {
+    setSystemTime(NOW);
+    const teams = Array.from({ length: 7 }, (_, index) => ({
+      key: `t${index}`,
+      label: `team-${index}`,
+      ...figures(1, "1.00"),
+    }));
+    const { api } = renderAt("/operations/usage?by=team", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...usageRoutes,
+      "GET /v1/usage/breakdown": (request: Request) =>
+        new URL(request.url).searchParams.get("by") === "team"
+          ? json(200, { rows: teams, totals: figures(7, "7.00") })
+          : usageRoutes["GET /v1/usage/breakdown"](request),
+    });
+    const chart = await screen.findByRole("figure", {
+      name: "비용 추이 · 팀별, 30일",
+    });
+    expect(chart).toBeTruthy();
+    // Two names on top (the mock's), five more in the breakdown.
+    const legend = chart.parentElement?.querySelector(
+      '[data-slot="bar-chart-legend"]',
+    );
+    expect(legend?.textContent).toBe("triage-botdeploy-bot나머지 5개");
+    expect(
+      api.calls
+        .filter((call) => call.path === "/v1/usage/series")
+        .map((call) => new URLSearchParams(call.search).get("by")),
+    ).toContain("team");
+    expect(
+      api.calls
+        .filter((call) => call.path === "/v1/usage/breakdown")
+        .map((call) => new URLSearchParams(call.search).get("by"))
+        .sort(),
+    ).toEqual(["agent", "model", "team"]);
+  });
+
+  test("사용량 탭: bucket=auto를 거절하는 옛 api면 탭 전체가 실패 하나와 다시 시도이고, 다시 시도하면 두 series를 다시 읽어 그린다", async () => {
+    setSystemTime(NOW);
+    let old = true;
     renderAt("/operations/usage", {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/limits": () => json(200, LIMITS),
       ...usageRoutes,
-      "GET /v1/usage/series": (request: Request) => {
-        if (new URL(request.url).searchParams.get("bucket") === "auto") {
-          autoCalls += 1;
-          if (autoCalls === 1)
-            return json(400, {
+      "GET /v1/usage/series": (request: Request) =>
+        old
+          ? json(400, {
               error: { code: "VALIDATION_ERROR", message: "bucket" },
-            });
-        }
-        return usageRoutes["GET /v1/usage/series"](request);
-      },
+            })
+          : usageRoutes["GET /v1/usage/series"](request),
     });
-    await screen.findByRole("figure", { name: "일자별 추정 비용, 30일" });
     const retries = await screen.findAllByRole("button", { name: "다시 시도" });
-    expect(
-      retries.map((button) =>
-        button.closest("[data-card]")?.getAttribute("data-card"),
-      ),
-    ).toEqual(["sessions", "runTime", "tokens"]);
+    expect(retries).toHaveLength(1);
+    expect(document.querySelector("[data-card]")).toBeNull();
+    old = false;
     const user = await setupUser();
     await user.click(retries[0] as HTMLElement);
     expect(
-      await screen.findByRole("table", { name: "일자별 세션 수, 30일" }),
+      await screen.findByRole("figure", {
+        name: "비용 추이 · 에이전트별, 30일",
+      }),
+    ).toBeTruthy();
+    expect(
+      screen.getByRole("table", { name: "일자별 세션 수, 30일" }),
     ).toBeTruthy();
     expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
   });
 
-  test("사용량 탭: 90일이면 세션 수·실행 시간·토큰은 bucket=auto의 주 묶음 13개이고 첫 묶음은 6일이며, 일자별 비용은 날마다 그대로다", async () => {
+  test("사용량 탭: 90일이면 비용 추이·세션 수·실행 시간·토큰 모두 bucket=auto의 주 묶음 13개이고 첫 묶음은 6일이다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations/usage", {
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -1978,16 +2085,27 @@ describe("사용량·한도", () => {
       expect(
         screen.getByRole("table", { name }).querySelectorAll("tbody tr").length,
       ).toBe(13);
-    expect(
-      screen.getByRole("figure", { name: "일자별 추정 비용, 90일" }),
-    ).toBeTruthy();
+    const cost = screen.getByRole("figure", {
+      name: "비용 추이 · 에이전트별, 90일",
+    });
+    const bars = [
+      ...cost.querySelectorAll('[data-slot="bar-chart-plot"] button'),
+    ];
+    expect(bars).toHaveLength(13);
+    expect(bars[0]?.getAttribute("aria-label")?.startsWith("7/27–8/1 · ")).toBe(
+      true,
+    );
     expect(
       api.calls
         .filter((call) => call.path === "/v1/usage/series")
         .map((call) => new URLSearchParams(call.search))
-        .filter((query) => query.get("bucket") === "auto")
-        .map((query) => query.get("since")),
-    ).toEqual(["2026-09-25T00:00:00.000Z", "2026-07-27T00:00:00.000Z"]);
+        .map((query) => [query.get("bucket"), query.get("since")]),
+    ).toEqual([
+      ["auto", "2026-09-25T00:00:00.000Z"],
+      ["auto", "2026-09-25T00:00:00.000Z"],
+      ["auto", "2026-07-27T00:00:00.000Z"],
+      ["auto", "2026-07-27T00:00:00.000Z"],
+    ]);
   });
 
   test("사용량 탭: 새 기간·범위를 읽는 동안 남은 수치에는 그 수치의 기준 줄이 붙는다", async () => {
@@ -2029,12 +2147,12 @@ describe("사용량·한도", () => {
     await user.click(screen.getByRole("button", { name: "30일" }));
     expect(basis("설치 전체", "2026-10-18")).toBeTruthy();
     expect(
-      screen.getByRole("figure", { name: "일자별 추정 비용, 7일" }),
+      screen.getByRole("figure", { name: "비용 추이 · 에이전트별, 7일" }),
     ).toBeTruthy();
     release();
     await waitFor(() => basis("내 사용량", "2026-09-25"));
     expect(
-      screen.getByRole("figure", { name: "일자별 추정 비용, 30일" }),
+      screen.getByRole("figure", { name: "비용 추이 · 에이전트별, 30일" }),
     ).toBeTruthy();
   });
 
@@ -2066,7 +2184,7 @@ describe("사용량·한도", () => {
     // series for "me" answers at once; the breakdowns are held.
     await waitFor(() =>
       expect(
-        screen.getByRole("figure", { name: "일자별 추정 비용, 30일" }),
+        screen.getByRole("figure", { name: "비용 추이 · 에이전트별, 30일" }),
       ).toBeTruthy(),
     );
     await new Promise((resolve) => setTimeout(resolve, 50));
@@ -2101,11 +2219,11 @@ describe("사용량·한도", () => {
       "GET /v1/auth/me": () => json(200, me()),
       "GET /v1/limits": () => json(200, LIMITS),
       ...usageRoutes,
-      // The cost cards' series, by days; the charts' auto one answers.
+      // The cards' series, not split; the cost trend's split one answers.
       "GET /v1/usage/series": async (request: Request) => {
         if (
           sevenDays(request) &&
-          !new URL(request.url).searchParams.has("bucket")
+          !new URL(request.url).searchParams.has("by")
         ) {
           sevenDayCalls += 1;
           if (sevenDayCalls === 1)
@@ -2121,7 +2239,7 @@ describe("사용량·한도", () => {
     });
     const busy = () =>
       document.querySelector("[aria-busy]")?.getAttribute("aria-busy") ?? null;
-    await screen.findByRole("figure", { name: "일자별 추정 비용, 30일" });
+    await screen.findByRole("figure", { name: "비용 추이 · 에이전트별, 30일" });
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "7일" }));
     // The series failed at once; the breakdowns are still coming.
@@ -2129,7 +2247,7 @@ describe("사용량·한도", () => {
     await waitFor(() => expect(busy()).toBe("true"));
     expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
     expect(
-      screen.getByRole("figure", { name: "일자별 추정 비용, 30일" }),
+      screen.getByRole("figure", { name: "비용 추이 · 에이전트별, 30일" }),
     ).toBeTruthy();
     expect(screen.getByText(/^설치 전체 · 2026-09-25/)).toBeTruthy();
     breakdowns.open();
@@ -2140,7 +2258,9 @@ describe("사용량·한도", () => {
     expect(busy()).toBe("true");
     retry.open();
     expect(
-      await screen.findByRole("figure", { name: "일자별 추정 비용, 7일" }),
+      await screen.findByRole("figure", {
+        name: "비용 추이 · 에이전트별, 7일",
+      }),
     ).toBeTruthy();
     expect(screen.getByText(/^설치 전체 · 2026-10-18/)).toBeTruthy();
   });
@@ -2170,7 +2290,7 @@ describe("사용량·한도", () => {
     await user.click(await screen.findByRole("button", { name: "다시 시도" }));
     await waitFor(() => expect(modelCalls).toBe(2));
     expect(
-      screen.getByRole("figure", { name: "일자별 추정 비용, 30일" }),
+      screen.getByRole("figure", { name: "비용 추이 · 에이전트별, 30일" }),
     ).toBeTruthy();
     expect(
       within(screen.getByRole("table", { name: "에이전트별" })).getByText(
@@ -2203,11 +2323,11 @@ describe("사용량·한도", () => {
     });
     const busy = () =>
       document.querySelector("[aria-busy]")?.getAttribute("aria-busy") ?? null;
-    await screen.findByRole("figure", { name: "일자별 추정 비용, 30일" });
+    await screen.findByRole("figure", { name: "비용 추이 · 에이전트별, 30일" });
     await waitFor(() => expect(busy()).toBeNull());
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "7일" }));
-    await screen.findByRole("figure", { name: "일자별 추정 비용, 7일" });
+    await screen.findByRole("figure", { name: "비용 추이 · 에이전트별, 7일" });
     await waitFor(() => expect(busy()).toBeNull());
     // The 30-day answers are past their stale time; the breakdown refetches
     // are held.
@@ -2218,7 +2338,7 @@ describe("사용량·한도", () => {
     const before = api.calls.length;
     await user.click(screen.getByRole("button", { name: "30일" }));
     expect(
-      screen.getByRole("figure", { name: "일자별 추정 비용, 30일" }),
+      screen.getByRole("figure", { name: "비용 추이 · 에이전트별, 30일" }),
     ).toBeTruthy();
     await waitFor(() => expect(busy()).toBe("true"));
     expect(api.calls.length).toBeGreaterThan(before);
@@ -2256,7 +2376,7 @@ describe("사용량·한도", () => {
       await screen.findByRole("button", { name: "다시 시도" }),
     ).toBeTruthy();
     expect(
-      screen.getByRole("figure", { name: "일자별 추정 비용, 30일" }),
+      screen.getByRole("figure", { name: "비용 추이 · 에이전트별, 30일" }),
     ).toBeTruthy();
     expect(screen.getByText(/^설치 전체 · 2026-09-25/)).toBeTruthy();
     expect(
@@ -2268,7 +2388,7 @@ describe("사용량·한도", () => {
     // the one the error card belongs to.
     const user = await setupUser();
     await user.click(screen.getByRole("button", { name: "7일" }));
-    await screen.findByRole("figure", { name: "일자별 추정 비용, 7일" });
+    await screen.findByRole("figure", { name: "비용 추이 · 에이전트별, 7일" });
     expect(screen.getByText(/^설치 전체 · 2026-10-18/)).toBeTruthy();
     expect(screen.getByRole("button", { name: "다시 시도" })).toBeTruthy();
     expect(

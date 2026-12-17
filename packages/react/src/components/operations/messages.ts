@@ -215,20 +215,6 @@ export interface UsageOutcomesMessages {
   readonly fileChangesNone: string;
 }
 
-export interface UsageDailyCostMessages {
-  readonly title: string;
-  readonly description: string;
-  readonly complete: string;
-  readonly partial: string;
-  readonly chart: (days: number) => string;
-  readonly tip: (
-    day: string,
-    cost: string,
-    sessions: string,
-    partial: boolean,
-  ) => string;
-}
-
 export interface UsageTokenMixMessages {
   readonly title: string;
   readonly description: (total: string) => string;
@@ -424,7 +410,6 @@ export interface OperationsMessages {
   readonly usageCostTable: UsageCostTableMessages;
   readonly usageInitiatorSplit: UsageInitiatorSplitMessages;
   readonly usageOutcomes: UsageOutcomesMessages;
-  readonly usageDailyCost: UsageDailyCostMessages;
   readonly usageTokenMix: UsageTokenMixMessages;
   readonly usageTotals: UsageTotalsMessages;
   readonly usageTrend: UsageTrendMessages;
@@ -768,15 +753,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `파일 추가 ${added} · 수정 ${modified} · 삭제 ${removed}${unrecorded === null ? "" : ` · 기록 없음 ${unrecorded}건`}`,
         fileChangesNone: "변경 종류 기록 없음",
       },
-      usageDailyCost: {
-        title: "일자별 비용",
-        description: "막대에 올리면 그날의 비용과 세션 수가 나옵니다",
-        complete: "비용 보고 끝남",
-        partial: "보고 안 된 비용 있음",
-        chart: (days) => `일자별 추정 비용, ${days}일`,
-        tip: (day, cost, sessions, partial) =>
-          `${day} · ${cost} · 세션 ${sessions}개${partial ? " · 보고 안 된 비용 있음" : ""}`,
-      },
       usageTokenMix: {
         title: "토큰 구성",
         description: (total) =>
@@ -1077,16 +1053,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         fileChanges: (added, modified, removed, unrecorded) =>
           `ファイル 追加 ${added}・変更 ${modified}・削除 ${removed}${unrecorded === null ? "" : `・記録なし ${unrecorded} 件`}`,
         fileChangesNone: "変更の種類は記録なし",
-      },
-      usageDailyCost: {
-        title: "日別コスト",
-        description:
-          "バーにカーソルを合わせると、その日のコストとセッション数が表示されます",
-        complete: "コスト報告済み",
-        partial: "未報告のコストあり",
-        chart: (days) => `日別推定コスト、${days}日`,
-        tip: (day, cost, sessions, partial) =>
-          `${day} · ${cost} · セッション${sessions}件${partial ? " · 未報告のコストあり" : ""}`,
       },
       usageTokenMix: {
         title: "トークン構成",
@@ -1390,15 +1356,6 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         fileChanges: (added, modified, removed, unrecorded) =>
           `Files added ${added} · modified ${modified} · removed ${removed}${unrecorded === null ? "" : ` · ${unrecorded} not recorded`}`,
         fileChangesNone: "Change kinds not recorded",
-      },
-      usageDailyCost: {
-        title: "Cost per day",
-        description: "Point at a bar for that day's cost and sessions",
-        complete: "Cost reported",
-        partial: "Some cost not reported",
-        chart: (days) => `Estimated cost per day, ${days} days`,
-        tip: (day, cost, sessions, partial) =>
-          `${day} · ${cost} · ${sessions} sessions${partial ? " · some cost not reported" : ""}`,
       },
       usageTokenMix: {
         title: "Token mix",

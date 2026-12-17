@@ -27,7 +27,7 @@ const monthDay = (date: string) =>
  * A bucket's UTC hour, its day, or a week's first and last day, so the
  * short first week reads as short on the axis too.
  */
-function bucketLabel(bucket: Bucket, unit: Unit): string {
+export function bucketLabel(bucket: Bucket, unit: Unit): string {
   if (unit === "hour" && bucket.since)
     return `${bucket.since.slice(11, 13)}:00`;
   const days = bucket.days ?? 1;

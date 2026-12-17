@@ -53,7 +53,6 @@ export {
   type UnknownPriceMessages,
   type UsageBasisMessages,
   type UsageCostTableMessages,
-  type UsageDailyCostMessages,
   type UsageFiltersMessages,
   type UsageInitiatorSplitMessages,
   type UsageKpisMessages,
@@ -134,12 +133,13 @@ export {
   type UsageCostTableProps,
 } from "./operations/usage-cost-table.tsx";
 export {
-  UsageDailyCost,
-  type UsageDailyCostProps,
+  UsageCostTrend,
+  type UsageCostTrendProps,
 } from "./operations/usage-daily-cost.tsx";
 export {
   USAGE_PERIODS,
   USAGE_SPLITS,
+  USAGE_TAB_PERIODS,
   type UsageFilterPick,
   UsageFilters,
   type UsageFiltersProps,

@@ -4,6 +4,8 @@ export {
   BarChartLegend,
   type BarChartLegendProps,
   type BarChartProps,
+  type BarChartSegment,
+  type BarChartSeries,
   niceMax,
 } from "./bar-chart.tsx";
 export {

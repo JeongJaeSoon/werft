@@ -297,8 +297,9 @@ export function queryKeysOf(client: ApiClient) {
       until: string | null,
       bucket?: UsageSeriesQuery["bucket"],
       narrow: UsageNarrow = {},
-    ) =>
-      narrowed(narrow)
+      by?: UsageBreakdownBy,
+    ) => {
+      const key = narrowed(narrow)
         ? ([
             s,
             "usage-series",
@@ -310,7 +311,9 @@ export function queryKeysOf(client: ApiClient) {
           ] as const)
         : bucket === undefined
           ? ([s, "usage-series", scope, since, until] as const)
-          : ([s, "usage-series", scope, since, until, bucket] as const),
+          : ([s, "usage-series", scope, since, until, bucket] as const);
+      return by === undefined ? key : ([...key, "by", by] as const);
+    },
     usageBreakdown: (
       scope: UsageSummaryScope,
       since: string,
@@ -1080,9 +1083,13 @@ export function sessionShareQuery(client: ApiClient, id: string) {
   });
 }
 
+// The contract's USAGE_SERIES_TOP_DEFAULT; a value import would pull the
+// contract schemas into this module's bundle.
+const SERIES_TOP = 4;
+
 /**
- * Day buckets of a period. A fixed `until` lets a screen read 90 days once
- * and cut the 7- and 30-day views from the same answer.
+ * Buckets of a period. A fixed `until` lets a screen read 90 days once and
+ * cut the 7- and 30-day views from the same answer.
  */
 export function usageSeriesQuery(
   client: ApiClient,
@@ -1092,6 +1099,8 @@ export function usageSeriesQuery(
   /** Left out, the API reads days. */
   bucket?: UsageSeriesQuery["bucket"],
   narrow: UsageNarrow = {},
+  /** Splits each bucket's cost into the period's top names and the rest. */
+  by?: UsageBreakdownBy,
 ) {
   return queryOptions({
     queryKey: queryKeysOf(client).usageSeries(
@@ -1100,6 +1109,7 @@ export function usageSeriesQuery(
       until,
       bucket,
       narrow,
+      by,
     ),
     queryFn: () =>
       unwrap(
@@ -1111,6 +1121,7 @@ export function usageSeriesQuery(
               ...(until === null ? {} : { until }),
               ...(bucket === undefined ? {} : { bucket }),
               ...narrowQuery(narrow),
+              ...(by === undefined ? {} : { by, top: SERIES_TOP }),
             },
           },
         }),

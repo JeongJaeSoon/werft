@@ -8,11 +8,15 @@ import {
 } from "@werft-ai/ui";
 import { type JSX, useRef } from "react";
 
+import { useWerft } from "../../provider.tsx";
 import type { UsageFiltersMessages } from "./messages.ts";
+import { USAGE_COST_TREND_MESSAGES } from "./usage-cost-trend-messages.ts";
 import { useOperationsMessages } from "./use-messages.ts";
 
 export const USAGE_PERIODS = [7, 30, 90] as const;
-export type UsagePeriod = (typeof USAGE_PERIODS)[number];
+/** The usage tab's periods: 1 is the last 24 hours, read an hour at a time. */
+export const USAGE_TAB_PERIODS = [1, ...USAGE_PERIODS] as const;
+export type UsagePeriod = (typeof USAGE_TAB_PERIODS)[number];
 
 /** What the usage cards divide their figures by. */
 export const USAGE_SPLITS = ["agent", "model", "user", "team"] as const;
@@ -86,6 +90,8 @@ export interface UsageFiltersProps {
   readonly onScopeChange?: ((scope: UsageSummaryScope) => void) | undefined;
   readonly days: UsagePeriod;
   readonly onDaysChange: (days: UsagePeriod) => void;
+  /** The periods offered; 7, 30 and 90 days by default. */
+  readonly periods?: readonly UsagePeriod[] | undefined;
   /** Absent for a viewer who may not list the workspace's teams. */
   readonly team?: UsageFilterPick | undefined;
   readonly agent?: UsageFilterPick | undefined;
@@ -103,6 +109,7 @@ export function UsageFilters({
   onScopeChange,
   days,
   onDaysChange,
+  periods = USAGE_PERIODS,
   team,
   agent,
   onClear,
@@ -110,6 +117,7 @@ export function UsageFilters({
   onSplitChange,
   messages: override,
 }: UsageFiltersProps): JSX.Element {
+  const { locale } = useWerft();
   const { messages } = useOperationsMessages("usageFilters", override);
   const picked = team?.value !== undefined || agent?.value !== undefined;
   const picks = useRef<HTMLDivElement>(null);
@@ -137,9 +145,11 @@ export function UsageFilters({
         value={String(days)}
         onValueChange={(value) => onDaysChange(Number(value) as UsagePeriod)}
       >
-        {USAGE_PERIODS.map((period) => (
+        {periods.map((period) => (
           <SegmentedControlItem key={period} value={String(period)}>
-            {messages.days(period)}
+            {period === 1
+              ? USAGE_COST_TREND_MESSAGES[locale].hours24
+              : messages.days(period)}
           </SegmentedControlItem>
         ))}
       </SegmentedControl>
