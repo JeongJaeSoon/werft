@@ -32,6 +32,14 @@ export type WerftMcpTool = {
    * and never in `trusted`, and only for the sessions its part serves.
    */
   judged?: true;
+  /**
+   * Whether a person approves every call of it in this session, asked as
+   * the tool is listed to the attempt's engine: the entry is marked so the
+   * engine asks whatever its permission mode. An engine reads the entry
+   * when it starts and keeps it, so the tool holds its calls to what it
+   * answered here. Absent, the entry carries no mark.
+   */
+  asksPerson?(call: Omit<WerftMcpCall, "requestId">): Promise<boolean>;
   call(args: unknown, call: WerftMcpCall): Promise<WerftMcpToolResult>;
 };
 
@@ -110,6 +118,7 @@ export function werftTool<Input extends z.ZodType>(tool: {
   description: string;
   input: Input;
   judged?: true;
+  asksPerson?: WerftMcpTool["asksPerson"];
   call(args: z.infer<Input>, call: WerftMcpCall): Promise<WerftMcpToolResult>;
 }): WerftMcpTool {
   return {
@@ -120,6 +129,7 @@ export function werftTool<Input extends z.ZodType>(tool: {
       ...z.toJSONSchema(tool.input, { io: "input", unrepresentable: "any" }),
     },
     ...(tool.judged === true ? { judged: true as const } : {}),
+    ...(tool.asksPerson === undefined ? {} : { asksPerson: tool.asksPerson }),
     async call(args, call) {
       const parsed = tool.input.safeParse(args ?? {});
       if (!parsed.success) {

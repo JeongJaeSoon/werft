@@ -1431,6 +1431,12 @@ export const threadPersonalSessions = pgTable(
     /** No foreign key, like the session's owner: the session's delete takes it. */
     requesterUserId: uuid("requester_user_id").notNull(),
     postMode: text("post_mode").$type<ThreadPostMode>().notNull(),
+    // The attempt whose engine last listed the post tool with no mark that a
+    // person approves each call: it was `allow` then. That engine keeps the
+    // entry it read, so a call of this attempt made once the mode is
+    // `review` is refused. Null when none was. Not a foreign key: the ALTER
+    // would lock attempts too.
+    unmarkedAttemptId: text("unmarked_attempt_id"),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

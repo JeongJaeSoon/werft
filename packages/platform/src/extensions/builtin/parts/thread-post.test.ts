@@ -29,14 +29,22 @@ function posting(
     target?: ThreadPostTarget | null;
     outcome?: ThreadPostOutcome;
     sharing?: () => Promise<"internal" | "external" | null>;
+    /** How the session posts as the tool is listed; `allow` unless given. */
+    listed?: () => Promise<"allow" | "review">;
   } = {},
 ) {
   const posted: unknown[] = [];
   const asked: unknown[] = [];
+  const listedFor: unknown[] = [];
+  const faults: unknown[] = [];
   const part = threadPostPart({
     posts: {
       target: async () =>
         options.target === undefined ? TARGET : options.target,
+      listed: async ({ sessionId, attemptId }) => {
+        listedFor.push({ sessionId, attemptId });
+        return (options.listed ?? (async () => "allow" as const))();
+      },
       post: async (input) => {
         posted.push(input);
         return options.outcome ?? "posted";
@@ -49,7 +57,28 @@ function posting(
       },
     },
   });
-  const handle = createWerftMcpServer({ parts: [part], version: "v1" });
+  const handle = createWerftMcpServer({
+    parts: [part],
+    version: "v1",
+    onInternalError: (error, context) =>
+      faults.push([(error as Error).message, context.method, context.name]),
+  });
+  /** The post tool's `tools/list` entry, but for its description and schema. */
+  const entry = async () => {
+    const listed = (await handle(
+      GRANT,
+      { jsonrpc: "2.0", id: 1, method: "tools/list" },
+      "req-1",
+    )) as { result: { tools: Record<string, unknown>[] } };
+    const {
+      description: _,
+      inputSchema: __,
+      ...rest
+    } = listed.result.tools.find(
+      (tool) => tool.name === THREAD_POST_TOOL,
+    ) as Record<string, unknown>;
+    return rest;
+  };
   const call = async (args: unknown) =>
     (
       (await handle(
@@ -68,8 +97,60 @@ function posting(
         };
       }
     ).result;
-  return { part, handle, call, posted, asked };
+  return { part, handle, call, entry, posted, asked, listedFor, faults };
 }
+
+// [Security] While a session posts after its requester's review, the engine
+// asks them about every call: the tool's entry says so as it is listed.
+describe("the post tool as an engine lists it", () => {
+  test("carries no mark while the session posts as allowed, asked for the grant's session and attempt", async () => {
+    const { entry, listedFor } = posting();
+    expect(await entry()).toEqual({ name: "post_to_thread" });
+    expect(listedFor).toEqual([{ sessionId: "session-1", attemptId: "att_1" }]);
+  });
+
+  test("is marked for a person's approval of every call while the session posts after review", async () => {
+    const { entry } = posting({ listed: async () => "review" });
+    expect(await entry()).toEqual({
+      name: "post_to_thread",
+      _meta: { "anthropic/requiresUserInteraction": true },
+    });
+  });
+
+  test("is marked when the way the session posts cannot be read, and the fault is logged", async () => {
+    const { entry, faults } = posting({
+      listed: async () => {
+        throw new Error("the database is down");
+      },
+    });
+    expect(await entry()).toEqual({
+      name: "post_to_thread",
+      _meta: { "anthropic/requiresUserInteraction": true },
+    });
+    expect(faults).toEqual([
+      ["the database is down", "tools/list", "post_to_thread"],
+    ]);
+  });
+
+  test("leaves the tools that read only unmarked", async () => {
+    const handle = createWerftMcpServer({
+      parts: [
+        guidePart({ version: "v1" }),
+        posting({ listed: async () => "review" }).part,
+      ],
+      version: "v1",
+    });
+    const listed = (await handle(
+      GRANT,
+      { jsonrpc: "2.0", id: 1, method: "tools/list" },
+      "req-1",
+    )) as { result: { tools: { name: string; _meta?: unknown }[] } };
+    expect(listed.result.tools.map((tool) => [tool.name, tool._meta])).toEqual([
+      ["read_skill", undefined],
+      ["post_to_thread", { "anthropic/requiresUserInteraction": true }],
+    ]);
+  });
+});
 
 describe("the post tool of the werft server", () => {
   test("is judged: no claim trusts it, and it is not listed as read-only", async () => {
@@ -216,6 +297,19 @@ describe("the post tool of the werft server", () => {
         {
           type: "text",
           text: "Not posted: this text was sent to the thread before and Slack did not take it. It is not sent again. Tell the requester it was not posted.",
+        },
+      ],
+    });
+  });
+
+  test("a call nobody was asked about, once the session posts after review, is told so in a fixed sentence that asks for no second call", async () => {
+    const { call } = posting({ outcome: "unreviewed" });
+    expect(await call({ text: "The salary table." })).toEqual({
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text: "Not posted: this session's posts now wait for the requester's review, and this result was not posted. The requester has been told.",
         },
       ],
     });

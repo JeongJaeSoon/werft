@@ -2717,9 +2717,13 @@ export function createPostgresWorkerUnitOfWork(
         // A turn boundary: the turn about to be handed over runs the agent's
         // settings as they are now, on the worker the next claim binds. So
         // does one after a restart: this engine holds the context given up.
+        // And one whose engine was asked to be started again
+        // (`requestAttemptRelaunch`): the turn stays queued for the engine
+        // the next claim starts, on this session's checkpoint.
         if (
           !redelivery &&
           (session.contextRestartRequestedAt !== null ||
+            attempt.relaunchRequestedAt !== null ||
             (await leavesForRelease(tx, session, attempt, input, now)))
         ) {
           return { ...none, draining: true as const };

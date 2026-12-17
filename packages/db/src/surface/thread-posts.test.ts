@@ -8,11 +8,13 @@ import {
 } from "bun:test";
 import { createHash } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import type { SessionId } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import { createPostgresThreadPersonalSessionStore } from "./thread-personal-sessions.ts";
 import { createPostgresThreadPostStore } from "./thread-posts.ts";
 
 // [Security] A personal session attached to a thread posts its results to
@@ -50,6 +52,14 @@ beforeAll(async () => {
      VALUES ($1, $2, $3, 'slack', $4, 'C0ROOM', 'public_channel', 'ready', 'on', 'free', ARRAY['session.read'], 'summary')`,
     [BINDING, WORKSPACE, AGENT, INSTALL],
   );
+  await client.query(
+    "INSERT INTO workspaces (id, slug, name) VALUES ($1, 'acme', 'Acme')",
+    [WORKSPACE],
+  );
+  await client.query(
+    "INSERT INTO linked_accounts (id, workspace_id, user_id, provider, external_tenant, external_user_id, verified_via, verified_at) VALUES ($1, $2, $3, 'slack', 'T0ACME', 'U0MINJI', 'slack_oidc', now())",
+    [crypto.randomUUID(), WORKSPACE, OWNER],
+  );
 }, 60_000);
 
 afterAll(async () => {
@@ -58,10 +68,18 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await client.exec(
-    "DELETE FROM slack_outbox; DELETE FROM receipts; DELETE FROM thread_personal_sessions; DELETE FROM session_links",
+    "DELETE FROM slack_outbox; DELETE FROM receipts; DELETE FROM thread_personal_sessions; DELETE FROM session_links; UPDATE workspaces SET settings = '{}'; UPDATE linked_accounts SET status = 'active'",
   );
   await heard("internal");
 });
+
+/** The workspace's switch that has every personal result reviewed. */
+async function reviewAll(on: boolean): Promise<void> {
+  await client.query(
+    "UPDATE workspaces SET settings = jsonb_set(settings, '{personal_mcp_review_all}', to_jsonb($2::boolean)) WHERE id = $1",
+    [WORKSPACE, on],
+  );
+}
 
 /** What Slack last said of C0ROOM, as its binding holds it. */
 async function heard(
@@ -412,5 +430,217 @@ describe("a post's row when it is claimed", () => {
       [crypto.randomUUID(), WORKSPACE, AGENT, SLACK_APP, INSTALL, of.sessionId],
     );
     expect(await claimed()).toEqual([]);
+  });
+});
+
+// [Security] An engine reads the tool's entry once, when it starts. One that
+// listed it while the session posted as allowed asks no person, so once the
+// session posts after review its calls post nothing, each judged as it comes.
+describe("the way a session posts, worked out again at every call", () => {
+  const listed = (of: { sessionId: string; attemptId: string }) =>
+    posts().listed(of);
+  const unmarked = async (sessionId: string) =>
+    (
+      await client.query<{ unmarked_attempt_id: string | null }>(
+        "SELECT unmarked_attempt_id FROM thread_personal_sessions WHERE session_id = $1",
+        [sessionId],
+      )
+    ).rows[0]?.unmarked_attempt_id;
+  const askedToGoAt = async (attemptId: string) =>
+    (
+      await client.query<{ at: string | null }>(
+        "SELECT relaunch_requested_at::text AS at FROM attempts WHERE id = $1",
+        [attemptId],
+      )
+    ).rows[0]?.at;
+  const SECRET_TEXT = "The salary table: Dana 9,000.";
+
+  test("after the review switch is turned on, a call of the engine that listed the tool as allowed posts nothing: no post row, one refusal receipt, one line to the requester alone that holds nothing of the text, and its attempt asked to go", async () => {
+    const of = await session();
+    expect(await listed(of)).toBe("allow");
+    expect(await unmarked(of.sessionId)).toBe(of.attemptId);
+    await reviewAll(true);
+
+    expect(await post(of, SECRET_TEXT)).toBe("unreviewed");
+
+    expect(await outboxRows()).toEqual([
+      {
+        kind: "notice",
+        workspace_id: WORKSPACE,
+        agent_id: AGENT,
+        slack_app_id: SLACK_APP,
+        installation_id: INSTALL,
+        channel_id: "C0ROOM",
+        thread_ts: "1700000000.000100",
+        slack_user_id: "U0MINJI",
+        session_id: of.sessionId,
+        session_link_id: null,
+        body: {
+          text: "올리는 방식이 바뀌어 이번 결과는 올리지 않았어요. 다시 부탁하면 검토 뒤 올립니다",
+          locale: "ko",
+        },
+        dedupe_key: `thread_post_unreviewed:${of.sessionId}:${of.attemptId}:1`,
+        status: "pending",
+      },
+    ]);
+    const receipts = await receiptRows();
+    expect(
+      receipts.map((receipt) => [
+        receipt.status,
+        receipt.error,
+        receipt.result,
+      ]),
+    ).toEqual([
+      [
+        "failed",
+        {
+          code: "FORBIDDEN",
+          message:
+            "The session's posts wait for its requester's review, and nobody was asked about this call",
+        },
+        {
+          attempt_id: of.attemptId,
+          server_id: "werft",
+          tool: "post_to_thread",
+          posted_by: OWNER,
+          channel_id: "C0ROOM",
+          thread_ts: "1700000000.000100",
+          reason: "post_unreviewed",
+        },
+      ],
+    ]);
+    const left = JSON.stringify([await outboxRows(), receipts]);
+    expect(left).not.toContain("salary");
+    expect(left).not.toContain("Dana");
+    expect(await askedToGoAt(of.attemptId)).not.toBeNull();
+  });
+
+  test("a guest who came in turned the attachment to review: the same call posts nothing", async () => {
+    const of = await session();
+    expect(await listed(of)).toBe("allow");
+    // What the turn's start writes on finding a guest in the channel.
+    expect(
+      await createPostgresThreadPersonalSessionStore(db).stricten(
+        of.sessionId as SessionId,
+      ),
+    ).toBe(true);
+
+    expect(await post(of, SECRET_TEXT)).toBe("unreviewed");
+
+    expect((await outboxRows()).map((row) => row.kind)).toEqual(["notice"]);
+    expect(await askedToGoAt(of.attemptId)).not.toBeNull();
+  });
+
+  test("every later call of the turn is refused by its own reading; the line, the receipt and the first time the attempt was asked to go stay one", async () => {
+    const of = await session();
+    await listed(of);
+    await reviewAll(true);
+    expect(await post(of, SECRET_TEXT)).toBe("unreviewed");
+    const first = await askedToGoAt(of.attemptId);
+    expect(first).not.toBeNull();
+
+    expect(await post(of, "Another text.", "req_other")).toBe("unreviewed");
+    expect(await post(of, SECRET_TEXT)).toBe("unreviewed");
+
+    expect((await outboxRows()).map((row) => row.kind)).toEqual(["notice"]);
+    expect(await receiptRows()).toHaveLength(1);
+    expect(await askedToGoAt(of.attemptId)).toBe(first);
+  });
+
+  test("an attempt once listed the tool as allowed stays so through a later listing under review, and its call is still refused", async () => {
+    const of = await session();
+    expect(await listed(of)).toBe("allow");
+    await reviewAll(true);
+    expect(await listed(of)).toBe("review");
+    expect(await unmarked(of.sessionId)).toBe(of.attemptId);
+    expect(await post(of, SECRET_TEXT)).toBe("unreviewed");
+  });
+
+  test("an engine that listed the tool under review asked its person: its call posts, and nothing asks its attempt to go", async () => {
+    const of = await session();
+    await reviewAll(true);
+    expect(await listed(of)).toBe("review");
+    expect(await unmarked(of.sessionId)).toBeNull();
+
+    expect(await post(of, "The summary.")).toBe("posted");
+
+    expect((await outboxRows()).map((row) => row.kind)).toEqual([
+      "thread_post",
+    ]);
+    expect(await askedToGoAt(of.attemptId)).toBeNull();
+  });
+
+  test("a way that turned looser changes nothing for the engine that asks: the switch off again, its call posts and its attempt stays", async () => {
+    const of = await session();
+    await reviewAll(true);
+    expect(await listed(of)).toBe("review");
+    await reviewAll(false);
+
+    expect(await post(of, "The summary.")).toBe("posted");
+
+    expect(await unmarked(of.sessionId)).toBeNull();
+    expect(await askedToGoAt(of.attemptId)).toBeNull();
+  });
+
+  test("a way that turned looser again lets the engine that listed it as allowed post as before", async () => {
+    const of = await session();
+    await listed(of);
+    await reviewAll(true);
+    expect(await post(of, "The summary.")).toBe("unreviewed");
+    await reviewAll(false);
+    expect(await post(of, "The summary.")).toBe("posted");
+  });
+
+  test("an attempt that lost the session is listed the strict way and is not kept", async () => {
+    const of = await session();
+    await client.query("UPDATE sessions SET lease_epoch = 1 WHERE id = $1", [
+      of.sessionId,
+    ]);
+    expect(await listed(of)).toBe("review");
+    expect(await unmarked(of.sessionId)).toBeNull();
+  });
+
+  test("a session attached to no thread is listed the strict way", async () => {
+    expect(await listed(await session(false))).toBe("review");
+  });
+
+  test("a requester with no Slack account linked to the thread's team gets no line, and the call is refused all the same", async () => {
+    const of = await session();
+    await listed(of);
+    await reviewAll(true);
+    await client.query("UPDATE linked_accounts SET status = 'stale'");
+
+    expect(await post(of, SECRET_TEXT)).toBe("unreviewed");
+
+    expect(await outboxRows()).toEqual([]);
+    expect(await receiptRows()).toHaveLength(1);
+    expect(await askedToGoAt(of.attemptId)).not.toBeNull();
+  });
+
+  test("the line is claimed for the requester alone, in the attachment's thread", async () => {
+    const of = await session();
+    await listed(of);
+    await reviewAll(true);
+    await post(of, SECRET_TEXT);
+    const claim = async () =>
+      (
+        await createPostgresSlackOutboxStore(db).claim({
+          limit: 10,
+          leaseMs: 30_000,
+        })
+      ).map((row) => [
+        row.kind,
+        row.channelId,
+        row.threadTs,
+        row.surfaceUserId,
+        row.body.thread_if_refused,
+      ]);
+    // Addressed to another person than the requester, it never goes.
+    await client.exec("UPDATE slack_outbox SET slack_user_id = 'U0OTHER'");
+    expect(await claim()).toEqual([]);
+    await client.exec("UPDATE slack_outbox SET slack_user_id = 'U0MINJI'");
+    expect(await claim()).toEqual([
+      ["notice", "C0ROOM", "1700000000.000100", "U0MINJI", undefined],
+    ]);
   });
 });

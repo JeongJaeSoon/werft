@@ -338,6 +338,13 @@ export const attempts = pgTable(
     // stays open across turns, so a later turn of the attempt may use it
     // unmarked. Null when none was let out, and on attempts from before it.
     forwardAllowedAt: timestamp("forward_allowed_at", { withTimezone: true }),
+    // When this attempt's engine was first found to hold what it read at its
+    // start past its use (attempt-relaunch.ts): the attempt ends the turn it
+    // holds and is handed no next one, which the next claim's engine runs.
+    // Null when none asked, and on attempts from before it.
+    relaunchRequestedAt: timestamp("relaunch_requested_at", {
+      withTimezone: true,
+    }),
   },
   (table) => [
     index("attempts_session_started_idx").on(table.sessionId, table.startedAt),

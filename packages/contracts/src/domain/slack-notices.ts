@@ -360,6 +360,11 @@ const SLACK_NOTICE_MESSAGES_KO = {
   mcpAskAlreadyChosen: "이 물음에는 이미 답했어요",
   mcpAskNotYours: "이 물음은 요청한 사람만 답할 수 있어요",
   mcpAskChanged: "이 버튼은 처리할 수 없어요. 다시 요청해 주세요",
+  // What a thread's requester alone is told when their attached session's
+  // post was held back: its results wait for their review now, and the
+  // engine that made the call had not asked them. Nothing of the result.
+  threadPostUnreviewed:
+    "올리는 방식이 바뀌어 이번 결과는 올리지 않았어요. 다시 부탁하면 검토 뒤 올립니다",
 } as const;
 
 export type SlackNoticeMessage = keyof typeof SLACK_NOTICE_MESSAGES_KO;
@@ -616,6 +621,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mcpAskAlreadyChosen: "この質問にはすでに答えています",
     mcpAskNotYours: "この質問には依頼した人だけが答えられます",
     mcpAskChanged: "このボタンは処理できません。もう一度依頼してください",
+    threadPostUnreviewed:
+      "投稿の方法が変わったため、今回の結果は投稿しませんでした。もう一度依頼すると、確認してから投稿します",
   },
   en: {
     connect: "Link your Slack account on the web",
@@ -864,6 +871,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     mcpAskAlreadyChosen: "This question has already been answered",
     mcpAskNotYours: "Only the person who asked can answer this question",
     mcpAskChanged: "This button can't be handled. Please ask again",
+    threadPostUnreviewed:
+      "How results are posted has changed, so this result was not posted. Ask again and it will be posted after your review",
   },
 };
 

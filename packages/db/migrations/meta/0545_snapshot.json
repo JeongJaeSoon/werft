@@ -1,6 +1,6 @@
 {
-  "id": "f13c4e37-f0ef-473c-9831-01d6ebcb4672",
-  "prevId": "2dee143a-4211-4fd8-b993-fe1270b7794c",
+  "id": "3d885d7b-60fe-464b-a1f7-5894399c66c5",
+  "prevId": "f13c4e37-f0ef-473c-9831-01d6ebcb4672",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -21637,6 +21637,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "relaunch_requested_at": {
+          "name": "relaunch_requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -28449,6 +28455,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "unmarked_attempt_id": {
+          "name": "unmarked_attempt_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",

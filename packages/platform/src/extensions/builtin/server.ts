@@ -22,6 +22,13 @@ import type {
 // newest, as the specification lets a server do.
 const PROTOCOL_VERSIONS = ["2025-06-18", "2025-03-26", "2024-11-05"];
 
+/**
+ * On a tool's `tools/list` entry: the engine asks a person before every call
+ * of it, in auto and bypass too and past an allow rule, and the call does not
+ * run until they allow it. Read when an engine starts, never again by it.
+ */
+export const USER_INTERACTION_MARK = "anthropic/requiresUserInteraction";
+
 // JSON-RPC and MCP error codes.
 const INVALID_REQUEST = -32600;
 const METHOD_NOT_FOUND = -32601;
@@ -190,18 +197,35 @@ export function createWerftMcpServer(deps: {
       }
       case "ping":
         return answer({});
-      case "tools/list":
+      case "tools/list": {
+        // A tool that could not say whether a person approves its calls is
+        // marked: the person is asked.
+        const asksPerson = async (tool: WerftMcpTool) => {
+          if (tool.asksPerson === undefined) return false;
+          try {
+            return await tool.asksPerson(call);
+          } catch (error) {
+            fault(tool.name, error);
+            return true;
+          }
+        };
         return answer({
-          tools: tools.map((tool) => ({
-            name: tool.name,
-            description: tool.description,
-            inputSchema: tool.inputSchema,
-            // Every tool of this server but a judged one reads only.
-            ...(tool.judged === true
-              ? {}
-              : { annotations: { readOnlyHint: true } }),
-          })),
+          tools: await Promise.all(
+            tools.map(async (tool) => ({
+              name: tool.name,
+              description: tool.description,
+              inputSchema: tool.inputSchema,
+              // Every tool of this server but a judged one reads only.
+              ...(tool.judged === true
+                ? {}
+                : { annotations: { readOnlyHint: true } }),
+              ...((await asksPerson(tool))
+                ? { _meta: { [USER_INTERACTION_MARK]: true } }
+                : {}),
+            })),
+          ),
         });
+      }
       case "tools/call": {
         const tool = tools.find((candidate) => candidate.name === params.name);
         if (tool === undefined) return fail(INVALID_PARAMS, "Unknown tool");

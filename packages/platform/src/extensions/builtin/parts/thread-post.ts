@@ -33,6 +33,8 @@ const SAID: Record<ThreadPostOutcome, string> = {
     "Not posted: the thread's channel is shared with another organization, so results from the requester's own accounts are not posted there. Do not try again.",
   unconfirmed:
     "Not posted: Slack could not confirm that the thread's channel is not shared with another organization. Do not try again in this turn.",
+  unreviewed:
+    "Not posted: this session's posts now wait for the requester's review, and this result was not posted. The requester has been told.",
 };
 
 const said = (outcome: ThreadPostOutcome): WerftMcpToolResult => ({
@@ -46,7 +48,10 @@ const said = (outcome: ThreadPostOutcome): WerftMcpToolResult => ({
  * mode's classifier, or the requester), and nothing here reads what the text
  * says. What is checked here is the place alone: the session is attached,
  * its thread's channel is not shared with another organization, and the same
- * text was not posted before.
+ * text was not posted before. And who judges: while the session posts after
+ * its requester's review, the tool is listed marked so the engine asks them
+ * about every call, and a call of an engine that listed it unmarked posts
+ * nothing (the store's `listed` and `post`).
  */
 export function threadPostPart(deps: {
   posts: ThreadPostStore;
@@ -59,6 +64,8 @@ export function threadPostPart(deps: {
         name: THREAD_POST_TOOL,
         description: DESCRIPTION,
         judged: true,
+        asksPerson: async (call) =>
+          (await deps.posts.listed(call)) === "review",
         // Strict: a thread or channel in the arguments is refused, not ignored.
         input: z.strictObject({
           text: z
