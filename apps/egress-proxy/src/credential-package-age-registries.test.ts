@@ -10,6 +10,11 @@ const DAY = 86_400_000;
 const ago = (days: number) => new Date(Date.now() - days * DAY);
 
 type Seen = { path: string; headers: Record<string, string> };
+type Logged = {
+  level: string;
+  message: string;
+  fields: Record<string, unknown>;
+};
 
 describe("the packages route's wait on new releases: RubyGems and Go", () => {
   const servers: Array<{ stop(force?: boolean): void }> = [];
@@ -24,6 +29,32 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
     const [month, twoDays, today] = [ago(30), ago(2), ago(0)];
     const info = (version: string, at: Date) =>
       Response.json({ Version: version, Time: at.toISOString() });
+    // Go modules whose highest version's go.mod retracts v1.0.0, read or not.
+    const retracting = "module example.com/m\n\nretract v1.0.0 // broken\n";
+    const young: Array<[string, Date]> = [
+      ["v0.9.0", month],
+      ["v1.0.0", month],
+      ["v1.0.1", twoDays],
+    ];
+    const modules: Record<
+      string,
+      { list: Array<[string, Date]>; mod: () => Response | Promise<Response> }
+    > = {
+      retract: { list: young, mod: () => new Response(retracting) },
+      old: {
+        list: [
+          ["v1.0.0", month],
+          ["v1.1.0", month],
+        ],
+        mod: () => new Response(retracting),
+      },
+      failing: { list: young, mod: () => new Response("no", { status: 500 }) },
+      garbled: {
+        list: young,
+        mod: () => new Response("module example.com/m\nretract [v1.0.0\n"),
+      },
+      stalled: { list: young, mod: () => new Promise<Response>(() => {}) },
+    };
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
@@ -33,6 +64,17 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
         const file = {
           headers: { "last-modified": today.toUTCString() },
         };
+        const [, name = "", version, ext] =
+          /^\/example\.com\/([a-z]+)\/mod\/@v\/(?:list|(.+)\.(info|mod))$/.exec(
+            path,
+          ) ?? [];
+        const module = modules[name];
+        if (module !== undefined) {
+          if (ext === "mod") return module.mod();
+          const at = module.list.find(([v]) => v === version)?.[1];
+          if (at !== undefined) return info(version ?? "", at);
+          return new Response(module.list.map(([v]) => `${v}\n`).join(""));
+        }
         switch (path) {
           case "/info/rack":
             return new Response(
@@ -52,6 +94,8 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
           case "/example.com/!azure/mod/@v/v1.1.0.info":
           case "/example.com/!azure/mod/@latest":
             return info("v1.1.0", twoDays);
+          case "/example.com/!azure/mod/@v/v1.1.0.mod":
+            return new Response("module example.com/Azure/mod\n", file);
           default:
             return new Response("file", file);
         }
@@ -86,19 +130,24 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
     return `http://127.0.0.1:${server.port}`;
   }
 
-  function proxy(registryPort: number): {
+  function proxy(
+    registryPort: number,
+    goRetractionsTimeoutMs?: number,
+  ): {
     get: (path: string, headers?: Record<string, string>) => Promise<Response>;
-    logged: Array<{ message: string; fields: Record<string, unknown> }>;
+    logged: Logged[];
     held: PackageHold[];
   } {
-    const logged: Array<{ message: string; fields: Record<string, unknown> }> =
-      [];
+    const logged: Logged[] = [];
     const held: PackageHold[] = [];
     const server = startCredentialProxy({
       authorizer: {
         url: authorizer(`http://registry.test:${registryPort}`),
         token: AUTHORIZER_KEY,
       },
+      ...(goRetractionsTimeoutMs === undefined
+        ? {}
+        : { goRetractionsTimeoutMs }),
       hostname: "127.0.0.1",
       logger: createProxyLogger("info", (line) =>
         logged.push(JSON.parse(line)),
@@ -189,6 +238,63 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
       "/example.com/!azure/mod/@v/list",
       "/example.com/!azure/mod/@v/v1.0.0.info",
       "/example.com/!azure/mod/@v/v1.1.0.info",
+      "/example.com/!azure/mod/@v/v1.1.0.mod",
+    ]);
+  });
+
+  test("a Go list leaves out what its held-back highest version retracts, read from that version's go.mod", async () => {
+    const go = registry();
+    const { get, logged } = proxy(go.port);
+    const response = await get("/go/example.com/retract/mod/@v/list");
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("v0.9.0\n");
+    expect(
+      go.seen.filter((seen) => seen.path.endsWith(".mod")).map((s) => s.path),
+    ).toEqual(["/example.com/retract/mod/@v/v1.0.1.mod"]);
+    expect(
+      logged.find(
+        (line) =>
+          line.message === "Credential route retracted versions withheld",
+      )?.fields,
+    ).toMatchObject({
+      registry: "go",
+      package: "example.com/retract/mod",
+      version: "v1.0.1",
+      versions: ["v1.0.0"],
+    });
+  });
+
+  test("a Go list whose highest version is not held back asks no go.mod", async () => {
+    const go = registry();
+    const { get } = proxy(go.port);
+    const response = await get("/go/example.com/old/mod/@v/list");
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("v1.0.0\nv1.1.0\n");
+    expect(go.seen.map((seen) => seen.path).sort()).toEqual([
+      "/example.com/old/mod/@v/list",
+      "/example.com/old/mod/@v/v1.0.0.info",
+      "/example.com/old/mod/@v/v1.1.0.info",
+    ]);
+  });
+
+  test("a Go list whose held-back go.mod fails, is garbled or stalls is answered with only the young versions out, and a warning", async () => {
+    const go = registry();
+    const { get, logged } = proxy(go.port, 200);
+    for (const name of ["failing", "garbled", "stalled"]) {
+      const response = await get(`/go/example.com/${name}/mod/@v/list`);
+      expect(response.status).toBe(200);
+      expect(await response.text()).toBe("v0.9.0\nv1.0.0\n");
+    }
+    expect(
+      logged
+        .filter(
+          (line) => line.message === "Credential route Go retractions unread",
+        )
+        .map((line) => [line.level, line.fields.package, line.fields.version]),
+    ).toEqual([
+      ["warn", "example.com/failing/mod", "v1.0.1"],
+      ["warn", "example.com/garbled/mod", "v1.0.1"],
+      ["warn", "example.com/stalled/mod", "v1.0.1"],
     ]);
   });
 

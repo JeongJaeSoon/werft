@@ -18,8 +18,10 @@ import {
 import {
   type AgedRead,
   type GoRead,
+  type GoRetraction,
   goInfoOf,
   goListVersions,
+  goRetracted,
   goVersionsToCheck,
   infoDigest,
   MAX_GO_INFO_BYTES,
@@ -61,6 +63,7 @@ export function createPackageReads({
     bunClient: boolean,
     fields: Readonly<Record<string, unknown>>,
     lookup: (version: string) => Promise<Map<string, number> | null>,
+    retractionsOf: (version: string) => Promise<GoRetraction[] | null>,
   ): Promise<Response> {
     const body = await readAtMost(response, MAX_PACKUMENT_BYTES);
     const filtered =
@@ -68,7 +71,14 @@ export function createPackageReads({
         ? null
         : wait === null
           ? { body, held: [], times: null }
-          : await withheldListing(read, body, wait.cutoff, lookup);
+          : await withheldListing(
+              read,
+              body,
+              wait.cutoff,
+              lookup,
+              retractionsOf,
+              fields,
+            );
     if (body === null || filtered === null) {
       logger.warn("Credential route package document unusable", {
         ...fields,
@@ -135,6 +145,8 @@ export function createPackageReads({
     body: Uint8Array,
     cutoff: number,
     lookup: (version: string) => Promise<Map<string, number> | null>,
+    retractionsOf: (version: string) => Promise<GoRetraction[] | null>,
+    fields: Readonly<Record<string, unknown>>,
   ): Promise<{
     body: Uint8Array<ArrayBuffer>;
     held: HeldRelease[];
@@ -164,7 +176,8 @@ export function createPackageReads({
     const versions = goListVersions(text);
     const times = new Map<string, number>();
     const unknown: string[] = [];
-    for (const version of goVersionsToCheck(versions)) {
+    const checked = goVersionsToCheck(versions);
+    for (const version of checked) {
       const at = releaseTimes.get("go", read.name, version);
       if (at === undefined) unknown.push(version);
       else times.set(version, at);
@@ -172,26 +185,58 @@ export function createPackageReads({
     const found = await Promise.all(unknown.map((version) => lookup(version)));
     for (const one of found) for (const [v, at] of one ?? []) times.set(v, at);
     const filtered = withholdYoungList(versions, times, cutoff);
+    // The go command learns retractions from the highest version's go.mod:
+    // with that version held back, its retractions are applied here instead.
+    // One that cannot be read leaves the list as the wait alone made it.
+    const highest = checked[0];
+    let listed = filtered.body;
+    if (
+      highest !== undefined &&
+      filtered.held.some((one) => one.version === highest)
+    ) {
+      const retractions = await retractionsOf(highest);
+      const retracted =
+        retractions === null
+          ? []
+          : versions.filter((v) => goRetracted(v, retractions));
+      if (retractions === null) {
+        logger.warn("Credential route Go retractions unread", {
+          ...fields,
+          package: read.name,
+          version: highest,
+        });
+      } else if (retracted.length > 0) {
+        logger.info("Credential route retracted versions withheld", {
+          ...fields,
+          package: read.name,
+          version: highest,
+          versions: retracted.slice(0, 20),
+        });
+        const kept = versions.filter((v) => !retracted.includes(v));
+        listed = withholdYoungList(kept, times, cutoff).body;
+      }
+    }
     return {
-      body: new TextEncoder().encode(filtered.body),
+      body: new TextEncoder().encode(listed),
       held: filtered.held,
       times,
     };
   }
 
   /**
-   * The release times a registry document gives, asked of the registry the
-   * request went to, at the address judged for it; null if none could be had.
+   * What a registry document gives (release times, a go.mod's retractions),
+   * asked of the registry the request went to, at the address judged for
+   * it; null if it could not be had.
    */
-  async function releaseTimesAt(
+  async function registryReadAt<T>(
     upstream: URL,
     at: Dialable,
     target: string,
     accept: string,
-    parse: (body: Uint8Array) => Map<string, number> | null,
+    parse: (body: Uint8Array) => T | null,
     grant: EgressGrant,
     signal: AbortSignal,
-  ): Promise<Map<string, number> | null> {
+  ): Promise<T | null> {
     if (
       at.refusal?.() != null ||
       at.own?.() != null ||
@@ -445,7 +490,7 @@ export function createPackageReads({
   return {
     listingForWorker,
     pypiForWorker,
-    releaseTimesAt,
+    registryReadAt,
     refusedYoung,
     manifestForWorker,
     datedForWorker,

@@ -23,6 +23,7 @@ import {
   DEFAULT_AUTHORIZE_TIMEOUT_MS,
   DEFAULT_CREDENTIAL_PORT,
   DEFAULT_EXCHANGE_TIMEOUT_MS,
+  DEFAULT_GO_RETRACTIONS_TIMEOUT_MS,
   DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
   DEFAULT_MAX_EXCHANGES,
   DEFAULT_REGRANT_GRACE_MS,
@@ -80,7 +81,6 @@ import {
   lfsDownloadHref,
   type McpCall,
   mcpCallOf,
-  type Parse,
   pushNotice,
   REDIRECT_STATUSES,
   routeOf,
@@ -110,6 +110,7 @@ import {
   agedReadOf,
   goEncode,
   goInfoOf,
+  goRetractionsOf,
   infoTimesOf,
   unjudgedPackagePath,
 } from "./package-age-registries.ts";
@@ -308,6 +309,7 @@ export type CredentialProxyOptions = {
    * a loaded runner gets round to it.
    */
   exchangeDeadline?: (timeoutMs: number) => AbortSignal;
+  goRetractionsTimeoutMs?: number;
   hostname?: string;
   /**
    * Bun's idle clock, in seconds, where nothing else sets it: before a
@@ -390,6 +392,8 @@ export function startCredentialProxy(
   const resolve = options.resolve ?? systemResolver;
   const exchangeTimeoutMs =
     options.exchangeTimeoutMs ?? DEFAULT_EXCHANGE_TIMEOUT_MS;
+  const goRetractionsMs =
+    options.goRetractionsTimeoutMs ?? DEFAULT_GO_RETRACTIONS_TIMEOUT_MS;
   const exchangeDeadline =
     options.exchangeDeadline ?? ((ms: number) => AbortSignal.timeout(ms));
   const turnLine = createExchangeLine({
@@ -745,7 +749,7 @@ export function startCredentialProxy(
   const {
     listingForWorker,
     pypiForWorker,
-    releaseTimesAt,
+    registryReadAt,
     refusedYoung,
     manifestForWorker,
     datedForWorker,
@@ -1162,6 +1166,7 @@ export function startCredentialProxy(
         bunClient,
         fields,
         async () => null,
+        async () => null,
       );
     }
     if (aged !== null && days !== undefined) {
@@ -1169,17 +1174,29 @@ export function startCredentialProxy(
       // Where a version's release time is read: the same registry, at the
       // address the request went to.
       const goBase = aged.registry === "go" ? aged.base : "";
+      const at = <T>(
+        path: string,
+        accept: string,
+        parse: (body: Uint8Array) => T | null,
+        within = signal,
+      ) =>
+        registryReadAt(
+          upstream,
+          dialled,
+          `${base}${path}`,
+          accept,
+          parse,
+          grant,
+          within,
+        );
+      const retractionsOf = (version: string) =>
+        at(
+          `${goBase}${goEncode(version)}.mod`,
+          "*/*",
+          (body) => goRetractionsOf(new TextDecoder().decode(body)),
+          AbortSignal.any([signal, AbortSignal.timeout(goRetractionsMs)]),
+        );
       const timesOf = (version: string) => {
-        const at = (path: string, accept: string, parse: Parse) =>
-          releaseTimesAt(
-            upstream,
-            dialled,
-            `${base}${path}`,
-            accept,
-            parse,
-            grant,
-            signal,
-          );
         if (aged.registry === "npm") {
           return at(packumentPathOf(aged.name), "application/json", (body) =>
             releaseTimesOf(JSON.parse(new TextDecoder().decode(body))),
@@ -1205,6 +1222,7 @@ export function startCredentialProxy(
           bunClient,
           fields,
           timesOf,
+          retractionsOf,
         );
       }
       if (aged.kind === "dated" && request.method === "GET") {

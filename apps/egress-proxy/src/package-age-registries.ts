@@ -260,3 +260,61 @@ export function withholdYoungList(
   });
   return { body: kept.map((version) => `${version}\n`).join(""), held };
 }
+
+/** The versions a go.mod `retract` takes back: one version when equal. */
+export type GoRetraction = { low: string; high: string };
+
+const GO_VERSION = /^v\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
+
+/**
+ * The `retract` directives of a go.mod: a line or a `retract ( … )` block,
+ * each naming a version or a `[low, high]` span, comments dropped. Null for
+ * a body that is no go.mod or a directive not understood, so that nothing
+ * is taken out on a guess.
+ */
+export function goRetractionsOf(text: string): GoRetraction[] | null {
+  const found: GoRetraction[] = [];
+  let module = false;
+  let block: string | null = null;
+  for (const raw of text.split("\n")) {
+    const line = raw.replace(/\/\/.*$/, "").trim();
+    if (line === "") continue;
+    if (block !== null) {
+      if (line === ")") block = null;
+      else if (block === "retract") {
+        const one = goRetractionOf(line);
+        if (one === null) return null;
+        found.push(one);
+      }
+      continue;
+    }
+    const [, verb = "", rest = ""] = /^([a-z]+)\s*(.*)$/.exec(line) ?? [];
+    if (verb === "module") module = true;
+    if (rest === "(") block = verb;
+    else if (verb === "retract") {
+      const one = goRetractionOf(rest);
+      if (one === null) return null;
+      found.push(one);
+    }
+  }
+  return module && block === null ? found : null;
+}
+
+function goRetractionOf(entry: string): GoRetraction | null {
+  const span = /^\[\s*([^,\s]+)\s*,\s*([^\]\s]+)\s*\]$/.exec(entry);
+  const [low = "", high = ""] = (
+    span === null ? [entry, entry] : [span[1], span[2]]
+  ).map((version) => version?.replace(/^"(.*)"$/, "$1"));
+  return GO_VERSION.test(low) && GO_VERSION.test(high) ? { low, high } : null;
+}
+
+export function goRetracted(
+  version: string,
+  retractions: readonly GoRetraction[],
+): boolean {
+  return retractions.some(
+    ({ low, high }) =>
+      Bun.semver.order(low, version) <= 0 &&
+      Bun.semver.order(version, high) <= 0,
+  );
+}
