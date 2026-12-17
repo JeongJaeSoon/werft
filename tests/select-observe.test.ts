@@ -1,13 +1,15 @@
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { dirname, join, normalize } from "node:path";
+import ts from "typescript";
 import {
   assign,
   readJobs,
   treeReaders,
 } from "../.github/scripts/integration-jobs.ts";
+import { ownPaths, reach } from "../.github/scripts/reach.ts";
 import {
   changedList,
   countFailures,
@@ -125,8 +127,15 @@ describe("newList", () => {
     expect(picked).toEqual([
       "apps/control-host/src/api/conversation-runtime.test.ts",
       "apps/control-host/src/api/master-key-loader.test.ts",
+      "apps/control-host/src/api/openapi-parity.test.ts",
       "apps/control-host/src/api/openapi-schema-binding.test.ts",
+      "apps/control-host/src/api/redirect-hosts-wiring.test.ts",
+      "apps/control-host/src/cli/database-command.test.ts",
+      "apps/control-host/src/ingest/lanes.test.ts",
+      "apps/control-host/src/wiring/authorization.test.ts",
+      "apps/web/src/routes/workspace-shell-split.test.tsx",
       "apps/worker/src/conversation/wording.test.ts",
+      "apps/worker/src/main.test.ts",
       "packages/client/src/boundary.test.ts",
       "packages/core/src/boundary.test.ts",
       "packages/core/src/schemas/schemas.test.ts",
@@ -141,6 +150,7 @@ describe("newList", () => {
       "tests/images.test.ts",
       "tests/local-sh.test.ts",
       "tests/seat-load.test.ts",
+      "tests/select-observe.test.ts",
       "tests/shell-early-close.test.ts",
       "tests/stack-cleanup.test.ts",
       "tests/supply-chain.test.ts",
@@ -795,8 +805,6 @@ function unlistedTreeReaders(input: {
 // (a temporary repository, workspace or home), never the checkout: a changed
 // path cannot reach what they list, so `reads_tree` does not name them.
 const NOT_THE_CHECKOUT: Record<string, string> = {
-  "tests/select-observe.test.ts":
-    "holds the calls this guard looks for as text, and lists nothing",
   "apps/control-host/src/api/push-executor.test.ts":
     "reads the credential files a push left under its own temporary root",
   "apps/worker/src/checkpoint-restore.test.ts":
@@ -821,6 +829,104 @@ const NOT_THE_CHECKOUT: Record<string, string> = {
   "tests/regen-only-check.test.ts":
     "git ls-files in the temporary repositories it commits to",
 };
+
+/**
+ * What keeps NOT_THE_CHECKOUT from growing where a reviewer does not see it:
+ * one object literal whose entries are each a file and a reason, read only by
+ * Object.keys and by the one guard call that passes it as it is. The other
+ * call, `offenders`, passes on what its tests give it for domains of their
+ * own, which hold no suite file.
+ */
+function exemptionFaults(text: string): string[] {
+  const source = ts.createSourceFile(
+    "select-observe.test.ts",
+    text,
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const at = (node: ts.Node) =>
+    `line ${source.getLineAndCharacterOfPosition(node.getStart()).line + 1}`;
+  const name = "NOT_THE_CHECKOUT";
+  const declarations: ts.VariableDeclaration[] = [];
+  const uses: ts.Identifier[] = [];
+  const calls: ts.CallExpression[] = [];
+  const visit = (node: ts.Node) => {
+    if (ts.isVariableDeclaration(node) && node.name.getText() === name)
+      declarations.push(node);
+    else if (
+      ts.isIdentifier(node) &&
+      node.text === name &&
+      !ts.isVariableDeclaration(node.parent)
+    )
+      uses.push(node);
+    else if (
+      ts.isCallExpression(node) &&
+      node.expression.getText() === "unlistedTreeReaders"
+    )
+      calls.push(node);
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  const faults: string[] = [];
+  const [declaration] = declarations;
+  if (declarations.length !== 1 || !declaration)
+    return [`${declarations.length} declarations of ${name}`];
+  const list = declaration.initializer;
+  if (!list || !ts.isObjectLiteralExpression(list)) {
+    faults.push(`${at(declaration)}: ${name} is not an object literal`);
+  } else {
+    for (const entry of list.properties) {
+      if (
+        !ts.isPropertyAssignment(entry) ||
+        !ts.isStringLiteral(entry.name) ||
+        !ts.isStringLiteralLike(entry.initializer) ||
+        entry.initializer.text.trim() === ""
+      )
+        faults.push(`${at(entry)}: an entry is not a file with its reason`);
+    }
+  }
+  const passed = new Set<ts.Node>();
+  let guards = 0;
+  let passedOn = 0;
+  for (const call of calls) {
+    const [input] = call.arguments;
+    const given =
+      input && ts.isObjectLiteralExpression(input)
+        ? input.properties.find((p) => p.name?.getText() === "notTheCheckout")
+        : undefined;
+    if (
+      !input ||
+      !ts.isObjectLiteralExpression(input) ||
+      input.properties.some(ts.isSpreadAssignment)
+    ) {
+      faults.push(`${at(call)}: its input is not an object literal of its own`);
+    } else if (
+      given &&
+      ts.isPropertyAssignment(given) &&
+      ts.isIdentifier(given.initializer) &&
+      given.initializer.text === name
+    ) {
+      guards++;
+      passed.add(given.initializer);
+    } else if (given && ts.isShorthandPropertyAssignment(given)) {
+      passedOn++;
+    } else {
+      faults.push(`${at(call)}: it is not given ${name} as it is`);
+    }
+  }
+  if (guards !== 1 || passedOn !== 1)
+    faults.push(
+      `${guards} guard calls and ${passedOn} calls that pass a list on`,
+    );
+  for (const use of uses) {
+    const keys =
+      ts.isCallExpression(use.parent) &&
+      use.parent.expression.getText() === "Object.keys";
+    if (!keys && !passed.has(use))
+      faults.push(`${at(use)}: ${name} is read other than as the guard's list`);
+  }
+  return faults;
+}
 
 describe("reads_tree", () => {
   const domains = new Map([
@@ -893,4 +999,216 @@ describe("reads_tree", () => {
       expect(readers.some((prefix) => file.startsWith(prefix))).toBe(false);
     }
   });
+
+  test("an exemption is a file and its reason in the one literal list, which the guard takes as it is", () => {
+    const guarded = [
+      "const NOT_THE_CHECKOUT: Record<string, string> = {",
+      '  "tests/a.test.ts":',
+      '    "lists its own temporary directory",',
+      "};",
+      "const offenders = (notTheCheckout: Record<string, string>) =>",
+      "  unlistedTreeReaders({ domains, text, readers: [], notTheCheckout });",
+      "unlistedTreeReaders({",
+      "  domains: owned,",
+      "  text,",
+      "  readers: treeReaders(declaration),",
+      "  notTheCheckout: NOT_THE_CHECKOUT,",
+      "});",
+      "for (const file of Object.keys(NOT_THE_CHECKOUT)) file;",
+    ].join("\n");
+    expect(exemptionFaults(guarded)).toEqual([]);
+    const call = "notTheCheckout: NOT_THE_CHECKOUT,";
+    for (const [how, changed] of [
+      // An entry with no reason, or a blank one.
+      ["no reason", guarded.replace("lists its own temporary directory", "")],
+      [
+        "blank reason",
+        guarded.replace("lists its own temporary directory", " "),
+      ],
+      [
+        "an entry by a name it computes",
+        guarded.replace('"tests/a.test.ts":', "[file]:"),
+      ],
+      [
+        "entries spread in",
+        guarded.replace(
+          '  "tests/a.test.ts":',
+          '  ...more,\n  "tests/a.test.ts":',
+        ),
+      ],
+      [
+        "a list read from a file",
+        guarded.replace(
+          /= \{[\s\S]*?\};/,
+          '= JSON.parse(readFileSync("exempt.json", "utf8"));',
+        ),
+      ],
+      // The guard handed more than the list.
+      [
+        "a spread at the call",
+        guarded.replace(
+          call,
+          'notTheCheckout: { ...NOT_THE_CHECKOUT, "tests/b.test.ts": "" },',
+        ),
+      ],
+      [
+        "a computed list at the call",
+        guarded.replace(
+          call,
+          'notTheCheckout: Object.fromEntries(files.map((f) => [f, "x"])),',
+        ),
+      ],
+      [
+        "a list read from a file at the call",
+        guarded.replace(
+          call,
+          'notTheCheckout: JSON.parse(readFileSync("exempt.json", "utf8")),',
+        ),
+      ],
+      ["the input spread over", guarded.replace(call, `${call}\n  ...extra,`)],
+      [
+        "the list grown after it is made",
+        `${guarded}\nNOT_THE_CHECKOUT["tests/b.test.ts"] = "x";`,
+      ],
+      [
+        "the list grown by Object.assign",
+        `${guarded}\nObject.assign(NOT_THE_CHECKOUT, more);`,
+      ],
+      [
+        "a second guard call",
+        `${guarded}\nunlistedTreeReaders({ domains: owned, notTheCheckout: NOT_THE_CHECKOUT });`,
+      ],
+    ] as const) {
+      expect([how, exemptionFaults(changed).length > 0]).toEqual([how, true]);
+    }
+    expect(exemptionFaults(readFileSync(import.meta.path, "utf8"))).toEqual([]);
+  });
+});
+
+describe("paths a test file names from its own place", () => {
+  const options = { rootStrings: true, precision: "file" } as const;
+  const owned = assign(suiteFiles(repo), readJobs(declaration));
+  /** The files changedList picks among `files` for one changed path. */
+  const picks = (files: string[], path: string) => {
+    expect(existsSync(join(repo, path))).toBe(true);
+    return changedList({
+      cwd: repo,
+      declaration,
+      domains: new Map([["any", files]]),
+      changed: [path],
+    }).files;
+  };
+
+  // #3642 B1: the test failed on this fixture with sessions not selected.
+  test("a change to a fixture a test joins onto import.meta.dir selects that test's domain", () => {
+    const fixture =
+      "packages/db/src/sessions/__fixtures__/proc-net/fib_trie.one-network.txt";
+    const reader = "packages/db/src/sessions/database-server-addresses.test.ts";
+    expect(owned.get("sessions")).toContain(reader);
+    expect(picks([reader], fixture)).toEqual([reader]);
+    expect(
+      selectByReach({
+        cwd: repo,
+        declaration,
+        domains: owned,
+        changed: [fixture],
+      }).domains,
+    ).toContain("sessions");
+  }, 120_000);
+
+  test("a change to a module a test names by new URL(…, import.meta.url) selects that test", () => {
+    const reader = "apps/egress-proxy/src/proxy-queue.test.ts";
+    expect(readFileSync(join(repo, reader), "utf8")).toContain(
+      'new URL("./testing/flood-peers.ts", import.meta.url)',
+    );
+    expect(
+      picks([reader], "apps/egress-proxy/src/testing/flood-peers.ts"),
+    ).toEqual([reader]);
+  });
+
+  // The paths both name through import.meta.dir, one by one.
+  test.each([
+    ["tests/checkpoint-pins.test.ts", "scripts/lib/checkpoint-pins-cli.ts"],
+    ["tests/checkpoint-pins.test.ts", "scripts/verify-restore.sh"],
+    [
+      "tests/checkpoint-pins.test.ts",
+      "apps/control-host/src/api/catalog-config.ts",
+    ],
+    ["tests/prepare-xfs.test.ts", "scripts/prepare-xfs.sh"],
+    ["tests/prepare-xfs.test.ts", "tests/fixtures/prepare-xfs-bin/mount"],
+  ])("%s runs for a change to %s", (reader, path) => {
+    expect(picks([reader], path)).toEqual([reader]);
+  });
+
+  /**
+   * The repository paths a test's text names by a literal joined onto its
+   * own place, read without ownPaths: join or resolve onto import.meta.dir,
+   * `${import.meta.dir}/…`, import.meta.dir + "…" and new URL("./…",
+   * import.meta.url). A path that names no file reads the directory above.
+   */
+  function literalOwnPaths(file: string, text: string): string[] {
+    const here = dirname(file);
+    const pieces = [
+      ...Array.from(
+        text.matchAll(
+          /\b(?:join|resolve)\(\s*import\.meta\.dir(?:name)?\s*,\s*((?:(["'`])[^"'`$]*\2\s*,\s*)*(["'`])[^"'`$]*\3)/g,
+        ),
+        ([, args = ""]) =>
+          Array.from(args.matchAll(/["'`]([^"'`]*)["'`]/g), ([, p = ""]) => p),
+      ),
+      ...Array.from(
+        text.matchAll(/`\$\{import\.meta\.dir(?:name)?\}([^`$?#]*)/g),
+        ([, p = ""]) => [p],
+      ),
+      ...Array.from(
+        text.matchAll(/import\.meta\.dir(?:name)?\s*\+\s*["']([^"'?#]*)/g),
+        ([, p = ""]) => [p],
+      ),
+      ...Array.from(
+        text.matchAll(
+          /new URL\(\s*["'`](\.{1,2}\/[^"'`$?#]*)[^"'`]*["'`]\s*,\s*import\.meta\.url\s*\)/g,
+        ),
+        ([, p = ""]) => [p],
+      ),
+    ];
+    return pieces.flatMap((parts) => {
+      let path = normalize(join(here, ...parts)).replace(/\/$/, "");
+      while (path !== "." && !existsSync(join(repo, path)))
+        path = dirname(path);
+      const own = path === here || here.startsWith(`${path}/`);
+      return path === "." || path.startsWith("..") || own ? [] : [path];
+    });
+  }
+
+  test("every path a suite test file names from its own place reaches the test, or the test runs for every change", () => {
+    const always = new Set([
+      ...(owned.get("policy") ?? []),
+      ...[...owned.values()]
+        .flat()
+        .filter((file) =>
+          treeReaders(declaration).some((prefix) => file.startsWith(prefix)),
+        ),
+    ]);
+    const missed: string[] = [];
+    let named = 0;
+    for (const file of [...owned.values()].flat()) {
+      const text = readFileSync(join(repo, file), "utf8");
+      if (!text.includes("import.meta") || always.has(file)) continue;
+      // A piece no literal gives: reach cannot follow it.
+      for (const use of ownPaths(file, text).computed)
+        missed.push(`${file}:${use}: built from pieces; put it in reads_tree`);
+      const reached = reach([file], options);
+      for (const path of literalOwnPaths(file, text)) {
+        named++;
+        const covered = reached.some(
+          (entry) =>
+            entry === path ||
+            (entry.endsWith("/") && `${path}/`.startsWith(entry)),
+        );
+        if (!covered) missed.push(`${file}: ${path} selects no domain`);
+      }
+    }
+    expect(named).toBeGreaterThan(100);
+    expect(missed).toEqual([]);
+  }, 60_000);
 });

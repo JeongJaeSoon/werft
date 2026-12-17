@@ -546,6 +546,8 @@ test("required integration never treats an unplanned skip as success", () => {
     CONFORMANCE_PLAN: "false",
     CONFORMANCE: "skipped",
     QUICKSTART: "success",
+    ALL_DOMAINS: integrationDomains(),
+    DOMAINS: integrationDomains(),
   };
   expect(verdict("integration", product)).toBe(0);
   for (const result of ["failure", "cancelled", "skipped", ""]) {
@@ -564,6 +566,65 @@ test("required integration never treats an unplanned skip as success", () => {
   }
   expect(verdict("integration", { ...docs, DOCS_ONLY: "" })).not.toBe(0);
   expect(verdict("integration", { ...docs, RESULT: "failure" })).not.toBe(0);
+});
+
+/** The integration verdict's list of every domain, as its step sets it. */
+function integrationDomains() {
+  const env = workflow.jobs.integration?.steps.find(
+    (s) => s.id === "verdict",
+  )?.env;
+  return env?.ALL_DOMAINS ?? "";
+}
+
+test("a run of some domains names the planned ones that passed and the ones not selected; a run of every domain says all passed", () => {
+  const declared = (
+    Bun.YAML.parse(
+      readFileSync(
+        join(import.meta.dir, "../.github/integration-domains.yml"),
+        "utf8",
+      ),
+    ) as { domains: { domain: string }[] }
+  ).domains.map(({ domain }) => domain);
+  expect(JSON.parse(integrationDomains())).toEqual(declared);
+  const passed = {
+    PLAN: "success",
+    TESTS: "true",
+    DOCS_ONLY: "false",
+    RESULT: "success",
+    EVENT: "pull_request",
+    ONLY: "all",
+    E2E: "success",
+    CONFORMANCE_PLAN: "false",
+    CONFORMANCE: "skipped",
+    QUICKSTART: "success",
+    ALL_DOMAINS: integrationDomains(),
+  };
+  const run = (domains: string, event = "pull_request") => {
+    const command = workflow.jobs.integration?.steps.find(
+      (s) => s.id === "verdict",
+    )?.run;
+    const result = Bun.spawnSync(["bash", "-c", command ?? "exit 9"], {
+      env: { ...Bun.env, ...passed, EVENT: event, DOMAINS: domains },
+    });
+    return { exitCode: result.exitCode, stdout: result.stdout.toString() };
+  };
+  expect(
+    run('["db","sessions","api","surface","docker","worker","policy"]'),
+  ).toEqual({
+    exitCode: 0,
+    stdout:
+      "integration: planned domains passed (db, sessions, api, surface, docker, worker, policy)\nnot selected: storage, egress\n",
+  });
+  for (const event of ["pull_request", "push"]) {
+    expect(run(integrationDomains(), event)).toEqual({
+      exitCode: 0,
+      stdout: "integration: all domains passed\n",
+    });
+  }
+  // A plan it cannot read is no pass.
+  for (const domains of ["", "not-json", "{}"]) {
+    expect(run(domains).exitCode).not.toBe(0);
+  }
 });
 
 test("a pull request that plans no integration domain skips it by an explicit verdict, and nothing else may", () => {
@@ -663,6 +724,8 @@ test("integration refuses cancelled heavy jobs even after every domain passed", 
     CONFORMANCE_PLAN: "false",
     CONFORMANCE: "skipped",
     QUICKSTART: "success",
+    ALL_DOMAINS: integrationDomains(),
+    DOMAINS: integrationDomains(),
   };
   expect(verdict("integration", passed)).toBe(0);
   for (const key of ["E2E", "QUICKSTART"]) {

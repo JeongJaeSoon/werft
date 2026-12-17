@@ -722,6 +722,9 @@ jobs:
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
           REUSED: ${{ needs.changes.outputs.reused }}
           DOMAINS: ${{ needs.changes.outputs.domains }}
+          # Every domain of .github/integration-domains.yml, in its order;
+          # tests/ci-static-checks.test.ts holds this list to that file.
+          ALL_DOMAINS: '["db","sessions","api","surface","storage","docker","egress","worker","policy"]'
         run: |
           [ "$PLAN" = success ] || exit 1
           # A pull request whose changed paths reach no domain's test file
@@ -735,8 +738,21 @@ jobs:
             workflow_dispatch:integration:skipped:false:skipped:skipped) ;;
             *) echo "::error::required scenario or guide jobs did not pass"; exit 1 ;;
           esac
+          # A pull request runs only the domains its changed paths reach: the
+          # verdict names them, and the ones it left out.
+          passed() {
+            local unselected
+            unselected=$(jq -nr --argjson all "$ALL_DOMAINS" --argjson planned "$DOMAINS" \
+              '$all - $planned | join(", ")') || return 1
+            if [ -z "$unselected" ]; then
+              echo "integration: all domains passed"
+            else
+              echo "integration: planned domains passed ($(jq -r 'join(", ")' <<<"$DOMAINS"))"
+              echo "not selected: $unselected"
+            fi
+          }
           case "$TESTS:$DOCS_ONLY:$RESULT:${REUSED:+reused}:$none" in
-            true:false:success::) echo "integration: all domains passed" ;;
+            true:false:success::) passed || { echo "::error::invalid integration plan"; exit 1; } ;;
             true:false:skipped::none) echo "integration: skipped; no integration domain holds a test file the changed paths reach" ;;
             false:true:skipped::) echo "integration: documentation-only PR; no product test inputs changed" ;;
             false:false:skipped:reused:) echo "integration: the PR run that tested this exact tree passed every domain: ${REUSED}" ;;

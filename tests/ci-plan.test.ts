@@ -18,6 +18,7 @@ import {
 } from "../.github/scripts/integration-jobs.ts";
 import {
   filesUnder,
+  ownPaths,
   reach,
   repoPaths,
   source,
@@ -1659,6 +1660,50 @@ describe("the declared rules choose a pull request's integration domains when th
       "fixture-i",
       "fixture-x",
     ]);
+  });
+
+  // #3642 B1: a fixture a test reads by its own place selected no domain.
+  test("the paths a module names from its own place, and the ones it builds from pieces no string gives", () => {
+    // A module of its own name next to the sessions fixtures: ownPaths keeps
+    // what it read by name, and no real module has this one.
+    const text = [
+      'const fixtures = join(import.meta.dir, "__fixtures__");',
+      'read(join(fixtures, "proc-net", name));',
+      'read(resolve(import.meta.dir, "../scheduler"));',
+      // biome-ignore lint/suspicious/noTemplateCurlyInString: the module's own template
+      "read(`${import.meta.dir}/../../migrations/${name}`);",
+      'read(new URL("../schema.ts?raw=1", import.meta.url));',
+      'read(fileURLToPath(new URL("./emergency-stop.ts", import.meta.url)));',
+      'read(import.meta.dir + "/emergency-stop.ts");',
+      'for (const part of ["package.json", "drizzle.config.ts"]) read(join(import.meta.dir, "../..", part));',
+      'function other(fixtures) { return join(fixtures, "scheduler"); }',
+      'Bun.resolveSync("typescript", import.meta.dir);',
+      'const root = join(import.meta.dir, "../../../..");',
+      "read(join(root, path));",
+      "read(join(import.meta.dir, name));",
+      "read(new URL(path, import.meta.url));",
+    ].join("\n");
+    const own = ownPaths("packages/db/src/sessions/own-paths-probe.ts", text);
+    expect(own.paths.sort()).toEqual([
+      "packages/db/drizzle.config.ts",
+      "packages/db/migrations/",
+      "packages/db/package.json",
+      "packages/db/src/scheduler/",
+      "packages/db/src/schema.ts",
+      "packages/db/src/sessions/__fixtures__/proc-net/",
+      "packages/db/src/sessions/emergency-stop.ts",
+    ]);
+    expect(own.computed).toEqual([
+      "13: join(import.meta.dir, name)",
+      "14: new URL(path, import.meta.url)",
+    ]);
+    // Its own directory handed on as it is is read whole.
+    expect(
+      ownPaths(
+        "packages/db/src/sessions/own-paths-listing.ts",
+        "readdirSync(import.meta.dir);",
+      ).paths,
+    ).toEqual(["packages/db/src/sessions/"]);
   });
 
   describe("the file graph of a workspace package import", () => {
