@@ -1644,9 +1644,12 @@ describe("사용량·한도", () => {
       "에이전트 비용 비율",
       "작업 세션 비용 비율",
     ]);
-    expect(meters.map((meter) => meter.getAttribute("data-size"))).toEqual(
-      meters.map(() => "share"),
-    );
+    expect(
+      meters.map((meter) => [
+        meter.getAttribute("data-size"),
+        [...meter.classList].filter((name) => name.startsWith("h-")),
+      ]),
+    ).toEqual(meters.map(() => ["share", ["h-(--werft-space-1-5)"]]));
   });
 
   test("사용량 탭: owner에게 '누가 시작했나'는 사람·사람별 몫·에이전트·작업 세션이고, 판단 줄은 에이전트의 판단 기록으로 간다", async () => {
