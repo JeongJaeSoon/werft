@@ -9053,7 +9053,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "An agent's monthly budget limit",
     description:
-      "Admins and the agent's admins (`agent.budget_read`); anyone else is 403. An id that is no live agent of this workspace is 404. What the agent's calls are held to each month, months cut in UTC. Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the agent has no limit. `usage` is the agent's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate, `reserved` what running calls hold. `agent_stopped` judges the two together against `agent_stop_percent` of the part's limit, and `stopped` against all of it, as a reservation does.",
+      "Admins and the agent's admins (`agent.budget_read`); anyone else is 403. An id that is no live agent of this workspace is 404. What the agent's calls are held to each month, months cut in the installation's budget time zone (`usage.time_zone`). Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the agent has no limit. `usage` is the agent's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate, `reserved` what running calls hold. `agent_stopped` judges the two together against `agent_stop_percent` of the part's limit, and `stopped` against all of it, as a reservation does.",
     auth: "session",
     success: {
       status: 200,
@@ -9065,6 +9065,7 @@ export const API_ROUTE_DECLARATIONS = [
         revision: "1764892800123456",
         usage: {
           period_start: "2026-12-01",
+          time_zone: "Asia/Seoul",
           agent_stop_percent: 80,
           estimated_call_count: 1,
           cost_usd: {
@@ -9091,7 +9092,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Set an agent's monthly budget limit",
     description:
-      "Admins (`agent.budget.manage`); the agent's admins and anyone else are 403. An id that is no live agent of this workspace is 404. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. It holds from the next reservation on, against what the agent's account has spent and holds this month, and is no part of a release. Writes a `set_agent_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a limit changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written. Left out, the limit is replaced whatever it is now.",
+      "Admins (`agent.budget.manage`); the agent's admins and anyone else are 403. An id that is no live agent of this workspace is 404. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. A `cost_usd` above 0 and below 0.0000005 is kept as 0, a $0 limit. It holds from the next reservation on, against what the agent's account has spent and holds this month, and is no part of a release. Writes a `set_agent_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a limit changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written. Left out, the limit is replaced whatever it is now.",
     auth: "session",
     body: "PutAgentBudgetLimitRequest",
     requestExample: {

@@ -25,6 +25,8 @@ import {
   callerFor,
   createAgentBudgetService,
   createAuthorizationPolicy,
+  MANAGEMENT_ROLES,
+  type Principal,
   SessionServiceError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -380,6 +382,111 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
         )
       ).rows,
     ).toEqual([{ workspace_id: ws.b, cost_usd: 9 }]);
+  });
+
+  test("the same limit sent again is unchanged: no receipt, receipt_id null", async () => {
+    const first = await save(people.admin, { cost_usd: 50, tokens: null });
+    const again = await save(people.admin, { cost_usd: 50, tokens: null });
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual({
+      agent_id: agentOf.a,
+      limit: { cost_usd: 50, tokens: null },
+      revision: first.body.revision,
+      receipt_id: null,
+    });
+    expect((await receiptRows()).length).toBe(1);
+  });
+
+  // The store, called past the policy, as after a decision made before a
+  // change of the person's right committed.
+  const storeSet = (principal: Principal, agentAdmins = false) =>
+    createPostgresAgentBudgetStore(db).set({
+      workspaceId: ws.a,
+      agentId: agentOf.a,
+      principal,
+      managerRoles: MANAGEMENT_ROLES["agent.budget.manage"] ?? [],
+      agentAdmins,
+      receiptId: crypto.randomUUID(),
+      limit: { costUsd: 5, tokens: null },
+    });
+  const noLimitRow = async () =>
+    expect(
+      (
+        await pool.query(
+          "SELECT 1 FROM budget_limits WHERE subject = 'agent' AND subject_id = $1",
+          [agentOf.a],
+        )
+      ).rows,
+    ).toEqual([]);
+
+  test("the store reads the right again: an admin demoted since is outranked", async () => {
+    const demoted = await person(ws.a, "admin");
+    await pool.query(
+      "UPDATE memberships SET role = 'member' WHERE workspace_id = $1 AND user_id = $2",
+      [ws.a, demoted.id],
+    );
+    expect(await storeSet(demoted.caller)).toEqual({ outcome: "outranked" });
+    await noLimitRow();
+  });
+
+  test("the store reads the right again: a disabled admin or a service key is actor_inactive", async () => {
+    const disabled = await person(ws.a, "admin");
+    await pool.query("UPDATE users SET disabled_at = now() WHERE id = $1", [
+      disabled.id,
+    ]);
+    expect(await storeSet(disabled.caller)).toEqual({
+      outcome: "actor_inactive",
+    });
+    const serviceKey = callerFor(
+      {
+        kind: "api_key",
+        id: crypto.randomUUID(),
+        owner_id: ws.a,
+        workspace_id: ws.a,
+        scopes: [...scopesForRole("admin")],
+      },
+      { kind: "api" },
+      crypto.randomUUID(),
+      { creatorId: null },
+    );
+    expect(await storeSet(serviceKey)).toEqual({ outcome: "actor_inactive" });
+    await noLimitRow();
+  });
+
+  test("the store reads the right again: the agent's admin writes only when agentAdmins says so", async () => {
+    expect(await storeSet(people.agentAdmin, false)).toEqual({
+      outcome: "outranked",
+    });
+    await noLimitRow();
+    expect(await storeSet(people.agentAdmin, true)).toMatchObject({
+      outcome: "set",
+      limit: { costUsd: 5, tokens: null },
+    });
+  });
+
+  test("a month cut in Asia/Seoul: usage names the zone and that zone's 1st", async () => {
+    await pool.query(
+      "INSERT INTO installation_config (key, value) VALUES ('budget_time_zone', $1::jsonb)",
+      [JSON.stringify("Asia/Seoul")],
+    );
+    // clock_timestamp() on the search path ahead of pg_catalog's: 2026-12-31
+    // 16:00 UTC is 2027-01-01 01:00 in Seoul.
+    const path = (await pool.query<{ search_path: string }>("SHOW search_path"))
+      .rows[0]?.search_path;
+    await pool.exec(`CREATE SCHEMA IF NOT EXISTS frozen_clock;
+      CREATE OR REPLACE FUNCTION frozen_clock.clock_timestamp()
+        RETURNS timestamptz LANGUAGE sql VOLATILE
+        AS 'SELECT ''2026-12-31T16:00:00Z''::timestamptz';
+      SET search_path = ${path}, frozen_clock, pg_catalog`);
+    try {
+      const got = await read(people.admin);
+      expect(got.status).toBe(200);
+      expect(got.body).toMatchObject({
+        usage: { period_start: "2027-01-01", time_zone: "Asia/Seoul" },
+      });
+    } finally {
+      await pool.exec(`SET search_path = ${path}`);
+    }
   });
 
   test("stopped: spent and held reaching 100% of a part is true, 99% is false", async () => {
