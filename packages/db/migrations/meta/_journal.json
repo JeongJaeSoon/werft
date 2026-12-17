@@ -3188,10 +3188,10 @@
       "breakpoints": true
     },
     {
-      "idx": 560,
+      "idx": 562,
       "version": "7",
-      "when": 1797519628323,
-      "tag": "0560_slack_people_kinds",
+      "when": 1797519631425,
+      "tag": "0562_thread_personal_sessions",
       "breakpoints": true
     }
   ]

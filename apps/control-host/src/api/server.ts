@@ -107,7 +107,7 @@ import {
   newSessionGitHubReaders,
   openLostCheckpointNotices,
   readSettingsGeneration,
-  recordInstallationHostsHeld,
+  recordEgressAccess,
   recordPackageHold,
   reportComponentAddresses,
   reportedComponentAddresses,
@@ -318,7 +318,11 @@ import {
   routePackageHolds,
 } from "./egress/package-holds.ts";
 import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
-import { egressTrustSource, toolAuditLogger } from "./gateway-wiring.ts";
+import {
+  egressTrustSource,
+  installationHostsHeldRecorder,
+  toolAuditLogger,
+} from "./gateway-wiring.ts";
 import {
   githubApiEnvWarnings,
   githubAppApiBaseFrom,
@@ -1984,14 +1988,7 @@ const workers = createWorkerGateway({
         : null;
     },
   },
-  onInstallationHostsHeld: (held) =>
-    recordInstallationHostsHeld(db, held).catch((error: unknown) =>
-      logger.warn("A held model call was not recorded on its session", {
-        session_id: held.sessionId,
-        attempt_id: held.attemptId,
-        error: error instanceof Error ? error.name : "error",
-      }),
-    ),
+  onInstallationHostsHeld: installationHostsHeldRecorder(db, logger),
   onMcpReceiptError: (error) =>
     logger.error("MCP refusal receipt not recorded", {
       error: error instanceof Error ? error.name : "error",
@@ -2023,6 +2020,7 @@ const workers = createWorkerGateway({
       }),
   packagesMinReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
   packagesSwitch: (sessionId) => sessionPackagesSwitch(db, sessionId),
+  recordEgressAccess: (access) => recordEgressAccess(db, access),
   githubPackages: {
     store: githubPackagesStore,
     upstreams: githubPackagesConfig.upstreams,
