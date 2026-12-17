@@ -88,6 +88,7 @@ export * from "./surface/ports/channel-kind-readable.ts";
 export * from "./surface/ports/delivery.ts";
 export * from "./surface/ports/notifiable.ts";
 export * from "./surface/ports/session-link-store.ts";
+export * from "./surface/ports/thread-personal-session-store.ts";
 export * from "./surface/surface-binding-service.ts";
 export * from "./access-control/team-service.ts";
 export * from "./access-control/ports/agent-admin-store.ts";
@@ -383,6 +384,7 @@ export {
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
 } from "./extensions/mcp/remote.ts";
+export * from "./extensions/mcp/post-mode.ts";
 export * from "./extensions/mcp/server-view.ts";
 export * from "./extensions/mcp/session-extension-order.ts";
 export * from "./extensions/mcp/service.ts";
