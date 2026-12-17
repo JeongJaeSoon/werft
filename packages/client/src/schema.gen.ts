@@ -2460,7 +2460,7 @@ export interface paths {
         };
         /**
          * Read the destinations the egress proxy refused the session
-         * @description Each host and port the egress proxy refused the session's engine because it is not on the allow list, oldest first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. One item per turn and destination however often it was refused; `turn_id` is null for a refusal outside a turn. Only the host and port are kept, never a path. The items stay after the attempt ends and go with the workspace's audit retention (`audit_retention_days`). A session the caller may not read is 404; one they may read is 403 unless they are an admin or an admin of the session's agent (`egress_denial.read`). API keys are refused. Reading changes nothing.
+         * @description Each host and port the egress proxy refused the session's engine, oldest first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. One item per turn and destination however often it was refused, with the first refusal's `reason`: `not_listed` for an address no allowed address covers, else why a request to an allowed address was refused, with its `method` and, for a git clone or fetch, the `hint` `git_fetch`. `turn_id` is null for a refusal outside a turn. The host and port are kept, never a path. The items stay after the attempt ends and go with the workspace's audit retention (`audit_retention_days`). A session the caller may not read is 404; one they may read is 403 unless they are an admin or an admin of the session's agent (`egress_denial.read`). API keys are refused. Reading changes nothing.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -3533,7 +3533,7 @@ export interface paths {
         };
         /**
          * Network access: the destinations the egress proxy refused
-         * @description The host and port the egress proxy refused the workspace's sessions because they are not allowed, one line per agent, host and port: `agent_id` (null for sessions without an agent), `first_denied_at`, `last_denied_at` and `denied_turns`, the recorded turns it was refused in (each turn and destination counts once, however often within it; the same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `denied_turns` and `last_denied_at` go by what was recorded). The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. Only the host and port are kept, never a path. A line goes with the workspace's audit retention (`audit_retention_days`) of its last refusal. Owners and admins (`egress_denial.read` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.
+         * @description The host and port the egress proxy refused the workspace's sessions because they are not allowed, one line per agent, host and port: `agent_id` (null for sessions without an agent), `first_denied_at`, `last_denied_at` and `denied_turns`, the recorded turns it was refused in (each turn and destination counts once, however often within it; the same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `denied_turns` and `last_denied_at` go by what was recorded). The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). The hint `git_fetch` says a git clone or fetch was among them. A line goes with the workspace's audit retention (`audit_retention_days`) of its last refusal. Owners and admins (`egress_denial.read` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -3555,7 +3555,7 @@ export interface paths {
         };
         /**
          * Network access: the destinations the egress proxy refused the agent
-         * @description The host and port the egress proxy refused the agent's sessions because they are not allowed, one line per host and port, as GET /v1/workspace/egress-denials lists them for this agent. The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. Only the host and port are kept, never a path. A line goes with the workspace's audit retention (`audit_retention_days`) of its last refusal. Owners, admins and the agent's admins (`egress_denial.read` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.
+         * @description The host and port the egress proxy refused the agent's sessions because they are not allowed, one line per host and port, as GET /v1/workspace/egress-denials lists them for this agent. The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). The hint `git_fetch` says a git clone or fetch was among them. A line goes with the workspace's audit retention (`audit_retention_days`) of its last refusal. Owners, admins and the agent's admins (`egress_denial.read` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -10350,6 +10350,11 @@ export interface components {
                 port: number;
                 /** Format: date-time */
                 created_at: string;
+                /** @enum {string} */
+                reason?: "not_listed" | "blocked" | "method" | "path" | "traversal" | "rule_error" | "websocket" | "tls_handshake_failed";
+                method?: string;
+                /** @enum {string} */
+                hint?: "git_fetch";
             }[];
             next_cursor: string | null;
         };
@@ -10363,6 +10368,9 @@ export interface components {
                 /** Format: date-time */
                 last_denied_at: string;
                 denied_turns: number;
+                reasons?: ("not_listed" | "blocked" | "method" | "path" | "traversal" | "rule_error" | "websocket" | "tls_handshake_failed")[];
+                methods?: string[];
+                hints?: "git_fetch"[];
             }[];
             next_cursor: string | null;
         };
@@ -36244,7 +36252,9 @@ export interface operations {
                      *           "turn_id": "2",
                      *           "host": "api.example.com",
                      *           "port": 443,
-                     *           "created_at": "2026-12-08T09:12:44.000Z"
+                     *           "created_at": "2026-12-08T09:12:44.000Z",
+                     *           "reason": "method",
+                     *           "method": "POST"
                      *         }
                      *       ],
                      *       "next_cursor": null
@@ -43418,7 +43428,16 @@ export interface operations {
                      *           "port": 443,
                      *           "first_denied_at": "2026-12-08T09:12:44.000Z",
                      *           "last_denied_at": "2026-12-11T02:40:05.000Z",
-                     *           "denied_turns": 3
+                     *           "denied_turns": 3,
+                     *           "reasons": [
+                     *             "method"
+                     *           ],
+                     *           "methods": [
+                     *             "POST"
+                     *           ],
+                     *           "hints": [
+                     *             "git_fetch"
+                     *           ]
                      *         }
                      *       ],
                      *       "next_cursor": null
@@ -43524,7 +43543,16 @@ export interface operations {
                      *           "port": 443,
                      *           "first_denied_at": "2026-12-08T09:12:44.000Z",
                      *           "last_denied_at": "2026-12-11T02:40:05.000Z",
-                     *           "denied_turns": 3
+                     *           "denied_turns": 3,
+                     *           "reasons": [
+                     *             "method"
+                     *           ],
+                     *           "methods": [
+                     *             "POST"
+                     *           ],
+                     *           "hints": [
+                     *             "git_fetch"
+                     *           ]
                      *         }
                      *       ],
                      *       "next_cursor": null

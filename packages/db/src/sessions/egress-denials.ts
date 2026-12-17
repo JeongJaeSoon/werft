@@ -1,4 +1,10 @@
 import { randomUUID } from "node:crypto";
+import {
+  EGRESS_DENIAL_HINTS,
+  EGRESS_DENIAL_REASONS,
+  type EgressDenialHint,
+  type EgressDenialReason,
+} from "@werft-ai/contracts";
 import type { EgressDenialReadStore } from "@werft-ai/platform";
 import { and, asc, count, desc, eq, gt, isNull, sql } from "drizzle-orm";
 import { pastAuditRetention } from "../access-control/index.ts";
@@ -34,6 +40,11 @@ export type EgressDenialReport = {
   tokenHash: Uint8Array;
   host: string;
   port: number;
+  /** Left out for a destination off the lists. */
+  reason?: Exclude<EgressDenialReason, "not_listed"> | undefined;
+  /** The method refused, of a request the proxy read. */
+  method?: string | undefined;
+  hint?: EgressDenialHint | undefined;
 };
 
 export type EgressDenialOutcome =
@@ -127,6 +138,9 @@ export function recordEgressDenial(
         turnId,
         host: report.host,
         port: report.port,
+        reason: report.reason ?? null,
+        method: report.method ?? null,
+        hint: report.hint ?? null,
       })
       .onConflictDoNothing()
       .returning({ id: egressDenials.id });
@@ -182,6 +196,9 @@ export function createPostgresEgressDenialRead(
           sequence: turns.sequence,
           host: egressDenials.host,
           port: egressDenials.port,
+          reason: egressDenials.reason,
+          method: egressDenials.method,
+          hint: egressDenials.hint,
           createdAt: egressDenials.createdAt,
           cursorAt: sql<string>`${egressDenials.createdAt}::text`,
         })
@@ -206,6 +223,9 @@ export function createPostgresEgressDenialRead(
           host: row.host,
           port: row.port,
           created_at: row.createdAt.toISOString(),
+          reason: row.reason ?? "not_listed",
+          ...(row.method === null ? {} : { method: row.method }),
+          ...(row.hint === null ? {} : { hint: row.hint }),
         })),
         nextCursor:
           rows.length > limit && last
@@ -226,6 +246,9 @@ type SummaryRow = {
   last_at: Date | string;
   cursor_at: string;
   denied_turns: number | string;
+  reasons: string[];
+  methods: string[];
+  hints: string[];
 };
 
 const iso = (value: Date | string) => new Date(value).toISOString();
@@ -263,10 +286,13 @@ async function summaries(
         SELECT r.agent_id, r.host, r.port,
           min(r.created_at) AS first_at, max(r.created_at) AS last_at,
           max(r.created_at)::text AS cursor_at,
-          count(*)::int AS denied_turns
+          count(*)::int AS denied_turns,
+          array_agg(DISTINCT coalesce(r.reason, 'not_listed')) AS reasons,
+          array_remove(array_agg(DISTINCT r.method), NULL) AS methods,
+          array_remove(array_agg(DISTINCT r.hint), NULL) AS hints
         FROM (
           SELECT ${agentIdOfRelease(sessions.agentReleaseId)} AS agent_id,
-            d.host, d.port, d.created_at
+            d.host, d.port, d.created_at, d.reason, d.method, d.hint
           FROM ${egressDenials} d
           JOIN ${sessions} ON ${sessions.id} = d.session_id
           WHERE ${sessions.workspaceId} = ${workspaceId}::uuid
@@ -295,6 +321,10 @@ async function summaries(
       first_denied_at: iso(row.first_at),
       last_denied_at: iso(row.last_at),
       denied_turns: Number(row.denied_turns),
+      // Ordered here: the database's collation is not this order.
+      reasons: EGRESS_DENIAL_REASONS.filter((one) => row.reasons.includes(one)),
+      methods: [...row.methods].sort(),
+      hints: EGRESS_DENIAL_HINTS.filter((one) => row.hints.includes(one)),
     })),
     nextCursor:
       rows.length > input.limit && last

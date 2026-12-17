@@ -1,4 +1,6 @@
 import { describe, expect, mock, test } from "bun:test";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { Briefcase, Home, Inbox, List, Search, Settings } from "lucide-react";
 import { type ComponentProps, type JSX, useState } from "react";
 
@@ -6,6 +8,8 @@ import { setupDom, setupUser } from "../test-support/dom.ts";
 
 const { act, render } = await setupDom();
 const {
+  APP_NAV_BESIDE,
+  APP_NAV_ROOMY,
   AppNav,
   AppNavFoot,
   AppNavGroup,
@@ -903,5 +907,31 @@ describe("AppNav", () => {
     expect(
       slots(container, "app-nav-group")[0]?.className.split(" "),
     ).toContain("[[data-slot=app-nav-title]+*>&]:pt-4");
+  });
+});
+
+describe("사이드바가 바뀌는 두 폭", () => {
+  // What the caller decides in script (folded or not, a menu or not) must
+  // flip at the width its `md:` and `xl:` classes flip at.
+  test("본문 옆에 서는 폭과 펼친 꼴이 들어가는 폭은 Tailwind의 md·xl과 같고, 이 패키지는 그 둘을 다시 정하지 않는다", async () => {
+    const theme = await Bun.file(
+      Bun.resolveSync("tailwindcss/theme.css", import.meta.dir),
+    ).text();
+    const breakpoint = (name: string) =>
+      new RegExp(`--breakpoint-${name}:\\s*([^;]+);`).exec(theme)?.[1];
+    expect(breakpoint("md")).toBe("48rem");
+    expect(breakpoint("xl")).toBe("80rem");
+    expect(APP_NAV_BESIDE).toBe("(min-width: 48rem)");
+    expect(APP_NAV_ROOMY).toBe("(min-width: 80rem)");
+    const foundations = join(import.meta.dir, "../foundations");
+    const styles = readdirSync(foundations).filter((file) =>
+      file.endsWith(".css"),
+    );
+    expect(styles.length).toBeGreaterThan(2);
+    for (const file of styles) {
+      expect(readFileSync(join(foundations, file), "utf8")).not.toContain(
+        "--breakpoint-",
+      );
+    }
   });
 });

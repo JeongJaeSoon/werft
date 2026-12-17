@@ -1,5 +1,9 @@
 export const shellKo = {
-  "shell.group.work": "업무",
+  "shell.side": "업무·관리 전환",
+  "shell.side.work": "업무",
+  "shell.side.admin": "관리",
+  "shell.collapse": "사이드바 접기",
+  "shell.expand": "사이드바 펼치기",
   "shell.group.workspace": "워크스페이스",
   "shell.group.agentConnections": "에이전트 연결",
   "shell.openMenu": "메뉴 열기",
@@ -7,7 +11,6 @@ export const shellKo = {
   "shell.account": "사용자 메뉴",
   "shell.docs": "Werft 문서",
   "shell.docsNewTab": "(새 탭에서 열림)",
-  "shell.accountRole": "· {role}",
   "shell.theme": "테마",
   "shell.theme.system": "시스템 설정",
   "shell.theme.light": "밝게",
@@ -26,7 +29,11 @@ export const shellKo = {
 };
 
 export const shellEn: Record<keyof typeof shellKo, string> = {
-  "shell.group.work": "Work",
+  "shell.side": "Switch between work and admin",
+  "shell.side.work": "Work",
+  "shell.side.admin": "Admin",
+  "shell.collapse": "Collapse sidebar",
+  "shell.expand": "Expand sidebar",
   "shell.group.workspace": "Workspace",
   "shell.group.agentConnections": "Agent connections",
   "shell.openMenu": "Open menu",
@@ -34,7 +41,6 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.account": "User menu",
   "shell.docs": "Werft docs",
   "shell.docsNewTab": "(opens in a new tab)",
-  "shell.accountRole": "· {role}",
   "shell.theme": "Theme",
   "shell.theme.system": "System",
   "shell.theme.light": "Light",
@@ -53,7 +59,11 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
 };
 
 export const shellJa: Record<keyof typeof shellKo, string> = {
-  "shell.group.work": "業務",
+  "shell.side": "業務・管理の切り替え",
+  "shell.side.work": "業務",
+  "shell.side.admin": "管理",
+  "shell.collapse": "サイドバーをたたむ",
+  "shell.expand": "サイドバーを開く",
   "shell.group.workspace": "ワークスペース",
   "shell.group.agentConnections": "エージェント接続",
   "shell.openMenu": "メニューを開く",
@@ -61,7 +71,6 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.account": "ユーザーメニュー",
   "shell.docs": "Werft ドキュメント",
   "shell.docsNewTab": "(新しいタブで開きます)",
-  "shell.accountRole": "· {role}",
   "shell.theme": "テーマ",
   "shell.theme.system": "システム設定",
   "shell.theme.light": "ライト",
