@@ -1,0 +1,163 @@
+import { randomUUID } from "node:crypto";
+import type { ConversationTurnId, TaskProposalId } from "@werft-ai/contracts";
+import type {
+  ClosedTaskProposal,
+  ConversationRoutineDraft,
+  RoutineProposalStartStore,
+} from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { writeSucceededReceipt } from "../succeeded-receipt.ts";
+import { CREATE_OPERATION, insertRoutine } from "./routine-store.ts";
+
+type ProposalRow = {
+  id: string;
+  workspace_id: string;
+  agent_id: string;
+  topic_id: string;
+  turn_id: ConversationTurnId;
+  installation_id: string;
+  channel_id: string;
+  thread_ts: string | null;
+  draft: ConversationRoutineDraft;
+  state: "open" | "started" | "expired";
+  past: boolean;
+};
+
+/**
+ * Routine drafts' proposals as a [Start] press and the expiry pass move
+ * them. The proposal's row lock orders presses: two at once make one
+ * routine. Its expiry is read on the database's clock, as the pass reads it.
+ */
+export function createPostgresRoutineProposalStarts(db: Database): {
+  expireDue(input: {
+    limit: number;
+    dryRun: boolean;
+  }): Promise<{ expired: ClosedTaskProposal[] }>;
+} & RoutineProposalStartStore {
+  return {
+    async startable(workspaceId, proposalId) {
+      const [row] = rowsOf<
+        Pick<ProposalRow, "id" | "workspace_id" | "agent_id" | "turn_id"> &
+          Pick<ProposalRow, "channel_id" | "draft"> & {
+            card_thread_ts: string | null;
+          }
+      >(
+        await db.execute(sql`
+          SELECT p.id, p.workspace_id, p.agent_id, p.turn_id, p.channel_id,
+            p.draft, o.thread_ts AS card_thread_ts
+          FROM routine_proposals p
+          LEFT JOIN slack_outbox o ON o.conversation_turn_id = p.turn_id
+            AND o.kind = 'routine_proposal'
+          WHERE p.id = ${proposalId}::uuid
+            AND p.workspace_id = ${workspaceId}::uuid`),
+      );
+      if (row === undefined) return null;
+      return {
+        id: row.id,
+        workspaceId: row.workspace_id,
+        agentId: row.agent_id,
+        turnId: row.turn_id,
+        channelId: row.channel_id,
+        cardThreadTs: row.card_thread_ts,
+        draft: row.draft,
+      };
+    },
+
+    start: (input) =>
+      db.transaction(async (tx) => {
+        const [proposal] = rowsOf<ProposalRow>(
+          await tx.execute(sql`
+            SELECT *, expires_at <= now() AS past FROM routine_proposals
+            WHERE id = ${input.proposalId}::uuid
+              AND workspace_id = ${input.workspaceId}::uuid
+            FOR UPDATE`),
+        );
+        if (proposal === undefined) {
+          throw new Error("routine proposal store: proposal lost");
+        }
+        if (proposal.state === "started") return "already_started";
+        if (proposal.state === "expired") return "expired";
+        if (proposal.past) {
+          await tx.execute(sql`
+            UPDATE routine_proposals SET state = 'expired'
+            WHERE id = ${proposal.id}::uuid`);
+          return "expired";
+        }
+        const { draft } = proposal;
+        const routine = await insertRoutine(tx, {
+          id: randomUUID(),
+          workspaceId: proposal.workspace_id,
+          agentId: proposal.agent_id,
+          createdByUserId: input.createdByUserId,
+          name: draft.name,
+          instructions: draft.instructions,
+          schedule: input.schedule,
+          timeZone: input.timeZone,
+          installationId: proposal.installation_id,
+          channelId: proposal.channel_id,
+          threadTs: proposal.thread_ts,
+          runTokenMax: draft.runTokenMax,
+          nextRunAt: input.nextRunAt,
+        });
+        await writeSucceededReceipt(tx, input.audit.principal, {
+          id: input.audit.receiptId,
+          operation: CREATE_OPERATION,
+          resource: { kind: "routine", id: routine.id },
+          workspaceId: routine.workspaceId,
+          result: {
+            routine_id: routine.id,
+            name: routine.name,
+            schedule_kind: routine.schedule.kind,
+            time_zone: routine.timeZone,
+            channel_id: routine.channelId,
+            thread_ts: routine.threadTs,
+            run_token_max: routine.runTokenMax,
+            routine_proposal_id: proposal.id,
+          },
+        });
+        await tx.execute(sql`
+          UPDATE routine_proposals SET state = 'started',
+            started_by_user_id = ${input.createdByUserId}::uuid,
+            started_at = now(), routine_id = ${routine.id}::uuid
+          WHERE id = ${proposal.id}::uuid`);
+        return "started";
+      }),
+
+    async expireDue({ limit, dryRun }) {
+      const due = sql`
+        SELECT id FROM routine_proposals
+        WHERE state = 'open' AND expires_at <= now()
+        ORDER BY expires_at, id LIMIT ${limit}`;
+      const rows = rowsOf<
+        Pick<ProposalRow, "id" | "workspace_id" | "agent_id" | "topic_id"> &
+          Pick<ProposalRow, "turn_id"> & { expires_at: Date | string }
+      >(
+        await db.execute(
+          dryRun
+            ? sql`SELECT p.id, p.workspace_id, p.agent_id, p.topic_id,
+                p.turn_id, p.expires_at
+              FROM routine_proposals p WHERE p.id IN (${due})`
+            : sql`UPDATE routine_proposals p SET state = 'expired'
+              WHERE p.id IN (${due} FOR UPDATE SKIP LOCKED)
+              RETURNING p.id, p.workspace_id, p.agent_id, p.topic_id,
+                p.turn_id, p.expires_at`,
+        ),
+      );
+      const earliest = [...rows].sort(
+        (a, b) =>
+          new Date(a.expires_at).getTime() - new Date(b.expires_at).getTime(),
+      );
+      return {
+        expired: earliest.map((row) => ({
+          proposalId: row.id as TaskProposalId,
+          workspaceId: row.workspace_id,
+          agentId: row.agent_id,
+          topicId: row.topic_id as ClosedTaskProposal["topicId"],
+          turnId: row.turn_id,
+        })),
+      };
+    },
+  };
+}

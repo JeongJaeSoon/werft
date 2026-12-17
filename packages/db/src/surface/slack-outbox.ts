@@ -281,8 +281,8 @@ const channelNotWaiting = (row: SQL) => sql`(
 // the link it names (a row from before the column: its session's link in its
 // thread) still taking it, and for an input notice its request still
 // waiting: a card's own request, or, for a turn's notice from before the
-// cards, any of its turn's; for a task proposal's post, its proposal not
-// expired. Checked again at claim, since a row can wait out a backoff after
+// cards, any of its turn's; for a task proposal's post or a routine draft's
+// card, its proposal not expired. Checked again at claim, since a row can wait out a backoff after
 // any of it changed.
 const addressed = (
   db: Database,
@@ -498,7 +498,8 @@ const approvalWaits = (db: Database, row: SQL) => sql`(
 // or, for a turn's notice from before the cards, any of its turn's. The
 // same rule the card's buttons stay up under (design slack-approval-ui §4).
 // A task proposal's [Start] stays up until its proposal expired; a started
-// one's post is marked by the start itself, once its session opened.
+// one's post is marked by the start itself, once its session opened. A
+// routine draft's card is the same, marked by its start once turned on.
 const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
   const row = outboxRow(alias);
   return sql`(
@@ -512,13 +513,17 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
   WHEN ${row}.kind = 'task_proposal' THEN ${taskProposalStateOfTurn(
     sql`${row}.conversation_turn_id`,
   )} IS DISTINCT FROM 'expired'
+  WHEN ${row}.kind = 'routine_proposal' THEN (
+    SELECT rp.state FROM routine_proposals rp
+    WHERE rp.turn_id = ${row}.conversation_turn_id
+  ) IS DISTINCT FROM 'expired'
   ELSE true END
 )`;
 };
 
 // The sent cards a redraw may still be owed (slack_outbox_settle_idx).
 const SENT_CARD = sql`
-  o.kind IN ('input_notice', 'task_proposal') AND o.status = 'sent' AND o.slack_ts IS NOT NULL
+  o.kind IN ('input_notice', 'task_proposal', 'routine_proposal') AND o.status = 'sent' AND o.slack_ts IS NOT NULL
   AND o.settle_state IS DISTINCT FROM 'abandoned'`;
 
 // Every CardChoice: the card still waits on its request.

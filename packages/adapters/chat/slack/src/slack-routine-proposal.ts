@@ -6,7 +6,10 @@ import {
   type SlackProposalValue,
   type UserLocale,
 } from "@werft-ai/contracts";
-import type { SurfaceOutboxClaim } from "@werft-ai/platform";
+import type {
+  SurfaceOutboxClaim,
+  SurfaceRoutineProposalCard,
+} from "@werft-ai/platform";
 import { button, escapeMrkdwn, mention, plain } from "./slack-prompts.ts";
 
 /**
@@ -28,6 +31,22 @@ export type SlackRoutineDraft = {
   runTokenMax: number | null;
 };
 
+/** The draft an outbox row's routine card carries, as the card draws it. */
+export function slackRoutineDraftOf(
+  card: SurfaceRoutineProposalCard,
+): SlackRoutineDraft {
+  return {
+    name: card.name,
+    instructions: card.instructions,
+    schedule: card.schedule,
+    timeZone: card.time_zone,
+    nextRunAt: Date.parse(card.next_run_at),
+    threadTs: card.thread_ts,
+    counts: { on: card.on_count, runsWithinDay: card.runs_within_day },
+    runTokenMax: card.run_token_max,
+  };
+}
+
 /**
  * A `routine_proposal` outbox row's draft card with its [Start]; null for
  * any other row, and for one that holds no draft.
@@ -41,16 +60,7 @@ export function slackRoutineProposalRowBlocks(
     locale: claim.body.locale ?? DEFAULT_USER_LOCALE,
     proposalId: card.id,
     text: claim.body.text,
-    draft: {
-      name: card.name,
-      instructions: card.instructions,
-      schedule: card.schedule,
-      timeZone: card.time_zone,
-      nextRunAt: Date.parse(card.next_run_at),
-      threadTs: card.thread_ts,
-      counts: { on: card.on_count, runsWithinDay: card.runs_within_day },
-      runTokenMax: card.run_token_max,
-    },
+    draft: slackRoutineDraftOf(card),
   }).blocks;
 }
 

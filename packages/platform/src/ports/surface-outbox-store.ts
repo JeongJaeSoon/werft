@@ -939,8 +939,8 @@ export interface SurfaceCardSettleStore {
   /** True while the card is a turn's notice whose turn still waits. */
   turnWaits(claim: SurfaceCardClaim): Promise<boolean>;
   /**
-   * The proposal a `task_proposal` card names; null for any other card, or
-   * a proposal that is gone.
+   * The proposal a `task_proposal` or `routine_proposal` card names; null
+   * for any other card, or a proposal that is gone.
    */
   proposal(claim: SurfaceCardClaim): Promise<SurfaceCardProposal | null>;
   /** The edit's start, or null when the lease is lost or nearly over. */

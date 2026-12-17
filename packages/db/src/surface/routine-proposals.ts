@@ -16,9 +16,11 @@ import {
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
+import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { turnNoticeLocale } from "./notice-locale.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+import { TASK_PROPOSAL_NOT_POSTED } from "./task-proposal-messages.ts";
 
 /** One turn's draft card: the same turn twice enqueues once. */
 export const routineProposalDedupeKey = (turnId: ConversationTurnId) =>
@@ -186,4 +188,30 @@ export function createPostgresConversationRoutineProposals(
       });
     },
   };
+}
+
+/**
+ * A routine draft's card as the `slack` role redraws it: an expired one is
+ * due to say it closed, a started one who turned it on, either with no
+ * [Start]. The role is woken once the mark commits; Slack itself is the
+ * role's to call. A card not sent yet is not marked: one still waiting goes
+ * nowhere once its proposal moved on.
+ */
+export function createPostgresRoutineProposalMessages(db: Database) {
+  const markDue = (proposal: { turnId: string; agentId: string }) =>
+    db.transaction(async (tx) => {
+      const marked = rowsOf<{ id: string }>(
+        await tx.execute(sql`
+          UPDATE slack_outbox SET settle_state = 'due'
+          WHERE dedupe_key = ${routineProposalDedupeKey(proposal.turnId as ConversationTurnId)}
+            AND kind = 'routine_proposal'
+            AND agent_id = ${proposal.agentId}::uuid
+            AND status = 'sent' AND slack_ts IS NOT NULL
+            AND settle_state IS DISTINCT FROM 'abandoned'
+          RETURNING id`),
+      );
+      if (marked.length === 0) throw new Error(TASK_PROPOSAL_NOT_POSTED);
+      await wakeSlack(tx, "outbox");
+    });
+  return { closeExpired: markDue, closeStarted: markDue };
 }

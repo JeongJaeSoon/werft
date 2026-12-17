@@ -1,16 +1,23 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { ConversationTurnId } from "@werft-ai/contracts";
+import type {
+  ConversationTurnId,
+  RoutineSchedule,
+  RoutineTimeZone,
+} from "@werft-ai/contracts";
 import type { ConversationRoutineDraft } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
+import { createPostgresRoutineProposalStarts } from "../routines/routine-proposal-starts.ts";
 import * as schema from "../schema.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import {
   createPostgresConversationRoutineProposals,
+  createPostgresRoutineProposalMessages,
   routineProposalDedupeKey,
 } from "./routine-proposals.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
 // A person's turn's "propose_routine" decision opens its proposal and posts
 // its draft card with the [Start] in the topic's thread, together, once; or
@@ -384,5 +391,297 @@ describe("conversation_turns' routine draft check", () => {
     await expect(insert("propose_task", null, "no_run_left")).rejects.toThrow(
       "conversation_turns_task_check",
     );
+  });
+});
+
+describe("a routine draft's proposal, as its [Start] and its time move it", () => {
+  const starts = () => createPostgresRoutineProposalStarts(db);
+  const messages = () => createPostgresRoutineProposalMessages(db);
+  const cards = () => {
+    const store = createPostgresSlackOutboxStore(db).cards;
+    if (store === undefined) throw new Error("no card store");
+    return store;
+  };
+  const NEXT = Date.parse("2026-12-18T00:00:00.000Z");
+  // The draft's, as the press reads it again.
+  const read = {
+    schedule: DRAFT.schedule as RoutineSchedule,
+    timeZone: DRAFT.timeZone as RoutineTimeZone,
+  };
+
+  /**
+   * A draft's proposal, open for an hour on the database's clock, its card
+   * posted unless told; asked in a thread of its own unless `inThread`.
+   */
+  async function proposed(
+    input: { posted?: boolean; inThread?: boolean } = {},
+  ) {
+    const asked = ts();
+    const thread = input.inThread ? ts() : asked;
+    const turn = await turnOf({ topic: await topicOf(thread), askedTs: asked });
+    expect(await routines().propose(turn)).toBe("proposed");
+    await client.query(
+      "UPDATE routine_proposals SET opened_at = now() - interval '1 minute', expires_at = now() + interval '1 hour' WHERE turn_id = $1",
+      [turn],
+    );
+    if (input.posted ?? true) {
+      await client.query(
+        "UPDATE slack_outbox SET status = 'sent', slack_ts = $2 WHERE conversation_turn_id = $1",
+        [turn, ts()],
+      );
+    }
+    const [row] = await proposalsOf(turn);
+    if (row === undefined) throw new Error("no proposal");
+    return { turn, id: row.id, thread };
+  }
+
+  const pastExpiry = (proposalId: string) =>
+    client.query(
+      "UPDATE routine_proposals SET opened_at = now() - interval '2 days', expires_at = now() - interval '1 minute' WHERE id = $1",
+      [proposalId],
+    );
+
+  const start = (proposalId: string) =>
+    starts().start({
+      workspaceId: WORKSPACE,
+      proposalId,
+      createdByUserId: PERSON,
+      schedule: read.schedule,
+      timeZone: read.timeZone,
+      nextRunAt: NEXT,
+      audit: {
+        principal: { ownerId: WORKSPACE },
+        receiptId: crypto.randomUUID(),
+      },
+    });
+
+  const routinesMadeBy = async (proposalId: string) =>
+    (
+      await client.query<{
+        id: string;
+        created_by_user_id: string;
+        name: string;
+        instructions: string;
+        schedule: unknown;
+        time_zone: string;
+        installation_id: string;
+        channel_id: string;
+        thread_ts: string | null;
+        run_token_max: string | number | null;
+        state: string;
+        next_run_at: Date;
+      }>(
+        "SELECT r.* FROM routines r JOIN routine_proposals p ON p.routine_id = r.id WHERE p.id = $1",
+        [proposalId],
+      )
+    ).rows;
+
+  const stateOf = async (proposalId: string) =>
+    (
+      await client.query<{
+        state: string;
+        started_by_user_id: string | null;
+        routine_id: string | null;
+      }>(
+        "SELECT state, started_by_user_id, routine_id FROM routine_proposals WHERE id = $1",
+        [proposalId],
+      )
+    ).rows[0];
+
+  const routineCount = async () =>
+    Number(
+      (
+        await client.query<{ n: number }>(
+          "SELECT count(*)::int AS n FROM routines WHERE workspace_id = $1",
+          [WORKSPACE],
+        )
+      ).rows[0]?.n,
+    );
+
+  test("a press reads the draft, the card's channel and the thread it was posted in", async () => {
+    const { id, thread } = await proposed();
+    expect(await starts().startable(WORKSPACE, id)).toMatchObject({
+      id,
+      workspaceId: WORKSPACE,
+      agentId: AGENT,
+      channelId: ROOM,
+      cardThreadTs: thread,
+      draft: DRAFT,
+    });
+    expect(await starts().startable(crypto.randomUUID(), id)).toBeNull();
+  });
+
+  test("turned on before its time: its routine is the draft as asked, its presser its maker, with its receipt", async () => {
+    const { id } = await proposed();
+    expect(await start(id)).toBe("started");
+    const [routine, ...more] = await routinesMadeBy(id);
+    expect(more).toEqual([]);
+    expect(routine).toMatchObject({
+      created_by_user_id: PERSON,
+      name: DRAFT.name,
+      instructions: DRAFT.instructions,
+      schedule: DRAFT.schedule,
+      time_zone: DRAFT.timeZone,
+      installation_id: INSTALL,
+      channel_id: ROOM,
+      // Asked at the top of the channel: a new thread each run.
+      thread_ts: null,
+      state: "on",
+    });
+    expect(Number(routine?.run_token_max)).toBe(50_000);
+    expect(routine?.next_run_at.toISOString()).toBe(
+      new Date(NEXT).toISOString(),
+    );
+    expect(await stateOf(id)).toEqual({
+      state: "started",
+      started_by_user_id: PERSON,
+      routine_id: routine?.id ?? "",
+    });
+    const receipts = await client.query<{ operation: string; result: unknown }>(
+      "SELECT operation, result FROM receipts WHERE target_ref->'resource'->>'id' = $1",
+      [routine?.id],
+    );
+    expect(receipts.rows).toEqual([
+      {
+        operation: "create_routine",
+        result: {
+          routine_id: routine?.id,
+          name: DRAFT.name,
+          schedule_kind: "daily",
+          time_zone: "Asia/Seoul",
+          channel_id: ROOM,
+          thread_ts: null,
+          run_token_max: 50_000,
+          routine_proposal_id: id,
+        },
+      },
+    ]);
+  });
+
+  test("asked inside a thread, its routine runs on in that thread", async () => {
+    const { id, thread } = await proposed({ inThread: true });
+    expect(await start(id)).toBe("started");
+    expect((await routinesMadeBy(id))[0]?.thread_ts).toBe(thread);
+  });
+
+  test("pressed by two at once, or again, it makes one routine", async () => {
+    const { id } = await proposed();
+    const before = await routineCount();
+    expect((await Promise.all([start(id), start(id)])).sort()).toEqual([
+      "already_started",
+      "started",
+    ]);
+    expect(await start(id)).toBe("already_started");
+    expect(await routineCount()).toBe(before + 1);
+  });
+
+  test("pressed past its time it turns nothing on, and closes", async () => {
+    const { id } = await proposed();
+    await pastExpiry(id);
+    const before = await routineCount();
+    expect(await start(id)).toBe("expired");
+    expect(await routineCount()).toBe(before);
+    expect(await stateOf(id)).toEqual({
+      state: "expired",
+      started_by_user_id: null,
+      routine_id: null,
+    });
+    expect(await start(id)).toBe("expired");
+  });
+
+  test("the pass closes the open ones past their time, earliest first; a dry run closes none, a started one stays", async () => {
+    // The tests above left theirs open past their time (they opened at NOW).
+    await starts().expireDue({ limit: 1000, dryRun: false });
+    const later = await proposed();
+    const earlier = await proposed();
+    const started = await proposed();
+    const open = await proposed();
+    expect(await start(started.id)).toBe("started");
+    for (const { id } of [later, earlier, started]) await pastExpiry(id);
+    await client.query(
+      "UPDATE routine_proposals SET expires_at = expires_at - interval '1 hour' WHERE id = $1",
+      [earlier.id],
+    );
+    const dry = await starts().expireDue({ limit: 10, dryRun: true });
+    expect(dry.expired.map((p) => p.turnId)).toEqual([
+      earlier.turn,
+      later.turn,
+    ]);
+    expect((await stateOf(earlier.id))?.state).toBe("open");
+    const done = await starts().expireDue({ limit: 1, dryRun: false });
+    expect(done.expired).toEqual([
+      expect.objectContaining({
+        proposalId: earlier.id,
+        workspaceId: WORKSPACE,
+        agentId: AGENT,
+        turnId: earlier.turn,
+      }),
+    ]);
+    expect(
+      (await starts().expireDue({ limit: 10, dryRun: false })).expired,
+    ).toHaveLength(1);
+    expect(
+      await Promise.all(
+        [earlier, later, started, open].map(
+          async ({ id }) => (await stateOf(id))?.state,
+        ),
+      ),
+    ).toEqual(["expired", "expired", "started", "open"]);
+  });
+
+  test("its posted card is due to be drawn again once it expired or was turned on, naming who turned it on; an unsent one is not", async () => {
+    const expiring = await proposed();
+    const started = await proposed();
+    const open = await proposed();
+    const unsent = await proposed({ posted: false });
+    const postOf = async (turn: string) =>
+      (
+        await client.query<{ settle_state: string | null }>(
+          "SELECT settle_state FROM slack_outbox WHERE conversation_turn_id = $1",
+          [turn],
+        )
+      ).rows[0]?.settle_state;
+    await client.query(
+      "INSERT INTO linked_accounts (id, workspace_id, user_id, provider, external_tenant, external_user_id, verified_via, verified_at) VALUES ($1, $2, $3, 'slack', $4, 'U0STARTER', 'slack_oidc', now()) ON CONFLICT DO NOTHING",
+      [crypto.randomUUID(), WORKSPACE, PERSON, TEAM],
+    );
+    await pastExpiry(expiring.id);
+    await starts().expireDue({ limit: 10, dryRun: false });
+    expect(await start(started.id)).toBe("started");
+
+    // The card pass finds an expired one by itself; a start marks its own.
+    await cards().markDue();
+    expect(await postOf(expiring.turn)).toBe("due");
+    expect(await postOf(started.turn)).toBeNull();
+    expect(await postOf(open.turn)).toBeNull();
+    await messages().closeStarted({ turnId: started.turn, agentId: AGENT });
+    expect(await postOf(started.turn)).toBe("due");
+    await expect(
+      messages().closeStarted({ turnId: unsent.turn, agentId: AGENT }),
+    ).rejects.toThrow("not_posted");
+
+    const claimed = await cards().claim({
+      limit: 50,
+      leaseMs: 60_000,
+      graceMs: 30_000,
+    });
+    const claimOf = (turn: ConversationTurnId) => {
+      const claim = claimed.find(
+        (c) => c.dedupeKey === routineProposalDedupeKey(turn),
+      );
+      if (claim === undefined) throw new Error("not claimed");
+      return claim;
+    };
+    expect(await cards().proposal(claimOf(expiring.turn))).toEqual({
+      state: "expired",
+      sessionId: null,
+      starterSlackUserId: null,
+    });
+    expect(await cards().proposal(claimOf(started.turn))).toEqual({
+      state: "started",
+      sessionId: null,
+      starterSlackUserId: "U0STARTER",
+    });
+    expect(claimOf(started.turn).body).toMatchObject({ text: WORDS });
   });
 });

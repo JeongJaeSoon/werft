@@ -1,0 +1,113 @@
+import type { TaskProposalStartResult } from "@werft-ai/contracts";
+import type { Principal } from "../access-control/index.ts";
+import { nextRunAt, readRoutineSchedule } from "../routines/index.ts";
+import type { RoutineProposalStartStore } from "./ports/conversation-proposal-store.ts";
+
+/** A press of a routine draft's [Start], as Slack sent it. */
+export type RoutineProposalPress = {
+  proposalId: string;
+  agentId: string;
+  workspaceId: string;
+  channelId: string;
+  threadTs: string;
+};
+
+/**
+ * The presser judged as a message of theirs in the channel is, against the
+ * channel's binding: `dropped` when the press reached no agent of the app.
+ * An allowed presser with no linked account has no `userId`.
+ */
+export type RoutineProposalPresserJudgment =
+  | { status: "dropped" }
+  | { status: "refused" }
+  | { status: "allowed"; principal: Principal; userId: string | null };
+
+/**
+ * A press of a routine draft's [Start]: anyone who may start work in the
+ * channel turns the routine on, as its maker, once, whoever else presses
+ * with them. Nothing runs now: its first run is its next one. A press past
+ * the proposal's time turns nothing on and closes it.
+ */
+export async function startRoutineProposal(
+  deps: {
+    store: RoutineProposalStartStore;
+    judgePresser(
+      press: RoutineProposalPress,
+    ): Promise<RoutineProposalPresserJudgment>;
+    /** Redraws its card as started, with no [Start] left on it. */
+    messages: {
+      closeStarted(proposal: {
+        turnId: string;
+        agentId: string;
+      }): Promise<void>;
+    };
+    now?: () => number;
+    logger: {
+      info(message: string, fields?: Record<string, unknown>): void;
+      warn(message: string, fields?: Record<string, unknown>): void;
+    };
+  },
+  press: RoutineProposalPress,
+): Promise<TaskProposalStartResult> {
+  const ids = { proposal_id: press.proposalId, agent_id: press.agentId };
+  const not = (
+    result: Exclude<TaskProposalStartResult, "started">,
+    reason: string,
+  ) => {
+    deps.logger.info("Routine proposal not started", { ...ids, reason });
+    return result;
+  };
+  const proposal = await deps.store.startable(
+    press.workspaceId,
+    press.proposalId,
+  );
+  if (
+    proposal === null ||
+    proposal.agentId.toLowerCase() !== press.agentId.toLowerCase()
+  ) {
+    return not("unavailable", "unknown_proposal");
+  }
+  // A press from a message outside the card's own thread turns nothing on.
+  if (
+    proposal.channelId !== press.channelId ||
+    proposal.cardThreadTs !== press.threadTs
+  ) {
+    return not("unavailable", "other_thread");
+  }
+  const judged = await deps.judgePresser(press);
+  if (judged.status === "dropped") return not("unavailable", "dropped");
+  if (judged.status === "refused" || judged.userId === null) {
+    return not("refused", judged.status === "refused" ? "refused" : "unlinked");
+  }
+  const read = readRoutineSchedule(
+    proposal.draft.schedule,
+    proposal.draft.timeZone,
+  );
+  const first =
+    "problem" in read
+      ? null
+      : nextRunAt(read.schedule, read.timeZone, (deps.now ?? Date.now)());
+  if ("problem" in read || first === null) {
+    return not("expired", "no_run_left");
+  }
+  const started = await deps.store.start({
+    workspaceId: press.workspaceId,
+    proposalId: proposal.id,
+    createdByUserId: judged.userId,
+    schedule: read.schedule,
+    timeZone: read.timeZone,
+    nextRunAt: first,
+    audit: { principal: judged.principal, receiptId: crypto.randomUUID() },
+  });
+  if (started !== "started") return not(started, started);
+  deps.logger.info("Routine proposal started", ids);
+  await deps.messages
+    .closeStarted({ turnId: proposal.turnId, agentId: proposal.agentId })
+    .catch((error: unknown) => {
+      deps.logger.warn("Started routine proposal's card not closed", {
+        ...ids,
+        error: error instanceof Error ? error.message : "error",
+      });
+    });
+  return "started";
+}

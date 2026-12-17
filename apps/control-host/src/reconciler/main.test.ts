@@ -12,6 +12,8 @@ import { join } from "node:path";
 import type { PGlite } from "@electric-sql/pglite";
 import * as schema from "@werft-ai/db";
 import { createPostgresInstallationConfigStore } from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
+import { fixtureTeam } from "@werft-ai/db/testing/fixture-team";
 import {
   createLogger,
   MemoryLogSink,
@@ -286,6 +288,82 @@ describe("sessionCleanupStep", () => {
     expect(messages).toContain("Tool calls projected");
     expect(messages).toContain("Provider exchange ledger reconciled");
     expect(messages).toContain("Task proposal expiry completed");
+  });
+
+  test("the pass closes a routine draft's proposal past its time with the task ones", async () => {
+    const workspaceId = crypto.randomUUID();
+    await db()
+      .insert(schema.workspaces)
+      .values({ id: workspaceId, slug: "routine-expiry", name: "routines" });
+    const agentId = await fixtureAgent(db(), {
+      id: crypto.randomUUID(),
+      workspaceId,
+      managingTeamId: await fixtureTeam(db(), workspaceId),
+      slug: "routine-proposer",
+      name: "routine proposer",
+    });
+    const conversations = schema.createPostgresConversationStore(db());
+    const conversation = await conversations.findOrCreateConversation({
+      kind: "channel",
+      workspaceId,
+      agentId,
+      teamId: "T0EXPIRE",
+      channelId: "C0EXPIRE",
+    });
+    const topic = await conversations.findOrCreateThreadTopic(conversation.id, {
+      teamId: "T0EXPIRE",
+      channelId: "C0EXPIRE",
+      threadTs: "1700000000.000100",
+    });
+    const turnId = crypto.randomUUID();
+    await client.query(
+      `INSERT INTO conversation_turns (id, workspace_id, agent_id,
+         conversation_id, topic_id, origin, state, requester_kind, requester_id)
+       VALUES ($1, $2, $3, $4, $5, 'm2', 'running', 'agent', $6)`,
+      [turnId, workspaceId, agentId, conversation.id, topic.id, agentId],
+    );
+    const installationId = crypto.randomUUID();
+    await client.query(
+      "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, 'A0EXPIRE', 'T0EXPIRE')",
+      [installationId, workspaceId],
+    );
+    const proposalId = crypto.randomUUID();
+    await client.query(
+      `INSERT INTO routine_proposals (id, workspace_id, agent_id,
+         conversation_id, topic_id, turn_id, installation_id, channel_id,
+         thread_ts, draft, state, opened_at, expires_at)
+       VALUES ($1, $2, $3, $4, $5, $6, $7, 'C0EXPIRE', NULL, '{}'::jsonb,
+         'open', now() - interval '2 days', now() - interval '1 day')`,
+      [
+        proposalId,
+        workspaceId,
+        agentId,
+        conversation.id,
+        topic.id,
+        turnId,
+        installationId,
+      ],
+    );
+    await saved(30);
+    const log = logger();
+
+    await reconcilerPass(
+      db() as unknown as NodePgDatabase<typeof schema>,
+      {},
+      log,
+      false,
+    );
+
+    const state = await client.query<{ state: string }>(
+      "SELECT state FROM routine_proposals WHERE id = $1",
+      [proposalId],
+    );
+    expect(state.rows).toEqual([{ state: "expired" }]);
+    expect(
+      log.lines.find(
+        (line) => line.message === "Task proposal expiry completed",
+      )?.fields,
+    ).toMatchObject({ expired_count: 1, unclosed_count: 1 });
   });
 
   test("a readable session_cleanup_after_days ends the pass without failing it", async () => {

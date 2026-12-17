@@ -118,6 +118,8 @@ export type SlackInteractionDeps = {
   proposals?: TaskProposalStarter;
   /** Pauses a routine for whoever pressed [Pause] on one of its runs. */
   routines?: RoutinePauser;
+  /** Turns a routine draft on for whoever pressed its [Start]. */
+  routineProposals?: TaskProposalStarter;
   slack: Pick<SlackBotApi, "userInfo"> &
     Required<Pick<SlackBotApi, "updateMessage" | "openView" | "updateView">> &
     Pick<SlackBotSender, "postEphemeral">;
@@ -167,6 +169,19 @@ export const PROPOSAL_NOTICES: Record<
   expired: "proposalExpired",
   already_started: "proposalAlreadyStarted",
   refused: null,
+  unavailable: "proposalUnavailable",
+};
+
+// What the presser of a routine draft's [Start] alone is told; a routine
+// turned on shows on its card.
+export const ROUTINE_PROPOSAL_NOTICES: Record<
+  TaskProposalStartResult,
+  SlackNoticeMessage | null
+> = {
+  started: null,
+  expired: "proposalExpired",
+  already_started: "routineProposalAlreadyStarted",
+  refused: "routineProposalNoRight",
   unavailable: "proposalUnavailable",
 };
 
@@ -692,7 +707,24 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   ): Promise<SlackInteractionOutcome> {
     const [action] = payload.actions;
     if (action?.action_id === SLACK_INTERACTION_ACTIONS.proposalStart) {
-      return pressProposalStart(agentId, app, payload, action.value);
+      return pressProposalStart(
+        agentId,
+        app,
+        payload,
+        action.value,
+        deps.proposals,
+        PROPOSAL_NOTICES,
+      );
+    }
+    if (action?.action_id === SLACK_INTERACTION_ACTIONS.routineProposalStart) {
+      return pressProposalStart(
+        agentId,
+        app,
+        payload,
+        action.value,
+        deps.routineProposals,
+        ROUTINE_PROPOSAL_NOTICES,
+      );
     }
     if (action?.action_id === SLACK_INTERACTION_ACTIONS.routinePause) {
       return pressRoutinePause(agentId, app, payload, action.value);
@@ -833,15 +865,17 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
   }
 
   /**
-   * [Start] on a proposal: answered at once, then the presser's language is
-   * read and the proposal's starter called once; a press it did not start
-   * tells the presser why.
+   * [Start] on a proposal, a task's or a routine draft's: answered at once,
+   * then the presser's language is read and the proposal's starter called
+   * once; a press it did not start tells the presser why, in its `notices`.
    */
   async function pressProposalStart(
     agentId: string,
     app: { workspaceId: string; slackAppId: string; appId: string },
     payload: SlackBlockActionsPayload,
     raw: string | undefined,
+    starter: TaskProposalStarter | undefined,
+    notices: Record<TaskProposalStartResult, SlackNoticeMessage | null>,
   ): Promise<SlackInteractionOutcome> {
     let proposalId: string;
     try {
@@ -863,9 +897,9 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       let result: TaskProposalStartResult;
       try {
         result =
-          deps.proposals === undefined
+          starter === undefined
             ? "unavailable"
-            : await deps.proposals.start({
+            : await starter.start({
                 agentId,
                 workspaceId: app.workspaceId,
                 slackAppId: app.slackAppId,
@@ -881,7 +915,7 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
         failedQuietly(pressed, error);
         result = "unavailable";
       }
-      const told = PROPOSAL_NOTICES[result];
+      const told = notices[result];
       if (told !== null) await notice(pressed, told);
       handled(agentId, ok(`proposal:${result}`));
     });

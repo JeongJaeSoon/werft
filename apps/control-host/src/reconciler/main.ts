@@ -2,6 +2,8 @@ import type * as schema from "@werft-ai/db";
 import {
   announceLapsedInputWaits,
   createPostgresConversationCalls,
+  createPostgresRoutineProposalMessages,
+  createPostgresRoutineProposalStarts,
   createPostgresSessionCleanup,
   createPostgresTaskCloses,
   createPostgresTaskProposalMessages,
@@ -166,12 +168,23 @@ export async function reconcilerPass(
     dryRun,
     closedPerPass: () =>
       installationConfigOf(db, logger).get("task_proposals_closed_per_pass"),
-    expire: (options) =>
-      expireTaskProposals({
+    expire: async (options) => {
+      const tasks = await expireTaskProposals({
         ...options,
         store: createPostgresTaskProposalStore(db),
         messages: createPostgresTaskProposalMessages(db),
-      }),
+      });
+      // A routine draft's proposal closes by the same pass, as many again.
+      const routines = await expireTaskProposals({
+        ...options,
+        store: createPostgresRoutineProposalStarts(db),
+        messages: createPostgresRoutineProposalMessages(db),
+      });
+      return {
+        expired: [...tasks.expired, ...routines.expired],
+        unclosed: [...tasks.unclosed, ...routines.unclosed],
+      };
+    },
   });
   // Last: it may spend its whole budget on one large object.
   await runSessionForkCopy({
