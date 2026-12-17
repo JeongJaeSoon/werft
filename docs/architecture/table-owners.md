@@ -211,6 +211,8 @@
 | `slack_installations` | `surface` | Wache |
 | `slack_outbox` | `surface` | Wache |
 | `slack_outbox_rate_blocks` | `surface` | Wache |
+| `slack_people_kinds` | `surface` | Wache. 설치의 Slack 사람마다 종류(member, guest, external)와 들은 때. id와 종류만 둔다 |
+| `slack_people_reads` | `surface` | Wache. 설치의 사람 목록을 끝까지 읽은 읽기가 시작된 때 |
 | `slack_settings` | `surface` | Wache |
 | `slack_thread_bot_turns` | `surface` | Wache |
 | `slack_thread_status` | `surface` | Wache |

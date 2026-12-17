@@ -3197,8 +3197,15 @@
     {
       "idx": 563,
       "version": "7",
-      "when": 1797538767012,
-      "tag": "0563_channel_introductions",
+      "when": 1797538007202,
+      "tag": "0563_slack_people_kinds",
+      "breakpoints": true
+    },
+    {
+      "idx": 569,
+      "version": "7",
+      "when": 1797540597046,
+      "tag": "0569_channel_introductions",
       "breakpoints": true
     }
   ]

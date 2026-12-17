@@ -28,7 +28,6 @@ async function placeOf(
       home: surfaceBindings.home,
       mode: surfaceBindings.mode,
       listen: surfaceBindings.listen,
-      externalShared: surfaceBindings.externalShared,
       status: surfaceBindings.status,
       rollout: agents.conversationRollout,
     })

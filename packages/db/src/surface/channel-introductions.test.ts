@@ -172,11 +172,6 @@ describe("a channel's one introduction", () => {
     ["a channel turned off", { mode: "off" }, "binding_off"],
     ["a channel that listens to nothing", { listen: "off" }, "not_listening"],
     [
-      "a channel shared with another organization",
-      { externalShared: true },
-      "external_shared",
-    ],
-    [
       "a private channel the bot left",
       { status: "left", surfaceKind: "private_channel" },
       "not_ready",

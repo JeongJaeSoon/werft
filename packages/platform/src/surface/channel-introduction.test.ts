@@ -6,7 +6,6 @@ const READY: ChannelIntroductionPlace = {
   home: false,
   mode: "on",
   listen: "free",
-  externalShared: false,
   status: "ready",
   rollout: "on",
 };
@@ -28,11 +27,6 @@ describe("the step of a channel a person invited the agent to", () => {
       "an agent whose rollout is only shadow",
       { rollout: "shadow" },
       "rollout_not_on",
-    ],
-    [
-      "a channel shared with another organization",
-      { externalShared: true },
-      "external_shared",
     ],
     ["a channel the bot left", { status: "left" }, "not_ready"],
     ["a channel Slack deleted", { status: "gone" }, "not_ready"],

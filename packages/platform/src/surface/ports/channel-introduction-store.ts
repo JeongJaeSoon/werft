@@ -24,7 +24,6 @@ export type ChannelIntroductionSkip =
   | "binding_off"
   | "not_listening"
   | "rollout_not_on"
-  | "external_shared"
   | "not_ready";
 
 /** What is read of the channel's live binding and its agent for the step. */
@@ -32,7 +31,6 @@ export type ChannelIntroductionPlace = {
   home: boolean;
   mode: BindingMode;
   listen: BindingListen;
-  externalShared: boolean;
   status: SurfaceBindingStatus;
   rollout: ConversationRollout;
 };

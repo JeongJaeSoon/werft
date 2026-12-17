@@ -1,15 +1,15 @@
 import type { SurfaceMembership } from "@werft-ai/contracts";
-import {
-  type AgentIdentityStore,
-  type AgentWelcomable,
-  agentForSlackEvent,
-  type ChannelIntroductionStore,
-  type ChannelJoinable,
-  type SurfaceChannelLifecycle,
-  type SurfaceInboundClaim,
+import type {
+  AgentIdentityStore,
+  AgentWelcomable,
+  ChannelIntroductionStore,
+  ChannelJoinable,
+  SurfaceChannelLifecycle,
+  SurfaceInboundClaim,
 } from "@werft-ai/platform";
 import { z } from "zod";
 import { SlackApiError, type SlackBotApi } from "./slack-config-api.ts";
+import { agentForSlackEvent } from "./slack-decision.ts";
 import type { SlackInboundHandler } from "./slack-inbox.ts";
 
 // Slack refusing the token or the app, not saying the bot is out: the
