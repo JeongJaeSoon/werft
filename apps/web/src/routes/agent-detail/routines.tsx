@@ -420,9 +420,11 @@ function StateCell({ row }: { readonly row: Routine }) {
 function ToggleButton({
   row,
   view,
+  size = "sm",
 }: {
   readonly row: Routine;
   readonly view: RowView;
+  readonly size?: "sm" | "default";
 }) {
   const { t } = useI18n();
   if (!view.mayAct(row)) return null;
@@ -431,7 +433,7 @@ function ToggleButton({
     <Button
       type="button"
       variant="outline"
-      size="sm"
+      size={size}
       aria-label={t(
         kind === "pause" ? "agent.routines.pauseOf" : "agent.routines.resumeOf",
         { name: row.name },
@@ -446,7 +448,7 @@ function ToggleButton({
 
 // Name and maker | schedule | posts to | next run | state | actions.
 const COLUMNS =
-  "minmax(0,1.2fr) minmax(0,1.4fr) minmax(0,1fr) max-content max-content max-content";
+  "minmax(0,1.2fr) minmax(0,1.4fr) minmax(0,1fr) max-content minmax(0,1fr) max-content";
 
 function RoutineTable({
   rows,
@@ -592,12 +594,15 @@ function RoutineDetailDialog({
               },
               {
                 label: t("agent.routines.column.next"),
+                // Plain text: a time trigger would take the dialog's first
+                // focus and open its tooltip over the rows below.
                 value:
-                  routine.next_run_at === null ? (
-                    t("agent.routines.next.none")
-                  ) : (
-                    <TableTime value={routine.next_run_at} locale={locale} />
-                  ),
+                  routine.next_run_at === null
+                    ? t("agent.routines.next.none")
+                    : new Date(routine.next_run_at).toLocaleString(locale, {
+                        dateStyle: "medium",
+                        timeStyle: "short",
+                      }),
               },
               {
                 label: t("agent.routines.column.place"),
@@ -673,7 +678,7 @@ function RoutineDetailDialog({
               >
                 {t("agent.routines.delete")}
               </Button>
-              <ToggleButton row={routine} view={view} />
+              <ToggleButton row={routine} view={view} size="default" />
             </>
           ) : null}
           <DialogClose asChild>
