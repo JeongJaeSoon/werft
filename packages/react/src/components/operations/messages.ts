@@ -244,6 +244,8 @@ export interface UsageTotalsMessages {
   readonly cacheHitNote: string;
   /** Shorter than the overview's: the tile is half a narrow card wide. */
   readonly runTimeNote: string;
+  /** Under the cost; as short as the run time note. */
+  readonly estimated: string;
 }
 
 /** The session, run time and token cards: a total over a daily chart. */
@@ -796,6 +798,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         cacheHit: "캐시 적중률",
         cacheHitNote: "캐시에서 읽은 입력",
         runTimeNote: "답을 기다린 시간 포함",
+        estimated: "추정",
       },
       usageTrend: {
         sessions: "세션 수",
@@ -1096,6 +1099,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         cacheHit: "キャッシュヒット率",
         cacheHitNote: "キャッシュ済み入力",
         runTimeNote: "回答待ちの時間を含む",
+        estimated: "推定",
       },
       usageTrend: {
         sessions: "セッション数",
@@ -1387,7 +1391,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         share: (label) => `${label} share of tokens`,
       },
       usageTotals: {
-        title: "Period totals",
+        title: "Totals for the period",
         cost: "Cost",
         sessionsNote: "Started in this period",
         tokensNote: "Tokens of every call",
@@ -1395,7 +1399,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         perSessionNote: "Session cost ÷ sessions",
         cacheHit: "Cache hit rate",
         cacheHitNote: "Input read from cache",
-        runTimeNote: "Includes waiting time",
+        runTimeNote: "Incl. waiting time",
+        estimated: "Est.",
       },
       usageTrend: {
         sessions: "Sessions",

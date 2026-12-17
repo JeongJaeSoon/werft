@@ -3,7 +3,7 @@ import type {
   UsageSeriesResponse,
 } from "@werft-ai/contracts";
 import { Card, cn, StatValue } from "@werft-ai/ui";
-import type { JSX, ReactNode } from "react";
+import { Fragment, type JSX, type ReactNode } from "react";
 
 import type { UsageTotalsMessages } from "./messages.ts";
 import { Value } from "./placeholders.tsx";
@@ -48,8 +48,22 @@ export interface UsageTotalsCardProps {
 }
 
 // Past this many characters ($1,000,000.00 and up) a figure is wider than a
-// tile and wraps; a shorter one keeps its line, into the padding if it must.
+// tile and wraps after a thousands comma, never inside a group of digits; a
+// shorter one keeps its line, into the padding if it must.
 const LONG_FIGURE = 12;
+
+const breakAtCommas = (figure: string): ReactNode =>
+  figure.split(",").map((part, index) =>
+    index === 0 ? (
+      part
+    ) : (
+      // biome-ignore lint/suspicious/noArrayIndexKey: the groups of one figure, in order
+      <Fragment key={index}>
+        ,<wbr />
+        {part}
+      </Fragment>
+    ),
+  );
 
 /**
  * The mockup's .stat: label, figure and note one line each, so a tile is as
@@ -81,10 +95,7 @@ function Tile({
         {label}
       </span>
       <StatValue
-        className={cn(
-          "text-title",
-          long ? "wrap-anywhere" : "whitespace-nowrap",
-        )}
+        className={cn("text-title", long ? undefined : "whitespace-nowrap")}
       >
         {value}
       </StatValue>
@@ -125,13 +136,14 @@ export function UsageTotalsCard({
       : format.usd(amount);
   const figure = (width: string, text: (t: UsageTotals) => string) => {
     const shown = totals ? text(totals) : null;
+    const long = (shown?.length ?? 0) > LONG_FIGURE;
     return {
       value: (
         <Value loading={totals === undefined} width={width}>
-          {shown}
+          {long && shown ? breakAtCommas(shown) : shown}
         </Value>
       ),
-      long: (shown?.length ?? 0) > LONG_FIGURE,
+      long,
     };
   };
   const hit = mix ? cacheHitRate(mix) : null;
@@ -149,11 +161,11 @@ export function UsageTotalsCard({
             note={
               unpriced ? (
                 <>
-                  <span className="block">{kpis.messages.estimated}</span>
+                  <span className="block">{messages.estimated}</span>
                   {unpriced}
                 </>
               ) : (
-                kpis.messages.estimated
+                messages.estimated
               )
             }
           />

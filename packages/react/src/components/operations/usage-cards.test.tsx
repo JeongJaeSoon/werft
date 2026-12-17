@@ -132,7 +132,7 @@ describe("기간 합계 카드", () => {
   });
 
   test("칸 글은 시안 그대로이고 토큰은 27.4M 꼴이다", () => {
-    const tiles = (locale: "ko" | "ja") => {
+    const tiles = (locale: "ko" | "en" | "ja") => {
       const { container, unmount } = withPlatform(
         <UsageTotalsCard
           buckets={[
@@ -164,20 +164,43 @@ describe("기간 합계 카드", () => {
       "세션 비용 ÷ 세션 수",
       "캐시에서 읽은 입력",
     ]);
+    // The mockup's strings.js c.estimated, use.runNote and the rest, in English.
+    expect(tiles("en")).toEqual([
+      ["Cost", "$16.00", "Est."],
+      ["Sessions", "8", "Started in this period"],
+      ["Run time", "1h 20m", "Incl. waiting time"],
+      ["Tokens", "27.4M", "Tokens of every call"],
+      ["Cost per session", "$2.00", "Session cost ÷ sessions"],
+      ["Cache hit rate", "60.0%", "Input read from cache"],
+    ]);
+    const en = withPlatform(<UsageTotalsCard buckets={[]} mix={MIX} />, "en");
+    expect(
+      en.getByRole("region", { name: "Totals for the period" }),
+    ).toBeTruthy();
+    en.unmount();
   });
 
-  test("백만 달러를 넘는 수치는 자르지 않고 감고, 그보다 짧은 수치는 한 줄이다", () => {
+  test("백만 달러를 넘는 수치는 자르지 않고 천 단위 쉼표 뒤에서만 감고, 그보다 짧은 수치는 한 줄이다", () => {
     const { container } = withPlatform(
       <UsageTotalsCard
         buckets={[day("2026-10-23", 8, "24934000.00")]}
         mix={MIX}
       />,
     );
-    const figures = [
-      ...container.querySelectorAll('[data-slot="stat-value"]'),
-    ].map((figure) => [figure.textContent, figure.className]);
+    const values = [...container.querySelectorAll('[data-slot="stat-value"]')];
+    const figures = values.map((figure) => [
+      figure.textContent,
+      figure.className,
+    ]);
     expect(figures[0]?.[0]).toBe("$24,934,000.00");
-    expect(figures[0]?.[1]).toContain("wrap-anywhere");
+    // A break may come only right after each comma, not inside "000.00".
+    expect(
+      [...(values[0]?.querySelectorAll("wbr") ?? [])].map(
+        (mark) => mark.previousSibling?.textContent,
+      ),
+    ).toEqual([",", ","]);
+    expect(figures[0]?.[1]).not.toContain("wrap-anywhere");
+    expect(figures[0]?.[1]).not.toContain("whitespace-nowrap");
     expect(figures[0]?.[1]).not.toContain("truncate");
     expect(figures[1]).toEqual([
       "8",
@@ -264,9 +287,60 @@ describe("세션 수·실행 시간·토큰 카드", () => {
     expect(getByRole("region", { name: "실행 시간" }).textContent).toContain(
       "1시간 20분",
     );
+    // As the mockup's xLine: the first and last days on the plot's edges.
     expect(container.querySelector("path")?.getAttribute("d")).toBe(
-      "M0.5 50.00L1.5 100.00L2.5 16.67",
+      "M0 50.00L1 100.00L2 16.67",
     );
+    expect(line?.querySelector("svg")?.getAttribute("viewBox")).toBe(
+      "0 0 2 100",
+    );
+  });
+
+  test("차트 속 자리는 시안 charts.js 꼴이다: 눈금 칸 36, 틈 8, 오른쪽 여백 12, x 라벨 4px 아래, 비례 숫자", () => {
+    for (const kind of ["sessions", "runTime"] as const) {
+      const { container, unmount } = withPlatform(
+        <UsageTrendCard kind={kind} buckets={BUCKETS} unit="day" />,
+      );
+      const box = container.querySelector(
+        kind === "sessions" ? "[data-slot=bar-chart]" : "[data-trend=line]",
+      );
+      const classes = (node: Element | null | undefined) =>
+        (node?.getAttribute("class") ?? "").split(" ");
+      expect(classes(box)).toEqual(
+        expect.arrayContaining(["grid-cols-[auto_1fr]", "gap-x-2", "pr-3"]),
+      );
+      const yAxis = box?.querySelector("[data-axis=y]");
+      const xAxis = box?.querySelector("[data-axis=x]");
+      expect(classes(yAxis)).toEqual(
+        expect.arrayContaining(["w-9", "text-2xs"]),
+      );
+      expect(classes(xAxis?.firstElementChild)).toContain("top-1");
+      for (const axis of [yAxis, xAxis])
+        expect(classes(axis)).not.toContain("tabular-nums");
+      unmount();
+    }
+  });
+
+  test("선 그래프 x 라벨은 첫째는 왼끝, 끝은 오른끝에 붙고 가운데 것은 그 점 위치다", () => {
+    const buckets = Array.from({ length: 30 }, (_, i) =>
+      day(`2026-10-${String(i + 1).padStart(2, "0")}`, i, "1.00"),
+    );
+    const { container } = withPlatform(
+      <UsageTrendCard kind="tokens" buckets={buckets} unit="day" />,
+    );
+    const labels = [
+      ...container.querySelectorAll<HTMLElement>("[data-axis=x] > span"),
+    ];
+    expect(labels.map((label) => label.textContent)).toEqual([
+      "10/1",
+      "10/9",
+      "10/17",
+      "10/30",
+    ]);
+    expect(labels[0]?.style.left).toBe("0px");
+    expect(labels[1]?.style.left).toBe(`${(8 / 29) * 100}%`);
+    expect(labels[1]?.style.translate).toBe("-50%");
+    expect(labels[3]?.style.right).toBe("0px");
   });
 
   test("하루 자료는 굵은 점 하나와 한 줄 표, 빈 자료는 그래프·표 없이 안내 한 줄이다", () => {

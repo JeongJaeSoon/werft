@@ -1,10 +1,5 @@
 import type { UsageSeriesResponse } from "@werft-ai/contracts";
-import {
-  axisLabelIndexes,
-  BarChart,
-  StatValue,
-  xLabelPlace,
-} from "@werft-ai/ui";
+import { BarChart, ChartXAxis, StatValue } from "@werft-ai/ui";
 import type { JSX, ReactNode } from "react";
 
 import type { OperationsFormat, UsageTrendMessages } from "./messages.ts";
@@ -19,7 +14,7 @@ export type UsageTrendKind = "sessions" | "runTime" | "tokens";
 
 // A small BarChart's height with its labels, so the lines sit in the same box.
 const CHART_HEIGHT = "calc(var(--spacing) * 35)";
-// The line's plot is one unit a bucket wide and PLOT tall, stretched to its box.
+// The line's plot is one unit between two buckets and PLOT tall, stretched to its box.
 const PLOT = 100;
 
 const DAY_MS = 86_400_000;
@@ -116,15 +111,20 @@ function kindOf(
   }
 }
 
+/** The line's plot width: the first bucket at its left edge, the last at its right. */
+const lineWidth = (count: number) => Math.max(1, count - 1);
+
 /**
- * The line through each bucket's value at x = i + 0.5; a single one is a dot
- * (a zero-length stroke with a round cap).
+ * The line through each bucket's value at x = i, from edge to edge as the
+ * mockup draws it; a single one is a dot in the middle (a zero-length stroke
+ * with a round cap).
  */
 export function trendPath(values: readonly number[], top: number): string {
   return values
     .map((value, day) => {
       const y = (PLOT - (value / top) * PLOT).toFixed(2);
-      return `${day === 0 ? "M" : "L"}${day + 0.5} ${y}`;
+      const x = values.length === 1 ? 0.5 : day;
+      return `${day === 0 ? "M" : "L"}${x} ${y}`;
     })
     .join("")
     .concat(values.length === 1 ? "h0" : "");
@@ -143,16 +143,18 @@ function TrendLine({
   readonly ticks: readonly string[];
 }) {
   const steps = ticks.length - 1;
+  const width = lineWidth(values.length);
   // Hidden whole: the card's table carries the same buckets for screen readers.
+  // The same box as a small BarChart's: ticks in 36px, 12px right of the plot.
   return (
     <div
       data-trend="line"
       aria-hidden="true"
-      className="grid grid-cols-[auto_1fr] gap-x-2 pt-2.5"
+      className="grid grid-cols-[auto_1fr] gap-x-2 pt-2.5 pr-3"
     >
       <div
         data-axis="y"
-        className="relative h-27 w-12 text-right text-2xs text-subtle-foreground leading-4 tabular-nums"
+        className="relative h-27 w-9 text-right text-2xs text-subtle-foreground leading-4"
       >
         {ticks.map((tick, index) => (
           <span
@@ -167,7 +169,7 @@ function TrendLine({
       </div>
       <svg
         aria-hidden="true"
-        viewBox={`0 0 ${values.length} ${PLOT}`}
+        viewBox={`0 0 ${width} ${PLOT}`}
         preserveAspectRatio="none"
         className="block h-27 w-full min-w-0 border-border-strong border-b"
       >
@@ -177,7 +179,7 @@ function TrendLine({
             // biome-ignore lint/suspicious/noArrayIndexKey: one line a tick
             key={index}
             x1={0}
-            x2={values.length}
+            x2={width}
             y1={(index / steps) * PLOT}
             y2={(index / steps) * PLOT}
             className="stroke-chart-grid"
@@ -194,20 +196,7 @@ function TrendLine({
           vectorEffect="non-scaling-stroke"
         />
       </svg>
-      <div
-        data-axis="x"
-        className="relative col-start-2 h-5.5 text-2xs text-subtle-foreground leading-4 tabular-nums"
-      >
-        {axisLabelIndexes(labels.length, 4).map((index) => (
-          <span
-            key={index}
-            className="absolute top-1.5 whitespace-nowrap"
-            style={xLabelPlace(index, labels.length)}
-          >
-            {labels[index]}
-          </span>
-        ))}
-      </div>
+      <ChartXAxis labels={labels} place="point" />
     </div>
   );
 }

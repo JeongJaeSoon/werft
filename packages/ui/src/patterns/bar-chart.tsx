@@ -34,8 +34,8 @@ export interface BarChartProps {
    */
   readonly yIntervals?: number | undefined;
   /**
-   * A small card's chart: 140px with its labels, 11px axis text, and up to
-   * four x labels spread over the bars.
+   * A small card's chart as the mockup draws it: 140px with its labels, 11px
+   * axis text, and x labels under their bars, as many as fit.
    */
   readonly small?: boolean | undefined;
   /**
@@ -65,17 +65,137 @@ const PLOT_HEIGHT = {
   compact: "h-16 bg-size-[100%_16px]",
 };
 
-/**
- * At most `most` indexes out of `count`, evenly apart from the first, and
- * the last; a label too close before the last is dropped. Every index
- * differs, so one bucket gets one label.
- */
-export function axisLabelIndexes(count: number, most: number): number[] {
-  const step = Math.max(1, Math.ceil(count / most));
+/** Every `step`th index from the first, and the last; one too close before the last is dropped. */
+function everyStep(count: number, step: number): number[] {
   const picked: number[] = [];
   for (let index = 0; index < count - 1; index += step)
     if (count - 1 - index >= step) picked.push(index);
   return count > 0 ? [...picked, count - 1] : [];
+}
+
+/**
+ * At most `most` indexes out of `count`, evenly apart from the first, and
+ * the last. Every index differs, so one bucket gets one label.
+ */
+export function axisLabelIndexes(count: number, most: number): number[] {
+  return everyStep(count, Math.max(1, Math.ceil(count / most)));
+}
+
+// The mockup's small chart: y ticks end 8px before the plot, which starts
+// 44px in and stops 12px short of the chart's right edge.
+const CHART_SIDES = 56;
+// An 11px axis character, a little wider than Geist's widest figure, and the
+// least room left between two labels.
+const LABEL_CHAR = 6.6;
+const LABEL_GAP = 8;
+
+/** A bar's label centres under its bar; a line's first and last end at the plot's edges. */
+export type XAxisPlace = "band" | "point";
+
+function labelAnchor(
+  index: number,
+  count: number,
+  place: XAxisPlace,
+): { readonly at: number; readonly align: "start" | "middle" | "end" } {
+  if (place === "band") return { at: (index + 0.5) / count, align: "middle" };
+  if (count === 1) return { at: 0.5, align: "middle" };
+  const at = index / (count - 1);
+  return { at, align: at === 0 ? "start" : at === 1 ? "end" : "middle" };
+}
+
+/** Each picked label's estimated [left, right] in px on a plot `plot` wide. */
+export function xLabelBoxes(
+  labels: readonly string[],
+  indexes: readonly number[],
+  place: XAxisPlace,
+  plot: number,
+): [number, number][] {
+  return indexes.map((index) => {
+    const width = (labels[index]?.length ?? 0) * LABEL_CHAR;
+    const { at, align } = labelAnchor(index, labels.length, place);
+    const left =
+      at * plot - (align === "start" ? 0 : align === "end" ? width : width / 2);
+    return [left, left + width];
+  });
+}
+
+/**
+ * The mockup's x labels: every ceil(count / 4)th, or every ceil(count / 8)th
+ * on a chart 420px or wider, and the last. While two would come within
+ * LABEL_GAP on a plot `plot` px wide, the step grows; a plot not laid out
+ * yet (0) keeps the mockup's step.
+ */
+export function fittedLabelIndexes(
+  labels: readonly string[],
+  place: XAxisPlace,
+  plot: number,
+): number[] {
+  const count = labels.length;
+  const most = plot + CHART_SIDES >= 420 ? 8 : 4;
+  for (let step = Math.max(1, Math.ceil(count / most)); step < count; step++) {
+    const picked = everyStep(count, step);
+    const boxes = xLabelBoxes(labels, picked, place, plot);
+    if (
+      plot <= 0 ||
+      boxes.every(
+        ([left], index) =>
+          index === 0 || left - (boxes[index - 1]?.[1] ?? 0) >= LABEL_GAP,
+      )
+    )
+      return picked;
+  }
+  return count > 0 ? [count - 1] : [];
+}
+
+/**
+ * A small chart's x labels, as many as fit the plot's measured width. It
+ * sits in the plot's grid column, so its width is the plot's.
+ */
+export function ChartXAxis({
+  labels,
+  place,
+}: {
+  readonly labels: readonly string[];
+  readonly place: XAxisPlace;
+}): JSX.Element {
+  const axis = useRef<HTMLDivElement>(null);
+  const [plot, setPlot] = useState(0);
+  useLayoutEffect(() => {
+    const node = axis.current;
+    if (!node || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(([entry]) =>
+      setPlot(entry?.contentRect.width ?? 0),
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, []);
+  return (
+    <div
+      ref={axis}
+      aria-hidden="true"
+      data-axis="x"
+      className="relative col-start-2 h-5.5 text-2xs text-subtle-foreground leading-4"
+    >
+      {fittedLabelIndexes(labels, place, plot).map((index) => {
+        const { at, align } = labelAnchor(index, labels.length, place);
+        const style: CSSProperties =
+          align === "start"
+            ? { left: 0 }
+            : align === "end"
+              ? { right: 0 }
+              : { left: `${at * 100}%`, translate: "-50%" };
+        return (
+          <span
+            key={index}
+            className="absolute top-1 whitespace-nowrap"
+            style={style}
+          >
+            {labels[index]}
+          </span>
+        );
+      })}
+    </div>
+  );
 }
 
 /** The largest value rounded up to 2, 4, 6… times its power of ten. */
@@ -84,16 +204,6 @@ export function niceMax(values: readonly number[]): number {
   if (max === 0) return 1;
   const unit = 2 * 10 ** Math.floor(Math.log10(max));
   return Math.ceil(max / unit) * unit;
-}
-
-/**
- * The first and last x labels end at the plot's edges, so a long one stays
- * inside the card; the others, and a lone one, centre under their bar.
- */
-export function xLabelPlace(index: number, count: number): CSSProperties {
-  if (count > 1 && index === 0) return { left: 0 };
-  if (count > 1 && index === count - 1) return { right: 0 };
-  return { left: `${((index + 0.5) / count) * 100}%`, translate: "-50%" };
 }
 
 const HATCH =
@@ -175,18 +285,27 @@ export function BarChart({
       ticks={Array.from({ length: yIntervals + 1 }, (_, step) =>
         formatY((top * (yIntervals - step)) / yIntervals),
       )}
-      xLabels={
-        small
-          ? axisLabelIndexes(data.length, 4).map((index) => ({
-              index,
-              text: formatX(data[index]?.x ?? ""),
-            }))
-          : first && middle && last
-            ? [first, middle, last].map((datum) => ({
-                index: undefined,
-                text: formatX(datum.x),
-              }))
-            : []
+      xAxis={
+        small ? (
+          <ChartXAxis
+            labels={data.map((datum) => formatX(datum.x))}
+            place="band"
+          />
+        ) : (
+          <div
+            aria-hidden="true"
+            data-axis="x"
+            className="col-start-2 flex justify-between pt-1 text-caption text-subtle-foreground leading-4 tabular-nums"
+          >
+            {/* One or two bars have no middle of their own to label again. */}
+            {[...new Set([first, middle, last])].map((datum, index) =>
+              datum ? (
+                // biome-ignore lint/suspicious/noArrayIndexKey: two periods can format alike
+                <span key={index}>{formatX(datum.x)}</span>
+              ) : null,
+            )}
+          </div>
+        )
       }
       small={small}
       height={height}
@@ -200,7 +319,7 @@ function FullChart({
   data,
   label,
   ticks,
-  xLabels,
+  xAxis,
   small,
   height,
   formatTip,
@@ -209,11 +328,7 @@ function FullChart({
   readonly data: readonly BarChartDatum[];
   readonly label: string;
   readonly ticks: readonly string[];
-  /** With an index, the label sits under that bar; without, they spread. */
-  readonly xLabels: readonly {
-    readonly index: number | undefined;
-    readonly text: string;
-  }[];
+  readonly xAxis: JSX.Element;
   readonly small: boolean;
   readonly height: (y: number) => string;
   readonly formatTip: (datum: BarChartDatum) => string;
@@ -284,8 +399,9 @@ function FullChart({
       // move onto the tip without losing it (WCAG 1.4.13).
       onPointerLeave={() => setTipIndex(null)}
       className={cn(
-        "relative m-0 grid grid-cols-[48px_1fr] gap-x-2",
-        small && "pt-2.5",
+        "relative m-0 grid gap-x-2",
+        // The mockup's small chart: ticks in 36px, the plot 12px short of the right.
+        small ? "grid-cols-[auto_1fr] pt-2.5 pr-3" : "grid-cols-[48px_1fr]",
         className,
       )}
     >
@@ -293,8 +409,8 @@ function FullChart({
         aria-hidden="true"
         data-axis="y"
         className={cn(
-          "relative text-right text-subtle-foreground leading-4 tabular-nums",
-          small ? "h-27 text-2xs" : "h-40 text-caption",
+          "relative text-right text-subtle-foreground leading-4",
+          small ? "h-27 w-9 text-2xs" : "h-40 text-caption tabular-nums",
         )}
       >
         {ticks.map((tick, index) => (
@@ -321,8 +437,8 @@ function FullChart({
         onPointerMove={point}
         onPointerDown={point}
         className={cn(
-          "relative flex cursor-pointer touch-pan-y items-end gap-0.5 border-border-strong border-b bg-[linear-gradient(var(--werft-chart-grid)_1px,transparent_1px)]",
-          small ? PLOT_HEIGHT.small : PLOT_HEIGHT.full,
+          "relative flex cursor-pointer touch-pan-y items-end border-border-strong border-b bg-[linear-gradient(var(--werft-chart-grid)_1px,transparent_1px)]",
+          small ? PLOT_HEIGHT.small : cn(PLOT_HEIGHT.full, "gap-0.5"),
         )}
         style={{ backgroundSize: `100% ${100 / (ticks.length - 1)}%` }}
       >
@@ -344,11 +460,16 @@ function FullChart({
                 setTipIndex(index);
               }}
               onBlur={() => setTipIndex(null)}
-              className="group pointer-events-none flex h-full min-w-0 flex-1 items-end border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2"
+              className={cn(
+                "group pointer-events-none flex h-full min-w-0 flex-1 items-end border-0 bg-transparent p-0 focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:outline-offset-2",
+                // The mockup's small bar: its band less 2px, 24px at most, centred.
+                small && "px-px",
+              )}
             >
               <span
                 className={cn(
                   "block w-full rounded-t-[4px] group-data-active:[--werft-chart-mark:var(--werft-chart-mark-active)]",
+                  small && "mx-auto max-w-6",
                   datum.partial ? HATCH : "bg-chart-mark",
                 )}
                 style={{ height: height(datum.y) }}
@@ -357,34 +478,7 @@ function FullChart({
           );
         })}
       </div>
-      {small ? (
-        <div
-          aria-hidden="true"
-          data-axis="x"
-          className="relative col-start-2 h-5.5 text-2xs text-subtle-foreground leading-4 tabular-nums"
-        >
-          {xLabels.map(({ index = 0, text }) => (
-            <span
-              key={index}
-              className="absolute top-1.5 whitespace-nowrap"
-              style={xLabelPlace(index, data.length)}
-            >
-              {text}
-            </span>
-          ))}
-        </div>
-      ) : (
-        <div
-          aria-hidden="true"
-          data-axis="x"
-          className="col-start-2 flex justify-between pt-1 text-caption text-subtle-foreground leading-4 tabular-nums"
-        >
-          {xLabels.map(({ text }, index) => (
-            // biome-ignore lint/suspicious/noArrayIndexKey: two periods can format alike
-            <span key={index}>{text}</span>
-          ))}
-        </div>
-      )}
+      {xAxis}
       {/* The bar's own name says the same, so the tip is not read twice. */}
       <div
         ref={tip}
