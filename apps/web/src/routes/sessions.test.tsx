@@ -877,6 +877,20 @@ describe("sessions list", () => {
     expect(screen.queryByText(OUT_OF_VIEW_KO)).toBeNull();
   });
 
+  test("an admin not searching gets the count line, not the searching one", async () => {
+    renderAt("/sessions", {
+      "GET /v1/auth/me": () => json(200, listingAdmin()),
+      "GET /v1/sessions": sessionPages(3),
+      "GET /v1/sessions/counts": () =>
+        json(200, {
+          ...sessionCounts(3),
+          out_of_view: outOfView({ idle: 3 }),
+        }),
+    });
+    expect(await screen.findByText(OUT_OF_VIEW_KO)).toBeTruthy();
+    expect(screen.queryByText(SEARCHING_KO)).toBeNull();
+  });
+
   test("a member searching gets no such line", async () => {
     await searchAs(memberMe);
     const tabs = screen.getByRole("group", { name: "상태로 보기" });
