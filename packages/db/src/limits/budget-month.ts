@@ -10,13 +10,16 @@ export const BUDGET_TIME_ZONE_KEY = "budget_time_zone";
  */
 export const BUDGET_TIME_ZONE_CHANGE_KEY = "budget_time_zone_change";
 
-// The zone that cuts the month `at` falls in. Read in the statement that
-// cuts it, so the boundary never waits on a process's cached settings.
+// The zone that cuts the month `at` falls in, beside the saved change. Read
+// in the statement that cuts it, so the boundary never waits on a process's
+// cached settings.
 const zoneAt = (at: SQL) => sql`(SELECT CASE
     WHEN change.value IS NOT NULL
       AND ${at} < (change.value ->> 'applies_from')::timestamptz
       THEN change.value ->> 'previous'
-    ELSE coalesce(saved.value #>> '{}', 'UTC') END
+    ELSE coalesce(saved.value #>> '{}', 'UTC') END AS name,
+    change.value ->> 'previous' AS previous,
+    (change.value ->> 'applies_from')::timestamptz AS applies_from
   FROM (SELECT 1) AS one
   LEFT JOIN ${installationConfig} AS saved
     ON saved.key = ${BUDGET_TIME_ZONE_KEY}
@@ -27,33 +30,37 @@ const zoneAt = (at: SQL) => sql`(SELECT CASE
 const atInZone = (at: SQL, select: SQL) =>
   sql`(SELECT ${select}
   FROM (SELECT (${at})::timestamptz AS at) AS clock
-  CROSS JOIN LATERAL (SELECT ${zoneAt(sql`clock.at`)} AS name) AS zone)`;
+  CROSS JOIN LATERAL ${zoneAt(sql`clock.at`)} AS zone
+  CROSS JOIN LATERAL (SELECT date_trunc('month', clock.at AT TIME ZONE zone.name) AS first_day) AS cut)`;
 
 /**
  * The 1st of the month `at` falls in, as text: what a budget account row is
  * keyed by. Every place that names a budget month cuts it here.
  */
 export const budgetMonthStart = (at: SQL) =>
-  atInZone(
-    at,
-    sql`date_trunc('month', clock.at AT TIME ZONE zone.name)::date::text`,
-  ) as SQL<string>;
+  atInZone(at, sql`cut.first_day::date::text`) as SQL<string>;
 
 /**
  * The budget month `at` falls in as a FROM item: `start` as
  * budgetMonthStart gives it, and the `time_zone` that cut it.
  */
 export const budgetMonthRow = (at: SQL) =>
-  sql`(SELECT date_trunc('month', clock.at AT TIME ZONE zone.name)::date::text AS start,
-    zone.name AS time_zone
-  FROM (SELECT (${at})::timestamptz AS at) AS clock
-  CROSS JOIN LATERAL (SELECT ${zoneAt(sql`clock.at`)} AS name) AS zone)`;
+  atInZone(at, sql`cut.first_day::date::text AS start, zone.name AS time_zone`);
 
-/** The first instant of the budget month `at` falls in. */
+/**
+ * The first instant of the budget month `at` falls in: the first instant
+ * `budgetMonthStart` names that month. In the month a change takes over, the
+ * saved zone's 1st can lie before the change, under the previous zone's
+ * cut; that month began at the previous zone's 1st of it, which is the change
+ * itself when the saved zone lies east of the previous one.
+ */
 export const budgetMonthStartInstant = (at: SQL) =>
   atInZone(
     at,
-    sql`date_trunc('month', clock.at AT TIME ZONE zone.name) AT TIME ZONE zone.name`,
+    sql`CASE WHEN clock.at >= zone.applies_from
+        AND cut.first_day AT TIME ZONE zone.name < zone.applies_from
+      THEN cut.first_day AT TIME ZONE zone.previous
+      ELSE cut.first_day AT TIME ZONE zone.name END`,
   );
 
 /**
@@ -73,7 +80,7 @@ export async function budgetTimeZoneChangeIn(
     .from(
       sql`${atInZone(
         sql`clock_timestamp()`,
-        sql`zone.name AS previous, (date_trunc('month', clock.at AT TIME ZONE zone.name) + interval '1 month') AT TIME ZONE zone.name AS applies_from`,
+        sql`zone.name AS previous, (cut.first_day + interval '1 month') AT TIME ZONE zone.name AS applies_from`,
       )} AS now_zone`,
     );
   if (!row) throw new Error("clock_timestamp() unreadable");

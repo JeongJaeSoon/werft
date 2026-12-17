@@ -162,17 +162,18 @@
     scrollWidth: document.documentElement.scrollWidth,
   };
 
-  // Shell: sidebar brand block and top bar, their lower edges.
-  if (sidebar && topbar) {
+  // Shell: the sidebar's brand block, and the menu line above the page, which
+  // only screens below md have.
+  if (sidebar) {
     const head = sidebar.firstElementChild;
-    const ts = getComputedStyle(topbar);
+    const bar = topbar && !hidden(topbar) ? topbar : null;
     const hs = head ? getComputedStyle(head) : null;
     const firstNav = sidebar.querySelector("nav a");
     out.shell = {
       sidebar: rect(sidebar),
-      topbar: {
-        ...rect(topbar),
-        borderBottom: parseFloat(ts.borderBottomWidth),
+      topbar: bar && {
+        ...rect(bar),
+        borderBottom: parseFloat(getComputedStyle(bar).borderBottomWidth),
       },
       brand:
         head && !hidden(head)
@@ -189,17 +190,9 @@
             }
           : null,
       firstNav: firstNav ? rect(firstNav) : null,
-      trail: topbar.querySelector("p")
-        ? {
-            ...rect(topbar.querySelector("p")),
-            ink: ink(topbar.querySelector("p")),
-          }
+      topbarButton: bar?.querySelector("button")
+        ? rect(bar.querySelector("button"))
         : null,
-      topbarButton:
-        topbar.querySelector("a,button:not(.md\\:hidden)") &&
-        !hidden(topbar.querySelector("a,button:not(.md\\:hidden)"))
-          ? rect(topbar.querySelector("a,button:not(.md\\:hidden)"))
-          : null,
     };
   }
 
@@ -238,11 +231,22 @@
     (main ? main.querySelector("header") : null);
   const h1 = root.querySelector("h1") ?? document.querySelector("h1");
   const desc = header?.querySelector("p") ?? null;
+  // The way up, above the title on a page that has one: inside a PageHeader,
+  // before a head the screen builds itself.
+  const isCrumb = (el) => el.matches("[data-slot=page-breadcrumb]");
+  const crumb =
+    [...root.querySelectorAll("[data-slot=page-breadcrumb]")].find(
+      (c) => !hidden(c),
+    ) ?? null;
+  // A crumb's link is the way up, not one of the page's actions.
   const action = header
-    ? [...header.querySelectorAll("a,button")].find((b) => !hidden(b))
+    ? [...header.querySelectorAll("a,button")].find(
+        (b) => !hidden(b) && !b.closest("[data-slot=page-breadcrumb]"),
+      )
     : null;
   out.head = {
     pageHeader: !!root.querySelector("[data-slot=page-header]"),
+    crumb: crumb ? rect(crumb) : null,
     header: header ? rect(header) : null,
     headerMarginBottom: header
       ? parseFloat(getComputedStyle(header).marginBottom)
@@ -267,7 +271,7 @@
   // Vertical rhythm: every stacked pair of in-flow siblings, by level.
   const sections = header
     ? header.nextElementSibling &&
-      flowChildren(header.parentElement).length === 2
+      flowChildren(header.parentElement).filter((c) => !isCrumb(c)).length === 2
       ? header.nextElementSibling
       : header.parentElement
     : root;

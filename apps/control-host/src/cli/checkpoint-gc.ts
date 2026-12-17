@@ -8,6 +8,7 @@ import {
   type CheckpointCollectorDependencies,
   createCheckpointCollector,
   InstallationConfigUnavailableError,
+  UsageError,
 } from "@werft-ai/platform";
 import {
   createCheckpointObjectCollector,
@@ -63,7 +64,7 @@ export async function runCheckpointGc(input: {
   const { environment, logger } = input;
   const argv = input.argv ?? [];
   if (argv.some((arg) => arg !== "--dry-run")) {
-    throw new Error("Usage: checkpoint-gc.ts [--dry-run]");
+    throw new UsageError("Usage: checkpoint-gc.ts [--dry-run]");
   }
   const config = checkpointStorageConfigFromEnv(environment);
   if (config === "disabled" || config.protection !== "locked") {

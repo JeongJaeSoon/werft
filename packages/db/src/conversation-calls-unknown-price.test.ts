@@ -653,6 +653,29 @@ describe("a conversation call and a model of unknown price, by account and month
     expect(await heldAt("2026-12-31T15:00:00.000Z")).toBe(0);
   });
 
+  test("a December call, cut in UTC, does not hold January once Asia/Seoul cuts from January", async () => {
+    const { agentId } = await agentOf({ teamArchived: true });
+    await used(await issued(agentId, agentKey, PRICED), usageOf(UNPRICED, 900));
+    // 05:00 on January 1st in Seoul, still December while UTC cuts.
+    await db.execute(
+      sql`UPDATE conversation_calls SET created_at = '2026-12-31T20:00:00Z' WHERE agent_id = ${agentId}::uuid`,
+    );
+    // What a save of Asia/Seoul on December 17th writes.
+    await db.insert(installationConfig).values([
+      { key: "budget_time_zone", value: "Asia/Seoul" },
+      {
+        key: "budget_time_zone_change",
+        value: { previous: "UTC", applies_from: "2027-01-01T00:00:00.000Z" },
+      },
+    ]);
+    const heldAt = (iso: string) =>
+      unknownPriceCallsIn(db, null, agentId, new Date(iso));
+    expect({
+      december: await heldAt("2026-12-31T23:59:59.000Z"),
+      january10: await heldAt("2027-01-10T00:00:00.000Z"),
+    }).toEqual({ december: 1, january10: 0 });
+  });
+
   test("a report again answers with what its first settlement stored", async () => {
     const { agentId } = await agentOf();
     const call = await issued(agentId, person(randomUUID()), PRICED);

@@ -1,4 +1,4 @@
-import type { BudgetAccountId } from "@werft-ai/contracts";
+import type { BudgetAccountId, BudgetAccountKind } from "@werft-ai/contracts";
 import {
   admitsBudgetReserve,
   assertBudgetAmount,
@@ -38,18 +38,27 @@ import { budgetMonthRow, budgetMonthStart } from "./budget-month.ts";
 export type BudgetLimitTarget =
   | { kind: "person_default" }
   | { kind: "user"; userId: string }
-  | { kind: "team"; teamId: string };
+  | { kind: "team"; teamId: string }
+  | { kind: "agent"; agentId: string };
 
 function subjectOf(target: BudgetLimitTarget) {
-  return {
-    subject: target.kind,
-    subjectId:
-      target.kind === "user"
-        ? target.userId
-        : target.kind === "team"
-          ? target.teamId
-          : null,
-  };
+  return { subject: target.kind, subjectId: subjectIdOf(target) };
+}
+
+function subjectIdOf(target: BudgetLimitTarget): string | null {
+  switch (target.kind) {
+    case "person_default":
+      return null;
+    case "user":
+      return target.userId;
+    case "team":
+      return target.teamId;
+    case "agent":
+      return target.agentId;
+  }
+  throw new Error(
+    `budget limit of unknown subject: ${(target as BudgetLimitTarget).kind}`,
+  );
 }
 
 function subjectIs(workspaceId: string, target: BudgetLimitTarget) {
@@ -132,20 +141,20 @@ export async function budgetLimitOf(
     })
     .from(budgetLimits)
     .where(
-      owner.kind === "team"
-        ? subjectIs(workspaceId, { kind: "team", teamId: owner.teamId })
-        : or(
-            subjectIs(workspaceId, { kind: "user", userId: owner.userId }),
+      owner.kind === "user"
+        ? or(
+            subjectIs(workspaceId, owner),
             subjectIs(workspaceId, { kind: "person_default" }),
-          ),
+          )
+        : subjectIs(workspaceId, owner),
     );
   const of = (subject: string): BudgetLimit | null => {
     const row = rows.find((candidate) => candidate.subject === subject);
     return row ? { costUsd: row.costUsd, tokens: row.tokens } : null;
   };
-  return owner.kind === "team"
-    ? of("team")
-    : personLimitOf(of("user"), of("person_default"));
+  return owner.kind === "user"
+    ? personLimitOf(of("user"), of("person_default"))
+    : of(owner.kind);
 }
 
 // The month an account period covers, in the installation's budget zone.
@@ -165,10 +174,21 @@ async function currentPeriodStart(tx: Database): Promise<string> {
 export const toStoredCost = (costUsd: number) =>
   Math.round(costUsd * 1e6) / 1e6;
 
-function ownerColumns(owner: BudgetOwner) {
-  return owner.kind === "user"
-    ? { ownerKind: "user" as const, ownerId: owner.userId }
-    : { ownerKind: "team" as const, ownerId: owner.teamId };
+function ownerColumns(owner: BudgetOwner): {
+  ownerKind: BudgetAccountKind;
+  ownerId: string;
+} {
+  switch (owner.kind) {
+    case "user":
+      return { ownerKind: "user", ownerId: owner.userId };
+    case "team":
+      return { ownerKind: "team", ownerId: owner.teamId };
+    case "agent":
+      return { ownerKind: "agent", ownerId: owner.agentId };
+  }
+  throw new Error(
+    `budget account of unknown owner kind: ${(owner as BudgetOwner).kind}`,
+  );
 }
 
 /** This month's account row of an owner, made if missing, locked. */
@@ -526,7 +546,7 @@ export async function markBudgetUnknownIn(
 /** Reserved reservations of unknown end, summed per account (null: none). */
 export type UnknownBudgetHeld = {
   accountId: BudgetAccountId | null;
-  ownerKind: "user" | "team" | null;
+  ownerKind: BudgetAccountKind | null;
   ownerId: string | null;
   count: number;
   costUsd: number;

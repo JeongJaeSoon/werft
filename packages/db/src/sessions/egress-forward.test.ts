@@ -4,6 +4,7 @@ import type { WorkerCapabilities } from "@werft-ai/contracts";
 import {
   createEgressForwardService,
   type EgressClientAddress,
+  type EgressForwardFinding,
   type EgressForwardMove,
   egressClientAddressOf,
   forwardHostOf,
@@ -178,6 +179,19 @@ async function narrowed(
   );
 }
 
+/** The finding with its rules in one order: entries are read by their ids. */
+function sortedRules(finding: EgressForwardFinding): EgressForwardFinding {
+  if (finding.outcome !== "listed" || finding.rules === undefined) {
+    return finding;
+  }
+  return {
+    ...finding,
+    rules: [...finding.rules].sort((a, b) =>
+      JSON.stringify(a).localeCompare(JSON.stringify(b)),
+    ),
+  };
+}
+
 async function anotherWorkspace(): Promise<string> {
   const id = crypto.randomUUID();
   await db
@@ -263,38 +277,102 @@ describe("the proxy's question about a destination", () => {
     });
   });
 
-  test("an allow narrowed to some methods or paths opens nothing, even to a proxy keeping entry rules", async () => {
+  test("an allow narrowed to some methods or paths is listed with its rules to a proxy keeping entry rules", async () => {
     const { workspaceId, find } = await asking();
     await narrowed(workspaceId, [
       { methods: ["GET"] },
       { pathPatterns: ["^/docs/"] },
     ]);
-    expect(await find("api.example.com", 443, undefined, true)).toEqual({
-      outcome: "unlisted",
+    expect(
+      sortedRules(await find("api.example.com", 443, undefined, true)),
+    ).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+      rules: [
+        { kind: "allow", methods: ["GET"], pathPatterns: [] },
+        { kind: "allow", methods: null, pathPatterns: ["^/docs/"] },
+      ],
     });
+    expect(await find()).toEqual({ outcome: "unlisted" });
   });
 
   test("a proxy without entry rules is not opened an address an entry narrows", async () => {
     const { workspaceId, find } = await asking();
     await row({ workspaceId });
     await narrowed(workspaceId, [{ methods: ["GET", "HEAD", "OPTIONS"] }]);
-    expect(await find("api.example.com", 443, undefined, true)).toEqual({
+    expect(
+      sortedRules(await find("api.example.com", 443, undefined, true)),
+    ).toEqual({
       outcome: "listed",
       workspaceId,
       network: "public",
+      rules: [
+        {
+          kind: "allow",
+          methods: ["GET", "HEAD", "OPTIONS"],
+          pathPatterns: [],
+        },
+        { kind: "allow", methods: null, pathPatterns: [] },
+      ],
     });
     expect(await find()).toEqual({ outcome: "unlisted" });
     // Another port is not that address.
     await row({ workspaceId, port: 8443 });
     expect((await find("api.example.com", 8443)).outcome).toBe("listed");
+    expect(await find("api.example.com", 8443, undefined, true)).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+    });
   });
 
-  test("a block narrowed to some methods shuts the whole address while nothing reads them", async () => {
+  test("a block narrowed to some methods shuts the whole address only where nothing reads them", async () => {
     const { workspaceId, find } = await asking();
     await row({ workspaceId });
     await narrowed(workspaceId, [{ kind: "block", methods: ["POST"] }]);
+    expect(await find()).toEqual({ outcome: "unlisted" });
+    expect(
+      sortedRules(await find("api.example.com", 443, undefined, true)),
+    ).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+      rules: [
+        { kind: "allow", methods: null, pathPatterns: [] },
+        { kind: "block", methods: ["POST"], pathPatterns: [] },
+      ],
+    });
+  });
+
+  test("to a proxy keeping entry rules, a whole-address block still shuts and no allow is still unlisted", async () => {
+    const { workspaceId, agentId, find } = await asking();
+    await narrowed(workspaceId, [{ kind: "block", pathPatterns: ["^/a"] }]);
     expect(await find("api.example.com", 443, undefined, true)).toEqual({
       outcome: "unlisted",
+    });
+    await narrowed(workspaceId, [{ methods: ["GET"] }]);
+    expect((await find("api.example.com", 443, undefined, true)).outcome).toBe(
+      "listed",
+    );
+    await row({ workspaceId, agentId, kind: "block" });
+    expect(await find("api.example.com", 443, undefined, true)).toEqual({
+      outcome: "unlisted",
+    });
+  });
+
+  test("to a proxy keeping entry rules, another agent's narrowed entries are not told", async () => {
+    const { workspaceId, find } = await asking();
+    await row({ workspaceId });
+    await row({
+      workspaceId,
+      agentId: await anotherAgent(workspaceId),
+      kind: "block",
+    });
+    expect(await find("api.example.com", 443, undefined, true)).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
     });
   });
 

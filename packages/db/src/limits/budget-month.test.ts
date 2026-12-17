@@ -330,6 +330,91 @@ describe("a zone saved in the middle of a month", () => {
   });
 });
 
+describe("the month a change takes over begins where its account month does", () => {
+  test("UTC to Asia/Seoul (east): January begins at the change, not at 00:00 on January 1st in Seoul", async () => {
+    await at("2026-12-17T03:00:00.000Z", () => saveZone("Asia/Seoul"));
+    // 05:00 on January 1st in Seoul, but December's last hours in UTC.
+    expect(await monthOf("2026-12-31T20:00:00.000Z")).toBe("2026-12-01");
+    expect(await monthOf("2027-01-01T00:00:00.000Z")).toBe("2027-01-01");
+    for (const iso of [
+      "2027-01-01T00:00:00.000Z",
+      "2027-01-10T00:00:00.000Z",
+    ]) {
+      expect(await monthStartOf(iso)).toBe("2027-01-01 00:00:00+00");
+    }
+    // From February the saved zone alone cuts.
+    expect(await monthStartOf("2027-02-10T00:00:00.000Z")).toBe(
+      "2027-01-31 15:00:00+00",
+    );
+  });
+
+  test("UTC to Pacific/Kiritimati (+14, east): January begins at the change, fourteen hours after 00:00 there", async () => {
+    await at("2026-12-17T03:00:00.000Z", () => saveZone("Pacific/Kiritimati"));
+    expect(await monthOf("2026-12-31T12:00:00.000Z")).toBe("2026-12-01");
+    expect(await monthStartOf("2027-01-10T00:00:00.000Z")).toBe(
+      "2027-01-01 00:00:00+00",
+    );
+  });
+
+  test("Asia/Seoul to UTC (west): the hours UTC adds to January still begin at 00:00 on January 1st in Seoul", async () => {
+    await zoneInForce("Asia/Seoul");
+    await at("2027-01-10T00:00:00.000Z", () => saveZone("UTC"));
+    // Past the change, still January 31st in UTC.
+    expect(await monthOf("2027-01-31T20:00:00.000Z")).toBe("2027-01-01");
+    expect(await monthStartOf("2027-01-31T20:00:00.000Z")).toBe(
+      "2026-12-31 15:00:00+00",
+    );
+    expect(await monthStartOf("2027-02-10T00:00:00.000Z")).toBe(
+      "2027-02-01 00:00:00+00",
+    );
+  });
+});
+
+// Months before any day these tests run on: a clock other than the
+// database's would land in another month and write another change.
+describe("a change saved by the database's clock, not the process's", () => {
+  test("a save in May writes June's 1st as the change", async () => {
+    await at("2026-05-17T03:00:00.000Z", () => saveZone("Asia/Seoul"));
+    expect(await changeRow()).toEqual({
+      previous: "UTC",
+      applies_from: "2026-06-01T00:00:00.000Z",
+    });
+  });
+
+  test("a save in June, once the saved zone is in force, writes its next 1st", async () => {
+    await zoneInForce("Asia/Seoul");
+    await at("2026-06-10T00:00:00.000Z", () => saveZone("UTC"));
+    expect(await changeRow()).toEqual({
+      previous: "Asia/Seoul",
+      applies_from: "2026-06-30T15:00:00.000Z",
+    });
+  });
+
+  test("the change waits until the instant before its 1st", async () => {
+    await at("2026-05-17T03:00:00.000Z", () => saveZone("Asia/Seoul"));
+    await at("2026-05-31T23:59:59.999Z", async () => {
+      expect(await pendingBudgetTimeZoneChange(db)).toEqual({
+        previous: "UTC",
+        applies_from: "2026-06-01T00:00:00.000Z",
+      });
+    });
+    await at("2026-06-01T00:00:00.000Z", async () => {
+      expect(await pendingBudgetTimeZoneChange(db)).toBeNull();
+    });
+  });
+
+  test("the store reads the change as waiting while the database's clock is before it", async () => {
+    await zoneInForce("Asia/Seoul");
+    await at("2026-06-10T00:00:00.000Z", () => saveZone("UTC"));
+    await at("2026-06-30T14:59:59.999Z", async () => {
+      expect(await store().budgetTimeZoneChange()).toEqual({
+        previous: "Asia/Seoul",
+        applies_from: "2026-06-30T15:00:00.000Z",
+      });
+    });
+  });
+});
+
 test("a zone the database does not know is refused and nothing is written", async () => {
   expect(await saveZone("Mars/Olympus_Mons")).toEqual({
     changed: false,

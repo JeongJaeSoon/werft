@@ -551,7 +551,62 @@ describe("the refused turns' Slack answers (unansweredTurns)", () => {
       { turnId: 1, state: "completed", budgetRefusal: null },
     ]);
   });
+
+  test("the budget time zone decides whether two refusals fall in one month", async () => {
+    const who = await twoRefusalsAt(
+      // 23:30 on December 31st and 00:30 on January 1st in Seoul.
+      "2026-12-31T14:30:00Z",
+      "2026-12-31T15:30:00Z",
+    );
+    expect(await firsts(who.sessionId)).toEqual([true, false]);
+    await db
+      .insert(installationConfig)
+      .values({ key: "budget_time_zone", value: "Asia/Seoul" });
+    expect(await firsts(who.sessionId)).toEqual([true, true]);
+  });
+
+  test("a refusal in December's last hours does not hold January's once Asia/Seoul cuts from January", async () => {
+    // What a save of Asia/Seoul on December 17th writes.
+    await db.insert(installationConfig).values([
+      { key: "budget_time_zone", value: "Asia/Seoul" },
+      {
+        key: "budget_time_zone_change",
+        value: { previous: "UTC", applies_from: "2027-01-01T00:00:00.000Z" },
+      },
+    ]);
+    const who = await twoRefusalsAt(
+      "2026-12-31T20:00:00Z",
+      "2027-01-10T00:00:00Z",
+    );
+    expect(await firsts(who.sessionId)).toEqual([true, true]);
+  });
 });
+
+/** A session whose two turns failed on refusals recorded at `one` and `two`. */
+async function twoRefusalsAt(one: string, two: string) {
+  const who = await threaded();
+  await who.run();
+  await refuse(who, "1");
+  await who.run();
+  await refuse(who, "2");
+  await who.run();
+  const ids = await db
+    .select({ id: events.id })
+    .from(events)
+    .where(and(eq(events.sessionId, who.sessionId), eq(events.type, "error")))
+    .orderBy(asc(events.id));
+  expect(ids).toHaveLength(2);
+  for (const [index, iso] of [one, two].entries()) {
+    await db
+      .update(events)
+      .set({ createdAt: sql`${iso}::timestamptz` })
+      .where(eq(events.id, ids[index]?.id ?? -1));
+  }
+  return who;
+}
+
+const firsts = async (sessionId: string) =>
+  (await owed(sessionId)).map((turn) => turn.budgetRefusal?.first);
 
 describe("budgetAccountRefused", () => {
   test("is told until a turn of the session completes after the refusal", async () => {
