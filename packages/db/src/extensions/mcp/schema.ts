@@ -24,7 +24,7 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { agents, turns, workspaces } from "../../schema.ts";
+import { agents, sessions, workspaces } from "../../schema.ts";
 import { bytea } from "../../schema-shared.ts";
 import { sqlLiterals } from "../../sql-literals.ts";
 
@@ -333,7 +333,10 @@ export const mcpAccountAsks = pgTable(
     serverId: uuid("server_id")
       .notNull()
       .references(() => workspaceMcpServers.id, { onDelete: "cascade" }),
-    sessionId: uuid("session_id").notNull(),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id, { onDelete: "cascade" }),
+    /** No foreign key: the store writes it only for a turn the session has. */
     turnSequence: integer("turn_sequence").notNull(),
     /** No foreign key: a person gone leaves a question no one can answer. */
     requesterUserId: uuid("requester_user_id").notNull(),
@@ -354,11 +357,6 @@ export const mcpAccountAsks = pgTable(
       name: "mcp_account_asks_agent_fk",
       columns: [table.workspaceId, table.agentId],
       foreignColumns: [agents.workspaceId, agents.id],
-    }).onDelete("cascade"),
-    foreignKey({
-      name: "mcp_account_asks_turn_fk",
-      columns: [table.sessionId, table.turnSequence],
-      foreignColumns: [turns.sessionId, turns.sequence],
     }).onDelete("cascade"),
     index("mcp_account_asks_session_idx").on(table.sessionId),
     index("mcp_account_asks_server_idx").on(table.serverId),

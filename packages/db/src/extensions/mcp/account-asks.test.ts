@@ -151,6 +151,19 @@ describe("MCP account questions as the database keeps them", () => {
     expect(await store.forPress(randomUUID())).toBeNull();
   });
 
+  test("a question is not opened for a turn its session does not have", async () => {
+    const store = createPostgresMcpAccountAskStore(db);
+    const { ask, sessionId } = await world();
+    await expect(store.open({ ...ask, turn: 2 })).rejects.toThrow(
+      /has no turn 2/,
+    );
+    const rows = await db
+      .select({ id: mcpAccountAsks.id })
+      .from(mcpAccountAsks)
+      .where(eq(mcpAccountAsks.sessionId, sessionId));
+    expect(rows).toEqual([]);
+  });
+
   test("a turn a key asked has no person as its requester", async () => {
     const store = createPostgresMcpAccountAskStore(db);
     const { ask } = await world("key");
@@ -250,7 +263,7 @@ describe("MCP account questions as the database keeps them", () => {
     ).rejects.toThrow();
   });
 
-  test("a question goes with its server, and with its turn", async () => {
+  test("a question goes with its server, and with its session", async () => {
     const store = createPostgresMcpAccountAskStore(db);
     const first = await world();
     const byServer = await store.open(first.ask);
@@ -260,12 +273,13 @@ describe("MCP account questions as the database keeps them", () => {
     expect(await store.forPress(byServer)).toBeNull();
 
     const second = await world();
-    const byTurn = await store.open(second.ask);
+    const bySession = await store.open(second.ask);
     await db.delete(turns).where(eq(turns.sessionId, second.sessionId));
+    await db.delete(sessions).where(eq(sessions.id, second.sessionId));
     const [left] = await db
       .select({ n: sql<string>`count(*)::text` })
       .from(mcpAccountAsks)
-      .where(eq(mcpAccountAsks.id, byTurn));
+      .where(eq(mcpAccountAsks.id, bySession));
     expect(left).toEqual({ n: "0" });
   });
 });

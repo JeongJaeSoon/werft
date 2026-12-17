@@ -2,8 +2,8 @@
 -- A question to one turn's requester alone, in its Slack thread, about which
 -- account to try an MCP server with again: a row per question, its buttons
 -- carrying only the row's id. A new table nothing writes yet; an older image
--- neither reads nor writes it. Its foreign key to turns takes a lock that
--- the turns table's writers would queue behind while it waits on another
+-- neither reads nor writes it. Its foreign key to sessions takes a lock that
+-- the sessions table's writers would queue behind while it waits on another
 -- session's lock, so the wait ends, and the migration is run again: every
 -- statement may run again.
 SET lock_timeout = '30s';--> statement-breakpoint
@@ -34,7 +34,7 @@ CREATE TABLE IF NOT EXISTS "mcp_account_asks" (
 --> statement-breakpoint
 ALTER TABLE "mcp_account_asks" DROP CONSTRAINT IF EXISTS "mcp_account_asks_server_id_workspace_mcp_servers_id_fk", ADD CONSTRAINT "mcp_account_asks_server_id_workspace_mcp_servers_id_fk" FOREIGN KEY ("server_id") REFERENCES "public"."workspace_mcp_servers"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 ALTER TABLE "mcp_account_asks" DROP CONSTRAINT IF EXISTS "mcp_account_asks_agent_fk", ADD CONSTRAINT "mcp_account_asks_agent_fk" FOREIGN KEY ("workspace_id","agent_id") REFERENCES "public"."agents"("workspace_id","id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
-ALTER TABLE "mcp_account_asks" DROP CONSTRAINT IF EXISTS "mcp_account_asks_turn_fk", ADD CONSTRAINT "mcp_account_asks_turn_fk" FOREIGN KEY ("session_id","turn_sequence") REFERENCES "public"."turns"("session_id","sequence") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
+ALTER TABLE "mcp_account_asks" DROP CONSTRAINT IF EXISTS "mcp_account_asks_session_id_sessions_id_fk", ADD CONSTRAINT "mcp_account_asks_session_id_sessions_id_fk" FOREIGN KEY ("session_id") REFERENCES "public"."sessions"("id") ON DELETE cascade ON UPDATE no action;--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "mcp_account_asks_session_idx" ON "mcp_account_asks" USING btree ("session_id");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "mcp_account_asks_server_idx" ON "mcp_account_asks" USING btree ("server_id");--> statement-breakpoint
 RESET lock_timeout;

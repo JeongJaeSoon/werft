@@ -10465,21 +10465,21 @@
           "onDelete": "cascade",
           "onUpdate": "no action"
         },
+        "mcp_account_asks_session_id_sessions_id_fk": {
+          "name": "mcp_account_asks_session_id_sessions_id_fk",
+          "tableFrom": "mcp_account_asks",
+          "tableTo": "sessions",
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
         "mcp_account_asks_agent_fk": {
           "name": "mcp_account_asks_agent_fk",
           "tableFrom": "mcp_account_asks",
           "tableTo": "agents",
           "columnsFrom": ["workspace_id", "agent_id"],
           "columnsTo": ["workspace_id", "id"],
-          "onDelete": "cascade",
-          "onUpdate": "no action"
-        },
-        "mcp_account_asks_turn_fk": {
-          "name": "mcp_account_asks_turn_fk",
-          "tableFrom": "mcp_account_asks",
-          "tableTo": "turns",
-          "columnsFrom": ["session_id", "turn_sequence"],
-          "columnsTo": ["session_id", "sequence"],
           "onDelete": "cascade",
           "onUpdate": "no action"
         }

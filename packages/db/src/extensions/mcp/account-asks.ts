@@ -24,21 +24,41 @@ export function createPostgresMcpAccountAskStore(
   return {
     async open(input) {
       const id = crypto.randomUUID();
-      await db.insert(mcpAccountAsks).values({
-        id,
-        workspaceId: input.workspaceId,
-        agentId: input.agentId,
-        serverId: input.serverId,
-        sessionId: input.sessionId,
-        turnSequence: input.turn,
-        requesterUserId: input.requesterUserId,
-        requesterSlackUserId: input.requesterSlackUserId,
-        slackTeamId: input.slack.teamId,
-        slackChannelId: input.slack.channelId,
-        slackThreadTs: input.slack.threadTs,
-        offered: [...input.offered],
-        openedAt: DB_NOW,
-        expiresAt: sql`${DB_NOW} + make_interval(secs => ${MCP_ACCOUNT_ASK_OPEN_FOR_MS / 1000})`,
+      // No foreign key holds the turn: the row is written only while the
+      // session has that turn, which stays put while this transaction runs.
+      await db.transaction(async (tx) => {
+        const [turn] = await tx
+          .select({ id: turns.id })
+          .from(turns)
+          .where(
+            and(
+              eq(turns.sessionId, input.sessionId),
+              eq(turns.sequence, input.turn),
+            ),
+          )
+          .limit(1)
+          .for("key share");
+        if (turn === undefined) {
+          throw new Error(
+            `Session ${input.sessionId} has no turn ${input.turn} to ask about`,
+          );
+        }
+        await tx.insert(mcpAccountAsks).values({
+          id,
+          workspaceId: input.workspaceId,
+          agentId: input.agentId,
+          serverId: input.serverId,
+          sessionId: input.sessionId,
+          turnSequence: input.turn,
+          requesterUserId: input.requesterUserId,
+          requesterSlackUserId: input.requesterSlackUserId,
+          slackTeamId: input.slack.teamId,
+          slackChannelId: input.slack.channelId,
+          slackThreadTs: input.slack.threadTs,
+          offered: [...input.offered],
+          openedAt: DB_NOW,
+          expiresAt: sql`${DB_NOW} + make_interval(secs => ${MCP_ACCOUNT_ASK_OPEN_FOR_MS / 1000})`,
+        });
       });
       return id;
     },
