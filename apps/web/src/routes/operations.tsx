@@ -2,7 +2,6 @@ import {
   keepPreviousData,
   queryOptions,
   useQuery,
-  useQueryClient,
 } from "@tanstack/react-query";
 import {
   Link,
@@ -82,7 +81,7 @@ import {
   Section,
   Skeleton,
 } from "@werft-ai/ui";
-import { useId, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useHasPermission } from "../auth/guard.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
@@ -143,19 +142,6 @@ function useUsageFilters() {
   };
 }
 
-type Picks = {
-  readonly team_id?: string | undefined;
-  readonly agent_id?: string | undefined;
-};
-
-/** `prev` with `next`'s picks, an unset one left out of the address. */
-function withPicks<T extends object>(prev: T, next: Picks): T {
-  const search: Record<string, unknown> = { ...prev, ...next };
-  for (const name of ["team_id", "agent_id"])
-    if (search[name] === undefined) delete search[name];
-  return search as T;
-}
-
 /** The agents a breakdown by agent lists, for an agent pick. */
 function agentOptions(
   breakdown: UsageBreakdownResponse | undefined,
@@ -176,41 +162,50 @@ function useUsageNarrow(
   until: string,
 ) {
   const { client } = useWerft();
-  const queryClient = useQueryClient();
   const navigate = useNavigate();
   const search = useSearch({ from: "/authed/operations/usage" });
   const listsTeams = useHasPermission("team.manage");
   const teamId = listsTeams ? search.team_id : undefined;
   const agentId = search.agent_id;
-  const teamAgents = (team: string | undefined) => ({
+  const agents = useQuery({
     ...usageBreakdownQuery(
       client,
       scope,
       since,
       "agent",
       until,
-      team === undefined ? {} : { team_id: team },
+      teamId === undefined ? {} : { team_id: teamId },
     ),
+    placeholderData: keepPreviousData,
     staleTime: USAGE_STALE_MS,
   });
-  const agents = useQuery({
-    ...teamAgents(teamId),
-    placeholderData: keepPreviousData,
-  });
   const teams = useQuery({ ...teamsQuery(client), enabled: listsTeams });
-  // The latest pick wins over a team pick still reading its agents.
-  const turn = useRef(0);
-  const go = (next: Picks) =>
+  const go = (next: UsageNarrow, replace = false) =>
     void navigate({
       to: ".",
-      search: (prev: OperationsUsageSearch) => withPicks(prev, next),
+      search: (prev: OperationsUsageSearch) => ({ ...prev, ...next }),
+      replace,
     });
-  const narrow: UsageNarrow = {
-    ...(teamId === undefined ? {} : { team_id: teamId }),
-    ...(agentId === undefined ? {} : { agent_id: agentId }),
-  };
+  // The team the reader just picked, until its own agents answer: an agent
+  // outside it then goes. An address opened as it is keeps both.
+  const pickedTeam = useRef<string>(undefined);
+  const teamAgents = agents.isPlaceholderData ? undefined : agents.data;
+  useEffect(() => {
+    if (
+      teamId === undefined ||
+      pickedTeam.current !== teamId ||
+      teamAgents === undefined
+    )
+      return;
+    pickedTeam.current = undefined;
+    if (!teamAgents.rows.some((row) => row.key === agentId))
+      go({ agent_id: undefined }, true);
+  });
   return {
-    narrow,
+    narrow: {
+      ...(teamId === undefined ? {} : { team_id: teamId }),
+      ...(agentId === undefined ? {} : { agent_id: agentId }),
+    } satisfies UsageNarrow,
     team: listsTeams
       ? {
           value: teamId,
@@ -218,31 +213,23 @@ function useUsageNarrow(
             id: team.id,
             label: team.name,
           })),
-          onChange: async (next: string | undefined) => {
-            const mine = ++turn.current;
-            let agent = agentId;
-            // An agent outside the team picked goes with the old team.
-            if (agent !== undefined && next !== undefined) {
-              const listed = await queryClient
-                .fetchQuery(teamAgents(next))
-                .catch(() => undefined);
-              if (!listed?.rows.some((row) => row.key === agent))
-                agent = undefined;
-            }
-            if (mine === turn.current) go({ team_id: next, agent_id: agent });
+          onChange: (next: string | undefined) => {
+            pickedTeam.current = agentId === undefined ? undefined : next;
+            go({ team_id: next });
           },
         }
       : undefined,
     agent: {
       value: agentId,
-      options: agentOptions(agents.data),
+      // The previous team's agents are not offered while the new one's load.
+      options: agentOptions(teamAgents),
       onChange: (next: string | undefined) => {
-        turn.current++;
+        pickedTeam.current = undefined;
         go({ agent_id: next });
       },
     },
     onClear: () => {
-      turn.current++;
+      pickedTeam.current = undefined;
       go({ team_id: undefined, agent_id: undefined });
     },
   };
@@ -1017,8 +1004,10 @@ export function OperationsToolsScreen() {
                 onChange: (next) =>
                   void navigate({
                     to: ".",
-                    search: (prev: OperationsToolsSearch) =>
-                      withPicks(prev, { agent_id: next }),
+                    search: (prev: OperationsToolsSearch) => ({
+                      ...prev,
+                      agent_id: next,
+                    }),
                   }),
               }}
             />

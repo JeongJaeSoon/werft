@@ -2622,14 +2622,36 @@ describe("사용량 탭: 팀·에이전트 필터", () => {
     }
   });
 
-  test("팀을 바꾸면 그 팀 밖의 에이전트 고름은 지워지고, 그 팀 안이면 남는다", async () => {
+  // The support team's agents answer only once `release` is called.
+  const heldSupport = () => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    return {
+      release: () => release(),
+      routes: {
+        ...routes,
+        "GET /v1/usage/breakdown": async (request: Request) => {
+          if (new URL(request.url).searchParams.get("team_id") === SUPPORT)
+            await held;
+          return routes["GET /v1/usage/breakdown"](request);
+        },
+      },
+    };
+  };
+
+  test("팀을 바꾸면 고르기가 바로 새 팀이 되고, 그 팀 에이전트가 오면 팀 밖의 에이전트 고름만 지워진다", async () => {
     setSystemTime(NOW);
+    const support = heldSupport();
     const { history } = renderAt(`/operations/usage?agent_id=${WRITER}`, {
       "GET /v1/auth/me": () => json(200, me()),
-      ...routes,
+      ...support.routes,
     });
     const search = () =>
       Object.fromEntries(new URLSearchParams(history.location.search));
+    const options = async () =>
+      [...(await select("에이전트")).options].map((option) => option.text);
     const user = await setupUser();
     await waitFor(async () =>
       expect((await select("팀")).options.length).toBe(3),
@@ -2638,14 +2660,50 @@ describe("사용량 탭: 팀·에이전트 필터", () => {
     await waitFor(() =>
       expect(search()).toEqual({ team_id: PLATFORM, agent_id: WRITER }),
     );
+    await waitFor(async () =>
+      expect(await options()).toEqual([
+        "모든 에이전트",
+        "release-notes-writer",
+      ]),
+    );
     await user.selectOptions(await select("팀"), SUPPORT);
+    // While the team's agents are read, the pick shows and the old team's
+    // agents are not offered.
+    await waitFor(async () => expect((await select("팀")).value).toBe(SUPPORT));
+    expect(search()).toEqual({ team_id: SUPPORT, agent_id: WRITER });
+    expect(await options()).toEqual(["모든 에이전트", "목록에 없는 에이전트"]);
+    support.release();
     await waitFor(() => expect(search()).toEqual({ team_id: SUPPORT }));
     await waitFor(async () =>
-      expect(
-        [...(await select("에이전트")).options].map((option) => option.text),
-      ).toEqual(["모든 에이전트", "triage-bot"]),
+      expect(await options()).toEqual(["모든 에이전트", "triage-bot"]),
     );
     expect((await select("에이전트")).value).toBe("");
+  });
+
+  test("팀 에이전트가 오기 전에 다른 탭으로 가면, 늦은 답이 그 탭 주소를 바꾸지 않는다", async () => {
+    setSystemTime(NOW);
+    const support = heldSupport();
+    const { history } = renderAt(
+      `/operations/usage?days=7&agent_id=${WRITER}`,
+      { "GET /v1/auth/me": () => json(200, me()), ...support.routes },
+    );
+    const user = await setupUser();
+    await waitFor(async () =>
+      expect((await select("팀")).options.length).toBe(3),
+    );
+    await user.selectOptions(await select("팀"), SUPPORT);
+    await user.click(
+      within(
+        await screen.findByRole("navigation", { name: "사용량·한도 탭" }),
+      ).getByRole("link", { name: "도구 활동" }),
+    );
+    await waitFor(() =>
+      expect(history.location.pathname).toBe("/operations/tools"),
+    );
+    support.release();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(history.location.pathname).toBe("/operations/tools");
+    expect(history.location.search).toBe("?days=7");
   });
 
   test("필터 지우기는 팀과 에이전트를 함께 지우고, 고른 것이 없으면 보이지 않는다", async () => {
@@ -2660,6 +2718,8 @@ describe("사용량 탭: 팀·에이전트 필터", () => {
     );
     await waitFor(() => expect(history.location.search).toBe("?days=7"));
     expect(screen.queryByRole("button", { name: "필터 지우기" })).toBeNull();
+    // The button left with the picks: focus went to the first pick.
+    expect(document.activeElement).toBe(await select("팀"));
     expect((await select("팀")).value).toBe("");
     expect((await select("에이전트")).value).toBe("");
   });

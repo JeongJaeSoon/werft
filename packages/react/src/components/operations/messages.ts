@@ -49,6 +49,8 @@ export interface UsageFiltersMessages {
   readonly allTeams: string;
   readonly agent: string;
   readonly allAgents: string;
+  readonly unlistedTeam: string;
+  readonly unlistedAgent: string;
   readonly clear: string;
   readonly split: string;
   readonly splits: Readonly<Record<UsageSplit, string>>;
@@ -372,6 +374,7 @@ export interface ToolsFilterMessages {
   readonly placeholder: string;
   readonly agent: string;
   readonly allAgents: string;
+  readonly unlistedAgent: string;
 }
 
 export type ToolCallSort = "recent" | "slowest";
@@ -607,6 +610,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         placeholder: "도구나 명령 찾기",
         agent: "에이전트",
         allAgents: "모든 에이전트",
+        unlistedAgent: "목록에 없는 에이전트",
       },
       toolDetail: {
         label: "선택한 도구",
@@ -649,6 +653,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         allTeams: "모든 팀",
         agent: "에이전트",
         allAgents: "모든 에이전트",
+        unlistedTeam: "목록에 없는 팀",
+        unlistedAgent: "목록에 없는 에이전트",
         clear: "필터 지우기",
         split: "나눠 보기",
         splits: { agent: "에이전트", model: "모델", user: "사람", team: "팀" },
@@ -906,6 +912,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         placeholder: "ツールやコマンドを検索",
         agent: "エージェント",
         allAgents: "すべてのエージェント",
+        unlistedAgent: "一覧にないエージェント",
       },
       toolDetail: {
         label: "選択したツール",
@@ -948,6 +955,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         allTeams: "すべてのチーム",
         agent: "エージェント",
         allAgents: "すべてのエージェント",
+        unlistedTeam: "一覧にないチーム",
+        unlistedAgent: "一覧にないエージェント",
         clear: "フィルターを解除",
         split: "内訳",
         splits: {
@@ -1215,6 +1224,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         placeholder: "Find a tool or command",
         agent: "Agent",
         allAgents: "All agents",
+        unlistedAgent: "Agent not in the list",
       },
       toolDetail: {
         label: "Selected tool",
@@ -1257,6 +1267,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         allTeams: "All teams",
         agent: "Agent",
         allAgents: "All agents",
+        unlistedTeam: "Team not in the list",
+        unlistedAgent: "Agent not in the list",
         clear: "Clear filters",
         split: "Split by",
         splits: {

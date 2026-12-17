@@ -11,8 +11,9 @@ export interface OperationsSearch {
   readonly days?: UsagePeriod;
 }
 
+// `| undefined` lets a pick be unset by spreading; the router leaves it out.
 export interface OperationsToolsSearch extends OperationsSearch {
-  readonly agent_id?: string;
+  readonly agent_id?: string | undefined;
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -30,8 +31,8 @@ export function operationsSearch(
 }
 
 export interface OperationsUsageSearch extends OperationsSearch {
-  readonly team_id?: string;
-  readonly agent_id?: string;
+  readonly team_id?: string | undefined;
+  readonly agent_id?: string | undefined;
   readonly by?: UsageSplit;
 }
 

@@ -6,7 +6,7 @@ import {
   SegmentedControl,
   SegmentedControlItem,
 } from "@werft-ai/ui";
-import type { JSX } from "react";
+import { type JSX, useRef } from "react";
 
 import type { UsageFiltersMessages } from "./messages.ts";
 import { useOperationsMessages } from "./use-messages.ts";
@@ -31,26 +31,26 @@ export interface UsagePickProps {
   /** Undefined while loading. */
   readonly options: readonly UsagePickOption[] | undefined;
   readonly onChange: (id: string | undefined) => void;
+  /** Names a pick missing from `options`: an address's, or one still loading. */
+  readonly unlisted: string;
   readonly className?: string | undefined;
 }
 
-/**
- * One filter: everything, or one of `options`. A pick missing from them (an
- * address naming one, a list still loading) stays shown under its id.
- */
+/** One filter: everything, or one of `options`. */
 export function UsagePick({
   label,
   all,
   value,
   options,
   onChange,
+  unlisted,
   className,
 }: UsagePickProps): JSX.Element {
   const listed = options ?? [];
   const shown =
     value === undefined || listed.some((option) => option.id === value)
       ? listed
-      : [...listed, { id: value, label: value }];
+      : [...listed, { id: value, label: unlisted }];
   return (
     <div
       className={`min-w-0 [&>[data-slot=native-select-wrapper]]:w-full ${className ?? ""}`}
@@ -72,11 +72,10 @@ export function UsagePick({
   );
 }
 
-export interface UsageFilterPick {
-  readonly value: string | undefined;
-  readonly options: readonly UsagePickOption[] | undefined;
-  readonly onChange: (id: string | undefined) => void;
-}
+export type UsageFilterPick = Pick<
+  UsagePickProps,
+  "value" | "options" | "onChange"
+>;
 
 export interface UsageFiltersProps {
   /**
@@ -113,6 +112,7 @@ export function UsageFilters({
 }: UsageFiltersProps): JSX.Element {
   const { messages } = useOperationsMessages("usageFilters", override);
   const picked = team?.value !== undefined || agent?.value !== undefined;
+  const picks = useRef<HTMLDivElement>(null);
   // On a phone the picks share a line of their own, half each.
   const pickClass = "flex-1 sm:w-48 sm:flex-none";
   return (
@@ -136,7 +136,6 @@ export function UsageFilters({
         aria-label={messages.period}
         value={String(days)}
         onValueChange={(value) => onDaysChange(Number(value) as UsagePeriod)}
-        className="ml-auto"
       >
         {USAGE_PERIODS.map((period) => (
           <SegmentedControlItem key={period} value={String(period)}>
@@ -146,6 +145,7 @@ export function UsageFilters({
       </SegmentedControl>
       {team === undefined && agent === undefined ? null : (
         <div
+          ref={picks}
           data-slot="usage-picks"
           className="flex min-w-0 basis-full gap-2 sm:basis-auto"
         >
@@ -153,6 +153,7 @@ export function UsageFilters({
             <UsagePick
               label={messages.team}
               all={messages.allTeams}
+              unlisted={messages.unlistedTeam}
               {...team}
               className={pickClass}
             />
@@ -161,6 +162,7 @@ export function UsageFilters({
             <UsagePick
               label={messages.agent}
               all={messages.allAgents}
+              unlisted={messages.unlistedAgent}
               {...agent}
               className={pickClass}
             />
@@ -168,13 +170,23 @@ export function UsageFilters({
         </div>
       )}
       {picked && onClear ? (
-        <Button variant="link" size="sm" onClick={onClear}>
+        <Button
+          variant="link"
+          size="sm"
+          className="px-0 sm:px-2"
+          onClick={() => {
+            onClear();
+            // The button goes with the picks; focus stays in the filters.
+            picks.current?.querySelector("select")?.focus();
+          }}
+        >
           {messages.clear}
         </Button>
       ) : null}
       {onSplitChange === undefined ? null : (
         <div className="flex items-center gap-2 sm:ml-4">
-          <span className="text-caption text-muted-foreground">
+          {/* The group's own label says it to a screen reader. */}
+          <span aria-hidden className="text-caption text-muted-foreground">
             {messages.split}
           </span>
           <SegmentedControl

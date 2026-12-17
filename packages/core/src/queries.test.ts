@@ -60,6 +60,57 @@ test("query keys", () => {
   }).toMatchSnapshot();
 });
 
+test("a usage read narrowed to a team or an agent keys and asks for it; unnarrowed keeps its key", async () => {
+  const team = crypto.randomUUID();
+  const agent = crypto.randomUUID();
+  const { client, calls } = recordingClient();
+  const keys = queries.queryKeysOf(client);
+  const since = "2026-07-26";
+  expect(keys.usageBreakdown("me", since, null, "agent", {})).toEqual(
+    keys.usageBreakdown("me", since, null, "agent"),
+  );
+  const reads = [
+    queries.usageSeriesQuery(client, "me", since, null, undefined, {
+      team_id: team,
+    }),
+    queries.usageSeriesQuery(client, "me", since, null, undefined, {
+      agent_id: agent,
+    }),
+    queries.usageBreakdownQuery(client, "me", since, "agent", null, {
+      team_id: team,
+      agent_id: agent,
+    }),
+    queries.usageOutcomesQuery(client, "me", since, null, { team_id: team }),
+    queries.usagePeopleQuery(client, since, null, agent, team),
+  ];
+  expect(reads.map((read) => read.queryKey.slice(1))).toEqual([
+    ["usage-series", "me", since, null, null, team, null],
+    ["usage-series", "me", since, null, null, null, agent],
+    ["usage-breakdown", "me", since, null, "agent", team, agent],
+    ["usage-outcomes", "me", since, null, team, null],
+    ["usage-people", since, null, agent, team],
+  ]);
+  for (const read of reads)
+    await (read.queryFn as unknown as () => Promise<unknown>)();
+  expect(calls.map(([, init]) => (init as { params: unknown }).params)).toEqual(
+    [
+      { query: { scope: "me", since, team_id: team } },
+      { query: { scope: "me", since, agent_id: agent } },
+      {
+        query: {
+          scope: "me",
+          since,
+          by: "agent",
+          team_id: team,
+          agent_id: agent,
+        },
+      },
+      { query: { scope: "me", since, team_id: team } },
+      { query: { since, agent_id: agent, team_id: team } },
+    ],
+  );
+});
+
 test("an answer's lists and the console frame are keyed as the reads that fill them", () => {
   const client = scoped({});
   const keys = queries.queryKeysOf(client);

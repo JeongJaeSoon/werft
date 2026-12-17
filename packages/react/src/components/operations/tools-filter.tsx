@@ -92,6 +92,7 @@ export function ToolsFilter({
         <UsagePick
           label={messages.agent}
           all={messages.allAgents}
+          unlisted={messages.unlistedAgent}
           {...agent}
           className="flex-[1_1_100%] sm:ml-auto sm:w-48 sm:flex-none"
         />
