@@ -3,6 +3,7 @@ import {
   type StructuredLogger,
   setLogIdentity,
 } from "@werft-ai/observability";
+import { UsageError } from "@werft-ai/platform";
 import { createStorageS3Client, S3_REQUEST_BOUNDS } from "@werft-ai/storage";
 import { openJobDatabase, reportUncaught } from "../job-database.ts";
 import { LOG_SERVICES } from "../role-start.ts";
@@ -36,7 +37,8 @@ export function openJobConnections(input: {
 
 /**
  * Runs a job's entry point with a logger at `LOG_LEVEL` and exits with its
- * code; what it throws is reportUncaught's, exit 1.
+ * code. A `UsageError` is one `error: <message>` line, exit 1; any other throw
+ * is reportUncaught's, exit 1.
  */
 export async function exitWithJob(
   run: (logger: StructuredLogger) => Promise<number>,
@@ -49,7 +51,11 @@ export async function exitWithJob(
   try {
     code = await run(logger);
   } catch (error) {
-    reportUncaught(error);
+    if (error instanceof UsageError) {
+      console.error(`error: ${error.message}`);
+    } else {
+      reportUncaught(error);
+    }
     code = 1;
   }
   process.exit(code);
