@@ -136,6 +136,18 @@ describe("egress denial reports", () => {
     expect(calls).toEqual([]);
   });
 
+  test("a name longer than DNS allows is recorded, not refused: the store keeps it cut", async () => {
+    const { calls, handler } = setup();
+    const long = Array.from({ length: 6 }, () => "a".repeat(60)).join(".");
+    expect(long.length).toBeGreaterThan(253);
+    const token = `wed_${crypto.randomUUID()}`;
+    const response = await handler(post({ token, host: long, port: 443 }));
+    expect(response.status).toBe(204);
+    expect(calls).toEqual([
+      { tokenHash: hashToken(token), host: long, port: 443 },
+    ]);
+  });
+
   test("a refusal of a request the proxy read is recorded with its reason, its method and its hint", async () => {
     const { calls, handler, lines } = setup();
     const told = `wed_${crypto.randomUUID().replaceAll("-", "")}`;
@@ -185,6 +197,8 @@ describe("egress denial reports", () => {
     for (const off of [
       // Off the lists is told by leaving the reason out.
       { reason: "not_listed" },
+      // A cut host is no reason: the store marks it in a column of its own.
+      { reason: "host_truncated" },
       { reason: "because" },
       { reason: "method", method: "M-SEARCH" },
       { reason: "method", method: "A".repeat(33) },

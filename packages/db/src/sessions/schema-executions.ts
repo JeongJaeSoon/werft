@@ -795,6 +795,10 @@ export const egressDenials = pgTable(
     method: text(),
     // What the refused request's path said that an admin can act on.
     hint: text().$type<EgressDenialHint>(),
+    // As on egress_accesses: the host was longer than a DNS name may be and
+    // is kept cut to 253. Not a reason, so a reader that knows only the
+    // reasons reads the row as before.
+    hostTruncated: boolean("host_truncated").notNull().default(false),
   },
   (table) => [
     check(
@@ -805,10 +809,105 @@ export const egressDenials = pgTable(
       .on(table.attemptId, table.turnId, table.host, table.port)
       .nullsNotDistinct(),
     check("egress_denials_port_check", sql`${table.port} BETWEEN 1 AND 65535`),
+    check("egress_denials_host_check", sql`char_length(${table.host}) <= 253`),
     index("egress_denials_created_at_idx").on(table.createdAt),
     index("egress_denials_session_idx").on(table.sessionId, table.createdAt),
   ],
 );
+
+/**
+ * The ways out an access row records: the forward proxy's allowed addresses,
+ * git reads of a repository, and the public package registries.
+ */
+export const EGRESS_ACCESS_ROUTES = [
+  "forward",
+  "repository",
+  "packages",
+] as const;
+export type EgressAccessRoute = (typeof EGRESS_ACCESS_ROUTES)[number];
+
+// What an attempt reached outside, allowed: one row per turn (null outside
+// one), route and host:port, written before the way out opens, with the
+// proxy's connection and byte totals added after. Never a path, a query, a
+// header or a body. The workspace and agent are copied off the session so a
+// read by them needs no join. Kept past a session's purge.
+export const egressAccesses = pgTable(
+  "egress_accesses",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id"),
+    agentId: uuid("agent_id"),
+    sessionId: uuid("session_id")
+      .notNull()
+      .references(() => sessions.id),
+    attemptId: text("attempt_id")
+      .notNull()
+      .references(() => attempts.id),
+    turnId: bigint("turn_id", { mode: "number" }).references(() => turns.id),
+    route: text().$type<EgressAccessRoute>().notNull(),
+    // The repository's catalog id or the registry's name; null for forward.
+    routeRef: text("route_ref"),
+    host: text().notNull(),
+    // The host was longer than a DNS name may be and is kept cut to 253.
+    hostTruncated: boolean("host_truncated").notNull().default(false),
+    port: integer().notNull(),
+    network: text().$type<"public" | "private">().notNull(),
+    firstAllowedAt: timestamp("first_allowed_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    lastAt: timestamp("last_at", { withTimezone: true }).notNull().defaultNow(),
+    connections: bigint({ mode: "number" }).notNull().default(0),
+    bytesSent: bigint("bytes_sent", { mode: "number" }).notNull().default(0),
+    bytesReceived: bigint("bytes_received", { mode: "number" })
+      .notNull()
+      .default(0),
+  },
+  (table) => [
+    unique("egress_accesses_turn_route_key")
+      .on(
+        table.attemptId,
+        table.turnId,
+        table.route,
+        table.routeRef,
+        table.host,
+        table.port,
+      )
+      .nullsNotDistinct(),
+    check(
+      "egress_accesses_route_check",
+      sql`${table.route} IN (${sqlLiterals(EGRESS_ACCESS_ROUTES)}) AND (${table.route} = 'forward') = (${table.routeRef} IS NULL)`,
+    ),
+    check(
+      "egress_accesses_network_check",
+      sql`${table.network} IN ('public', 'private')`,
+    ),
+    check("egress_accesses_port_check", sql`${table.port} BETWEEN 1 AND 65535`),
+    check("egress_accesses_host_check", sql`char_length(${table.host}) <= 253`),
+    check(
+      "egress_accesses_totals_check",
+      sql`${table.connections} >= 0 AND ${table.bytesSent} >= 0 AND ${table.bytesReceived} >= 0`,
+    ),
+    index("egress_accesses_agent_idx").on(
+      table.workspaceId,
+      table.agentId,
+      table.lastAt,
+    ),
+    index("egress_accesses_session_idx").on(
+      table.sessionId,
+      table.firstAllowedAt,
+    ),
+  ],
+);
+
+// The last batch each egress proxy process added to egress_accesses: a batch
+// numbered no higher is one already added, sent again, and adds nothing.
+export const egressAccessReporters = pgTable("egress_access_reporters", {
+  instanceId: uuid("instance_id").primaryKey(),
+  lastSequence: bigint("last_sequence", { mode: "number" }).notNull(),
+  reportedAt: timestamp("reported_at", { withTimezone: true })
+    .notNull()
+    .defaultNow(),
+});
 
 // An allowed address for the whole workspace (no agent) or one of its agents;
 // a removed row is deleted, and its receipts keep what it was.
