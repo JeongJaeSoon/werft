@@ -269,6 +269,28 @@ describe("세션 수·실행 시간·토큰 카드", () => {
     expect(getByRole("button", { name: "7/27–8/1 · 세션 수 1" })).toBeTruthy();
   });
 
+  test("시간 묶음은 그 UTC 시각으로 읽고, 표 이름의 날 수는 그 하루다", () => {
+    const hours = [0, 1].map((h) => ({
+      ...day("2026-10-23", h + 1, "1.00"),
+      since: `2026-10-23T0${h}:00:00.000Z`,
+      until: `2026-10-23T0${h + 1}:00:00.000Z`,
+      days: 1,
+    }));
+    const { getByRole } = withPlatform(
+      <UsageTrendCard kind="tokens" buckets={hours} unit="hour" />,
+    );
+    expect(
+      [
+        ...getByRole("table", { name: "시간별 토큰, 1일" }).querySelectorAll(
+          "tbody tr",
+        ),
+      ].map((row) => [...row.children].map((cell) => cell.textContent)),
+    ).toEqual([
+      ["00:00", "1만"],
+      ["01:00", "2만"],
+    ]);
+  });
+
   test("세 말로 제목과 표 이름을 쓴다", () => {
     for (const [locale, name] of [
       ["en", "Run time per day, 3 days"],

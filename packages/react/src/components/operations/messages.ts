@@ -255,6 +255,8 @@ export interface UsageTrendMessages {
     days: number,
     unit: UsageSeriesUnit | undefined,
   ) => string;
+  /** The hidden table's first column when its rows are weeks. */
+  readonly week: string;
   /** The hidden table's column of the days in each week. */
   readonly days: string;
   readonly dayCount: (days: number) => string;
@@ -776,7 +778,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         hours: (hours) => `${hours}시간`,
         chart: (title, days, unit) =>
           `${unit === "week" ? "주별" : unit === "hour" ? "시간별" : "일자별"} ${title}, ${days}일`,
-        days: "날 수",
+        week: "기간",
+        days: "일수",
         dayCount: (days) => `${days}일`,
         empty: "이 기간의 기록이 없습니다.",
       },
@@ -1069,8 +1072,9 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         hours: (hours) => `${hours}時間`,
         chart: (title, days, unit) =>
           `${unit === "week" ? "週別" : unit === "hour" ? "時間別" : "日別"}${title}、${days}日`,
+        week: "期間",
         days: "日数",
-        dayCount: (days) => `${days}日`,
+        dayCount: (days) => `${days}日間`,
         empty: "この期間の記録はありません。",
       },
       usageBasis: {
@@ -1361,7 +1365,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         day: "Date",
         hours: (hours) => `${hours}h`,
         chart: (title, days, unit) =>
-          `${title} per ${unit ?? "day"}, ${days} days`,
+          `${title} per ${unit ?? "day"}, ${days === 1 ? "1 day" : `${days} days`}`,
+        week: "Period",
         days: "Days",
         dayCount: (days) => (days === 1 ? "1 day" : `${days} days`),
         empty: "Nothing was recorded in this period.",

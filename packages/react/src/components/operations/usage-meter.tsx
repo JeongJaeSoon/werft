@@ -1,10 +1,10 @@
 import { Meter, type MeterProps, Skeleton } from "@werft-ai/ui";
 import type { JSX } from "react";
 
-// No className: a caller could otherwise change the one thickness.
+// No className or style: a caller could otherwise change the one thickness.
 export type UsageMeterProps = Omit<
   MeterProps,
-  "size" | "value" | "className"
+  "size" | "value" | "className" | "style"
 > & {
   /** Undefined while it is read: a placeholder of the same height. */
   readonly value: number | undefined;

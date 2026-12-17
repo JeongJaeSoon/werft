@@ -1919,6 +1919,39 @@ describe("사용량·한도", () => {
     expect(history.location.search).toBe("?days=90");
   });
 
+  test("사용량 탭: bucket=auto 읽기가 실패하면 세 그래프 카드에만 실패와 다시 시도가 나오고 비용 카드는 남는다", async () => {
+    setSystemTime(NOW);
+    let autoCalls = 0;
+    renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...usageRoutes,
+      "GET /v1/usage/series": (request: Request) => {
+        if (new URL(request.url).searchParams.get("bucket") === "auto") {
+          autoCalls += 1;
+          if (autoCalls === 1)
+            return json(400, {
+              error: { code: "VALIDATION_ERROR", message: "bucket" },
+            });
+        }
+        return usageRoutes["GET /v1/usage/series"](request);
+      },
+    });
+    await screen.findByRole("figure", { name: "일자별 추정 비용, 30일" });
+    const retries = await screen.findAllByRole("button", { name: "다시 시도" });
+    expect(
+      retries.map((button) =>
+        button.closest("[data-card]")?.getAttribute("data-card"),
+      ),
+    ).toEqual(["sessions", "runTime", "tokens"]);
+    const user = await setupUser();
+    await user.click(retries[0] as HTMLElement);
+    expect(
+      await screen.findByRole("table", { name: "일자별 세션 수, 30일" }),
+    ).toBeTruthy();
+    expect(screen.queryByRole("button", { name: "다시 시도" })).toBeNull();
+  });
+
   test("사용량 탭: 90일이면 세션 수·실행 시간·토큰은 bucket=auto의 주 묶음 13개이고 첫 묶음은 6일이며, 일자별 비용은 날마다 그대로다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/operations/usage", {

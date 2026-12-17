@@ -23,17 +23,15 @@ const DAY_MS = 86_400_000;
 const monthDay = (date: string) =>
   `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 
-/** Under the axis: a bucket's UTC hour, else its first day. */
-function axisLabel(bucket: Bucket, unit: Unit): string {
-  return unit === "hour" && bucket.since
-    ? `${bucket.since.slice(11, 13)}:00`
-    : monthDay(bucket.date);
-}
-
-/** In a tooltip and the table: a week is its first and last day. */
-function fullLabel(bucket: Bucket, unit: Unit): string {
+/**
+ * A bucket's UTC hour, its day, or a week's first and last day, so the
+ * short first week reads as short on the axis too.
+ */
+function bucketLabel(bucket: Bucket, unit: Unit): string {
+  if (unit === "hour" && bucket.since)
+    return `${bucket.since.slice(11, 13)}:00`;
   const days = bucket.days ?? 1;
-  if (unit !== "week" || days === 1) return axisLabel(bucket, unit);
+  if (unit !== "week" || days === 1) return monthDay(bucket.date);
   const last = new Date(Date.parse(bucket.date) + (days - 1) * DAY_MS);
   return `${monthDay(bucket.date)}–${monthDay(last.toISOString())}`;
 }
@@ -178,8 +176,7 @@ export function UsageTrendCard({
   const rows = (buckets ?? []).map((b) => ({
     key: b.since ?? b.date,
     date: b.date,
-    axis: axisLabel(b, unit),
-    full: fullLabel(b, unit),
+    label: bucketLabel(b, unit),
     days: b.days ?? 1,
     value: pick(b),
   }));
@@ -216,16 +213,16 @@ export function UsageTrendCard({
                 label={label}
                 data={rows.map((row) => ({ x: row.key, y: row.value }))}
                 yMax={yMax}
-                formatX={(x) => byKey.get(x)?.axis ?? x}
+                formatX={(x) => byKey.get(x)?.label ?? x}
                 formatY={tick}
                 formatTip={(d) =>
-                  `${byKey.get(d.x)?.full ?? d.x} · ${title} ${text(d.y)}`
+                  `${byKey.get(d.x)?.label ?? d.x} · ${title} ${text(d.y)}`
                 }
               />
             ) : (
               <TrendLine
                 values={values}
-                labels={rows.map((row) => row.axis)}
+                labels={rows.map((row) => row.label)}
                 top={yMax}
                 tick={tick}
               />
@@ -234,7 +231,7 @@ export function UsageTrendCard({
               <caption>{label}</caption>
               <thead>
                 <tr>
-                  <th scope="col">{messages.day}</th>
+                  <th scope="col">{weeks ? messages.week : messages.day}</th>
                   {weeks ? <th scope="col">{messages.days}</th> : null}
                   <th scope="col">{title}</th>
                 </tr>
@@ -242,7 +239,7 @@ export function UsageTrendCard({
               <tbody>
                 {rows.map((row) => (
                   <tr key={row.key}>
-                    <th scope="row">{row.full}</th>
+                    <th scope="row">{row.label}</th>
                     {weeks ? <td>{messages.dayCount(row.days)}</td> : null}
                     <td>{text(row.value)}</td>
                   </tr>
