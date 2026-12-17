@@ -2723,6 +2723,38 @@ describe("사용량 탭: 팀·에이전트 필터", () => {
     expect((await select("에이전트")).value).toBe("");
   });
 
+  test("새 팀의 에이전트 목록을 읽지 못하면 기다림이 끝나 카드가 보이고, 에이전트 고름은 남는다", async () => {
+    setSystemTime(NOW);
+    const { history } = renderAt(`/operations/usage?agent_id=${WRITER}`, {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...routes,
+      "GET /v1/usage/breakdown": (request: Request) => {
+        const query = new URL(request.url).searchParams;
+        return query.get("team_id") === SUPPORT &&
+          query.get("by") === "agent" &&
+          query.get("agent_id") === null
+          ? apiError(500, "INTERNAL", "down", false)
+          : routes["GET /v1/usage/breakdown"](request);
+      },
+    });
+    const user = await setupUser();
+    await waitFor(async () =>
+      expect((await select("팀")).options.length).toBe(3),
+    );
+    await user.selectOptions(await select("팀"), SUPPORT);
+    await waitFor(() =>
+      expect(
+        Object.fromEntries(new URLSearchParams(history.location.search)),
+      ).toEqual({ team_id: SUPPORT, agent_id: WRITER }),
+    );
+    await waitFor(() =>
+      expect(document.querySelector("main [aria-busy]")).toBeNull(),
+    );
+    expect(
+      Object.fromEntries(new URLSearchParams(history.location.search)),
+    ).toEqual({ team_id: SUPPORT, agent_id: WRITER });
+  });
+
   test("팀 에이전트가 오기 전에 다른 탭으로 가면, 늦은 답이 그 탭 주소를 바꾸지 않는다", async () => {
     setSystemTime(NOW);
     const support = heldSupport();

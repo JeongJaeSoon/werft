@@ -192,9 +192,10 @@ function useUsageNarrow(
   const teamAgents = agents.isPlaceholderData ? undefined : agents.data;
   const settling = pickedTeam !== undefined && pickedTeam === teamId;
   useEffect(() => {
-    if (!settling || teamAgents === undefined) return;
+    if (!settling || (teamAgents === undefined && !agents.isError)) return;
     setPickedTeam(undefined);
-    if (!teamAgents.rows.some((row) => row.key === agentId))
+    // Without the list there is nothing to check the agent against: it stays.
+    if (teamAgents && !teamAgents.rows.some((row) => row.key === agentId))
       go({ agent_id: undefined }, true);
   });
   return {
