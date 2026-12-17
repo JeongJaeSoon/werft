@@ -887,6 +887,38 @@
         ]
       }
     },
+    "/v1/audit/events?limit=50": {
+      "status": 200,
+      "json": {
+        "items": [
+          {"kind":"decision","id":"00000000-0000-4000-8000-000500000001","at":"2026-12-16T04:58:12.000Z","request_id":"00000000-0000-4000-8000-000600000001","actor":{"principal_kind":"user","principal_id":"00000000-0000-4000-8000-000000000001","user_id":"00000000-0000-4000-8000-000000000001","agent_id":null},"action":"audit_log.read","target":{"kind":"workspace","id":"00000000-0000-4000-8000-000000000002"},"outcome":"allow","reason_code":"ok","surface":"web","mcp":null},
+          {"kind":"decision","id":"00000000-0000-4000-8000-000500000003","at":"2026-12-16T04:41:30.000Z","request_id":"00000000-0000-4000-8000-000600000003","actor":{"principal_kind":"user","principal_id":"00000000-0000-4000-8000-000100000002","user_id":"00000000-0000-4000-8000-000100000002","agent_id":null},"action":"member.manage","target":{"kind":"workspace","id":"00000000-0000-4000-8000-000000000002"},"outcome":"deny","reason_code":"role","surface":"web","mcp":null},
+          {"kind":"receipt","id":"00000000-0000-4000-8000-000500000005","at":"2026-12-16T04:20:05.000Z","request_id":null,"actor":{"principal_kind":null,"principal_id":null,"user_id":null,"agent_id":"00000000-0000-4000-8000-000200000004"},"action":"call_mcp","target":{"kind":"session","id":"3bb67940-0000-4000-8000-000000000000"},"outcome":"succeeded","reason_code":null,"surface":null,"mcp":{"server":"helpdesk","tool":"list_tickets"}},
+          {"kind":"decision","id":"00000000-0000-4000-8000-000500000007","at":"2026-12-16T03:55:47.000Z","request_id":"00000000-0000-4000-8000-000600000007","actor":{"principal_kind":"user","principal_id":"00000000-0000-4000-8000-000100000003","user_id":"00000000-0000-4000-8000-000100000003","agent_id":null},"action":"approval.respond","target":{"kind":"session","id":"3c54b0b9-0000-4000-8000-000000000000"},"outcome":"allow","reason_code":"ok","surface":"slack","mcp":null},
+          {"kind":"receipt","id":"00000000-0000-4000-8000-000500000009","at":"2026-12-16T03:12:09.000Z","request_id":"00000000-0000-4000-8000-000600000009","actor":{"principal_kind":"user","principal_id":"00000000-0000-4000-8000-000000000001","user_id":"00000000-0000-4000-8000-000000000001","agent_id":null},"action":"update_agent","target":{"kind":"agent","id":"00000000-0000-4000-8000-000200000002"},"outcome":"succeeded","reason_code":null,"surface":null,"mcp":null}
+        ],
+        "next_cursor": null,
+        "retention_start": "2026-09-17T05:06:00.000Z"
+      }
+    },
+    "/v1/audit/events?include_ordinary_allows=true&limit=50": {
+      "status": 200,
+      "json": {
+        "items": [
+          {"kind":"decision","id":"00000000-0000-4000-8000-000500000001","at":"2026-12-16T04:58:12.000Z","request_id":"00000000-0000-4000-8000-000600000001","actor":{"principal_kind":"user","principal_id":"00000000-0000-4000-8000-000000000001","user_id":"00000000-0000-4000-8000-000000000001","agent_id":null},"action":"audit_log.read","target":{"kind":"workspace","id":"00000000-0000-4000-8000-000000000002"},"outcome":"allow","reason_code":"ok","surface":"web","mcp":null},
+          {"kind":"decision","id":"00000000-0000-4000-8000-000500000002","at":"2026-12-16T04:52:40.000Z","request_id":"00000000-0000-4000-8000-000600000002","actor":{"principal_kind":"user","principal_id":"00000000-0000-4000-8000-000100000002","user_id":"00000000-0000-4000-8000-000100000002","agent_id":null},"action":"session.read","target":{"kind":"session","id":"3bb67940-0000-4000-8000-000000000000"},"outcome":"allow","reason_code":"ok","surface":"web","mcp":null},
+          {"kind":"decision","id":"00000000-0000-4000-8000-000500000003","at":"2026-12-16T04:41:30.000Z","request_id":"00000000-0000-4000-8000-000600000003","actor":{"principal_kind":"user","principal_id":"00000000-0000-4000-8000-000100000002","user_id":"00000000-0000-4000-8000-000100000002","agent_id":null},"action":"member.manage","target":{"kind":"workspace","id":"00000000-0000-4000-8000-000000000002"},"outcome":"deny","reason_code":"role","surface":"web","mcp":null},
+          {"kind":"decision","id":"00000000-0000-4000-8000-000500000004","at":"2026-12-16T04:33:18.000Z","request_id":"00000000-0000-4000-8000-000600000004","actor":{"principal_kind":"user","principal_id":"00000000-0000-4000-8000-000100000005","user_id":"00000000-0000-4000-8000-000100000005","agent_id":null},"action":"session.submit","target":{"kind":"session","id":"3cf2e832-0000-4000-8000-000000000000"},"outcome":"allow","reason_code":"ok","surface":"web","mcp":null},
+          {"kind":"receipt","id":"00000000-0000-4000-8000-000500000005","at":"2026-12-16T04:20:05.000Z","request_id":null,"actor":{"principal_kind":null,"principal_id":null,"user_id":null,"agent_id":"00000000-0000-4000-8000-000200000004"},"action":"call_mcp","target":{"kind":"session","id":"3bb67940-0000-4000-8000-000000000000"},"outcome":"succeeded","reason_code":null,"surface":null,"mcp":{"server":"helpdesk","tool":"list_tickets"}},
+          {"kind":"decision","id":"00000000-0000-4000-8000-000500000006","at":"2026-12-16T04:07:51.000Z","request_id":"00000000-0000-4000-8000-000600000006","actor":{"principal_kind":"user","principal_id":"00000000-0000-4000-8000-000100000004","user_id":"00000000-0000-4000-8000-000100000004","agent_id":null},"action":"agent.read","target":{"kind":"agent","id":"00000000-0000-4000-8000-000200000001"},"outcome":"allow","reason_code":"ok","surface":"web","mcp":null},
+          {"kind":"decision","id":"00000000-0000-4000-8000-000500000007","at":"2026-12-16T03:55:47.000Z","request_id":"00000000-0000-4000-8000-000600000007","actor":{"principal_kind":"user","principal_id":"00000000-0000-4000-8000-000100000003","user_id":"00000000-0000-4000-8000-000100000003","agent_id":null},"action":"approval.respond","target":{"kind":"session","id":"3c54b0b9-0000-4000-8000-000000000000"},"outcome":"allow","reason_code":"ok","surface":"slack","mcp":null},
+          {"kind":"decision","id":"00000000-0000-4000-8000-000500000008","at":"2026-12-16T03:31:22.000Z","request_id":"00000000-0000-4000-8000-000600000008","actor":{"principal_kind":"user","principal_id":"00000000-0000-4000-8000-000000000001","user_id":"00000000-0000-4000-8000-000000000001","agent_id":null},"action":"workspace.read","target":{"kind":"workspace","id":"00000000-0000-4000-8000-000000000002"},"outcome":"allow","reason_code":"ok","surface":"web","mcp":null},
+          {"kind":"receipt","id":"00000000-0000-4000-8000-000500000009","at":"2026-12-16T03:12:09.000Z","request_id":"00000000-0000-4000-8000-000600000009","actor":{"principal_kind":"user","principal_id":"00000000-0000-4000-8000-000000000001","user_id":"00000000-0000-4000-8000-000000000001","agent_id":null},"action":"update_agent","target":{"kind":"agent","id":"00000000-0000-4000-8000-000200000002"},"outcome":"succeeded","reason_code":null,"surface":null,"mcp":null}
+        ],
+        "next_cursor": null,
+        "retention_start": "2026-09-17T05:06:00.000Z"
+      }
+    },
     "/v1/members": {
       "status": 200,
       "json": {
