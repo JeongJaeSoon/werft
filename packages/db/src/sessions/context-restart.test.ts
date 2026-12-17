@@ -818,6 +818,38 @@ describe("what collection keeps of a context given up", () => {
     expect(await retired(session.id)).toEqual([0, 1]);
   });
 
+  test("a second restart before the new context saved anything retires the same pointer: when it was first given up stays", async () => {
+    const { session } = await restartedWithInput();
+    const givenUpAt = async () => {
+      const [row] = await db
+        .select({ at: checkpoints.contextRetiredAt })
+        .from(checkpoints)
+        .where(
+          and(
+            eq(checkpoints.sessionId, session.id),
+            eq(checkpoints.revision, 0),
+          ),
+        );
+      return row?.at?.toISOString();
+    };
+    // The row is read before the transaction: PGlite has one connection.
+    const appliedAt = async (now: Date) => {
+      const row = await sessionRow(session.id);
+      await db.transaction((tx) => applyContextRestart(tx, row, now));
+    };
+    const first = new Date();
+    await appliedAt(first);
+    expect(await givenUpAt()).toBe(first.toISOString());
+
+    expect(await restart(session, "again")).toMatchObject({
+      outcome: "cancelled",
+    });
+    await appliedAt(new Date(first.getTime() + 60_000));
+
+    expect(await retired(session.id)).toEqual([0]);
+    expect(await givenUpAt()).toBe(first.toISOString());
+  });
+
   test("a start_fresh of a session running on a fallback base marks its damaged pointer and the base", async () => {
     const worker = await claimedSession(db, gateway, {
       ownerId: crypto.randomUUID(),
