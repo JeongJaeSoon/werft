@@ -708,9 +708,11 @@ services:
   #
   # The checkpoint object store, as the api reads it: a pass copies the
   # checkpoint of a session being forked to the new session's place and holds
-  # the copies. It reads, copies and places holds; it never deletes a version
-  # or lifts a hold, which is the maintenance job's checkpoint GC alone. Its
-  # endpoint and credentials are the layer's, as for api.
+  # the copies, and writes the audit rows not yet copied there as held objects
+  # under audit-log/. It reads, writes, copies and places holds; it never
+  # deletes a version or lifts a hold, which is the maintenance job's
+  # checkpoint GC alone. Its endpoint and credentials are the layer's, as for
+  # api.
   #
   # No build either: it runs the image the api service builds, and a second
   # service building the same tag races it on export. Starting it on its own

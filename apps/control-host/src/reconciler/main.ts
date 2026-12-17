@@ -49,6 +49,7 @@ import { withRoleDatabase } from "../job-database.ts";
 import { judgmentBufferDiskBytesFromEnv } from "../judgment-buffer-disk.ts";
 import { roleLogger } from "../role-logger.ts";
 import { installationConfigOf } from "../wiring/installation-config.ts";
+import { auditExportOver, runAuditExport } from "./audit-export.ts";
 import {
   runDeadUnknownBudgetSettle,
   runUnknownBudgetReport,
@@ -172,6 +173,11 @@ export async function reconcilerPass(
         store: createPostgresTaskProposalStore(db),
         messages: createPostgresTaskProposalMessages(db),
       }),
+  });
+  await runAuditExport({
+    logger,
+    dryRun,
+    ...auditExportOver(db, environment, logger),
   });
   // Last: it may spend its whole budget on one large object.
   await runSessionForkCopy({

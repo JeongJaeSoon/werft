@@ -33,7 +33,7 @@ spec:
               value: {{ .Values.config.judgmentBufferDiskMb | quote }}
             - name: LOG_LEVEL
               value: {{ .Values.config.logLevel | quote }}
-            {{- /* The api's object store: a pass copies a forked session's checkpoint inside it and holds the copies. It never deletes or lifts a hold. */}}
+            {{- /* The api's object store: a pass copies a forked session's checkpoint inside it and holds the copies, and writes audit rows as held objects under audit-log/. It never deletes or lifts a hold. */}}
             {{- include "ap.checkpointEnv" . | nindent 12 }}
             {{- include "ap.extraEnv" .Values.reconciler.extraEnv | nindent 12 }}
           # Healthy only once a pass has finished, which may take a whole

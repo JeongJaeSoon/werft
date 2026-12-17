@@ -1,10 +1,16 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
+import {
+  createAuditExporter,
+  decodeAuditBundle,
+  type SessionCatalog,
+  type WorkerGateway,
+} from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { createPostgresDecisionLog } from "../access-control/authz-decisions.ts";
 import * as schema from "../schema.ts";
 import { workerCredentials } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
@@ -254,8 +260,112 @@ describe("the mark of an egress denial", () => {
     const denial = await one<{ id: string }>(
       "SELECT id::text AS id FROM egress_denials",
     );
-    return { id: denial.id, sessionId: recorded.sessionId };
+    return {
+      id: denial.id,
+      sessionId: recorded.sessionId,
+      tokenHash: credential.tokenHash,
+    };
   }
+
+  test("a bucket that refuses every upload stops neither a decision nor a refused connection from being recorded; their marks stay up, and go out once the bucket answers", async () => {
+    const bucket = { down: true, stored: new Map<string, Uint8Array>() };
+    const exporter = createAuditExporter({
+      store: {
+        pick: (input) => pickAuditExportBundle(db, input),
+        confirm: (input) => confirmAuditExportBundle(db, input),
+        markBacklog: (input) => markAuditExportBacklog(db, input),
+      },
+      objects: {
+        async putImmutable(key, body) {
+          if (bucket.down) throw new Error("the bucket is unreachable");
+          bucket.stored.set(key, body);
+          return { outcome: "created", version: "v1" };
+        },
+        async hold() {},
+        async get(key) {
+          return bucket.stored.get(key);
+        },
+      },
+      tables: (["authz_decisions", "egress_denials"] as const).map((name) => ({
+        name,
+        settledForMs: 0,
+      })),
+    });
+    const decide = async () => {
+      const decisionId = crypto.randomUUID();
+      await createPostgresDecisionLog(db).record({
+        request: {
+          subject: OWNER.subject,
+          action: "session.read",
+          resource: {
+            kind: "session",
+            id: crypto.randomUUID(),
+            owner_scope: OWNER.ownerId,
+          },
+          request_id: OWNER.requestId,
+        },
+        decision: {
+          outcome: "allow",
+          reason_code: "ok",
+          effective_scopes: [],
+          policy_version: "m1",
+          decision_id: decisionId,
+        },
+      });
+      return decisionId;
+    };
+    const ids = async (table: AuditExportTable) =>
+      (
+        await client.query<{ id: string }>(
+          `SELECT id::text AS id FROM ${table} ORDER BY id`,
+        )
+      ).rows.map((found) => found.id);
+    const marked = async (table: AuditExportTable) =>
+      (await marksOf(table)).map((mark) => mark.id).sort();
+
+    const before = await decide();
+    const denial = await denied();
+
+    const failed = await exporter.pass({ budgetMs: 5_000 });
+
+    expect(failed.bundles).toBe(0);
+    expect(failed.failed.map(({ table }) => table)).toEqual([
+      "authz_decisions",
+      "egress_denials",
+    ]);
+    expect(await bundles()).toEqual([]);
+
+    // With the bucket still refusing: both are recorded as on any day.
+    const after = await decide();
+    expect(
+      await recordEgressDenial(db, {
+        tokenHash: denial.tokenHash,
+        host: "example.org",
+        port: 443,
+      }),
+    ).toMatchObject({ outcome: "recorded" });
+    const decisions = await ids("authz_decisions");
+    const denials = await ids("egress_denials");
+    expect(decisions).toContain(before);
+    expect(decisions).toContain(after);
+    expect(denials).toHaveLength(2);
+    expect(await marked("authz_decisions")).toEqual(decisions);
+    expect(await marked("egress_denials")).toEqual(denials);
+
+    bucket.down = false;
+    const sent = await exporter.pass({ budgetMs: 5_000 });
+
+    expect(sent.failed).toEqual([]);
+    expect(sent.rows).toBe(decisions.length + denials.length);
+    expect(await marksOf("authz_decisions")).toEqual([]);
+    expect(await marksOf("egress_denials")).toEqual([]);
+    expect(
+      [...bucket.stored.values()]
+        .flatMap((body) => decodeAuditBundle(body))
+        .map((line) => (JSON.parse(line) as { id: string }).id)
+        .sort(),
+    ).toEqual([...decisions, ...denials].sort());
+  });
 
   test("carries the workspace of its session, and the denial goes out as a bundle of that workspace", async () => {
     const denial = await denied();
