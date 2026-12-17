@@ -11,12 +11,14 @@ import {
   budgetAdjustments,
   budgetReservations,
   conversationCalls,
+  installationConfig,
   providerUsage,
   sessions,
 } from "../schema.ts";
 import { usageEstimated } from "../sessions/index.ts";
 import { createBudgetLedger } from "../testing/budget-ledger.ts";
 import { budgetUsageOf as usageWith } from "./budget-accounts.ts";
+import { BUDGET_TIME_ZONE_KEY } from "./budget-month.ts";
 
 const budgetUsageOf = (
   db: Database,
@@ -129,6 +131,20 @@ describe("a team's budget usage this month, read from its ledger account", () =>
       costUsd: { spent: 83.2, reserved: 0, agentStopped: true },
       tokens: { spent: 1050, reserved: 0, agentStopped: null },
     });
+  });
+
+  test("the usage names the budget time zone that cut the month", async () => {
+    const { owner } = newTeam();
+    await db
+      .insert(installationConfig)
+      .values({ key: BUDGET_TIME_ZONE_KEY, value: "Asia/Seoul" });
+
+    const usage = await budgetUsageOf(db, workspaceId, owner, {
+      costUsd: 100,
+      tokens: null,
+    });
+
+    expect(usage.timeZone).toBe("Asia/Seoul");
   });
 
   test("$70 spent is under 80% of $100, but $15 held by a running call takes the stop past it", async () => {
