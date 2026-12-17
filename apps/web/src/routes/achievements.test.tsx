@@ -634,13 +634,13 @@ describe("성과", () => {
     ).toBe("https://github.com/acme/shop/pull/409");
   });
 
-  test("en: 최근 성과의 PR 줄 근거 아래 파일 변경 수", async () => {
+  test("en: 최근 성과의 PR 줄 근거 뒤 같은 줄에 파일 변경 수", async () => {
     expect((await evidenceCells("en", "Recent achievements"))[1]).toBe(
       "acme/shop#412 · Files added 12 · modified 1,030 · removed 4",
     );
   });
 
-  test("ja: 최근 성과의 PR 줄 근거 아래 파일 변경 수", async () => {
+  test("ja: 최근 성과의 PR 줄 근거 뒤 같은 줄에 파일 변경 수", async () => {
     expect((await evidenceCells("ja", "最近の成果"))[1]).toBe(
       "acme/shop#412 · ファイル 追加 12・変更 1,030・削除 4",
     );

@@ -90,7 +90,7 @@ export const achievementsEn: Record<keyof typeof achievementsKo, string> = {
   "achievements.judge.always": "Counted at once",
   "achievements.state.counted": "Counted",
   "achievements.state.needsReview": "Needs review",
-  "achievements.needsReviewCount": "{count} need review",
+  "achievements.needsReviewCount": "Needs review: {count}",
   "achievements.state.rejected": "Rejected",
   "achievements.empty": "No achievements in this period.",
 };
@@ -140,7 +140,7 @@ export const achievementsJa: Record<keyof typeof achievementsKo, string> = {
   "achievements.judge.always": "そのまま認定",
   "achievements.state.counted": "集計済み",
   "achievements.state.needsReview": "確認が必要",
-  "achievements.needsReviewCount": "確認が必要 {count} 件",
+  "achievements.needsReviewCount": "要確認 {count} 件",
   "achievements.state.rejected": "却下",
   "achievements.empty": "この期間に成果はありません。",
 };
