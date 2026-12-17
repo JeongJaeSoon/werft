@@ -99,6 +99,8 @@ beforeEach(async () => {
 
 afterEach(async () => {
   proxy?.stop();
+  for (const relay of relays.splice(0)) relay.stop(true);
+  relayed = [];
   authorizer?.stop(true);
   messages?.stop();
   await repository?.stop();
@@ -126,7 +128,58 @@ type Topology = {
   repositoryUrl: string;
 };
 
-async function topology(): Promise<Topology> {
+type Relayed = { path: string; sent: unknown; answered: unknown };
+const relays: Array<ReturnType<typeof Bun.serve>> = [];
+// What the proxy and the authorizer said to each other through a relay.
+let relayed: Relayed[] = [];
+
+/**
+ * A listener between the proxy and the authorizer at `port`. With the
+ * features dropped the authorizer hears the proxy as one from before every
+ * feature, and the proxy is answered as by an API from before them.
+ */
+function relayTo(port: number, features: "kept" | "dropped"): number {
+  const relay = Bun.serve({
+    hostname: "127.0.0.1",
+    port: 0,
+    async fetch(request) {
+      const { pathname } = new URL(request.url);
+      const headers = new Headers(request.headers);
+      headers.delete("host");
+      if (features === "dropped") headers.delete(EGRESS_FEATURES_HEADER);
+      const sent = await request.text();
+      const response = await fetch(`http://127.0.0.1:${port}${pathname}`, {
+        method: request.method,
+        headers,
+        body: sent,
+      });
+      const answered = await response.text();
+      const read = (text: string): unknown => {
+        try {
+          return JSON.parse(text);
+        } catch {
+          return text;
+        }
+      };
+      relayed.push({
+        path: pathname,
+        sent: read(sent),
+        answered: read(answered),
+      });
+      return new Response(answered, {
+        status: response.status,
+        headers: response.headers,
+      });
+    },
+  });
+  relays.push(relay);
+  return relay.port ?? 0;
+}
+
+async function topology(
+  /** Between the proxy and the authorizer; absent, they speak directly. */
+  relayFeatures?: "kept" | "dropped",
+): Promise<Topology> {
   if (client === undefined) throw new Error("no database");
   const db = drizzle(client, { schema });
   const providerValue = `catalog-provider-${crypto.randomUUID()}`;
@@ -223,9 +276,13 @@ async function topology(): Promise<Topology> {
     { host: "127.0.0.1", port: Number(new URL(messages.url).port) },
     { host: REPOSITORY_HOST, port: repository.port },
   ];
+  const authorizerPort =
+    relayFeatures === undefined
+      ? authorizer.port
+      : relayTo(authorizer.port ?? 0, relayFeatures);
   proxy = startCredentialProxy({
     authorizer: {
-      url: `http://127.0.0.1:${authorizer.port}`,
+      url: `http://127.0.0.1:${authorizerPort}`,
       token: AUTHORIZER_BEARER,
     },
     hostname: "127.0.0.1",
@@ -554,6 +611,93 @@ describe("credential routes end to end", () => {
       session: costUsd,
       metered: costUsd,
     });
+  }, 60_000);
+
+  /** An engine turn's billed calls as the relay saw them asked, opened and reported. */
+  async function billedTurn(features: "kept" | "dropped") {
+    const { claim, credentialUrl } = await topology(features);
+    if (messages === undefined) throw new Error("no Messages server");
+    await engineTurn(claim, credentialUrl);
+    const calls = messages.requests.filter((request) =>
+      request.path.startsWith("/v1/messages?"),
+    ).length;
+    const cost = await meteredCost(claim.session_id, calls);
+    const on = (path: string) =>
+      relayed
+        .filter((said) => said.path === path)
+        .map((said) => said as { sent: Record<string, unknown> } & Relayed);
+    return {
+      claim,
+      calls,
+      cost,
+      grants: on("/authorize")
+        .filter((said) => said.sent.purpose === "provider")
+        .map((said) => said.answered as Record<string, unknown>),
+      opens: on("/exchanges")
+        .filter((said) => said.sent.op === "open")
+        .map((said) => said.sent),
+      reports: on("/usage").map((said) => said.sent),
+    };
+  }
+
+  test("a proxy the API hears no billing-ref from is granted and heard in the id fields, and the session's cost is what it metered", async () => {
+    const { claim, calls, cost, grants, opens, reports } =
+      await billedTurn("dropped");
+    expect(calls).toBeGreaterThan(0);
+    expect(cost.metered).toBeGreaterThan(0);
+    expect(cost.session).toBe(cost.metered);
+    const charged = {
+      session_id: claim.session_id,
+      attempt_id: claim.attempt_id,
+    };
+    expect(grants.length).toBeGreaterThan(0);
+    for (const said of [...grants, ...opens, ...reports]) {
+      expect(said).toMatchObject(charged);
+      expect(said).not.toHaveProperty("billing_ref");
+    }
+    expect(opens).toHaveLength(calls);
+    expect(reports).toHaveLength(calls);
+  }, 60_000);
+
+  test("a proxy that says billing-ref is granted a ref and hands it back, with no id field either way, and the session's cost is what it metered", async () => {
+    const { claim, calls, cost, grants, opens, reports } =
+      await billedTurn("kept");
+    expect(calls).toBeGreaterThan(0);
+    expect(cost.metered).toBeGreaterThan(0);
+    expect(cost.session).toBe(cost.metered);
+    expect(grants.length).toBeGreaterThan(0);
+    const [{ billing_ref: ref } = { billing_ref: undefined }] = grants;
+    expect(ref).toEqual(expect.stringMatching(/^[A-Za-z0-9_-]{1,1024}$/));
+    for (const grant of grants) {
+      expect(grant).toMatchObject({
+        billing_ref: ref,
+        log_fields: {
+          session_id: claim.session_id,
+          attempt_id: claim.attempt_id,
+        },
+        ledger: true,
+      });
+    }
+    expect(opens.map((open) => Object.keys(open).sort())).toEqual(
+      Array.from({ length: calls }, () => [
+        "billing_ref",
+        "exchange_id",
+        "op",
+        "reserve",
+      ]),
+    );
+    expect(reports.map((report) => Object.keys(report).sort())).toEqual(
+      Array.from({ length: calls }, () => [
+        "billing_ref",
+        "exchange_id",
+        "usage",
+      ]),
+    );
+    for (const said of [...grants, ...opens, ...reports]) {
+      expect(said.billing_ref).toBe(ref as string);
+      expect(said).not.toHaveProperty("session_id");
+      expect(said).not.toHaveProperty("attempt_id");
+    }
   }, 60_000);
 
   test("an engine turn is counted once: the session's cost is what the proxy metered, and finalize adds nothing", async () => {
