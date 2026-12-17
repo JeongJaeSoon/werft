@@ -298,18 +298,24 @@ describe("i18n", () => {
     // A key-set comparison passes when every locale drops or misspells a
     // value together, so the words themselves are pinned.
     const group = {
-      ko: "에이전트 연결",
-      en: "Agent connections",
-      ja: "エージェント接続",
+      ko: "연결·도구",
+      en: "Connections & tools",
+      ja: "接続・ツール",
+    };
+    const row = {
+      ko: "모델 프로바이더",
+      en: "Model providers",
+      ja: "モデルプロバイダー",
     };
     const guidance = {
-      ko: "설정 > 에이전트 연결 > 모델 연결",
-      en: "Settings > Agent connections > Model connections",
-      ja: "設定 > エージェント接続 > モデル接続",
+      ko: "설정 > 연결·도구 > 모델 프로바이더",
+      en: "Settings > Connections & tools > Model providers",
+      ja: "設定 > 接続・ツール > モデルプロバイダー",
     };
     for (const locale of LOCALES) {
       const catalog = catalogs[locale];
       expect(catalog["shell.group.agentConnections"]).toBe(group[locale]);
+      expect(catalog["settings.connections.nav"]).toBe(row[locale]);
       expect(catalog["agentCard.connectionNone"]).toContain(guidance[locale]);
     }
   });

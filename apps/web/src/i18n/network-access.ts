@@ -1,5 +1,5 @@
 export const networkAccessKo = {
-  "networkAccess.nav": "허용 주소",
+  "networkAccess.nav": "외부 접속 주소",
   "networkAccess.title": "허용 주소",
   "networkAccess.description":
     "에이전트가 자격 증명 없이 닿아도 되는 주소입니다. 주소마다 워크스페이스 전체나 에이전트 하나에 허용합니다.",
@@ -210,7 +210,7 @@ export const networkAccessKo = {
 } as const;
 
 export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
-  "networkAccess.nav": "Allowed addresses",
+  "networkAccess.nav": "External addresses",
   "networkAccess.title": "Allowed addresses",
   "networkAccess.description":
     "Addresses agents may reach without a credential. Each one is allowed for the whole workspace or for one agent.",
@@ -421,7 +421,7 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
 };
 
 export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
-  "networkAccess.nav": "許可するアドレス",
+  "networkAccess.nav": "外部接続先",
   "networkAccess.title": "許可するアドレス",
   "networkAccess.description":
     "エージェントが認証情報なしで届いてよいアドレスです。アドレスごとに、ワークスペース全体かエージェント1つに許可します。",

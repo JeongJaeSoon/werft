@@ -47,7 +47,6 @@ import {
 import { FormError } from "../components/auth-page.tsx";
 import { InstallationNotices } from "../components/installation-notices.tsx";
 import { MAIN_CONTENT_ID, Main } from "../components/main.tsx";
-import { SettingsLayout } from "../components/settings-nav.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { applyTheme, storedTheme } from "../components/theme.ts";
 import {
@@ -338,7 +337,6 @@ function ShellMain({ children }: { readonly children: ReactNode }) {
     select: (state) => (state.resolvedLocation ?? state.location).pathname,
   });
   const flush = SESSION_PATH.test(pathname);
-  const area = settingsAreaOf(pathname);
   return (
     <Main className="web-shell__main flex w-full min-w-0 flex-col bg-surface md:col-start-2 md:row-start-1">
       <InstallationNotices />
@@ -350,13 +348,7 @@ function ShellMain({ children }: { readonly children: ReactNode }) {
           {children}
         </div>
       ) : (
-        <PageFrame className="flex-1">
-          {area ? (
-            <SettingsLayout area={area}>{children}</SettingsLayout>
-          ) : (
-            children
-          )}
-        </PageFrame>
+        <PageFrame className="flex-1">{children}</PageFrame>
       )}
     </Main>
   );

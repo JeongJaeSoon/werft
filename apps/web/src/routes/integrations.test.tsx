@@ -13,7 +13,7 @@ const owner = { "GET /v1/auth/me": () => json(200, me()) };
 const tabs = async () =>
   within(await screen.findByRole("navigation", { name: "연동 종류" }));
 const sidebar = async () =>
-  within(await screen.findByRole("navigation", { name: "워크스페이스 설정" }));
+  within(await screen.findByRole("navigation", { name: "주요 메뉴" }));
 
 describe("연동 페이지의 탭", () => {
   test.each([
@@ -52,7 +52,7 @@ describe("설정 사이드바의 연동 항목", () => {
     async (path) => {
       renderAt(path, owner);
       const nav = await sidebar();
-      const item = nav.getByRole("link", { name: "연동" });
+      const item = nav.getByRole("link", { name: "앱 연동" });
       expect(item.getAttribute("aria-current")).toBe("page");
       expect(item.getAttribute("href")).toBe(SLACK);
       expect(nav.queryByRole("link", { name: "Slack 연결 설정" })).toBeNull();
@@ -66,7 +66,7 @@ describe("설정 사이드바의 연동 항목", () => {
     });
     expect(
       (await sidebar())
-        .getByRole("link", { name: "연동" })
+        .getByRole("link", { name: "앱 연동" })
         .getAttribute("href"),
     ).toBe(SLACK);
   });
@@ -76,7 +76,8 @@ describe("설정 사이드바의 연동 항목", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
     const nav = await sidebar();
-    expect(nav.queryByRole("link", { name: "연동" })).toBeNull();
+    await nav.findByRole("link", { name: "성과 규칙" });
+    expect(nav.queryByRole("link", { name: "앱 연동" })).toBeNull();
   });
 
   test("구성원이 주소로 열면 페이지는 열리지만 메뉴 항목은 없다", async () => {
@@ -84,7 +85,9 @@ describe("설정 사이드바의 연동 항목", () => {
     expect(
       await screen.findByRole("heading", { level: 1, name: "연동" }),
     ).toBeTruthy();
-    expect((await sidebar()).queryByRole("link", { name: "연동" })).toBeNull();
+    expect(
+      (await sidebar()).queryByRole("link", { name: "앱 연동" }),
+    ).toBeNull();
   });
 });
 

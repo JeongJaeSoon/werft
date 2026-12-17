@@ -1,8 +1,11 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, describe, expect, test } from "bun:test";
 import { json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { SIDEBAR_FOLD_STORAGE_KEY } from "./sidebar-fold.ts";
 
 const { renderAt, screen, within } = await appHarness();
+
+afterEach(() => localStorage.clear());
 
 const skills = (pending: number) => ({
   "GET /v1/workspace/skills": () =>
@@ -53,64 +56,84 @@ const repositories = (...counts: number[]) => ({
     }),
 });
 
-async function navLinks() {
-  const settings = await screen.findByRole("navigation", {
-    name: "워크스페이스 설정",
-  });
-  const rail = screen.getByRole("navigation", { name: "주요 메뉴" });
-  return { settings, rail };
-}
+const mainNav = () => screen.findByRole("navigation", { name: "주요 메뉴" });
+
+// The inbox's badge: one figure, in the amber of what waits on the reader.
+const badge = (link: HTMLElement) =>
+  [...link.querySelectorAll("[data-slot=item-count]")].map((count) => [
+    count.textContent,
+    count.getAttribute("data-tone"),
+  ]);
+
+const admin = { "GET /v1/auth/me": () => json(200, me(undefined, "admin")) };
 
 describe("스킬 업데이트 표시", () => {
-  test("관리자에게는 저장소 스킬의 알림 수가 승인 대기 수와 따로, 다른 점과 문구로 보인다", async () => {
+  for (const folded of [false, true]) {
+    test(`${folded ? "접힌" : "펼친"} 사이드바의 워크스페이스 설정 줄은 승인 대기와 업데이트 알림을 더한 숫자 배지 하나다`, async () => {
+      if (folded) localStorage.setItem(SIDEBAR_FOLD_STORAGE_KEY, "folded");
+      renderAt("/agents", { ...admin, ...skills(2), ...repositories(1, 2) });
+      const nav = await mainNav();
+      const link = await within(nav).findByRole("link", {
+        name: "워크스페이스 설정 승인 대기 2개 스킬 업데이트 알림 3개",
+      });
+      expect(
+        document
+          .querySelector("[data-slot=app-sidebar]")
+          ?.getAttribute("data-collapsed"),
+      ).toBe(String(folded));
+      expect(badge(link)).toEqual([["5", "attention"]]);
+      // The old dot and figure are gone.
+      expect(document.querySelectorAll("[data-slot=nav-count]")).toHaveLength(
+        0,
+      );
+    });
+  }
+
+  test("설정 쪽 스킬 라이브러리 줄도 두 수를 더한 배지 하나다", async () => {
     renderAt("/settings/workspace/achievement-rules", {
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      ...admin,
       ...skills(2),
       ...repositories(1, 2),
     });
-    const { settings, rail } = await navLinks();
-    const link = await within(settings).findByRole("link", {
+    const nav = await mainNav();
+    const link = await within(nav).findByRole("link", {
       name: "스킬 라이브러리 승인 대기 2개 스킬 업데이트 알림 3개",
     });
-    const counts = link.querySelectorAll("[data-slot=nav-count]");
-    expect([...counts].map((count) => count.textContent)).toEqual(["2", "3"]);
-    const dots = [...counts].map(
-      (count) => count.querySelector("span")?.className ?? "",
-    );
-    expect(dots[0]).toContain("--werft-color-accent");
-    expect(dots[1]).toContain("--werft-color-status-dot-wait");
-    expect(
-      await within(rail).findByRole("link", {
-        name: "워크스페이스 설정 승인 대기 2개 스킬 업데이트 알림 3개",
-      }),
-    ).toBeDefined();
+    expect(badge(link)).toEqual([["5", "attention"]]);
+    expect(document.querySelectorAll("[data-slot=nav-count]")).toHaveLength(0);
   });
 
-  test("승인 대기가 없으면 알림 수만 보인다", async () => {
+  test("승인 대기가 없으면 알림 수만 센다", async () => {
     renderAt("/settings/workspace/achievement-rules", {
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      ...admin,
       ...skills(0),
       ...repositories(0, 1),
     });
-    const { settings } = await navLinks();
-    expect(
-      await within(settings).findByRole("link", {
-        name: "스킬 라이브러리 스킬 업데이트 알림 1개",
-      }),
-    ).toBeDefined();
+    const link = await within(await mainNav()).findByRole("link", {
+      name: "스킬 라이브러리 스킬 업데이트 알림 1개",
+    });
+    expect(badge(link)).toEqual([["1", "attention"]]);
   });
 
-  test("알림이 없으면 승인 대기만 보인다", async () => {
+  test("알림이 없으면 승인 대기만 센다", async () => {
     renderAt("/settings/workspace/achievement-rules", {
-      "GET /v1/auth/me": () => json(200, me(undefined, "admin")),
+      ...admin,
       ...skills(2),
       ...repositories(0),
     });
-    const { settings } = await navLinks();
-    const link = await within(settings).findByRole("link", {
+    const link = await within(await mainNav()).findByRole("link", {
       name: "스킬 라이브러리 승인 대기 2개",
     });
-    expect(link.querySelectorAll("[data-slot=nav-count]")).toHaveLength(1);
+    expect(badge(link)).toEqual([["2", "attention"]]);
+  });
+
+  test("기다리는 것이 없으면 배지가 없다", async () => {
+    renderAt("/agents", { ...admin, ...skills(0), ...repositories(0) });
+    const nav = await mainNav();
+    const link = await within(nav).findByRole("link", {
+      name: "워크스페이스 설정",
+    });
+    expect(badge(link)).toEqual([]);
   });
 
   test("구성원은 저장소 목록을 묻지 않고 표시도 없다", async () => {

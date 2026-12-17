@@ -5,12 +5,14 @@ import { useWerft } from "@werft-ai/react";
 import {
   AppNav,
   AppNavFoot,
+  AppNavGroup,
   AppNavHead,
   AppNavItem,
   type AppNavItemProps,
   AppNavList,
   AppNavSwitch,
   AppNavSwitchItem,
+  AppNavTitle,
   Avatar,
   cn,
   MenuItem,
@@ -18,26 +20,33 @@ import {
   Link as TextLink,
 } from "@werft-ai/ui";
 import {
+  ArrowLeft,
   BookOpen,
   Bot,
   Briefcase,
   Check,
   ChevronRight,
   ExternalLink,
+  FileText,
   Gauge,
   Globe,
   House,
   KeyRound,
   Link as LinkIcon,
+  Lock,
   LogOut,
   type LucideIcon,
   MessagesSquare,
   Monitor,
-  MonitorSmartphone,
   Moon,
+  Package,
+  Plug,
+  Server,
   SlidersHorizontal,
   Sun,
+  Trash2,
   Trophy,
+  User,
   Users,
 } from "lucide-react";
 import {
@@ -58,10 +67,14 @@ import {
   type MessageKey,
   useI18n,
 } from "../i18n/i18n.tsx";
-import { EgressRequestMarker } from "./egress-request-marker.tsx";
+import { useEgressRequestAttention } from "./egress-request-marker.tsx";
 import { MAIN_CONTENT_ID } from "./main.tsx";
 import { useSidebarFold } from "./sidebar-fold.ts";
-import { SkillPendingMarker } from "./skill-pending-marker.tsx";
+import {
+  type Attention,
+  attentionOf,
+  useSkillAttention,
+} from "./skill-pending-marker.tsx";
 import { chooseTheme, THEMES, type Theme, useTheme } from "./theme.ts";
 
 type NavPath =
@@ -152,9 +165,8 @@ const MEMBERS_ITEM: NavItem = {
   label: "nav.members",
   icon: Users,
 };
-// Every workspace settings page sits behind one item; the settings nav beside
-// the page lists them. Personal settings open from the account menu and have a
-// nav of their own.
+// Every settings page sits behind one item; on a settings page the sidebar
+// lists them in its place.
 const WORKSPACE_SETTINGS_ITEM: NavItem = {
   to: "/settings/workspace",
   match: "/settings/workspace",
@@ -195,7 +207,7 @@ export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
 }
 
 /** The signed-in person's own settings, the same for every role. */
-export const PERSONAL_SETTINGS_GROUP: NavGroup = {
+const PERSONAL_SETTINGS_GROUP: NavGroup = {
   label: "nav.personalSettings",
   items: [
     { to: "/settings/preferences", label: "nav.preferences", icon: Globe },
@@ -207,7 +219,7 @@ export const PERSONAL_SETTINGS_GROUP: NavGroup = {
     {
       to: "/settings/login-sessions",
       label: "nav.loginSessions",
-      icon: MonitorSmartphone,
+      icon: Monitor,
     },
     { to: "/settings/api-keys", label: "nav.apiKeys", icon: KeyRound },
   ],
@@ -227,7 +239,11 @@ export const SETTINGS_AREA_LABEL: Record<SettingsArea, MessageKey> = {
   personal: "nav.personalSettings",
 };
 
-export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
+/**
+ * The settings pages the viewer's sidebar lists: the workspace's, what agents
+ * connect to, and the person's own.
+ */
+function useSettingsNavGroups(): readonly NavGroup[] {
   const workspaceManage = useHasPermission("workspace.manage");
   const retentionManage = useHasPermission("audit_retention.manage");
   const workspace: NavItem[] = [];
@@ -244,7 +260,7 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
   workspace.push({
     to: "/settings/workspace/achievement-rules",
     label: "achievementRules.nav",
-    icon: SettingsIcon,
+    icon: Trophy,
   });
   // What agents connect to: Slack and GitHub for the workspace managers, the
   // model connections and MCP servers for the installation's admins. One group,
@@ -255,7 +271,7 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
       to: "/settings/workspace/integrations/slack",
       match: "/settings/workspace/integrations",
       label: "integrations.nav",
-      icon: SettingsIcon,
+      icon: Plug,
     });
   }
   const installationManage = useHasPermission("installation.settings.manage");
@@ -264,17 +280,17 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
     workspace.push({
       to: "/settings/workspace/login",
       label: "loginProviders.nav",
-      icon: SettingsIcon,
+      icon: Lock,
     });
     workspace.push({
       to: "/settings/workspace/limits",
       label: "limits.nav",
-      icon: SettingsIcon,
+      icon: Server,
     });
     agentConnections.push({
       to: "/settings/workspace/model-connections",
       label: "settings.connections.nav",
-      icon: SettingsIcon,
+      icon: Bot,
     });
   }
   // The workspace's servers, registered by its admins.
@@ -282,7 +298,7 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
     agentConnections.push({
       to: "/settings/workspace/mcp-servers",
       label: "settings.mcp.nav",
-      icon: SettingsIcon,
+      icon: Server,
     });
   }
   // The addresses agents reach without a credential: the managers' to change.
@@ -290,7 +306,7 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
     agentConnections.push({
       to: "/settings/workspace/network-access",
       label: "networkAccess.nav",
-      icon: SettingsIcon,
+      icon: Globe,
     });
   }
   // The managers register and approve skills. A member reads the library at
@@ -299,7 +315,13 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
     agentConnections.push({
       to: "/settings/workspace/skills",
       label: "skills.nav",
-      icon: SettingsIcon,
+      icon: BookOpen,
+    });
+    // What the worker images can run: every member reads it at its address.
+    agentConnections.push({
+      to: "/settings/workspace/runtime/packages",
+      label: "runtimePackages.nav",
+      icon: Package,
     });
   }
   // The admin key's place is the workspace managers'; the server says who.
@@ -315,7 +337,7 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
     workspace.push({
       to: "/settings/workspace/ownerless-agents",
       label: "ownerlessAgents.nav",
-      icon: SettingsIcon,
+      icon: User,
     });
   }
   // The sessions the cleanup told, hid or put off: the workspace managers'.
@@ -323,30 +345,20 @@ export function useWorkspaceSettingsNavGroups(): readonly NavGroup[] {
     workspace.push({
       to: "/settings/workspace/session-cleanups",
       label: "sessionCleanups.nav",
-      icon: SettingsIcon,
+      icon: Trash2,
     });
   }
   if (useHasPermission("audit_log.read")) {
     workspace.push({
       to: "/settings/workspace/audit-log",
       label: "auditLog.nav",
-      icon: SettingsIcon,
+      icon: FileText,
     });
   }
-  // What the worker images can run: every member reads it at its address.
-  const runtime: NavItem[] = workspaceManage
-    ? [
-        {
-          to: "/settings/workspace/runtime/packages",
-          label: "runtimePackages.nav",
-          icon: SettingsIcon,
-        },
-      ]
-    : [];
   const groups: NavGroup[] = [
     { label: "shell.group.workspace", items: workspace },
     { label: "shell.group.agentConnections", items: agentConnections },
-    { label: "runtimePackages.group", items: runtime },
+    PERSONAL_SETTINGS_GROUP,
   ];
   return groups.filter((group) => group.items.length > 0);
 }
@@ -412,6 +424,10 @@ export function AppSidebar({
   // The address says which side shows: the work side's own rows, and the
   // admin side for everything else, the settings included.
   const side = navItemFor([work], pathname) ? work : admin;
+  // A settings page lists the settings pages in place of the side's rows.
+  const settings = useSettingsNavGroups();
+  const inSettings = settingsAreaOf(pathname) !== undefined;
+  const back = admin.items[0];
   const appName = t("common.appName");
   const workspace = me?.workspace?.name;
   return (
@@ -464,23 +480,61 @@ export function AppSidebar({
           </AppNavSwitchItem>
         </AppNavSwitch>
         <AppNavList aria-label={t("nav.label")}>
-          {side.items.map((item) =>
-            item.to === "/sessions" ? (
-              <SessionsRow key={item.to} item={item} onNavigate={onNavigate} />
-            ) : item.to === "/settings/workspace" ? (
-              <WorkspaceSettingsRow
-                key={item.to}
-                item={item}
-                onNavigate={onNavigate}
-              />
-            ) : (
-              <NavRow key={item.to} item={item} onNavigate={onNavigate} />
-            ),
+          {inSettings ? (
+            <>
+              <AppNavTitle>{t("nav.workspaceSettings")}</AppNavTitle>
+              {settings.map((group) => (
+                <AppNavGroup key={group.label} label={t(group.label)}>
+                  {group.items.map((item) => (
+                    <SettingsRow
+                      key={item.to}
+                      item={item}
+                      onNavigate={onNavigate}
+                    />
+                  ))}
+                </AppNavGroup>
+              ))}
+            </>
+          ) : (
+            side.items.map((item) =>
+              item.to === "/sessions" ? (
+                <SessionsRow
+                  key={item.to}
+                  item={item}
+                  onNavigate={onNavigate}
+                />
+              ) : item.to === "/settings/workspace" ? (
+                <WorkspaceSettingsRow
+                  key={item.to}
+                  item={item}
+                  onNavigate={onNavigate}
+                />
+              ) : (
+                <NavRow key={item.to} item={item} onNavigate={onNavigate} />
+              ),
+            )
           )}
         </AppNavList>
         {/* Below md the account menu takes the foot's width, the screen's
             less the gutters. */}
         <AppNavFoot className="max-md:relative">
+          {/* Out of the settings, just above the person: the top stays the
+              head every side has. */}
+          {inSettings && back ? (
+            <AppNavItem
+              variant="back"
+              icon={<ArrowLeft aria-hidden="true" />}
+              asChild={true}
+            >
+              <Link
+                to={back.to}
+                activeOptions={{ exact: true }}
+                onClick={onNavigate}
+              >
+                {t("shell.backToAdmin")}
+              </Link>
+            </AppNavItem>
+          ) : null}
           <UserMenu logout={logout} onNavigate={onNavigate} />
         </AppNavFoot>
       </AppNav>
@@ -497,8 +551,7 @@ function NavRow({
   item,
   onNavigate,
   ...row
-}: NavRowProps &
-  Pick<AppNavItemProps, "count" | "countLabel" | "countTone" | "end">) {
+}: NavRowProps & Pick<AppNavItemProps, "count" | "countLabel" | "countTone">) {
   const { t } = useI18n();
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
@@ -507,7 +560,7 @@ function NavRow({
     <AppNavItem icon={<item.icon aria-hidden="true" />} asChild={true} {...row}>
       <Link
         to={item.to}
-        activeOptions={{ exact: item.to === "/" }}
+        activeOptions={{ exact: item.to === "/" || item.exact === true }}
         aria-current={
           item.match !== undefined &&
           (pathname === item.match || pathname.startsWith(`${item.match}/`))
@@ -538,23 +591,46 @@ function SessionsRow(props: NavRowProps) {
   );
 }
 
-/**
- * The settings row says what waits on the workspace's managers. The markers
- * are there from the start, drawing nothing until something waits: one put in
- * later would read its count a second time.
- */
-function WorkspaceSettingsRow(props: NavRowProps) {
+/** A row counting what waits on the reader, in the inbox's badge. */
+function CountedRow({
+  attention,
+  ...props
+}: NavRowProps & { readonly attention: Attention }) {
+  if (attention.count === 0) return <NavRow {...props} />;
   return (
     <NavRow
       {...props}
-      end={
-        <span className="flex items-center gap-2">
-          <SkillPendingMarker />
-          <EgressRequestMarker />
-        </span>
-      }
+      count={attention.count}
+      countLabel={attention.label}
+      countTone="attention"
     />
   );
+}
+
+/** The settings row counts all that waits on the workspace's managers. */
+function WorkspaceSettingsRow(props: NavRowProps) {
+  const skills = useSkillAttention();
+  const egress = useEgressRequestAttention();
+  return <CountedRow {...props} attention={attentionOf([skills, egress])} />;
+}
+
+function SkillsRow(props: NavRowProps) {
+  return <CountedRow {...props} attention={useSkillAttention()} />;
+}
+
+function NetworkAccessRow(props: NavRowProps) {
+  return <CountedRow {...props} attention={useEgressRequestAttention()} />;
+}
+
+function SettingsRow(props: NavRowProps) {
+  switch (props.item.to) {
+    case "/settings/workspace/skills":
+      return <SkillsRow {...props} />;
+    case "/settings/workspace/network-access":
+      return <NetworkAccessRow {...props} />;
+    default:
+      return <NavRow {...props} />;
+  }
 }
 
 // By code point, so a name starting with an emoji or a surrogate pair is not

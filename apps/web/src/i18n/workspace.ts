@@ -46,7 +46,7 @@ export const workspaceKo = {
   "workspace.webFetchValueOff":
     "WebFetch가 Anthropic 도메인 확인 없이 동작합니다.",
   "workspace.general": "일반",
-  "integrations.nav": "연동",
+  "integrations.nav": "앱 연동",
   "integrations.title": "연동",
   "integrations.tabs": "연동 종류",
   "integrations.tab.slack": "Slack",
@@ -237,7 +237,7 @@ export const workspaceEn: Record<keyof typeof workspaceKo, string> = {
   "workspace.webFetchValueOff":
     "WebFetch runs without the Anthropic domain check.",
   "workspace.general": "General",
-  "integrations.nav": "Integrations",
+  "integrations.nav": "App integrations",
   "integrations.title": "Integrations",
   "integrations.tabs": "Integration types",
   "integrations.tab.slack": "Slack",
@@ -431,7 +431,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.webFetchValueOff":
     "WebFetch は Anthropic のドメイン確認なしで動作します。",
   "workspace.general": "一般",
-  "integrations.nav": "連携",
+  "integrations.nav": "アプリ連携",
   "integrations.title": "連携",
   "integrations.tabs": "連携の種類",
   "integrations.tab.slack": "Slack",

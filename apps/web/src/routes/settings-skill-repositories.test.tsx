@@ -363,7 +363,7 @@ describe("스킬 저장소 목록", () => {
     expect(second.textContent).toContain("제거됨");
     // The settings nav and the page trail still read as the skills page.
     expect(
-      within(screen.getByRole("navigation", { name: "워크스페이스 설정" }))
+      within(screen.getByRole("navigation", { name: "주요 메뉴" }))
         .getByRole("link", { name: /스킬 라이브러리/ })
         .getAttribute("aria-current"),
     ).toBe("page");

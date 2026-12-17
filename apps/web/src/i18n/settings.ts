@@ -94,7 +94,7 @@ export const settingsKo = {
   "settings.connections.authKind.bearer": "Bearer 토큰",
   "settings.connections.key": "키 값",
 
-  "settings.connections.nav": "모델 연결",
+  "settings.connections.nav": "모델 프로바이더",
   "settings.mcp.nav": "MCP 서버",
   "settings.mcp.title": "MCP 서버",
 
@@ -286,7 +286,7 @@ export const settingsEn: Record<keyof typeof settingsKo, string> = {
   "settings.connections.authKind.bearer": "Bearer token",
   "settings.connections.key": "Key",
 
-  "settings.connections.nav": "Model connections",
+  "settings.connections.nav": "Model providers",
   "settings.mcp.nav": "MCP servers",
   "settings.mcp.title": "MCP servers",
 
@@ -478,7 +478,7 @@ export const settingsJa: Record<keyof typeof settingsKo, string> = {
   "settings.connections.authKind.bearer": "Bearer トークン",
   "settings.connections.key": "キーの値",
 
-  "settings.connections.nav": "モデル接続",
+  "settings.connections.nav": "モデルプロバイダー",
   "settings.mcp.nav": "MCP サーバー",
   "settings.mcp.title": "MCP サーバー",
 
