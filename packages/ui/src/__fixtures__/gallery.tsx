@@ -21,6 +21,7 @@ import {
 import { EmptyState } from "../patterns/empty-state.tsx";
 import { ErrorState } from "../patterns/error-state.tsx";
 import { KeyValueList } from "../patterns/key-value-list.tsx";
+import { Pagination } from "../patterns/pagination.tsx";
 import { StatCard } from "../patterns/stat-card.tsx";
 import { Badge } from "../primitives/badge.tsx";
 import { Button } from "../primitives/button.tsx";
@@ -54,6 +55,17 @@ import {
 } from "../primitives/segmented-control.tsx";
 import { Skeleton } from "../primitives/skeleton.tsx";
 import { Switch } from "../primitives/switch.tsx";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableFooter,
+  TableHead,
+  TableHeader,
+  TableRow,
+  TableSum,
+} from "../primitives/table.tsx";
 import { Tabs, TabsList, TabsTrigger } from "../primitives/tabs.tsx";
 import { Textarea } from "../primitives/textarea.tsx";
 import { AppNavExamples } from "./app-nav-examples.tsx";
@@ -101,6 +113,18 @@ const SWITCH_STATES = [
   ["잠긴 켜짐", true, "disabled"],
   ["잠긴 꺼짐", false, "disabled"],
   ["저장 중", true, "busy"],
+] as const;
+
+const TABLE_ROWS = [
+  [
+    "결제 서버 장애 대응 회고와 다음 분기 재발 방지 계획을 한 문서로 정리하기",
+    "운영 도우미",
+    "진행 중",
+    "3분 전",
+    "$8.40",
+  ],
+  ["배포 점검", "릴리스 담당", "답변 대기", "1시간 전", "$4.20"],
+  ["청구서 문의 답장", "결제 담당", "마침", "어제", "$1.50"],
 ] as const;
 
 const COMBOBOX_OPTIONS: readonly ComboboxOption[] = [
@@ -400,6 +424,94 @@ export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
           </Button>
         </CardFooter>
       </Card>
+
+      <h2>Table · Pagination</h2>
+      {/* Cost is the last column with its sum under it; the long title ends in "…". */}
+      <div>
+        <TableContainer label="세션">
+          <Table stackOnPhone={true}>
+            <TableHeader>
+              <TableRow>
+                <TableHead scope="col">제목</TableHead>
+                <TableHead scope="col">에이전트</TableHead>
+                <TableHead scope="col" variant="nowrap">
+                  상태
+                </TableHead>
+                <TableHead scope="col" variant="nowrap">
+                  언제
+                </TableHead>
+                <TableHead scope="col" variant="numeric">
+                  비용
+                </TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {TABLE_ROWS.map(([title, agent, state, when, cost]) => (
+                <TableRow key={title}>
+                  <TableCell
+                    summary={`${agent} · ${state} · ${when} · ${cost}`}
+                  >
+                    {title}
+                  </TableCell>
+                  <TableCell>{agent}</TableCell>
+                  <TableCell variant="nowrap">{state}</TableCell>
+                  <TableCell variant="nowrap">{when}</TableCell>
+                  <TableCell variant="numeric">{cost}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+            <TableFooter>
+              <TableRow>
+                <TableCell>3개</TableCell>
+                <TableCell />
+                <TableCell />
+                <TableCell variant="numeric">비용 합계</TableCell>
+                <TableCell variant="numeric" keepOnPhone={true}>
+                  <TableSum label="비용 합계">$14.10</TableSum>
+                </TableCell>
+              </TableRow>
+            </TableFooter>
+          </Table>
+        </TableContainer>
+        <Pagination
+          className="mt-3"
+          page={2}
+          pageCount={26}
+          onPageChange={noop}
+          range="312개 가운데 13–24"
+          messages={{
+            label: "쪽 이동",
+            previous: "이전",
+            next: "다음",
+            page: (page) => `${page}쪽`,
+          }}
+        />
+      </div>
+      <TableContainer label="채널" framed={true}>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead scope="col">채널</TableHead>
+              <TableHead scope="col" variant="switch">
+                듣기
+              </TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {["#general", "#billing-alerts"].map((channel, index) => (
+              <TableRow key={channel}>
+                <TableCell>{channel}</TableCell>
+                <TableCell variant="switch">
+                  <Switch
+                    defaultChecked={index === 0}
+                    aria-label={`${channel} 듣기`}
+                  />
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableContainer>
 
       <h2>AppNav</h2>
       <AppNavExamples />
