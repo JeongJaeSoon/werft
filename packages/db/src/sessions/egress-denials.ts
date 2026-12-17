@@ -35,6 +35,27 @@ import { attemptHoldsConditions } from "./fence.ts";
  */
 export const EGRESS_DENIALS_PER_ATTEMPT = 50;
 
+/** The longest a DNS name may be, and the most of a host a row keeps. */
+export const EGRESS_HOST_MAX_LENGTH = 253;
+
+/**
+ * A host as a row keeps it: one no name may be is refused before any
+ * connection, but its record stays, cut, and says it was.
+ */
+export function storedEgressHost(host: string): {
+  host: string;
+  truncated: boolean;
+} {
+  // Counted as Postgres counts it (char_length), in code points.
+  const characters = Array.from(host);
+  return characters.length > EGRESS_HOST_MAX_LENGTH
+    ? {
+        host: characters.slice(0, EGRESS_HOST_MAX_LENGTH).join(""),
+        truncated: true,
+      }
+    : { host, truncated: false };
+}
+
 export type EgressDenialReport = {
   /** sha256 of the `egress_report` token the proxy read off the request. */
   tokenHash: Uint8Array;
@@ -129,6 +150,7 @@ export function recordEgressDenial(
     if ((held?.n ?? 0) >= EGRESS_DENIALS_PER_ATTEMPT) {
       return { outcome: "over_limit" };
     }
+    const stored = storedEgressHost(report.host);
     const inserted = await tx
       .insert(egressDenials)
       .values({
@@ -136,9 +158,9 @@ export function recordEgressDenial(
         sessionId: token.sessionId,
         attemptId: token.attemptId,
         turnId,
-        host: report.host,
+        host: stored.host,
         port: report.port,
-        reason: report.reason ?? null,
+        reason: stored.truncated ? "host_truncated" : (report.reason ?? null),
         method: report.method ?? null,
         hint: report.hint ?? null,
       })

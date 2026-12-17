@@ -18,7 +18,8 @@ import {
  * entry's rule could not be read), `websocket` (it asked to leave HTTP,
  * which is not carried where requests are read), `tls_handshake_failed` (the
  * tool did not finish TLS with the installation's certificate, as one that
- * does not trust it would not).
+ * does not trust it would not). `host_truncated`: the host was longer than
+ * a DNS name may be (253 characters) and is kept cut to that length.
  */
 export const EGRESS_DENIAL_REASONS = [
   "not_listed",
@@ -29,6 +30,7 @@ export const EGRESS_DENIAL_REASONS = [
   "rule_error",
   "websocket",
   "tls_handshake_failed",
+  "host_truncated",
 ] as const;
 export const egressDenialReasonSchema = z.enum(EGRESS_DENIAL_REASONS);
 export type EgressDenialReason = z.infer<typeof egressDenialReasonSchema>;

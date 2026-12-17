@@ -21,8 +21,11 @@ export const EGRESS_DENIALS_PATH = "/egress-denials";
 
 const MAX_BODY_BYTES = 4096;
 
+// A name's shape, of any length: one longer than DNS allows is refused
+// before it is dialed, and its refusal is still recorded (cut to 253).
+// The request body's own size bounds it.
 export const DNS_NAME =
-  /^(?=.{1,253}$)[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?)*$/;
+  /^[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?(?:\.[a-z0-9_](?:[a-z0-9_-]{0,61}[a-z0-9_])?)*$/;
 
 const reportSchema = z
   .object({
@@ -34,7 +37,10 @@ const reportSchema = z
     // Of a request to an address the workspace allows, which the proxy
     // read and refused all the same; left out, the destination is off the
     // lists. Its path is never sent: `hint` is all that is said of it.
-    reason: egressDenialReasonSchema.exclude(["not_listed"]).optional(),
+    // `host_truncated` is the store's to say, of the host it cut.
+    reason: egressDenialReasonSchema
+      .exclude(["not_listed", "host_truncated"])
+      .optional(),
     method: egressDenialMethodSchema.optional(),
     hint: egressDenialHintSchema.optional(),
   })

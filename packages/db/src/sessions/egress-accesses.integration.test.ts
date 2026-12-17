@@ -465,6 +465,62 @@ describe("what an attempt reached outside, allowed", () => {
     });
   });
 
+  describe("a host longer than a DNS name may be", () => {
+    const long = Array.from({ length: 6 }, () => "a".repeat(60)).join(".");
+    const truncatedOf = (attemptId: string) =>
+      db
+        .select({
+          host: egressAccesses.host,
+          hostTruncated: egressAccesses.hostTruncated,
+          connections: egressAccesses.connections,
+        })
+        .from(egressAccesses)
+        .where(eq(egressAccesses.attemptId, attemptId))
+        .orderBy(asc(egressAccesses.host));
+
+    test("is kept cut to 253 characters and marked, by the first row and by the batches that add to it", async () => {
+      const a = await attempt({ running: true });
+      expect(long.length).toBeGreaterThan(253);
+      expect(await a.record({ host: long })).toMatchObject({ recorded: true });
+      expect(await a.record({ host: long })).toMatchObject({
+        recorded: false,
+      });
+      await a.record();
+      const token = await a.tokenOf("egress_report");
+      expect(
+        await addEgressAccessBatch(db, {
+          instanceId: randomUUID(),
+          sequence: 1,
+          tallies: [tally(token, { host: long })],
+        }),
+      ).toEqual({ outcome: "added", rows: 1, skipped: 0 });
+      expect(await truncatedOf(a.attemptId)).toEqual([
+        { host: long.slice(0, 253), hostTruncated: true, connections: 1 },
+        { host: "api.example.com", hostTruncated: false, connections: 0 },
+      ]);
+    });
+
+    test("written straight to the table is refused", async () => {
+      const a = await attempt();
+      const insert = (host: string) =>
+        db
+          .execute(sql`
+            INSERT INTO egress_accesses
+              (id, session_id, attempt_id, route, host, port, network)
+            VALUES (${randomUUID()}, ${a.sessionId}::uuid, ${a.attemptId},
+              'forward', ${host}, 443, 'public')`)
+          .then(
+            () => "inserted",
+            (error: unknown) =>
+              String(error instanceof Error ? (error.cause ?? error) : error),
+          );
+      expect(await insert("a".repeat(254))).toContain(
+        "egress_accesses_host_check",
+      );
+      expect(await insert("a".repeat(253))).toBe("inserted");
+    });
+  });
+
   test("the table has no column for a path, a query, a header or a body", () => {
     expect(
       getTableConfig(egressAccesses)
@@ -478,6 +534,7 @@ describe("what an attempt reached outside, allowed", () => {
       "connections",
       "first_allowed_at",
       "host",
+      "host_truncated",
       "id",
       "last_at",
       "network",

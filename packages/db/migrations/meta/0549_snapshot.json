@@ -22041,6 +22041,13 @@
           "primaryKey": false,
           "notNull": true
         },
+        "host_truncated": {
+          "name": "host_truncated",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
         "port": {
           "name": "port",
           "type": "integer",
@@ -22196,6 +22203,10 @@
         "egress_accesses_port_check": {
           "name": "egress_accesses_port_check",
           "value": "\"egress_accesses\".\"port\" BETWEEN 1 AND 65535"
+        },
+        "egress_accesses_host_check": {
+          "name": "egress_accesses_host_check",
+          "value": "char_length(\"egress_accesses\".\"host\") <= 253"
         },
         "egress_accesses_totals_check": {
           "name": "egress_accesses_totals_check",
@@ -23029,11 +23040,15 @@
       "checkConstraints": {
         "egress_denials_reason_check": {
           "name": "egress_denials_reason_check",
-          "value": "(\"egress_denials\".\"reason\" IS NULL OR \"egress_denials\".\"reason\" IN ('blocked', 'method', 'path', 'traversal', 'rule_error', 'websocket', 'tls_handshake_failed')) AND (\"egress_denials\".\"method\" IS NULL OR \"egress_denials\".\"method\" ~ '^[A-Za-z]{1,32}$') AND (\"egress_denials\".\"hint\" IS NULL OR \"egress_denials\".\"hint\" IN ('git_fetch'))"
+          "value": "(\"egress_denials\".\"reason\" IS NULL OR \"egress_denials\".\"reason\" IN ('blocked', 'method', 'path', 'traversal', 'rule_error', 'websocket', 'tls_handshake_failed', 'host_truncated')) AND (\"egress_denials\".\"method\" IS NULL OR \"egress_denials\".\"method\" ~ '^[A-Za-z]{1,32}$') AND (\"egress_denials\".\"hint\" IS NULL OR \"egress_denials\".\"hint\" IN ('git_fetch'))"
         },
         "egress_denials_port_check": {
           "name": "egress_denials_port_check",
           "value": "\"egress_denials\".\"port\" BETWEEN 1 AND 65535"
+        },
+        "egress_denials_host_check": {
+          "name": "egress_denials_host_check",
+          "value": "char_length(\"egress_denials\".\"host\") <= 253"
         }
       },
       "isRLSEnabled": false

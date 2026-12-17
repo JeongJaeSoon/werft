@@ -34,7 +34,10 @@ import {
   workerCredentials,
 } from "../schema.ts";
 import { placedFor, plainAllow } from "./egress-bundle-match.ts";
-import { EGRESS_DENIALS_PER_ATTEMPT } from "./egress-denials.ts";
+import {
+  EGRESS_DENIALS_PER_ATTEMPT,
+  storedEgressHost,
+} from "./egress-denials.ts";
 import { attemptHoldsConditions } from "./fence.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
 
@@ -474,6 +477,7 @@ export function createPostgresEgressForwardBinding(
             .from(egressDenials)
             .where(eq(egressDenials.attemptId, revoked.attemptId));
           if ((held?.n ?? 0) < EGRESS_DENIALS_PER_ATTEMPT) {
+            const stored = storedEgressHost(entrance.host);
             await tx
               .insert(egressDenials)
               .values({
@@ -481,8 +485,9 @@ export function createPostgresEgressForwardBinding(
                 sessionId: attempt.sessionId,
                 attemptId: revoked.attemptId,
                 turnId: turn?.id ?? null,
-                host: entrance.host,
+                host: stored.host,
                 port: entrance.port,
+                ...(stored.truncated ? { reason: "host_truncated" } : {}),
               })
               .onConflictDoNothing();
           }

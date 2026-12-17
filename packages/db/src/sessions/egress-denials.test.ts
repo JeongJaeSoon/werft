@@ -134,6 +134,33 @@ describe("a refusal the proxy reports", () => {
     ]);
   });
 
+  test("of a name longer than DNS allows is kept cut to 253 characters, with the reason host_truncated", async () => {
+    const { attemptId, report } = await reporting();
+    const long = Array.from({ length: 6 }, () => "a".repeat(60)).join(".");
+    expect(long.length).toBeGreaterThan(253);
+    expect(await report(long, { reason: "path" })).toBe("recorded");
+    expect(
+      await db
+        .select({ host: egressDenials.host, reason: egressDenials.reason })
+        .from(egressDenials)
+        .where(eq(egressDenials.attemptId, attemptId)),
+    ).toEqual([{ host: long.slice(0, 253), reason: "host_truncated" }]);
+  });
+
+  test("of a host longer than 253 characters written straight to the table is refused", async () => {
+    const { worker, attemptId } = await reporting();
+    const insert = (host: string) =>
+      client.query(
+        "INSERT INTO egress_denials (id, session_id, attempt_id, host, port) VALUES ($1, $2, $3, $4, 443)",
+        [crypto.randomUUID(), worker.sessionId, attemptId, host],
+      );
+    await expect(insert("a".repeat(254))).rejects.toThrow(
+      /egress_denials_host_check/,
+    );
+    await insert("a".repeat(253));
+    expect(await hostsOf(attemptId)).toEqual(["a".repeat(253)]);
+  });
+
   test("keeps why a request to an allowed address was refused, its method and its hint, and the first of a turn and destination stands", async () => {
     const { worker, report } = await reporting();
     expect(
