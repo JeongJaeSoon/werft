@@ -155,6 +155,8 @@ export const slackEphemeralBlockActionsPayloadSchema = z.looseObject({
     thread_ts: slackTs.optional(),
   }),
   actions: slackBlockActionsPayloadSchema.shape.actions,
+  /** Opens a form: the [Answer] of a card its requester alone sees. */
+  trigger_id: slackBlockActionsPayloadSchema.shape.trigger_id.optional(),
   state: z
     .looseObject({
       values: z.record(z.string(), z.record(z.string(), z.unknown())),

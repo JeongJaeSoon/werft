@@ -3,6 +3,7 @@ import { createHmac } from "node:crypto";
 import {
   type PendingQuestion,
   parseAgentId,
+  parseSessionId,
   parseUserId,
   parseWorkspaceId,
   type RoutinePauseResult,
@@ -26,6 +27,7 @@ import {
   type SurfacePostedCardKey,
   type SurfaceProgressLink,
   type SurfacePromptCard,
+  type ThreadPersonalSession,
 } from "@werft-ai/platform";
 import { slackAiLabelBlock } from "./slack-ai-label.ts";
 import {
@@ -249,9 +251,9 @@ const identity: IdentityReader = {
   },
 };
 
-function deps(): SlackInteractionDeps {
+function deps(reader: IdentityReader = identity): SlackInteractionDeps {
   const authorization = createAuthorizationPolicy({
-    identity,
+    identity: reader,
     slackGuests: { enabled: async () => false },
     credentials: { unboundRefs: async () => [] },
     sessions: {
@@ -2778,5 +2780,277 @@ describe("a press on the MCP account question, as Slack sends it", () => {
       ),
     ).toEqual({ kind: "bad_request" });
     expect(chosen).toEqual([]);
+  });
+});
+
+describe("a press on a card its requester alone sees (an attached session's)", () => {
+  const ADMIN_SLACK = "U0ADMIN";
+  let attached: ThreadPersonalSession | null;
+
+  beforeEach(() => {
+    attached = {
+      sessionId: parseSessionId(SESSION),
+      workspaceId: parseWorkspaceId(WORKSPACE),
+      agentId: parseAgentId(AGENT),
+      installationId: INSTALLATION,
+      channelId: CHANNEL,
+      threadTs: THREAD_TS,
+      requesterUserId: parseUserId(USER),
+      postMode: "allow",
+    };
+  });
+
+  // The agent's admins are workspace admins too: the policy alone would let
+  // OTHER_USER answer.
+  const everyone: IdentityReader = {
+    async reread(subject) {
+      const id = subject.actor_user_id;
+      if (id !== USER && id !== OTHER_USER) return { status: "unlinked" };
+      return {
+        status: "ok",
+        principal: {
+          kind: "user",
+          id,
+          workspace_id: WORKSPACE,
+          role: "admin",
+          scopes: [...scopesForRole("admin")],
+        },
+      };
+    },
+  };
+
+  function more(): Partial<SlackInteractionDeps> {
+    return {
+      threadSessions: {
+        forSession: async (id) => (id === SESSION ? attached : null),
+      },
+      links: {
+        async resolveLinkedSubject(ref): Promise<LinkedSubject> {
+          const userId =
+            ref.externalUserId === LINKED
+              ? USER
+              : ref.externalUserId === ADMIN_SLACK
+                ? OTHER_USER
+                : null;
+          if (userId === null) return { status: "unlinked" };
+          return {
+            status: "linked",
+            linkedAccount: {
+              id: "019a0000-0000-7000-8000-000000000201",
+              revision: 1,
+            },
+            userId,
+            workspaceId: WORKSPACE,
+            role: "admin",
+          };
+        },
+      },
+    };
+  }
+
+  function alone(
+    actionId: string,
+    value: Record<string, string>,
+    user = LINKED,
+    at: { channel?: string; thread?: string | null } = {},
+  ) {
+    const thread = at.thread === undefined ? THREAD_TS : at.thread;
+    return form({
+      type: "block_actions",
+      api_app_id: APP,
+      team: { id: TEAM },
+      user: { id: user },
+      channel: { id: at.channel ?? CHANNEL },
+      container: {
+        type: "message",
+        message_ts: CARD_TS,
+        channel_id: at.channel ?? CHANNEL,
+        is_ephemeral: true,
+        ...(thread === null ? {} : { thread_ts: thread }),
+      },
+      trigger_id: "trigger-1",
+      actions: [{ action_id: actionId, value: JSON.stringify(value) }],
+    });
+  }
+
+  async function sendAlone(body: string) {
+    const outcome = await createSlackInteractionService({
+      ...deps(everyone),
+      ...more(),
+    }).receive({
+      agentId: AGENT,
+      rawBody: new TextEncoder().encode(body),
+      ...signed(body),
+    });
+    await drain();
+    return outcome.kind === "ok" && outcome.result === "accepted"
+      ? { ...outcome, result: results.at(-1) ?? "accepted" }
+      : outcome;
+  }
+
+  const told = () =>
+    called("ephemeral").map((call) => {
+      const sent = call.args[1] as { userId: string; text: string };
+      return [sent.userId, sent.text];
+    });
+  const allow = { s: SESSION, r: "toolu_1" };
+
+  test("its requester's [Allow] answers the request, redraws nothing and tells them alone", async () => {
+    const result = await sendAlone(
+      alone(SLACK_INTERACTION_ACTIONS.permissionAllow, allow),
+    );
+    expect(result).toMatchObject({ result: "answered" });
+    expect(called("answer").map((call) => call.args.slice(1))).toEqual([
+      [
+        SESSION,
+        {
+          idempotencyKey: `slack:toolu_1:${LINKED}`,
+          body: {
+            request_id: "toolu_1",
+            kind: "permission",
+            decision: "allow",
+          },
+        },
+      ],
+    ]);
+    expect(called("update")).toEqual([]);
+    expect(told()).toEqual([[LINKED, "Allowed"]]);
+  });
+
+  test("its requester's [Deny] and an option are answered so too", async () => {
+    await sendAlone(alone(SLACK_INTERACTION_ACTIONS.permissionDeny, allow));
+    listed = [{ request_id: "q_1", kind: "question", questions: [question] }];
+    await sendAlone(
+      alone(`${SLACK_INTERACTION_ACTIONS.questionOption}:1`, {
+        s: SESSION,
+        r: "q_1",
+        o: "1",
+      }),
+    );
+    expect(
+      called("answer").map((call) => (call.args[2] as { body: unknown }).body),
+    ).toEqual([
+      { request_id: "toolu_1", kind: "permission", decision: "deny" },
+      {
+        request_id: "q_1",
+        kind: "question",
+        answers: [{ question_id: "q-1", selected_option_ids: ["sqlite"] }],
+      },
+    ]);
+    expect(told()).toEqual([
+      [LINKED, "Denied"],
+      [LINKED, "Answered"],
+    ]);
+    expect(called("update")).toEqual([]);
+  });
+
+  test("another person's press is refused, an admin's too, and answers nothing", async () => {
+    for (const presser of [ADMIN_SLACK, STRANGER]) {
+      const result = await sendAlone(
+        alone(SLACK_INTERACTION_ACTIONS.permissionAllow, allow, presser),
+      );
+      expect(result).toMatchObject({ result: "refused:surface_mismatch" });
+    }
+    expect(called("answer")).toEqual([]);
+    expect(told()).toEqual([
+      [ADMIN_SLACK, SLACK_NOTICE_MESSAGES.en.noApproveRight],
+      [STRANGER, SLACK_NOTICE_MESSAGES.en.noApproveRight],
+    ]);
+  });
+
+  test("a press on a session attached to no thread is refused", async () => {
+    attached = null;
+    const result = await sendAlone(
+      alone(SLACK_INTERACTION_ACTIONS.permissionAllow, allow),
+    );
+    expect(result).toMatchObject({ result: "refused:surface_mismatch" });
+    expect(called("answer")).toEqual([]);
+  });
+
+  test("a press from another channel or thread is refused; one Slack names no thread of is judged by its channel", async () => {
+    for (const at of [{ channel: LOCKED_CHANNEL }, { thread: LOCKED_THREAD }]) {
+      const result = await sendAlone(
+        alone(SLACK_INTERACTION_ACTIONS.permissionAllow, allow, LINKED, at),
+      );
+      expect(result).toMatchObject({ result: "refused:surface_mismatch" });
+    }
+    expect(called("answer")).toEqual([]);
+    const result = await sendAlone(
+      alone(SLACK_INTERACTION_ACTIONS.permissionAllow, allow, LINKED, {
+        thread: null,
+      }),
+    );
+    expect(result).toMatchObject({ result: "answered" });
+  });
+
+  test("its requester is still judged by the policy: a channel that lets no one approve refuses them", async () => {
+    if (attached === null) throw new Error("no session");
+    attached = { ...attached, channelId: NARROW_CHANNEL };
+    const result = await sendAlone(
+      alone(SLACK_INTERACTION_ACTIONS.permissionAllow, allow, LINKED, {
+        channel: NARROW_CHANNEL,
+      }),
+    );
+    expect((result as { result: string }).result).toStartWith("refused:");
+    expect((result as { result: string }).result).not.toBe(
+      "refused:surface_mismatch",
+    );
+    expect(called("answer")).toEqual([]);
+  });
+
+  test("a second press on an answered request is told so and answers nothing new", async () => {
+    await sendAlone(alone(SLACK_INTERACTION_ACTIONS.permissionAllow, allow));
+    answerError = new SessionServiceError("REQUEST_STALE", "answered");
+    outcome = { state: "answered", kind: "permission", decision: "allow" };
+    const result = await sendAlone(
+      alone(SLACK_INTERACTION_ACTIONS.permissionAllow, allow),
+    );
+    expect(result).toMatchObject({ result: "already" });
+    expect(told()).toEqual([
+      [LINKED, "Allowed"],
+      [LINKED, SLACK_PROMPT_MESSAGES.en.already.allowed],
+    ]);
+    expect(called("update")).toEqual([]);
+  });
+
+  test("[Answer] opens the form for its requester alone, and its submit is judged the same way", async () => {
+    listed = [{ request_id: "q_1", kind: "question", questions: [question] }];
+    outcome = { state: "open", kind: "question" };
+    const value = { s: SESSION, r: "q_1" };
+    const opened = await sendAlone(
+      alone(SLACK_INTERACTION_ACTIONS.questionOpen, value),
+    );
+    expect(opened).toMatchObject({ result: "view_opened" });
+    const view = called("viewUpdate")[0]?.args[1] as {
+      view: { private_metadata: string; callback_id: string };
+    };
+    expect(view.view.callback_id).toBe(SLACK_QUESTION_VIEW_CALLBACK);
+    expect(JSON.parse(view.view.private_metadata)).toEqual({
+      s: SESSION,
+      r: "q_1",
+      c: CHANNEL,
+      m: CARD_TS,
+      t: THREAD_TS,
+    });
+    const submit = (user: string) =>
+      form({
+        type: "view_submission",
+        api_app_id: APP,
+        team: { id: TEAM },
+        user: { id: user },
+        view: {
+          callback_id: SLACK_QUESTION_VIEW_CALLBACK,
+          private_metadata: view.view.private_metadata,
+          state: {
+            values: { "q0.text": { v: { value: "MySQL" } } },
+          },
+        },
+      });
+    const refused = await sendAlone(submit(ADMIN_SLACK));
+    expect(refused).toMatchObject({ result: "refused:surface_mismatch" });
+    expect(called("answer")).toEqual([]);
+    await sendAlone(submit(LINKED));
+    expect(called("answer")).toHaveLength(1);
+    expect(called("update")).toEqual([]);
   });
 });

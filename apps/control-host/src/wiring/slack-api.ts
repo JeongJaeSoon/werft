@@ -8,6 +8,7 @@ import {
   createPostgresAgentStore,
   createPostgresLinkedAccountStore,
   createPostgresSlackOutboxStore,
+  createPostgresThreadPersonalSessionStore,
   type Database,
 } from "@werft-ai/db";
 import {
@@ -449,6 +450,7 @@ export function wireSlackInteractions(deps: SlackInteractionsStageDeps) {
     tasks: deps.tasks,
     proposals: slackTaskProposalStarter({ ...deps, links }),
     routines: slackRoutinePauser({ ...deps, links }),
+    threadSessions: createPostgresThreadPersonalSessionStore(deps.db),
     slack: deps.botApi,
     botToken: async (workspaceId, slackAppId) =>
       slackBotToken(secrets(), workspaceId, slackAppId),

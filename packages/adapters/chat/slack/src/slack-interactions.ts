@@ -1,4 +1,5 @@
 import {
+  brandedSessionIdSchema,
   DEFAULT_USER_LOCALE,
   type PendingQuestion,
   pushRequestIdSchema,
@@ -42,6 +43,7 @@ import type {
   SurfacePostedCardKey,
   SurfaceProgressLink,
   TaskClose,
+  ThreadPersonalSessionStore,
 } from "@werft-ai/platform";
 import {
   type AuthorizationPolicy,
@@ -130,6 +132,11 @@ export type SlackInteractionDeps = {
   routines?: RoutinePauser;
   /** The MCP account questions a turn's requester alone is asked. */
   mcpAsks?: Pick<McpAccountAskStore, "forPress" | "choose">;
+  /**
+   * Sessions attached to a thread for their requester alone, whose cards
+   * only that requester sees; without it, a press on one is refused.
+   */
+  threadSessions?: Pick<ThreadPersonalSessionStore, "forSession">;
   slack: Pick<SlackBotApi, "userInfo"> &
     Required<Pick<SlackBotApi, "updateMessage" | "openView" | "updateView">> &
     Pick<SlackBotSender, "postEphemeral">;
@@ -224,6 +231,23 @@ const CARD_ACTIONS: ReadonlySet<string> = new Set([
   SLACK_INTERACTION_ACTIONS.pushApprove,
   SLACK_INTERACTION_ACTIONS.pushReject,
 ]);
+
+// The buttons of a card its requester alone sees (enqueueSlackOwnerPrompts).
+const OWNER_CARD_ACTIONS: ReadonlySet<string> = new Set([
+  SLACK_INTERACTION_ACTIONS.permissionAllow,
+  SLACK_INTERACTION_ACTIONS.permissionAllowSession,
+  SLACK_INTERACTION_ACTIONS.permissionDeny,
+  SLACK_INTERACTION_ACTIONS.questionOption,
+  SLACK_INTERACTION_ACTIONS.questionOpen,
+]);
+
+// Option buttons share a block, where Slack wants each id once.
+const cardActionKind = (actionId: string) =>
+  actionId.startsWith(`${SLACK_INTERACTION_ACTIONS.questionOption}:`)
+    ? SLACK_INTERACTION_ACTIONS.questionOption
+    : actionId;
+
+const sameId = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
 
 const REQUEST_GONE_CODES = new Set([
   "REQUEST_EXPIRED",
@@ -565,6 +589,75 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     return admit(pressed, value.s, request, action, {
       channelId: link.channelId,
     });
+  }
+
+  /**
+   * A press on a card a session attached to a thread showed its requester
+   * alone. The thread is read from the value's session, never from the
+   * press: refused as surface_mismatch, kept and told, unless the session is
+   * attached, the press came from its channel (and thread, when Slack names
+   * one) for its agent, and the presser's linked account is its requester.
+   * Then judged by the policy as any press is.
+   */
+  async function admitOwnerCard(
+    pressed: Pressed,
+    value: SlackInteractionValue,
+    threadTs: string | undefined,
+  ): Promise<Allowed | { refused: string }> {
+    const request = { pendingRequestId: value.r };
+    const refuse = () =>
+      admit(pressed, value.s, request, "session.approve", {
+        refuse: "surface_mismatch",
+        notice: "noApproveRight",
+      });
+    const session = brandedSessionIdSchema.safeParse(value.s);
+    const attached =
+      session.success && deps.threadSessions !== undefined
+        ? await deps.threadSessions.forSession(session.data)
+        : null;
+    if (
+      attached === null ||
+      !sameId(attached.agentId, pressed.agentId) ||
+      !sameId(attached.workspaceId, pressed.workspaceId) ||
+      attached.channelId !== pressed.channelId ||
+      (threadTs !== undefined && attached.threadTs !== threadTs)
+    ) {
+      return refuse();
+    }
+    const linked = await deps.links.resolveLinkedSubject({
+      provider: "slack",
+      externalTenant: pressed.teamId,
+      externalUserId: pressed.userId,
+    });
+    if (
+      linked.status !== "linked" ||
+      !sameId(linked.workspaceId, attached.workspaceId) ||
+      !sameId(linked.userId, attached.requesterUserId)
+    ) {
+      return refuse();
+    }
+    return admit(pressed, value.s, request, "session.approve", {
+      channelId: attached.channelId,
+    });
+  }
+
+  /**
+   * Its presser alone is told how a press on an owner's card went: the card
+   * is never drawn again. A refusal or a failure was told already.
+   */
+  async function tellOwnerAnswer(
+    { caller, pressed }: Allowed,
+    value: SlackInteractionValue,
+    result: string,
+    done: SlackPromptResult,
+  ): Promise<string> {
+    const copy = SLACK_PROMPT_MESSAGES[pressed.locale];
+    if (result === "answered") await tell(pressed, copy.settled[done]);
+    if (result === "already") {
+      const state = await standing(caller, value);
+      await tell(pressed, copy.already[state === "open" ? "closed" : state]);
+    }
+    return result;
   }
 
   async function pendingQuestions(
@@ -1003,6 +1096,165 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
     return ok("accepted");
   }
 
+  /**
+   * A button of a card a session attached to a thread showed its requester
+   * alone: answered at once, then judged (admitOwnerCard) and answered as
+   * the card in a thread is; [Answer] opens the same form.
+   */
+  async function pressOwnerCard(
+    agentId: string,
+    app: { workspaceId: string; slackAppId: string; appId: string },
+    payload: SlackEphemeralBlockActionsPayload,
+  ): Promise<SlackInteractionOutcome> {
+    const [action] = payload.actions;
+    const value = buttonValue(action?.value);
+    if (action === undefined || value === null) return ok("ignored");
+    const thread = payload.container.thread_ts;
+    const input = {
+      teamId: payload.team.id,
+      userId: payload.user.id,
+      channelId: payload.channel.id,
+      threadTs: thread ?? payload.container.message_ts,
+    };
+    const botToken = await deps.botToken(app.workspaceId, app.slackAppId);
+    if (botToken === null) return ok("refused:no_bot_token");
+    const kind = cardActionKind(action.action_id);
+    if (kind !== SLACK_INTERACTION_ACTIONS.questionOpen) {
+      defer(async () => {
+        const locale = await localeOf(agentId, app, input);
+        const pressed = { agentId, ...app, ...input, botToken, locale };
+        handled(agentId, await actOnOwnerCard(pressed, thread, kind, value));
+      });
+      return ok("accepted");
+    }
+    if (payload.trigger_id === undefined) return ok("ignored");
+    const loading = DEFAULT_USER_LOCALE;
+    const { viewId } = await deps.slack.openView(botToken, {
+      triggerId: payload.trigger_id,
+      view: slackNoticeView(SLACK_PROMPT_MESSAGES[loading].loading, loading),
+    });
+    defer(async () => {
+      const locale = await localeOf(agentId, app, input);
+      const pressed = { agentId, ...app, ...input, botToken, locale };
+      handled(
+        agentId,
+        await fillOwnerView(pressed, viewId, payload, thread, value),
+      );
+    });
+    return ok("view_opened");
+  }
+
+  /** fillView for an owner's card, which has no posted row to read. */
+  async function fillOwnerView(
+    pressed: Pressed,
+    viewId: string,
+    payload: SlackEphemeralBlockActionsPayload,
+    thread: string | undefined,
+    value: SlackInteractionValue,
+  ): Promise<SlackInteractionOutcome> {
+    const copy = SLACK_PROMPT_MESSAGES[pressed.locale];
+    const show = (text: string) =>
+      deps.slack
+        .updateView(pressed.botToken, {
+          viewId,
+          view: slackNoticeView(text, pressed.locale),
+        })
+        .catch((error: unknown) => {
+          failedQuietly(pressed, error, value);
+          return tell(pressed, text);
+        });
+    try {
+      const admitted = await admitOwnerCard(pressed, value, thread);
+      if ("refused" in admitted) {
+        await show(copy.unavailable);
+        return ok(`refused:${admitted.refused}`);
+      }
+      const questions = await pendingQuestions(admitted.caller, value);
+      if (questions === null) {
+        const state = await standing(admitted.caller, value);
+        await show(copy.already[state === "open" ? "closed" : state]);
+        return ok("already");
+      }
+      const view = slackQuestionView(
+        questions,
+        {
+          s: value.s,
+          r: value.r,
+          c: pressed.channelId,
+          m: payload.container.message_ts,
+          t: pressed.threadTs,
+        },
+        pressed.locale,
+        cardGuard(pressed, null),
+      );
+      if (view === null) {
+        await show(copy.unavailable);
+        return ok("failed");
+      }
+      await deps.slack.updateView(pressed.botToken, { viewId, view });
+      return ok("view_filled");
+    } catch (error) {
+      failedQuietly(pressed, error, value);
+      await show(SLACK_NOTICE_MESSAGES[pressed.locale].failed);
+      return ok("failed");
+    }
+  }
+
+  async function actOnOwnerCard(
+    pressed: Pressed,
+    thread: string | undefined,
+    kind: string,
+    value: SlackInteractionValue,
+  ): Promise<SlackInteractionOutcome> {
+    try {
+      const admitted = await admitOwnerCard(pressed, value, thread);
+      if ("refused" in admitted) return ok(`refused:${admitted.refused}`);
+      const noRedraw = async () => {};
+      if (kind === SLACK_INTERACTION_ACTIONS.questionOption) {
+        const questions = await pendingQuestions(admitted.caller, value);
+        const answers =
+          questions === null ? null : slackOptionAnswer(questions, value.o);
+        if (answers === null) {
+          const state = await standing(admitted.caller, value);
+          if (state === "open") {
+            await notice(pressed, "failed");
+            return ok("failed");
+          }
+          await tell(
+            pressed,
+            SLACK_PROMPT_MESSAGES[pressed.locale].already[state],
+          );
+          return ok("already");
+        }
+        const result = await answer(
+          admitted,
+          value,
+          { kind: "question", answers },
+          noRedraw,
+        );
+        return ok(await tellOwnerAnswer(admitted, value, result, "answered"));
+      }
+      const allow = kind !== SLACK_INTERACTION_ACTIONS.permissionDeny;
+      const session = kind === SLACK_INTERACTION_ACTIONS.permissionAllowSession;
+      const result = await answer(
+        admitted,
+        value,
+        {
+          kind: "permission",
+          decision: allow ? "allow" : "deny",
+          ...(session ? { remember: "session" as const } : {}),
+        },
+        noRedraw,
+      );
+      const done = session ? "allowedSession" : allow ? "allowed" : "denied";
+      return ok(await tellOwnerAnswer(admitted, value, result, done));
+    } catch (error) {
+      failedQuietly(pressed, error, value);
+      await notice(pressed, "failed");
+      return ok("failed");
+    }
+  }
+
   async function actOn(
     pressed: Pressed,
     payload: SlackBlockActionsPayload,
@@ -1299,16 +1551,25 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       });
       if (pressed === null) return ok("refused:no_bot_token", CLEAR);
       locale = pressed.locale;
+      // A form opened from a card its requester alone saw has no posted
+      // row: its session's attachment is checked again instead.
+      const session = brandedSessionIdSchema.safeParse(metadata.s);
+      const owned =
+        session.success && deps.threadSessions !== undefined
+          ? (await deps.threadSessions.forSession(session.data)) !== null
+          : false;
       // The card the form was opened from, as the form names it: checked
       // again now, whatever was checked when it opened.
-      const admitted = await admitOnCard(
-        pressed,
-        metadata.m,
-        value,
-        promptKey(metadata.r),
-        "session.approve",
-        { pendingRequestId: metadata.r },
-      );
+      const admitted = owned
+        ? await admitOwnerCard(pressed, value, undefined)
+        : await admitOnCard(
+            pressed,
+            metadata.m,
+            value,
+            promptKey(metadata.r),
+            "session.approve",
+            { pendingRequestId: metadata.r },
+          );
       if ("refused" in admitted) {
         return ok(`refused:${admitted.refused}`, CLEAR);
       }
@@ -1339,9 +1600,16 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       const body = { kind: "question" as const, answers: parsed.answers };
       return async () => {
         try {
-          const result = await answer(admitted, value, body, () =>
-            settle(pressed, metadata.m, value),
-          );
+          const result = owned
+            ? await tellOwnerAnswer(
+                admitted,
+                value,
+                await answer(admitted, value, body, async () => {}),
+                "answered",
+              )
+            : await answer(admitted, value, body, () =>
+                settle(pressed, metadata.m, value),
+              );
           handled(agentId, ok(result));
         } catch (error) {
           failedQuietly(pressed, error, value);
@@ -1411,6 +1679,10 @@ export function createSlackInteractionService(deps: SlackInteractionDeps) {
       );
       if (alone.success) {
         if (alone.data.api_app_id !== app.appId) return ok("app_mismatch");
+        const pressedId = alone.data.actions[0]?.action_id ?? "";
+        if (OWNER_CARD_ACTIONS.has(cardActionKind(pressedId))) {
+          return pressOwnerCard(agentId, target, alone.data);
+        }
         return pressMcpAsk(agentId, target, alone.data);
       }
       const actions = slackBlockActionsPayloadSchema.safeParse(parsed.data);

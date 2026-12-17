@@ -93,9 +93,7 @@ describe("an attached session's card", () => {
     const linked: SurfaceOutboxEntry[] = [];
     await enqueueSlackPrompts({
       outbox: {
-        unpromptedRequests: async () => [
-          { ...owned, sessionLinkId: "link-1" },
-        ],
+        unpromptedRequests: async () => [{ ...owned, sessionLinkId: "link-1" }],
         enqueue: async (entry) => {
           linked.push(entry);
           return "enqueued";
