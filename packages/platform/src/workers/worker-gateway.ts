@@ -2038,6 +2038,15 @@ export function createWorkerGateway(deps: {
           const extensions = claimedExtensionsOf(attachedSkills(attached));
           const neutralSettings =
             request.capabilities?.repository_instructions === true;
+          // An allow for a call auto mode refused is spent only by a worker
+          // that makes the engine ask for that call again: any other would
+          // read it as an answer to an ask of its own.
+          const parksRefused =
+            request.capabilities?.classifier_approval === true &&
+            request.capabilities.classifier_park === true;
+          const grants = (binding.grants ?? []).filter(
+            (grant) => parksRefused || grant.refused_call !== true,
+          );
           const resolved = {
             ...run,
             runtime_config: withSettingsNamedFor(
@@ -2066,6 +2075,8 @@ export function createWorkerGateway(deps: {
                 ...(request.capabilities?.classifier_approval === true
                   ? { classifier_approval: true as const }
                   : {}),
+                // An older worker refuses the field; such a wait never parks.
+                ...(parksRefused ? { classifier_park: true as const } : {}),
               },
               neutralSettings,
             ),
@@ -2162,12 +2173,12 @@ export function createWorkerGateway(deps: {
               : Math.max(0, budget.costUsd - binding.costUsd),
             workspace_enforce: workspaceEnforce,
             checkpoint_workspace_limit_bytes: checkpointWorkspaceLimit,
-            ...(binding.grants === undefined || binding.grants.length === 0
+            ...(grants.length === 0
               ? {}
               : {
                   // Only an image that keeps the allow bound gets the
                   // rules, as pending-control-wire's withoutUnparsedRemember.
-                  grants: binding.grants.map(
+                  grants: grants.map(
                     ({
                       remember_offer: offer,
                       policy_digest: digest,

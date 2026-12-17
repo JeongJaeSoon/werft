@@ -102,6 +102,8 @@ function wired(
     after?: "lease_expired" | null;
     /** A caller limit the store finds: before the policy, or only after. */
     callerLimited?: { dimension: "tool" | "mcp_server"; after?: true };
+    /** The claim also holds an allow for a call auto mode refused. */
+    refusedCall?: true;
   } = {},
 ) {
   const reads: { allow: string; grantRequestId: string }[] = [];
@@ -189,6 +191,17 @@ function wired(
         policy_digest: POLICY,
       },
       { request_id: "req_plain", turn_id: "1", tool: "Read", input_hash: HASH },
+      ...(options.refusedCall === true
+        ? [
+            {
+              request_id: "req_refused",
+              turn_id: "1",
+              tool: "Bash",
+              input_hash: HASH,
+              refused_call: true as const,
+            },
+          ]
+        : []),
     ],
   });
   const work = new Proxy(
@@ -333,6 +346,34 @@ describe("an answer remembered for the session, across worker versions", () => {
       await wired().claim(),
     ]) {
       expect(response.runtime_config).not.toHaveProperty("classifier_approval");
+    }
+  });
+
+  test("only a claim that announces classifier_park is told such a wait parks, and is handed the allow for a refused call", async () => {
+    const parks = { classifier_approval: true, classifier_park: true } as const;
+    const announced = bootstrapClaimResponseSchema.parse(
+      await wired({ refusedCall: true }).claim(parks),
+    );
+    expect(announced.runtime_config.classifier_park).toBe(true);
+    expect(announced.grants?.map((grant) => grant.request_id)).toEqual([
+      "req_parked",
+      "req_plain",
+      "req_refused",
+    ]);
+    expect(announced.grants?.[2]?.refused_call).toBe(true);
+    // Without the key the allow is left out whole: a worker that read it as
+    // any grant would answer an ask of its own with it.
+    for (const capabilities of [
+      { classifier_approval: true },
+      { classifier_park: true },
+      undefined,
+    ] as const) {
+      const response = await wired({ refusedCall: true }).claim(capabilities);
+      expect(response.runtime_config).not.toHaveProperty("classifier_park");
+      expect(response.grants?.map((grant) => grant.request_id)).toEqual([
+        "req_parked",
+        "req_plain",
+      ]);
     }
   });
 

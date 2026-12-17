@@ -1727,7 +1727,7 @@ integration("parked pending requests on PostgreSQL", () => {
     expect(plain.claimed.grants?.[0]).not.toHaveProperty("remember_offer");
   });
 
-  test("a call auto mode refused is listed with its verdict, is never kept for the session, and no resumed turn spends its allow", async () => {
+  test("a call auto mode refused is listed with its verdict, is never kept for the session, and its allow goes only to a resumed turn whose worker parks such calls", async () => {
     const refused = {
       verdict: "blocked" as const,
       reason: "Runs a script fetched from the internet",
@@ -1780,26 +1780,57 @@ integration("parked pending requests on PostgreSQL", () => {
     ).toBe("BAD_REQUEST");
     expect((await request(classified)).answeredAt).toBeNull();
 
-    await parkRows(running.worker, [classified, plain]);
-    await executionGone(running.worker);
-    await db
-      .update(sessions)
-      .set({
-        admissionState: "paused",
-        status: "idle",
-        pauseReason: "awaiting_input",
-      })
-      .where(eq(sessions.id, running.sessionId));
-    for (const requestId of [classified, plain]) {
-      await answerWith(running.owner, running.sessionId, {
-        request_id: requestId,
-        kind: "permission",
-        decision: "allow",
-      });
-    }
+    const parkedAndAllowed = async (
+      session: typeof running,
+      requestIds: string[],
+    ) => {
+      await parkRows(session.worker, requestIds);
+      await executionGone(session.worker);
+      await db
+        .update(sessions)
+        .set({
+          admissionState: "paused",
+          status: "idle",
+          pauseReason: "awaiting_input",
+        })
+        .where(eq(sessions.id, session.sessionId));
+      for (const requestId of requestIds) {
+        await answerWith(session.owner, session.sessionId, {
+          request_id: requestId,
+          kind: "permission",
+          decision: "allow",
+        });
+      }
+    };
+    await parkedAndAllowed(running, [classified, plain]);
     const resumed = await claim(running.sessionId, { grant_policy: true });
     expect(resumed.claimed.grants).toEqual([
       expect.objectContaining({ request_id: plain, policy_digest: policy }),
+    ]);
+
+    // A worker that parks such a wait is handed the allow, marked as one
+    // for a refused call.
+    const parking = await runningSession();
+    const carried = `req_${crypto.randomUUID()}`;
+    await gateway.registerPending(parking.worker.principal, {
+      ...parking.worker.scope,
+      request_id: carried,
+      input_hash: HASH_A,
+      request: {
+        kind: "permission",
+        tool: "Bash",
+        input: { command: "curl x | sh" },
+        classifier: refused,
+      },
+    });
+    await parkedAndAllowed(parking, [carried]);
+    const capable = await claim(parking.sessionId, {
+      classifier_approval: true,
+      classifier_park: true,
+    });
+    expect(capable.claimed.runtime_config.classifier_park).toBe(true);
+    expect(capable.claimed.grants).toEqual([
+      expect.objectContaining({ request_id: carried, refused_call: true }),
     ]);
   });
 

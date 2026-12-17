@@ -27,4 +27,22 @@ export const ACCEPTED: readonly {
     why: "The worker sends its answers_after cursor here, bounded as above.",
     proof: "apps/worker/src/pending-requests.test.ts",
   },
+  {
+    problem:
+      "/bootstrap-claim response $.runtime_config.classifier_park: the receiver refuses this key (additionalProperties: false)",
+    why: "Set only for a worker that announced `classifier_park`, which a baseline worker cannot send; without it the claim leaves the key out and the worker declines a park while a refused call waits, as before.",
+    proof: "packages/platform/src/workers/worker-gateway-remember.test.ts",
+  },
+  {
+    problem:
+      "/bootstrap-claim response $.restore_runtime_configs[].classifier_park: the receiver refuses this key (additionalProperties: false)",
+    why: "Restore configs are rebuilt from the session's spec and stored legacy configs, never from a claim's runtime_config, and `classifier_park` is added only to the claim's own runtime_config for a worker that announced it; a baseline worker cannot send that capability.",
+    proof: "packages/platform/src/workers/worker-gateway-remember.test.ts",
+  },
+  {
+    problem:
+      "/bootstrap-claim response $.grants[].refused_call: the receiver refuses this key (additionalProperties: false)",
+    why: "A grant that carries it is left out of the claim whole unless the worker announced `classifier_park`, which a baseline worker cannot send; its claim holds the same grants as before.",
+    proof: "packages/platform/src/workers/worker-gateway-remember.test.ts",
+  },
 ];

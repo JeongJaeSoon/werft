@@ -2,9 +2,11 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   appendEventsRequestSchema,
+  type PermissionGrant,
   type PostSessionAnswerRequest,
   type RegisterPendingRequest,
   type ToolDecisionReport,
+  type WorkerCapabilities,
   type WorkerScope,
 } from "@werft-ai/contracts";
 import {
@@ -363,14 +365,17 @@ async function park(run: Running, requestIds: string[]) {
 }
 
 // The next worker's claim of a session whose park closed.
-async function claimAgain(sessionId: string) {
+async function claimAgain(
+  sessionId: string,
+  capabilities: WorkerCapabilities = { grant_policy: true },
+) {
   const { executionId, generation, nonce } = await launchSession(db, {
     sessionId,
   });
   const claimed = await gateway.bootstrapClaim(
     { kind: "bootstrap" },
     {
-      capabilities: { grant_policy: true },
+      capabilities,
       execution_id: executionId,
       execution_generation: generation,
       credential: { kind: "launch_nonce", nonce },
@@ -393,10 +398,15 @@ describe("a call a park cut", () => {
     input: { command: "ls" },
   } as const;
 
-  async function parked() {
+  const REFUSED = {
+    ...PLAIN,
+    classifier: { verdict: "blocked", reason: "Lists every file" },
+  } as const;
+
+  async function parked(request: typeof PLAIN | typeof REFUSED = PLAIN) {
     const run = await running();
     // Announced as a worker does, which is what writes the asked row.
-    const requestId = await register(run, PLAIN, CALL_HASH, {
+    const requestId = await register(run, request, CALL_HASH, {
       tool_use_id: "toolu_cut",
       tool: "Bash",
     });
@@ -427,24 +437,30 @@ describe("a call a park cut", () => {
     return row;
   }
 
-  test("a parked allow is audited on the call the resumed turn makes; the cut call keeps only its asked row", async () => {
-    const { run, requestId } = await parked();
-    await answer(run, { request_id: requestId, decision: "allow" });
-    // The test caller is an API key; a web answer also names its user.
-    await db
-      .update(pendingRequests)
-      .set({ answeredBy: { kind: "user", user_id: crypto.randomUUID() } })
-      .where(eq(pendingRequests.requestId, requestId));
-    const { worker } = await claimAgain(run.sessionId);
-    const resumed = await delivered(run.owner, {
-      sessionId: run.sessionId,
-      ...worker,
-    });
-    await append(resumed, [again(requestId, "toolu_resumed")]);
-    expect(await trail(run.sessionId)).toEqual([
-      [1, "asked", "approval_asked", requestId],
-      [2, "decided", "approval", requestId],
-    ]);
+  test("a parked allow is audited on the call the resumed turn makes, for a call auto mode refused as for any; the cut call keeps only its asked row", async () => {
+    for (const request of [PLAIN, REFUSED]) {
+      const { run, requestId } = await parked(request);
+      await answer(run, { request_id: requestId, decision: "allow" });
+      // The test caller is an API key; a web answer also names its user.
+      await db
+        .update(pendingRequests)
+        .set({ answeredBy: { kind: "user", user_id: crypto.randomUUID() } })
+        .where(eq(pendingRequests.requestId, requestId));
+      const { worker } = await claimAgain(run.sessionId, {
+        grant_policy: true,
+        classifier_approval: true,
+        classifier_park: true,
+      });
+      const resumed = await delivered(run.owner, {
+        sessionId: run.sessionId,
+        ...worker,
+      });
+      await append(resumed, [again(requestId, "toolu_resumed")]);
+      expect(await trail(run.sessionId)).toEqual([
+        [1, "asked", "approval_asked", requestId],
+        [2, "decided", "approval", requestId],
+      ]);
+    }
   });
 
   test("after a parked deny or expiry the cut call has no decided row, and the request keeps what came of it", async () => {
@@ -477,25 +493,46 @@ describe("a call a park cut", () => {
 });
 
 describe("allows a resumed turn or another session may not use", () => {
-  test("a parked allow of a refused call is never handed to the resumed turn", async () => {
-    const run = await running();
-    const refused = await register(run, {
-      kind: "permission",
-      tool: "Bash",
-      input: { command: "ls ~/.ssh" },
-      classifier: { verdict: "blocked", reason: "Reads outside the repo" },
-    });
-    const plain = await register(
-      run,
-      { kind: "permission", tool: "Bash", input: { command: "ls" } },
-      OTHER_HASH,
-    );
-    await park(run, [refused, plain]);
-    await answer(run, { request_id: refused, decision: "allow" });
-    await answer(run, { request_id: plain, decision: "allow" });
+  test("a parked allow of a refused call is handed only to a resumed turn whose worker parks such calls, marked as one", async () => {
+    const parkedPair = async () => {
+      const run = await running();
+      const refused = await register(run, {
+        kind: "permission",
+        tool: "Bash",
+        input: { command: "ls ~/.ssh" },
+        classifier: { verdict: "blocked", reason: "Reads outside the repo" },
+      });
+      const plain = await register(
+        run,
+        { kind: "permission", tool: "Bash", input: { command: "ls" } },
+        OTHER_HASH,
+      );
+      await park(run, [refused, plain]);
+      await answer(run, { request_id: refused, decision: "allow" });
+      await answer(run, { request_id: plain, decision: "allow" });
+      return { run, refused, plain };
+    };
+    const marks = (grants: readonly PermissionGrant[] = []) =>
+      new Map(
+        grants.map((grant) => [grant.request_id, grant.refused_call ?? false]),
+      );
 
-    const { claimed } = await claimAgain(run.sessionId);
-    expect(claimed.grants?.map((grant) => grant.request_id)).toEqual([plain]);
+    const older = await parkedPair();
+    expect(
+      marks((await claimAgain(older.run.sessionId)).claimed.grants),
+    ).toEqual(new Map([[older.plain, false]]));
+    const newer = await parkedPair();
+    const { claimed } = await claimAgain(newer.run.sessionId, {
+      grant_policy: true,
+      classifier_approval: true,
+      classifier_park: true,
+    });
+    expect(marks(claimed.grants)).toEqual(
+      new Map([
+        [newer.refused, true],
+        [newer.plain, false],
+      ]),
+    );
   });
 
   test("an allow kept for one session covers no call of another", async () => {

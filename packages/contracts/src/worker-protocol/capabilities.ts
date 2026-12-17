@@ -113,6 +113,13 @@ export const workerCapabilitiesSchema = z
      */
     grant_policy: z.literal(true).optional(),
     /**
+     * `runtime_config` may carry `classifier_park`: the worker then parks a
+     * turn that waits on a person for a call auto mode refused, and the turn
+     * that carries it on spends the allow (a grant with `refused_call`) on
+     * its next same call. A worker without the key is sent neither.
+     */
+    classifier_park: z.literal(true).optional(),
+    /**
      * `runtime_config.project_settings` may name its switch
      * `repository_instructions` in place of the engine's `claude_md`.
      */

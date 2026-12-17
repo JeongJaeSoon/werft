@@ -433,10 +433,10 @@ export const runtimeConfigSchema = z
     // (`workspace.settings.web_fetch_preflight`). Only sent to a worker that
     // announced `web_fetch_preflight`, and not part of any fingerprint.
     skip_web_fetch_preflight: z.literal(true).optional(),
-    // A call auto mode refuses goes to a person, who may let the same call
-    // through once. Only sent to a worker that announced
-    // `classifier_approval`, and not part of any fingerprint.
+    // A person is asked about a call auto mode refuses; `classifier_park`
+    // parks that wait. For a worker that announced each, in no fingerprint.
     classifier_approval: z.literal(true).optional(),
+    classifier_park: z.literal(true).optional(),
     permission_mode: permissionModeSchema,
     provider: runtimeProviderSchema,
     project_settings: projectSettingsSchema.optional(),
@@ -529,11 +529,12 @@ export const permissionGrantSchema = z
     // only for a worker that announced `approval_remember`; the resumed
     // engine asks again, and installs a rule only if it offers exactly these.
     remember_offer: z.array(rememberRuleSchema).min(1).optional(),
-    // The permission policy the request was asked under. Present only for a
-    // worker that announced `grant_policy` and a request registered with
-    // one; such a worker spends no grant without it, nor one whose digest
-    // is not its own run's.
+    // The permission policy the request was registered under, if any, for a
+    // worker that announced `grant_policy`: it spends no grant without one,
+    // nor one whose digest is not its own run's.
     policy_digest: sha256HexSchema.optional(),
+    // The allow is for a call auto mode refused (`classifier_park`).
+    refused_call: z.literal(true).optional(),
   })
   .strict();
 

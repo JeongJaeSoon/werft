@@ -1843,27 +1843,27 @@ async function unspentGrants(
         ),
       );
   }
-  // An allow for a call auto mode refused is the refusing run's to spend,
-  // never a resumed turn's.
-  return rows.flatMap((row) => {
+  return rows.map((row) => {
     const payload = row.payload as {
       tool?: string;
       classifier?: unknown;
       policy_digest?: unknown;
     };
-    if (payload.classifier !== undefined) return [];
     const offer = rememberedOffer(row.payload, row.answer);
     const digest = sha256HexSchema.safeParse(payload.policy_digest).data;
-    return [
-      {
-        request_id: row.requestId,
-        turn_id: String(row.sequence),
-        tool: payload.tool ?? row.tool ?? "",
-        input_hash: row.inputHash,
-        ...(offer === undefined ? {} : { remember_offer: offer }),
-        ...(digest === undefined ? {} : { policy_digest: digest }),
-      },
-    ];
+    return {
+      request_id: row.requestId,
+      turn_id: String(row.sequence),
+      tool: payload.tool ?? row.tool ?? "",
+      input_hash: row.inputHash,
+      ...(offer === undefined ? {} : { remember_offer: offer }),
+      ...(digest === undefined ? {} : { policy_digest: digest }),
+      // Marked, so the claim hands it only to a worker that spends it on
+      // the same call made again, never as an answer to any ask.
+      ...(payload.classifier === undefined
+        ? {}
+        : { refused_call: true as const }),
+    };
   });
 }
 
