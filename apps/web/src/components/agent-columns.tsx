@@ -28,7 +28,7 @@ export function agentNowText(
   agent: AgentListItem,
 ): string | null {
   const summary = agent.summary;
-  if (!summary || listedAgentState(agent) !== "active") return null;
+  if (!summary || listedAgentState(agent) === "draft") return null;
   return t("agents.now", {
     running: summary.running_count,
     waiting: summary.needs_input_count,

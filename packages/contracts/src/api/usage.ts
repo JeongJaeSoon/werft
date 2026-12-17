@@ -1,10 +1,10 @@
 import { z } from "zod";
 
+import { AGENT_IDS_MAX } from "../agents/agents.ts";
 import { costUsdSchema } from "../domain/cost.ts";
 import {
   agentIdSchema,
   opaqueCursorSchema,
-  PAGE_LIMIT_MAX,
   privateChannelsPendingSchema,
   sessionIdSchema,
   timestampSchema,
@@ -1069,17 +1069,14 @@ export const usageBreakdownResponseSchema = z
   })
   .strict();
 
-/** At most a page of agents per read, as the agent list pages them. */
-export const USAGE_AGENT_COSTS_IDS_MAX = PAGE_LIMIT_MAX;
-
-/** GET /v1/usage/agent-costs: comma-separated agent ids. */
+/** GET /v1/usage/agent-costs: comma-separated agent ids, a page of the agent list at most. */
 export const usageAgentCostsQuerySchema = z.object({
   ids: z
     .string()
     .min(1)
-    .max(USAGE_AGENT_COSTS_IDS_MAX * 37)
+    .max(AGENT_IDS_MAX * 37)
     .transform((value) => value.split(","))
-    .pipe(z.array(agentIdSchema).min(1).max(USAGE_AGENT_COSTS_IDS_MAX)),
+    .pipe(z.array(agentIdSchema).min(1).max(AGENT_IDS_MAX)),
 });
 
 /**

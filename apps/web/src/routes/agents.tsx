@@ -247,6 +247,7 @@ function AgentList({
   const listed = paged ? listedPage : minePage;
   const read = paged ? pages.data !== undefined : mine !== undefined;
   const shown = read ? (listed.total ?? listed.items.length) : undefined;
+  const teamOnly = query.trim() === "" && teamId !== "";
   const pickScope = (next: typeof scope) => {
     setScope(next);
     toFirstPage();
@@ -343,7 +344,7 @@ function AgentList({
       {/* Outside the lists, so switching category or state keeps the same
           live region and a screen reader hears each new count. */}
       <output className="sr-only">
-        {query.trim() === "" || shown === undefined
+        {(query.trim() === "" && teamId === "") || shown === undefined
           ? ""
           : t("agents.shown", { count: shown })}
       </output>
@@ -367,7 +368,11 @@ function AgentList({
             data-busy={listed.busy}
             className="flex flex-col gap-4 transition-opacity data-[busy=true]:opacity-60 data-[busy=true]:delay-150"
           >
-            <AgentsIn agents={listed.items} onClear={clear} />
+            <AgentsIn
+              agents={listed.items}
+              teamOnly={teamOnly}
+              onClear={clear}
+            />
             <CursorListFailure list={pages} page={listed} />
             <ListPagination list={listed} />
           </div>
@@ -380,7 +385,7 @@ function AgentList({
           onRetry={() => void administered.refetch()}
         />
       ) : summaries.error ? (
-        // A dash would claim no engine or channel; say the read failed.
+        // A dash would claim no model or release; say the read failed.
         <LoadFailure
           error={summaries.error}
           onRetry={() => void summaries.refetch()}
@@ -397,7 +402,11 @@ function AgentList({
             </Text>
           ) : null}
           <div className="flex flex-col gap-4">
-            <AgentsIn agents={listed.items} onClear={clear} />
+            <AgentsIn
+              agents={listed.items}
+              teamOnly={teamOnly}
+              onClear={clear}
+            />
             <ListPagination list={listed} />
           </div>
         </div>
@@ -450,15 +459,27 @@ function matchesAgentQuery(agent: Agent, query: string) {
 
 function AgentsIn({
   agents,
+  teamOnly,
   onClear,
 }: {
   /** The list after the search. */
   readonly agents: readonly AgentListItem[];
+  /** Narrowed by a team and no search term. */
+  readonly teamOnly: boolean;
   readonly onClear: () => void;
 }) {
   const { t } = useI18n();
   if (agents.length === 0) {
-    return (
+    return teamOnly ? (
+      <EmptyState
+        title={t("agents.team.empty")}
+        action={
+          <Button type="button" variant="outline" size="sm" onClick={onClear}>
+            {t("agents.team.showAll")}
+          </Button>
+        }
+      />
+    ) : (
       <EmptyState
         title={t("agents.noMatch")}
         description={t("agents.noMatchHint")}
@@ -492,7 +513,14 @@ function AgentTable({ agents }: { readonly agents: readonly AgentListItem[] }) {
   // Whole micros are added, and turned into dollars only to be shown.
   const usd = (amount: number) =>
     OPERATIONS_MESSAGES[locale].format.usd(amount / 1_000_000);
-  const withheld = <Dash label={t("agents.costWithheld")} />;
+  // A failed read is not a refusal: an older api has no such route.
+  const withheld = (
+    <Dash
+      label={t(
+        costs.isError ? "agents.cards.unavailable" : "agents.costWithheld",
+      )}
+    />
+  );
   const costOf = (id: string) => {
     if (costs.isPending) return null;
     const amount = micros.get(id);

@@ -529,7 +529,22 @@ describe("에이전트 목록", () => {
     expect(cells[7]?.dataset.keep).toBe("true");
   });
 
-  test("비용을 하나도 볼 수 없으면 합계도 대시이고, 비용을 읽지 못해도 표는 그대로 보인다", async () => {
+  test("비용을 하나도 볼 수 없으면 칸과 합계가 모두 '볼 수 없음' 대시다", async () => {
+    const { agents } = costedAgents();
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/agents": () => json(200, { items: agents, next_cursor: null }),
+      "GET /v1/usage/agent-costs": () =>
+        json(200, { since: "2026-11-18T00:00:00.000Z", items: [] }),
+    });
+    await screen.findByRole("table");
+    await waitFor(() => expect(cellsOf("배포 지기")[7]).toBe("—볼 수 없음"));
+    expect(
+      document.querySelector("tfoot [data-slot=table-sum]")?.textContent,
+    ).toBe("—볼 수 없음");
+  });
+
+  test("비용을 읽지 못하면 칸과 합계는 '불러오지 못함' 대시이고, 표는 그대로 보인다", async () => {
     const { agents } = costedAgents();
     renderAt("/agents", {
       ...meOk,
@@ -538,10 +553,11 @@ describe("에이전트 목록", () => {
         apiError(503, "UNAVAILABLE", "usage is down"),
     });
     await screen.findByRole("table");
-    await waitFor(() => expect(cellsOf("배포 지기")[7]).toBe("—볼 수 없음"));
+    // A failed read is not a refusal: it says it could not load.
+    await waitFor(() => expect(cellsOf("배포 지기")[7]).toBe("—불러오지 못함"));
     expect(
       document.querySelector("tfoot [data-slot=table-sum]")?.textContent,
-    ).toBe("—볼 수 없음");
+    ).toBe("—불러오지 못함");
   });
 
   test("폰에서는 행마다 이름 아래 상태 · 담당 팀 · 지금 한 줄과 비용 합계만 남는다", async () => {
@@ -1118,10 +1134,45 @@ describe("에이전트 목록 탭과 검색", () => {
     await screen.findByRole("link", { name: "결제 담당" });
     const user = await setupUser();
     await user.selectOptions(picker, empty.id);
+    // No search was typed, so the words are the team's, not a search's.
+    expect(
+      await screen.findByText("이 팀이 담당하는 에이전트가 없습니다"),
+    ).toBeDefined();
+    expect(screen.queryByText("검색어에 맞는 에이전트가 없습니다")).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
+    // A screen reader hears the narrowed count, as it does for a search.
+    expect(document.querySelector("output")?.textContent).toBe("0개 표시");
+    await user.click(screen.getByRole("button", { name: "모든 팀 보기" }));
+    await screen.findByRole("link", { name: "결제 담당" });
+    expect(picker.value).toBe("");
+    expect(document.querySelector("output")?.textContent).toBe("");
+  });
+
+  test("팀과 검색어를 함께 고른 빈 결과는 검색어 안내를 보이고, 지우기는 둘 다 돌린다", async () => {
+    const { support, routes } = twoTeams();
+    renderAt("/agents", {
+      ...routes,
+      // No agent's name has the term.
+      "GET /v1/agents": (request: Request) =>
+        new URL(request.url).searchParams.get("q")
+          ? json(200, { items: [], next_cursor: null })
+          : routes["GET /v1/agents"](request),
+    });
+    const picker = (await screen.findByRole("combobox", {
+      name: "팀",
+    })) as HTMLSelectElement;
+    await screen.findByRole("link", { name: "결제 담당" });
+    const user = await setupUser();
+    await user.selectOptions(picker, support.id);
+    await screen.findByRole("link", { name: "지원 담당" });
+    expect(document.querySelector("output")?.textContent).toBe("1개 표시");
+    await user.type(
+      screen.getByRole("searchbox", { name: "이름이나 식별자로 찾기" }),
+      "없는 이름",
+    );
     expect(
       await screen.findByText("검색어에 맞는 에이전트가 없습니다"),
     ).toBeDefined();
-    expect(screen.queryByRole("table")).toBeNull();
     await user.click(screen.getByRole("button", { name: "검색어 지우기" }));
     await screen.findByRole("link", { name: "결제 담당" });
     expect(picker.value).toBe("");
@@ -1173,6 +1224,41 @@ describe("에이전트 목록 탭과 검색", () => {
       },
     };
   }
+
+  test("일시 정지·보관된 에이전트도 아직 도는 세션 수를 보이고, 초안만 대시다", async () => {
+    const base = agentServer().detail().agent;
+    const named = (name: string) => ({
+      ...base,
+      id: crypto.randomUUID(),
+      slug: name,
+      name,
+    });
+    const held = {
+      ...withSummary(named("held"), { running_count: 2 }),
+      status: "paused" as const,
+      activation: "inactive" as const,
+    };
+    const old = {
+      ...withSummary(named("old"), { running_count: 1 }),
+      status: "archived" as const,
+      activation: "inactive" as const,
+    };
+    const draft = {
+      ...withSummary(named("draft")),
+      active_release_id: null,
+      activation_revision: -1,
+      activation: "draft" as const,
+    };
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/agents": () =>
+        json(200, { items: [held, old, draft], next_cursor: null }),
+    });
+    await screen.findByRole("link", { name: "held" });
+    expect(cellsOf("held")[3]).toBe("진행 중 2 · 답변 대기 0");
+    expect(cellsOf("old")[3]).toBe("진행 중 1 · 답변 대기 0");
+    expect(cellsOf("draft")[3]).toBe("—없음");
+  });
 
   test("관리하는 에이전트 탭도 전체 탭과 같은 지금·모델·릴리스를 보인다", async () => {
     const base = agentServer().detail().agent;
