@@ -27,7 +27,6 @@ export const agentSkillsKo = {
   "agentSkills.withdrawn": "회수됨",
   "agentSkills.withdrawnNote":
     "이 스킬의 저장소가 제거되었습니다. 세션은 다음 턴부터 이 스킬 없이 돕니다.",
-  "agentSkills.unsupported": "지원 안 됨",
   "newSession.skillRequiredUnsupported":
     "이 에이전트의 엔진은 스킬을 받지 않는데 {name} 스킬이 필수로 지정되어 있습니다. 에이전트나 워크스페이스의 스킬 지정에서 {name}을(를) 빼야 세션을 시작할 수 있습니다.",
   "newSession.skillRefused":
@@ -67,7 +66,6 @@ export const agentSkillsEn = {
   "agentSkills.withdrawn": "Withdrawn",
   "agentSkills.withdrawnNote":
     "This skill's repository was removed. Sessions run without it from their next turn.",
-  "agentSkills.unsupported": "Not supported",
   "newSession.skillRequiredUnsupported":
     "This agent's engine takes no skills, but {name} is attached as required. Remove {name} from the agent's or the workspace's skill attachments to start a session.",
   "newSession.skillRefused":
@@ -107,7 +105,6 @@ export const agentSkillsJa = {
   "agentSkills.withdrawn": "回収済み",
   "agentSkills.withdrawnNote":
     "このスキルのリポジトリは削除されました。セッションは次のターンからこのスキルなしで動きます。",
-  "agentSkills.unsupported": "非対応",
   "newSession.skillRequiredUnsupported":
     "このエージェントのエンジンはスキルを受け取りませんが、{name} が必須に指定されています。セッションを始めるには、エージェントかワークスペースのスキル指定から {name} を外してください。",
   "newSession.skillRefused":

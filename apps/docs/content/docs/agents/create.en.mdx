@@ -126,7 +126,9 @@ Each saved settings entry records `activated_at` (when it last became the curren
 
 ### List and check status
 
-`GET /v1/agents` returns agents newest first (default 50, max 100 per page) and supports `cursor`, `q` (name or slug search), `ids` (comma-separated, up to 100), `connection_id`, and `ownerless=true`. Use `GET /v1/agents/counts` for totals and status buckets.
+`GET /v1/agents` returns agents newest first (default 50, max 100 per page) and supports `cursor`, `q` (name or slug search), `ids` (comma-separated, up to 100), `connection_id`, `ownerless=true`, and `managing_team_id` (only the agents that team manages). Use `GET /v1/agents/counts` for totals and status buckets.
+
+The console's **Manage agents** table shows each agent's description, status, now (sessions in progress and waiting for an answer), managing team, model, release and 30-day cost, with the page's total cost on the last line. The team picker beside the search keeps the agents one team manages. The 30-day cost comes from `GET /v1/usage/agent-costs?ids=` (comma-separated, up to 100). It returns the cost of each agent's sessions and conversation calls since `since` (00:00 UTC 30 days back) as an integer in millionths of a dollar (`cost_micros`). An agent whose usage you cannot read has no item, and the console shows "—". More than 100 ids, or a value that is not an agent id, gives `400`.
 
 ```bash
 curl -sS "$API/v1/agents?limit=50" "${WEB[@]}" | jq -c '.items[] | {slug, status, activation}'

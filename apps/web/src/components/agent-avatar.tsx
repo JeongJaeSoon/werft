@@ -6,7 +6,7 @@ export function AgentAvatar({
   size = "lg",
 }: {
   readonly name: string;
-  readonly size?: "lg" | "two-line";
+  readonly size?: "default" | "lg" | "two-line";
 }) {
   return (
     <Avatar

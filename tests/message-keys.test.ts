@@ -46,7 +46,6 @@ const BUILT = [
   "agentGitHub.refusal.*",
   "agentGitHub.refusalNext.*",
   "agentGitHub.repositoryReason.*",
-  "agents.channel.*",
   "agents.slackAction.*",
   "agentWorkspaceMcp.error.*",
   "error.*",

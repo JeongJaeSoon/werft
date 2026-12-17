@@ -49,11 +49,11 @@ describe("관리자 없는 에이전트: 목록", () => {
     expect(screen.queryByText(/막힙니다/)).toBeNull();
     const row = (
       await screen.findByRole("link", { name: "주인 없는 봇" })
-    ).closest("[role=row]") as HTMLElement;
+    ).closest("tr") as HTMLElement;
     expect(within(row).getByText("관리자 없음")).toBeDefined();
     const ownedRow = screen
       .getByRole("link", { name: "결제 봇" })
-      .closest("[role=row]") as HTMLElement;
+      .closest("tr") as HTMLElement;
     expect(within(ownedRow).queryByText("관리자 없음")).toBeNull();
 
     await user.click(screen.getByRole("button", { name: "모아 보기" }));

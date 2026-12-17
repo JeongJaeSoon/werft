@@ -28,7 +28,6 @@ import {
 } from "drizzle-orm";
 import { sessionVisibleTo } from "../access-control/index.ts";
 import { servedTitle, turnsOpening } from "../conversations/index.ts";
-import { lateReportJoin } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   achievementCategories,
@@ -70,12 +69,14 @@ import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { mentionsWaitingLate } from "../surface/ports/mentions-waiting.ts";
 import { adminZeroedUsageIn } from "./admin-zeroed-usage.ts";
+import { agentCostsOf } from "./agent-costs.ts";
 import { readProviderLineAgentWaits } from "./metrics-reader.ts";
 import {
   type RecentAchievementRow,
   recentAchievement,
 } from "./recent-achievements.ts";
 import { seriesBuckets } from "./series-buckets.ts";
+import { talkCost, talkFrom, talkIncomplete } from "./talk-cost.ts";
 import { callNarrowed, startedBy, talkedBy } from "./usage-filter.ts";
 
 // An open period ends at the read, and never before it starts.
@@ -127,18 +128,6 @@ function callsOf(
     WHERE ${sessions.createdAt} >= ${since} AND ${sessions.createdAt} < ${until}
       AND ${startedBy(of.filter) ?? sql`TRUE`})`;
 }
-
-// A call's cost is what settled it (conversation_calls_settled_check) or,
-// for one an operator resolved, the late report its adjustment recorded:
-// the resolve's charge plus that adjustment, as the budget account spent
-// it. A reserved, in-flight, timed-out or resolved call with no such report
-// keeps the figure incomplete, as an open or unreported turn keeps a
-// session's. A released one never ran and is read nowhere (talkInPeriod),
-// so an agent with only those has no row.
-const lateReport = lateReportJoin(sql`${conversationCalls.id}`);
-const talkFrom = sql`${conversationCalls} ${lateReport.join}`;
-const talkCost = sql`coalesce(${conversationCalls.costUsd}, ${lateReport.costUsd})`;
-const talkIncomplete = sql`${conversationCalls.state} IN ('reserved', 'in_flight', 'timed_out', 'resolved') AND NOT ${lateReport.reported}`;
 
 // Each split of a conversation's cost is one FILTER list over the calls.
 const TALK_BY_CLASS = [
@@ -901,6 +890,9 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         );
       return row !== undefined;
     },
+
+    agentCosts: (ownerId, agentIds, since) =>
+      agentCostsOf(db, ownerId, agentIds, since),
 
     async sessionUsage(ownerId, sessionId) {
       const [row] = await db

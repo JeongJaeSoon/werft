@@ -53,6 +53,12 @@ import { shownVersion } from "./versions.tsx";
 // KeyValueList's dd does not break a long unspaced value; this does.
 const VALUE = "min-w-0 [overflow-wrap:anywhere]";
 
+const STATUS_WORD = {
+  active: "agents.status.active",
+  paused: "agents.status.paused",
+  archived: "agents.status.archived",
+} as const satisfies Record<AgentDetail["agent"]["status"], string>;
+
 /** A figure, nothing yet while it loads, or why there is none. */
 type Reading = string | { readonly missing: string } | undefined;
 
@@ -287,7 +293,7 @@ export function AgentReadiness({
           t("agent.estop.stepNotRunnable")
         ) : (
           t("agent.ready.notRunnable", {
-            status: t(`agents.status.${agent.status}`),
+            status: t(STATUS_WORD[agent.status]),
           })
         )
       ) : agent.active_release_id === null ? (

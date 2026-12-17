@@ -131,10 +131,6 @@ select:focus-visible,
   margin: 0;
   font-size: var(--werft-text-title);
 }
-.web-page__intro {
-  margin: 0;
-  color: var(--werft-color-muted-foreground);
-}
 .web-section {
   display: flex;
   flex-direction: column;

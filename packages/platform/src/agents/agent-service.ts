@@ -571,7 +571,9 @@ export function createAgentService(deps: {
         query.ids.some((id) => id.toLowerCase() === own.id.toLowerCase())) &&
       (query.connection_id === undefined ||
         detail.active_release?.connection_id === query.connection_id) &&
-      (query.ownerless === undefined || own.ownerless);
+      (query.ownerless === undefined || own.ownerless) &&
+      (query.managing_team_id === undefined ||
+        own.managing_team_id === query.managing_team_id.toLowerCase());
     if (!kept) return { items: [], next_cursor: null };
     // A key is no person: it reads that its agent stopped, when and why,
     // not who stopped it.

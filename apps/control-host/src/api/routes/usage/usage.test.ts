@@ -52,6 +52,9 @@ const app = createApiApp({
             throw new Error("not read in these tests");
           },
           agentExists: async () => false,
+          // Every id asked is the owner's agent that spent a dollar.
+          agentCosts: async (_owner, agentIds) =>
+            new Map(agentIds.map((id) => [id, 1_000_000])),
           sessionUsage: async () => null,
           usageSummary: async () => {
             throw new Error("not read in these tests");
@@ -98,6 +101,7 @@ const app = createApiApp({
 });
 
 const headers = { Authorization: bearerFor("owner-a") };
+const ids100 = Array.from({ length: 100 }, () => crypto.randomUUID()).join(",");
 
 test("refuses installation figures to a key that is not the installation's owner", async () => {
   for (const path of [
@@ -190,6 +194,37 @@ test("answers 400 for an achievements query it cannot read, and 404 for an agent
     { headers },
   );
   expect(response.status).toBe(404);
+});
+
+test("answers 400 for agent costs asked of more than 100 agents, none, or not agent ids", async () => {
+  const ids = (count: number) =>
+    Array.from({ length: count }, () => crypto.randomUUID()).join(",");
+  for (const query of [
+    "",
+    "ids=",
+    `ids=${ids(101)}`,
+    "ids=review-bot",
+    `ids=${ids(2)},`,
+  ]) {
+    const response = await app.request(`/v1/usage/agent-costs?${query}`, {
+      headers,
+    });
+    expect(response.status, query.slice(0, 40)).toBe(400);
+    expect(apiErrorResponseSchema.parse(await response.json()).error.code).toBe(
+      "BAD_REQUEST",
+    );
+  }
+});
+
+// A key no person holds administers no agent and is no workspace manager:
+// it is answered, with nothing in it, so a page never learns which ids
+// name an agent it may not read.
+test("answers agent costs a caller may not read with no item, not an error", async () => {
+  const response = await app.request(`/v1/usage/agent-costs?ids=${ids100}`, {
+    headers,
+  });
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({ items: [] });
 });
 
 test("answers 400 for a limits scope it does not know", async () => {
