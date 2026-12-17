@@ -34,8 +34,11 @@ import type {
 import { sessionDetails, sessionReads } from "./session-reads.ts";
 import {
   CLOSE_REJECTIONS,
+  callerLimitedError,
+  idempotencyConflict,
   PAUSE_REJECTIONS,
   RESUME_REJECTIONS,
+  selfApproval,
   sessionRefusals,
 } from "./session-refusals.ts";
 import {
@@ -44,11 +47,7 @@ import {
 } from "./session-service-deps.ts";
 import { sessionStart } from "./session-start.ts";
 
-export {
-  callerLimitedError,
-  idempotencyConflict,
-  selfApproval,
-} from "./session-refusals.ts";
+export { callerLimitedError, idempotencyConflict, selfApproval };
 
 export function createSessionService(deps: SessionServiceDeps) {
   const { authorization, inputs, controls } = deps;
