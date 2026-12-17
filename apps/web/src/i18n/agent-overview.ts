@@ -5,7 +5,6 @@ export const agentOverviewKo = {
   "agent.tabs.release": "변경 이력",
   "agent.tabs.admins": "관리자",
   "agent.tabs.toRelease": "변경 이력 탭으로",
-  "agent.back": "에이전트 목록",
   "agent.delete": "에이전트 삭제",
   "agent.deleteHint":
     "새 세션을 더 받지 않고, Slack 연결과 에이전트 API 키도 함께 끊깁니다. 지난 세션은 그대로 볼 수 있습니다.",
@@ -89,7 +88,6 @@ export const agentOverviewEn: Record<keyof typeof agentOverviewKo, string> = {
   "agent.tabs.release": "Change history",
   "agent.tabs.admins": "Admins",
   "agent.tabs.toRelease": "Go to the Change history tab",
-  "agent.back": "Agents",
   "agent.delete": "Delete agent",
   "agent.deleteHint":
     "It takes no new sessions, and its Slack connection and agent API keys are cut too. Past sessions stay readable.",
@@ -238,7 +236,6 @@ export const agentOverviewJa: Record<keyof typeof agentOverviewKo, string> = {
   "agent.sessions.release": "設定",
   "agent.sessions.open": "セッションを開く: {name}",
   "agent.sessions.all": "すべてのセッション",
-  "agent.back": "エージェント一覧",
   "agent.delete": "エージェントを削除",
   "agent.deleteHint":
     "新しいセッションを受け付けなくなり、Slack の接続とエージェントの API キーも切れます。過去のセッションはそのまま見られます。",
