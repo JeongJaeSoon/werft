@@ -33,7 +33,9 @@ const isTest = (p: string) =>
   /\.(e2e|conformance)\.ts$/.test(p) ||
   /^tests\//.test(p) ||
   /^packages\/testkit\//.test(p) ||
-  /(^|\/)(__fixtures__|fixtures|__snapshots__|test-support|testing)\//.test(p) ||
+  /(^|\/)(__fixtures__|fixtures|__snapshots__|test-support|testing)\//.test(
+    p,
+  ) ||
   /\.payload$/.test(p);
 
 const isScript = (p: string) => /(^|\/)scripts\//.test(p);
@@ -110,12 +112,14 @@ export function countTree(ref: string): Totals {
   const entries: { path: string; sha: string }[] = [];
   for (const row of git(["ls-tree", "-r", "-z", ref]).toString().split("\0")) {
     const m = /^(\d+) blob ([0-9a-f]+)\t(.*)$/s.exec(row);
-    if (!m || m[1] === "120000" || isSecretLike(m[3]!)) continue;
-    entries.push({ path: m[3]!, sha: m[2]! });
+    if (!m) continue;
+    const [, mode = "", sha = "", path = ""] = m;
+    if (mode === "120000" || isSecretLike(path)) continue;
+    entries.push({ path, sha });
   }
   const out = git(
     ["cat-file", "--batch"],
-    new TextEncoder().encode(entries.map((e) => e.sha).join("\n") + "\n"),
+    new TextEncoder().encode(`${entries.map((e) => e.sha).join("\n")}\n`),
   );
   const totals: Totals = { hand: 0, test: 0, product: 0 };
   let at = 0;
@@ -130,9 +134,13 @@ export function countTree(ref: string): Totals {
 }
 
 const fmt = (n: number) => n.toLocaleString("en-US");
-const signed = (n: number) => (n > 0 ? "+" : n < 0 ? "-" : "") + fmt(Math.abs(n));
+const signed = (n: number) =>
+  (n > 0 ? "+" : n < 0 ? "-" : "") + fmt(Math.abs(n));
 
-export function render(now: Totals, base?: Totals): { line: string; md: string } {
+export function render(
+  now: Totals,
+  base?: Totals,
+): { line: string; md: string } {
   const rows: [string, number, number | undefined][] = [
     ["hand-written", now.hand, base?.hand],
     ["test", now.test, base?.test],
@@ -140,7 +148,9 @@ export function render(now: Totals, base?: Totals): { line: string; md: string }
   ];
   const line = rows
     .map(([name, n, b]) =>
-      b === undefined ? `${name} ${fmt(n)}` : `${name} ${fmt(n)} (${signed(n - b)})`,
+      b === undefined
+        ? `${name} ${fmt(n)}`
+        : `${name} ${fmt(n)} (${signed(n - b)})`,
     )
     .join(", ");
   const md = [
@@ -149,7 +159,9 @@ export function render(now: Totals, base?: Totals): { line: string; md: string }
     base ? "| | now | change vs base |" : "| | now |",
     base ? "|---|---:|---:|" : "|---|---:|",
     ...rows.map(([name, n, b]) =>
-      b === undefined ? `| ${name} | ${fmt(n)} |` : `| ${name} | ${fmt(n)} | ${signed(n - b)} |`,
+      b === undefined
+        ? `| ${name} | ${fmt(n)} |`
+        : `| ${name} | ${fmt(n)} | ${signed(n - b)} |`,
     ),
     "",
   ].join("\n");
@@ -164,6 +176,6 @@ if (import.meta.main) {
   );
   console.log(line);
   if (process.env.GITHUB_STEP_SUMMARY) {
-    appendFileSync(process.env.GITHUB_STEP_SUMMARY, md + "\n");
+    appendFileSync(process.env.GITHUB_STEP_SUMMARY, `${md}\n`);
   }
 }
