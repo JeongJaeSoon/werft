@@ -18,9 +18,8 @@ export interface UsageFiltersProps {
   readonly days: UsagePeriod;
   readonly onDaysChange: (days: UsagePeriod) => void;
   /**
-   * What the figures below count and when they were read, last in the row
-   * (give it `ml-auto` to end it there); the period then sits beside the
-   * scope, as in the mockup's toolbar.
+   * When the figures below were read, last in the row; the period then sits
+   * beside the scope, as in the mockup's toolbar.
    */
   readonly basis?: ReactNode | undefined;
   readonly messages?: Partial<UsageFiltersMessages> | undefined;
@@ -70,6 +69,11 @@ export function UsageFilters({
           </SegmentedControlItem>
         ))}
       </SegmentedControl>
+      {basis === undefined ? null : (
+        // Pushes the note to the row's end; once the row is too narrow the
+        // note wraps to the next line's start, as in the mockup's toolbar.
+        <span aria-hidden="true" className="grow" />
+      )}
       {basis}
     </div>
   );

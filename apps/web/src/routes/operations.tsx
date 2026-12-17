@@ -638,7 +638,7 @@ export function OperationsUsageScreen() {
           shown?.series.error || empty ? undefined : (
             <UsageReadAt
               refreshedAt={shown?.series.data?.refreshed_at}
-              className="ml-auto leading-4"
+              className="leading-4"
             />
           )
         }
