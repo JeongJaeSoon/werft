@@ -763,6 +763,40 @@ describe("every member reads the teams (item 2014)", () => {
     }
   });
 
+  test("one in two teams reads both whole and a third by its public view, the list naming all three", async () => {
+    const SECOND = "019a0000-0000-7000-8000-00000000b0a2";
+    const THIRD = "019a0000-0000-7000-8000-00000000b0a3";
+    const rows = [TEAM, SECOND, THIRD].map((id) => ({ ...TEAM_ROW, id }));
+    const { store } = recordingStore();
+    const teams = createTeamService({
+      authorization: createAuthorizationPolicy({ agents, identity: keys }),
+      store: {
+        ...store,
+        list: async () => ({ items: rows, nextCursor: null }),
+        get: async (_workspaceId, teamId) => ({
+          ...TEAM_ROW,
+          id: teamId,
+          members: PEOPLE,
+        }),
+        isMember: async (_workspaceId, teamId, userId) =>
+          userId === USERS.member && teamId !== THIRD,
+      },
+    });
+    const person = caller("member");
+    expect(
+      (await teams.listTeams(person, PAGE)).items.map((team) => team.id),
+    ).toEqual([TEAM, SECOND, THIRD]);
+    expect(await teams.getTeam(person, TEAM)).toEqual(WHOLE);
+    expect(await teams.getTeam(person, SECOND)).toEqual({
+      ...WHOLE,
+      id: SECOND,
+    });
+    expect(await teams.getTeam(person, THIRD)).toEqual({
+      ...PUBLIC,
+      id: THIRD,
+    });
+  });
+
   test("a team gone is 404 to whoever reads it", async () => {
     const { store } = recordingStore();
     const teams = createTeamService({
