@@ -5429,6 +5429,7 @@ describe("세션 상세 레이아웃", () => {
       });
       const held = composer.closest(".sticky");
       expect(held?.classList.contains("bottom-0")).toBe(true);
+      expect(held?.classList.contains("pb-4")).toBe(true);
     },
   );
 

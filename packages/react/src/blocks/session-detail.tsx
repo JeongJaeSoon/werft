@@ -454,8 +454,9 @@ export function SessionDetail({
       )}
       <BudgetExceeded usage={usage.data} attention={detail.attention} />
       <CheckpointHeld session={detail} />
-      {/* Held at the screen's end while the page scrolls under it. */}
-      <div className="sticky bottom-0 bg-surface">
+      {/* Held at the screen's end while the page scrolls under it, its box
+          16px above that end. */}
+      <div className="sticky bottom-0 bg-surface pb-4">
         <SessionComposer
           session={detail}
           unavailable={unavailable}
