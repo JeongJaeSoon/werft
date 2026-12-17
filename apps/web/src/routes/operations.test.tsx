@@ -1632,7 +1632,8 @@ describe("사용량·한도", () => {
     await splitRows();
     const meters = [...document.querySelectorAll('[role="meter"]')];
     // slack-helper's cost, the four token kinds, and who started it: the
-    // person part, Alice under it, the agent and the task sessions.
+    // person part, Alice under it, the agent and the task sessions, then the
+    // conversation kinds.
     expect(meters.map((meter) => meter.getAttribute("aria-label"))).toEqual([
       "slack-helper 비용 비율",
       "입력 토큰 비율",
@@ -1643,6 +1644,9 @@ describe("사용량·한도", () => {
       "Alice 비용 비율",
       "에이전트 비용 비율",
       "작업 세션 비용 비율",
+      "대화 턴 비용 비율",
+      "끼어들지 판단 비용 비율",
+      "채널 요약 비용 비율",
     ]);
     expect(
       meters.map((meter) => [

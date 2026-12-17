@@ -1482,7 +1482,7 @@ describe("UsageCostTable", () => {
     expect(linked.getAllByRole("link")).toHaveLength(1);
   });
 
-  test("누가 시작했나: 사람·에이전트·작업 세션이 합계를 나누고, 사람 아래 사람별 줄을 둔다", () => {
+  test("누가 시작했나(세션을 나누기 전 API): 사람·에이전트·작업 세션이 합계를 나누고, 사람 아래 사람별 줄을 둔다", () => {
     const totals = {
       session_count: 2,
       input_tokens: 0,
@@ -1518,11 +1518,11 @@ describe("UsageCostTable", () => {
         sessionsLink={(children) => <a href="/sessions">{children}</a>}
       />,
     );
-    const rows = view
-      .getAllByRole("row")
-      .map((r) =>
+    const cellsOf = (table: HTMLElement) =>
+      [...table.querySelectorAll("[role=row]")].map((r) =>
         [...r.querySelectorAll("[role=cell]")].map((c) => c.textContent),
       );
+    const rows = cellsOf(view.getByRole("table", { name: "누가 시작했나" }));
     expect(rows.map((cells) => [cells[0], cells[2], cells[3]])).toEqual([
       ["사람", "$0.50", "50%"],
       ["Alice", "$0.45", "45%"],
@@ -1530,13 +1530,27 @@ describe("UsageCostTable", () => {
       ["에이전트", "$0.10", "10%"],
       ["작업 세션", "$0.40", "40%"],
     ]);
+    expect(view.getByText("세 칸을 더하면 이 기간의 비용입니다")).toBeTruthy();
+    expect(view.queryByText("그 가운데 대화 호출, 사람별")).toBeNull();
+    // The conversation kinds stand below in this form too.
+    expect(
+      cellsOf(view.getByRole("table", { name: "대화 호출 비용의 종류" })).map(
+        (cells) => [cells[0], cells[2], cells[3]],
+      ),
+    ).toEqual([
+      ["대화 턴", "$0.50", "83%"],
+      ["끼어들지 판단", "$0.10", "17%"],
+      ["채널 요약", "$0.00", "0%"],
+    ]);
     expect(
       view.getByRole("link", { name: "작업 세션" }).getAttribute("href"),
     ).toBe("/sessions");
     view.unmount();
     // Without people the parts stand alone.
     const bare = withPlatform(<UsageInitiatorSplit totals={totals} />);
-    expect(bare.getAllByRole("row")).toHaveLength(3);
+    expect(
+      cellsOf(bare.getByRole("table", { name: "누가 시작했나" })),
+    ).toHaveLength(3);
     bare.unmount();
     // Task sessions of calls of unknown price alone have no amount.
     const unpriced = withPlatform(

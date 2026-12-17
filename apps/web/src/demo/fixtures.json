@@ -186,6 +186,7 @@
           "token_count": 27362400,
           "cost_usd": "486.200000",
           "unknown_price": {"call_count":0,"token_count":0},
+          "session_by_requester": {"person_usd":"374.370000","agent_usd":"111.830000"},
           "conversation": {"call_count":416,"cost_usd":"12.480000","cost_complete":true,"by_class":{"judgment_usd":"3.369600","turn_usd":"7.737600","summary_usd":"1.372800","other_usd":"0.000000"},"by_requester":{"person_usd":"9.609600","agent_usd":"2.870400"}}
         }
       }
@@ -206,7 +207,8 @@
           "cache_creation_input_tokens": 2079542,
           "token_count": 27362400,
           "cost_usd": "486.200000",
-          "unknown_price": {"call_count":0,"token_count":0}
+          "unknown_price": {"call_count":0,"token_count":0},
+          "session_by_requester": {"person_usd":"374.370000","agent_usd":"111.830000"}
         }
       }
     },
@@ -221,6 +223,7 @@
         "cost_complete": true,
         "token_count": 27362400,
         "unknown_price": {"call_count":0,"token_count":0},
+        "session_by_requester": {"person_usd":"374.370000","agent_usd":"111.830000"},
         "run_seconds": 148260,
         "basis": {
           "sessions": "created_in_period",

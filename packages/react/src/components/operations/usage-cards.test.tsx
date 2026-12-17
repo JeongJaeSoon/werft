@@ -11,6 +11,7 @@ const { UsageCard } = await import("./usage-card.tsx");
 const { cacheHitRate, UsageTotalsCard } = await import("./usage-totals.tsx");
 const { UsageTrendCard } = await import("./usage-trend.tsx");
 const { UsageMeter } = await import("./usage-meter.tsx");
+const { UsageInitiatorSplit } = await import("./usage-initiator-split.tsx");
 
 function withPlatform(node: ReactNode, locale: "ko" | "en" | "ja" = "ko") {
   return render(
@@ -343,6 +344,143 @@ describe("사용량 막대", () => {
     expect(
       (container.querySelector(".werft-skeleton") as HTMLElement).style.height,
     ).toBe("var(--werft-space-1-5)");
+  });
+});
+
+// The breakdown totals of the same period as BUCKETS: $16.00 of sessions
+// and $2.00 of conversation calls.
+const SPLIT_TOTALS = {
+  session_count: 8,
+  input_tokens: 200,
+  output_tokens: 0,
+  cache_read_input_tokens: 600,
+  cache_creation_input_tokens: 200,
+  token_count: 1000,
+  cost_usd: "16.000000",
+  session_by_requester: { person_usd: "12.000000", agent_usd: "4.000000" },
+  conversation: {
+    call_count: 9,
+    cost_usd: "2.000000",
+    cost_complete: true,
+    by_class: {
+      judgment_usd: "0.600000",
+      turn_usd: "1.200000",
+      summary_usd: "0.200000",
+      other_usd: "0",
+    },
+    by_requester: { person_usd: "1.500000", agent_usd: "0.500000" },
+  },
+};
+
+const tableRows = (table: HTMLElement) =>
+  [...table.querySelectorAll("[role=row]")].map((row) =>
+    [...row.querySelectorAll("[role=cell]")].map((cell) => cell.textContent),
+  );
+
+const usd = (text: string | null | undefined) =>
+  Number(text?.match(/\$([\d,.]+)/)?.[1]?.replaceAll(",", ""));
+
+describe("누가 시작했나 카드", () => {
+  test("사람이 시작 + 에이전트 스스로 = 기간 합계의 비용(세션 + 대화)", () => {
+    const view = withPlatform(
+      <>
+        <UsageTotalsCard buckets={BUCKETS} mix={MIX} />
+        <UsageInitiatorSplit totals={SPLIT_TOTALS} />
+      </>,
+    );
+    const kpi = within(view.getByRole("region", { name: "기간 합계" }))
+      .getByText("비용")
+      .closest('[data-slot="stat-card"]')?.textContent;
+    expect(kpi).toBe("비용$18.00추정");
+    const parts = tableRows(
+      view.getByRole("table", { name: "누가 시작했나" }),
+    ).map((cells) => [cells[0], cells[2], cells[3]]);
+    expect(parts).toEqual([
+      ["사람이 시작", "$13.50", "75%"],
+      ["에이전트 스스로 (루틴, 타이머)", "$4.50", "25%"],
+    ]);
+    expect(usd(parts[0]?.[1]) + usd(parts[1]?.[1])).toBe(usd(kpi));
+    expect(view.getByText("두 줄을 더하면 이 기간의 비용입니다")).toBeTruthy();
+    view.unmount();
+  });
+
+  test("사람별 줄은 '사람이 시작' 아래 들여 쓰고, 대화 비용만이라고 한 줄로 밝힌다", () => {
+    const person = (label: string | null, usd: string) => ({
+      user_id: label ? crypto.randomUUID() : null,
+      label,
+      call_count: 1,
+      cost_usd: usd,
+      cost_complete: true,
+    });
+    const view = withPlatform(
+      <UsageInitiatorSplit
+        totals={SPLIT_TOTALS}
+        people={[person("Alice", "1.350000"), person(null, "0.150000")]}
+        sessionsLink={(children) => <a href="/sessions">{children}</a>}
+      />,
+    );
+    const rows = tableRows(view.getByRole("table", { name: "누가 시작했나" }));
+    expect(rows.map((cells) => [cells[0], cells[2], cells[3]])).toEqual([
+      ["사람이 시작", "$13.50", "75%"],
+      ["그 가운데 대화 호출, 사람별", undefined, undefined],
+      ["Alice", "$1.35", "8%"],
+      ["사람 없는 key", "$0.15", "1%"],
+      ["에이전트 스스로 (루틴, 타이머)", "$4.50", "25%"],
+    ]);
+    const alice = view.getByText("Alice");
+    expect(alice.className).toContain("ps-4");
+    // No task-session part, so nothing links to the session list.
+    expect(view.queryByRole("link")).toBeNull();
+    view.unmount();
+  });
+
+  test("대화 호출 비용의 종류는 턴·판단·요약 셋이고 몫은 대화 비용 대비, 기타는 0이 아닐 때만", () => {
+    const view = withPlatform(<UsageInitiatorSplit totals={SPLIT_TOTALS} />);
+    expect(
+      tableRows(view.getByRole("table", { name: "대화 호출 비용의 종류" })).map(
+        (cells) => [cells[0], cells[2], cells[3]],
+      ),
+    ).toEqual([
+      ["대화 턴", "$1.20", "60%"],
+      ["끼어들지 판단", "$0.60", "30%"],
+      ["채널 요약", "$0.20", "10%"],
+    ]);
+    view.unmount();
+    const legacy = withPlatform(
+      <UsageInitiatorSplit
+        totals={{
+          ...SPLIT_TOTALS,
+          conversation: {
+            ...SPLIT_TOTALS.conversation,
+            by_class: {
+              judgment_usd: "0.600000",
+              turn_usd: "1.000000",
+              summary_usd: "0.200000",
+              other_usd: "0.200000",
+            },
+          },
+        }}
+      />,
+    );
+    expect(
+      tableRows(
+        legacy.getByRole("table", { name: "대화 호출 비용의 종류" }),
+      ).map((cells) => cells[0]),
+    ).toEqual(["대화 턴", "끼어들지 판단", "채널 요약", "기타"]);
+    legacy.unmount();
+  });
+
+  test("단가 미상 호출은 어느 쪽인지 몰라 두 줄 아래 한 줄로 적는다", () => {
+    const view = withPlatform(
+      <UsageInitiatorSplit
+        totals={{
+          ...SPLIT_TOTALS,
+          unknown_price: { call_count: 2, token_count: 45 },
+        }}
+      />,
+    );
+    expect(view.getByText("+ 단가 미상 2건")).toBeTruthy();
+    view.unmount();
   });
 });
 

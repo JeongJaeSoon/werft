@@ -134,6 +134,16 @@ describe("데모 픽스처", () => {
     expect(summary.session_count).toBe(agents.totals.session_count);
     expect(summary.token_count).toBe(agents.totals.token_count);
     expect(micros(summary.cost_usd)).toBe(micros(agents.totals.cost_usd));
+    for (const split of [
+      summary.session_by_requester,
+      agents.totals.session_by_requester,
+      models.totals.session_by_requester,
+    ]) {
+      if (!split) throw new Error("no session_by_requester");
+      expect(micros(split.person_usd) + micros(split.agent_usd)).toBe(
+        micros(summary.cost_usd),
+      );
+    }
 
     expect(total(people.people, (p) => micros(p.cost_usd))).toBe(
       micros(people.totals.cost_usd),
