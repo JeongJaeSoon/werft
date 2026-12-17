@@ -240,7 +240,7 @@ describe("에이전트 상세의 제안 탭", () => {
     await user.click(within(panel).getByRole("button", { name: "시작" }));
 
     expect((await within(panel).findByRole("alert")).textContent).toBe(
-      "이 대화를 볼 수 있는 사람만 시작할 수 있어요",
+      "이 대화를 볼 수 있는 사람만 시작할 수 있습니다.",
     );
   });
 });
