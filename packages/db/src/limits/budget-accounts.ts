@@ -755,7 +755,7 @@ export async function budgetUsageOf(
 export async function budgetDaysOf(
   db: Database,
   workspaceId: string,
-  owner: AccountOwner,
+  owner: BudgetOwner,
   periodStart: string,
 ): Promise<{ date: string; costUsd: number; tokens: number }[]> {
   const columns = ownerColumns(owner);
