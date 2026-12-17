@@ -14,7 +14,6 @@ export const shellKo = {
   "shell.theme.dark": "어둡게",
   "shell.waiting": "답변 대기 {count}개",
   "shell.waitingMore": "답변 대기 {count}개 이상",
-  "shell.waitingNone": "답변 대기 없음",
   "shell.breadcrumb": "위치",
   "shell.menuTrail": "메뉴 위치",
   "shell.lostCheckpoints":
@@ -43,7 +42,6 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.theme.dark": "Dark",
   "shell.waiting": "{count} waiting for an answer",
   "shell.waitingMore": "{count}+ waiting for an answer",
-  "shell.waitingNone": "Nothing waiting for an answer",
   "shell.breadcrumb": "Breadcrumb",
   "shell.menuTrail": "Menu breadcrumb",
   "shell.lostCheckpoints":
@@ -72,7 +70,6 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.theme.dark": "ダーク",
   "shell.waiting": "回答待ち {count}件",
   "shell.waitingMore": "回答待ち {count}件以上",
-  "shell.waitingNone": "回答待ちはありません",
   "shell.breadcrumb": "現在地",
   "shell.menuTrail": "メニューの現在地",
   "shell.lostCheckpoints":

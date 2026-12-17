@@ -103,24 +103,43 @@ describe("app shell", () => {
     });
   }
 
-  test("a labelled sidebar group folds under its heading and opens again", async () => {
+  test("a sidebar group heading is plain text and its items are always shown", async () => {
     renderAt("/", { "GET /v1/auth/me": () => json(200, me()) });
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
-    const heading = await within(nav).findByRole("button", {
+    const group = await within(nav).findByRole("group", {
       name: "워크스페이스",
     });
-    const group = within(nav).getByRole("group", { name: "워크스페이스" });
-    expect(heading.getAttribute("aria-expanded")).toBe("true");
+    expect(within(group).getByText("워크스페이스")).toBeDefined();
+    expect(within(nav).queryAllByRole("button")).toHaveLength(0);
+    expect(nav.querySelectorAll("[aria-expanded]")).toHaveLength(0);
     expect(within(group).getAllByRole("link")).toHaveLength(4);
     // Plain line icons: no coloured tile behind them.
     expect(nav.querySelectorAll("[data-slot=icon-tile]")).toHaveLength(0);
     expect(nav.querySelectorAll("a > svg")).toHaveLength(8);
-    const user = await setupUser();
-    await user.click(heading);
-    expect(heading.getAttribute("aria-expanded")).toBe("false");
-    expect(within(group).queryAllByRole("link")).toHaveLength(0);
-    await user.click(heading);
-    expect(within(group).getAllByRole("link")).toHaveLength(4);
+  });
+
+  test("the sidebar foot is the account pill alone: no bell, the avatar shows", async () => {
+    renderAt("/", {
+      ...signedIn,
+      [WAITING_SESSIONS]: () =>
+        json(200, { items: [waiting(FIRST)], next_cursor: null }),
+    });
+    // The sessions item's badge carries the count the bell used to.
+    await screen.findByRole("link", { name: "세션 답변 대기 1개" });
+    const sidebar = document.querySelector(
+      '[data-slot="app-sidebar"]',
+    ) as HTMLElement;
+    expect(
+      within(sidebar)
+        .getAllByRole("link")
+        .filter((link) => link.getAttribute("href") === "/sessions"),
+    ).toHaveLength(1);
+    expect(
+      within(sidebar).queryByRole("link", { name: "답변 대기 1개" }),
+    ).toBeNull();
+    const region = within(sidebar).getByRole("region", { name: "사용자 메뉴" });
+    expect(region.querySelector('[data-slot="avatar"]')).not.toBeNull();
+    expect(region.parentElement?.querySelectorAll("a")).toHaveLength(0);
   });
 
   test("a member keeps their own settings in the account menu", async () => {
@@ -590,9 +609,7 @@ describe("app shell", () => {
       anchor = anchor.parentElement;
     }
     expect(anchor?.contains(region)).toBe(true);
-    expect(
-      anchor?.querySelector('a[href="/sessions"][aria-label]'),
-    ).not.toBeNull();
+    expect(anchor).not.toBe(region);
   });
 
   test("the account menu works from the keyboard", async () => {
