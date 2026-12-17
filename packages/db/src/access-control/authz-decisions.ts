@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import {
   AUDIT_RETENTION_DEFAULT_DAYS,
   AUDIT_RETENTION_MIN_DAYS,
@@ -6,6 +7,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type AuditRetentionStore,
+  countedRead,
   type DecisionEntry,
   type DecisionLog,
   MANAGEMENT_ROLES,
@@ -15,6 +17,7 @@ import {
 import {
   and,
   eq,
+  getTableColumns,
   getTableName,
   inArray,
   isNull,
@@ -23,6 +26,7 @@ import {
 } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
+  authzDecisionRepeats,
   authzDecisions,
   memberships,
   type toolCallAudits,
@@ -103,6 +107,87 @@ function sqlstateOf(error: unknown): string | undefined {
   return undefined;
 }
 
+type Row = ReturnType<typeof decisionRow>;
+/** A decision to write; `readKey` on one counted with the same read. */
+type Written = { row: Row; readKey: string | undefined };
+
+// What makes a read the same one come again: all the row says but which
+// decision and which request it was. Keys sorted, as a surface is an object
+// each caller builds.
+function readKeyOf(row: Row): string {
+  const same = { ...row, id: null, requestId: null };
+  const sorted = (_: string, value: unknown) =>
+    value !== null && typeof value === "object" && !Array.isArray(value)
+      ? Object.fromEntries(
+          Object.entries(value).sort(([a], [b]) => (a < b ? -1 : 1)),
+        )
+      : value;
+  return createHash("sha256")
+    .update(JSON.stringify(same, sorted))
+    .digest("hex");
+}
+
+/** The hour, UTC, a read is counted in. */
+const READ_WINDOW = sql`date_trunc('hour', now(), 'UTC')`;
+
+/**
+ * One statement for a batch that holds counted reads. Each read is counted
+ * on the row of its key and hour, and only a read that began that row (the
+ * hour's first) leaves a decision row: authz_decisions takes no UPDATE, so
+ * the count and the last time are kept beside it. Reads of one key in the
+ * batch are counted together, as one statement cannot count a row twice.
+ */
+function countingInsert(batch: Written[]): SQL {
+  const columns = getTableColumns(authzDecisions);
+  const stored = (row: Row) =>
+    Object.fromEntries(
+      Object.entries(row).map(([name, value]) => [
+        columns[name as keyof Row].name,
+        value,
+      ]),
+    );
+  const plain: Record<string, unknown>[] = [];
+  const firsts = new Map<
+    string,
+    Record<string, unknown> & { read_key: string; n: number }
+  >();
+  for (const { row, readKey } of batch) {
+    const first = readKey === undefined ? undefined : firsts.get(readKey);
+    if (first) first.n += 1;
+    else if (readKey === undefined) plain.push(stored(row));
+    else firsts.set(readKey, { ...stored(row), read_key: readKey, n: 1 });
+  }
+  // In key order, so two statements counting the same rows never wait on
+  // each other in a ring.
+  const counted = JSON.stringify(
+    [...firsts.values()].sort((a, b) => (a.read_key < b.read_key ? -1 : 1)),
+  );
+  const names = sql.join(
+    Object.keys(batch[0]?.row ?? {}).map((name) =>
+      sql.identifier(columns[name as keyof Row].name),
+    ),
+    sql`, `,
+  );
+  return sql`
+    WITH counted AS (
+      INSERT INTO ${authzDecisionRepeats} ("decision_id", "read_key", "window_start", "count", "last_at")
+      SELECT v.id, decode(v.read_key, 'hex'), ${READ_WINDOW}, v.n, now()
+      FROM jsonb_to_recordset(${counted}::jsonb) AS v(id uuid, read_key text, n integer)
+      ON CONFLICT ("read_key", "window_start") DO UPDATE SET
+        "count" = ${authzDecisionRepeats.count} + excluded."count",
+        "last_at" = greatest(${authzDecisionRepeats.lastAt}, excluded."last_at")
+      RETURNING "decision_id"
+    )
+    INSERT INTO ${authzDecisions} (${names})
+    SELECT ${names}
+    FROM jsonb_populate_recordset(NULL::${authzDecisions}, ${JSON.stringify(plain)}::jsonb)
+    UNION ALL
+    SELECT ${names}
+    FROM jsonb_populate_recordset(NULL::${authzDecisions}, ${counted}::jsonb) AS d
+    WHERE d."id" IN (SELECT "decision_id" FROM counted)
+    ON CONFLICT ("id") DO NOTHING`;
+}
+
 // Lost to a concurrent transaction (serialization, deadlock, lock timeout):
 // nothing of the statement landed, so the same rows are written again.
 const LOST_TO_ANOTHER = new Set(["40001", "40P01", "55P03"]);
@@ -111,46 +196,50 @@ const LOST_TO_ANOTHER = new Set(["40001", "40P01", "55P03"]);
  * Keeps decisions as they are made, those made while a write is under way
  * together in the next: one statement, so one transaction, for all of them,
  * and no timer, so a decision made alone waits for nobody. `record` settles
- * only once its row is committed. A statement lost to a concurrent
+ * only once its row is committed. An ordinary allow of a read is a row once
+ * an hour and a count beside it after that (countingInsert); every other
+ * decision is a row each time. A statement lost to a concurrent
  * transaction is sent once more, each row under the id it was decided with,
- * so a first write that landed after all leaves no second row. A statement
+ * so a first write that landed after all leaves no second row, and counts a
+ * read at most once more, never once less. A statement
  * refused for one row's own values (a data or constraint error) is written
  * again row by row, and only that row's decision fails. Any other failure
  * (the connection, the disk, a right) fails every decision of the statement
  * without another try.
  */
 export function createPostgresDecisionLog(db: Database): DecisionLog {
-  type Row = ReturnType<typeof decisionRow>;
-  type Waiting = { row: Row; kept: () => void; failed: (e: unknown) => void };
+  type Waiting = Written & { kept: () => void; failed: (e: unknown) => void };
   let waiting: Waiting[] = [];
   let writing = false;
 
-  const insert = (rows: Row[]) =>
-    db
-      .insert(authzDecisions)
-      .values(rows)
-      .onConflictDoNothing({ target: authzDecisions.id });
+  const insert = (batch: Written[]) =>
+    batch.some(({ readKey }) => readKey !== undefined)
+      ? db.execute(countingInsert(batch))
+      : db
+          .insert(authzDecisions)
+          .values(batch.map(({ row }) => row))
+          .onConflictDoNothing({ target: authzDecisions.id });
 
-  async function keep(rows: Row[]): Promise<void> {
+  async function keep(batch: Written[]): Promise<void> {
     try {
-      await insert(rows);
+      await insert(batch);
     } catch (error) {
       if (!LOST_TO_ANOTHER.has(sqlstateOf(error) ?? "")) throw error;
-      await insert(rows);
+      await insert(batch);
     }
   }
 
   async function write(batch: Waiting[]): Promise<void> {
     try {
-      await keep(batch.map(({ row }) => row));
+      await keep(batch);
     } catch (error) {
       const ownValues = /^2[23]/.test(sqlstateOf(error) ?? "");
       if (batch.length === 1 || !ownValues) {
         for (const { failed } of batch) failed(error);
         return;
       }
-      for (const { row, kept, failed } of batch) {
-        await keep([row]).then(kept, failed);
+      for (const one of batch) {
+        await keep([one]).then(one.kept, one.failed);
       }
       return;
     }
@@ -173,7 +262,9 @@ export function createPostgresDecisionLog(db: Database): DecisionLog {
   return {
     record(entry) {
       return new Promise<void>((kept, failed) => {
-        waiting.push({ row: decisionRow(entry), kept, failed });
+        const row = decisionRow(entry);
+        const readKey = countedRead(entry) ? readKeyOf(row) : undefined;
+        waiting.push({ row, readKey, kept, failed });
         if (!writing) void drain();
       });
     },

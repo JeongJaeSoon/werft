@@ -103,6 +103,17 @@ export const auditEventSchema = z
         description:
           "The server and tool a `call_mcp` receipt names (`tool` null when the call named none); null on every other row.",
       }),
+    counted: z
+      .object({
+        count: z.number().int().positive(),
+        last_at: timestampSchema,
+      })
+      .strict()
+      .optional()
+      .meta({
+        description:
+          "Only on an ordinary allow of a read: the row stands for every such read by the same principal of the same target within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's.",
+      }),
   })
   .strict();
 

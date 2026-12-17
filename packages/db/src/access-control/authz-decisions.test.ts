@@ -68,9 +68,17 @@ describe("the decision log", () => {
     };
   }
 
-  function entry(requestId = randomUUID()): DecisionEntry {
+  /**
+   * An ordinary allow by a member no other entry names: of a message sent
+   * unless `action` says a read, so a row of its own, in a statement that
+   * counts nothing.
+   */
+  function entry(
+    requestId = randomUUID(),
+    action: AuthorizationRequest["action"] = "session.submit",
+  ): DecisionEntry {
     return {
-      request: read(requestId),
+      request: { ...read(requestId), action },
       decision: {
         outcome: "allow",
         reason_code: "ok",
@@ -122,10 +130,19 @@ describe("the decision log", () => {
    */
   function watched(options: { after?: () => void } = {}) {
     const sent: number[] = [];
+    let counting = 0;
     let held: Promise<void> = Promise.resolve();
     let release = () => {};
     const through = new Proxy(db, {
       get(target, property, receiver) {
+        // A statement that counts reads is raw SQL: held like an insert, and
+        // counted by itself, as its rows are not to be read off it.
+        if (property === "execute") {
+          return (query: Parameters<Database["execute"]>[0]) => {
+            counting += 1;
+            return held.then(() => target.execute(query));
+          };
+        }
         if (property !== "insert") {
           return Reflect.get(target, property, receiver);
         }
@@ -162,6 +179,7 @@ describe("the decision log", () => {
     return {
       db: through,
       sent,
+      counting: () => counting,
       hold() {
         held = new Promise<void>((resolve) => {
           release = resolve;
@@ -402,5 +420,349 @@ describe("the decision log", () => {
     // The first alone, the three together, then each of the three.
     expect(through.sent).toEqual([1, 3, 1, 1, 1]);
     expect(await rowsOf(requestId)).toHaveLength(3);
+  });
+
+  describe("ordinary allows of a read, counted by the hour", () => {
+    /**
+     * One member's ordinary allow of `action` on one session, as often as
+     * asked: the same each time but for its decision and its request.
+     */
+    function asker(action = "session.read") {
+      const caller = callerFor(member(), { kind: "api" }, randomUUID());
+      const sessionId = randomUUID();
+      return (on: { sessionId?: string } = {}): DecisionEntry => ({
+        request: {
+          subject: caller.subject,
+          action: action as AuthorizationRequest["action"],
+          resource: {
+            kind: "session",
+            id: on.sessionId ?? sessionId,
+            owner_scope: caller.ownerId,
+          },
+          request_id: randomUUID(),
+        },
+        decision: {
+          outcome: "allow",
+          reason_code: "ok",
+          effective_scopes: ["sessions:read"],
+          policy_version: "m17",
+          decision_id: randomUUID(),
+        },
+        ordinary: true,
+      });
+    }
+
+    /**
+     * The decision rows of who `asked`, each with the count kept beside it
+     * (null where none is), whether that count's hour is the UTC hour of the
+     * row's own time, and whether its last time is no earlier than that.
+     */
+    async function keptOf(asked: DecisionEntry) {
+      const { rows } = await client.query<{
+        id: string;
+        request_id: string;
+        count: number | null;
+        in_hour: boolean | null;
+        last_after: boolean | null;
+      }>(
+        `SELECT d.id, d.request_id, r.count,
+                r.window_start = date_trunc('hour', d.at, 'UTC') AS in_hour,
+                r.last_at >= d.at AS last_after
+         FROM authz_decisions d
+         LEFT JOIN authz_decision_repeats r ON r.decision_id = d.id
+         WHERE d.principal_id = $1`,
+        [asked.request.subject.principal?.id],
+      );
+      return rows.sort((a, b) => (a.id < b.id ? -1 : 1));
+    }
+
+    const counted = (asked: DecisionEntry, count: number) => ({
+      id: asked.decision.decision_id,
+      request_id: asked.request.request_id,
+      count,
+      in_hour: true,
+      last_after: true,
+    });
+    const alone = (asked: DecisionEntry) => ({
+      id: asked.decision.decision_id,
+      request_id: asked.request.request_id,
+      count: null,
+      in_hour: null,
+      last_after: null,
+    });
+    const byId = <Kept extends { id: string }>(rows: Kept[]) =>
+      rows.sort((a, b) => (a.id < b.id ? -1 : 1));
+
+    test("a read that comes again within the hour is counted on the hour's one row, its first request's, with how often and when last", async () => {
+      const log = createPostgresDecisionLog(db);
+      const ask = asker();
+      const first = ask();
+      await log.record(first);
+      expect(await keptOf(first)).toEqual([counted(first, 1)]);
+      await log.record(ask());
+      await log.record(ask());
+      expect(await keptOf(first)).toEqual([counted(first, 3)]);
+    });
+
+    test("the policy's allowed reads are counted so: two requests of one member for one read are one row that says two", async () => {
+      const policy = createAuthorizationPolicy({
+        decisions: createPostgresDecisionLog(db),
+      });
+      const principal = member();
+      const asked = () => {
+        const caller = callerFor(principal, { kind: "api" }, randomUUID());
+        return {
+          subject: caller.subject,
+          action: "session.read" as const,
+          resource: {
+            kind: "session" as const,
+            id: null,
+            owner_scope: caller.ownerId,
+          },
+          request_id: caller.requestId,
+        };
+      };
+      const first = asked();
+      const allowed = await policy.authorize(first);
+      expect((await policy.authorize(asked())).outcome).toBe("allow");
+      const { rows } = await client.query(
+        "SELECT d.id, d.request_id, d.ordinary_allow, r.count FROM authz_decisions d LEFT JOIN authz_decision_repeats r ON r.decision_id = d.id WHERE d.principal_id = $1",
+        [principal.id],
+      );
+      expect(rows).toEqual([
+        {
+          id: allowed.decision_id,
+          request_id: first.request_id,
+          ordinary_allow: true,
+          count: 2,
+        },
+      ]);
+    });
+
+    test("a read in the next hour is a row of its own: the hour is the clock's, in UTC whatever zone the session reads times in", async () => {
+      const log = createPostgresDecisionLog(db);
+      const ask = asker();
+      const first = ask();
+      // Half an hour off UTC: an hour cut in this zone begins at :30 there.
+      await client.exec("SET TimeZone = 'Asia/Kolkata'");
+      try {
+        await log.record(first);
+        expect(await keptOf(first)).toEqual([counted(first, 1)]);
+        // An hour passes: both rows moved an hour back, as their owner alone
+        // can with the triggers off.
+        await client.exec(
+          "ALTER TABLE authz_decisions DISABLE TRIGGER authz_decisions_append_only; ALTER TABLE authz_decision_repeats DISABLE TRIGGER authz_decision_repeats_count_up",
+        );
+        await client.query(
+          "UPDATE authz_decisions SET at = at - interval '1 hour' WHERE id = $1",
+          [first.decision.decision_id],
+        );
+        await client.query(
+          "UPDATE authz_decision_repeats SET window_start = window_start - interval '1 hour', last_at = last_at - interval '1 hour' WHERE decision_id = $1",
+          [first.decision.decision_id],
+        );
+        await client.exec(
+          "ALTER TABLE authz_decisions ENABLE TRIGGER authz_decisions_append_only; ALTER TABLE authz_decision_repeats ENABLE TRIGGER authz_decision_repeats_count_up",
+        );
+        const second = ask();
+        await log.record(second);
+        await log.record(ask());
+        expect(await keptOf(first)).toEqual(
+          byId([counted(first, 1), counted(second, 2)]),
+        );
+      } finally {
+        await client.exec("RESET TimeZone");
+      }
+    });
+
+    test("an ordinary allow of a change is a row each time, and so is one of an action the rules do not know", async () => {
+      const log = createPostgresDecisionLog(db);
+      for (const action of [
+        "session.submit",
+        "session.control",
+        "session.recover",
+        "session.rename",
+        "session.peek",
+      ]) {
+        const ask = asker(action);
+        const [first, second, third] = [ask(), ask(), ask()];
+        await log.record(first);
+        // Made at once, the two share a statement and are still two rows.
+        await Promise.all([log.record(second), log.record(third)]);
+        expect(await keptOf(first), action).toEqual(
+          byId([alone(first), alone(second), alone(third)]),
+        );
+      }
+    });
+
+    test("a refused read, and an allowed one kept for its own sake, is a row each time", async () => {
+      const log = createPostgresDecisionLog(db);
+      const ask = asker();
+      const refused = () => {
+        const one = ask();
+        return {
+          ...one,
+          decision: {
+            ...one.decision,
+            outcome: "deny" as const,
+            reason_code: "role" as const,
+          },
+          ordinary: false,
+        };
+      };
+      const [first, second] = [refused(), refused()];
+      const [third, fourth] = [
+        { ...ask(), ordinary: false },
+        { ...ask(), ordinary: false },
+      ];
+      for (const one of [first, second, third, fourth]) await log.record(one);
+      expect(await keptOf(first)).toEqual(
+        byId([alone(first), alone(second), alone(third), alone(fourth)]),
+      );
+    });
+
+    test("another member's read, and the same member's read of another session, are rows of their own", async () => {
+      const log = createPostgresDecisionLog(db);
+      const ask = asker();
+      const another = asker();
+      const mine = ask();
+      const elsewhere = ask({ sessionId: randomUUID() });
+      const theirs = another();
+      for (const one of [mine, theirs, elsewhere, ask(), another()]) {
+        await log.record(one);
+      }
+      expect(await keptOf(mine)).toEqual(
+        byId([counted(mine, 2), counted(elsewhere, 1)]),
+      );
+      expect(await keptOf(theirs)).toEqual([counted(theirs, 2)]);
+    });
+
+    test("reads made while a write is under way are counted by the one statement after it, which carries that moment's other decisions too", async () => {
+      const through = watched();
+      const log = createPostgresDecisionLog(through.db);
+      const ask = asker();
+      const another = asker();
+      const [first, theirs, sent] = [ask(), another(), entry()];
+      through.hold();
+      const all = [
+        log.record(first),
+        ...Array.from({ length: 5 }, () => log.record(ask())),
+        log.record(theirs),
+        log.record(sent),
+      ];
+      // The first went out alone; the other seven wait for it in memory.
+      await Bun.sleep(20);
+      expect(through.counting()).toBe(1);
+      expect(await keptOf(first)).toEqual([]);
+
+      through.release();
+      await Promise.all(all);
+      expect([through.counting(), through.sent]).toEqual([2, []]);
+      expect(await keptOf(first)).toEqual([counted(first, 6)]);
+      expect(await keptOf(theirs)).toEqual([counted(theirs, 1)]);
+      expect(await rowsOf(sent.request.request_id)).toHaveLength(1);
+    });
+
+    test("a counting statement lost once is sent once more and counts once; lost twice it counts nothing, and the read asked again is the hour's first", async () => {
+      const log = createPostgresDecisionLog(db);
+      const ask = asker();
+      const first = ask();
+      await failWrites("40001", 1);
+      await log.record(first);
+      expect(await statementsSent()).toBe(2);
+      expect(await keptOf(first)).toEqual([counted(first, 1)]);
+
+      await client.exec(
+        "DROP TRIGGER write_fault ON authz_decisions; DROP FUNCTION write_fault(); DROP SEQUENCE write_fault_calls;",
+      );
+      const lost = asker();
+      const twice = lost();
+      await failWrites("40001", 2);
+      await expect(log.record(twice)).rejects.toBeDefined();
+      expect(await statementsSent()).toBe(2);
+      expect(await keptOf(twice)).toEqual([]);
+      expect(
+        (
+          await client.query(
+            "SELECT 1 FROM authz_decision_repeats WHERE decision_id = $1",
+            [twice.decision.decision_id],
+          )
+        ).rows,
+      ).toEqual([]);
+      const again = lost();
+      await log.record(again);
+      expect(await keptOf(again)).toEqual([counted(again, 1)]);
+    });
+
+    test("a counting statement refused for one row's own values is written again decision by decision: the reads are counted, and that decision alone fails", async () => {
+      const through = watched();
+      const log = createPostgresDecisionLog(through.db);
+      const ask = asker();
+      const [first, second, refused] = [ask(), ask(), entry()];
+      through.hold();
+      const head = log.record(entry());
+      const outcomes = [
+        first,
+        {
+          ...refused,
+          // No outcome the table's check knows.
+          decision: { ...refused.decision, outcome: "maybe" as "allow" },
+        },
+        second,
+      ].map((one) =>
+        log.record(one).then(
+          () => "kept",
+          (error: unknown) =>
+            findPgError(error, "23514") === undefined ? "other" : "23514",
+        ),
+      );
+      through.release();
+      await head;
+      expect(await Promise.all(outcomes)).toEqual(["kept", "23514", "kept"]);
+      // The three together, then the two reads each; the other went alone.
+      expect([through.counting(), through.sent]).toEqual([3, [1, 1]]);
+      expect(await keptOf(first)).toEqual([counted(first, 2)]);
+      expect(await rowsOf(refused.request.request_id)).toEqual([]);
+    });
+
+    test("a count only goes up: an update that lowers or keeps it, moves its last time back or changes what it counts is refused, and the decision row beside it takes no update at all", async () => {
+      const log = createPostgresDecisionLog(db);
+      const ask = asker();
+      const first = ask();
+      await log.record(first);
+      await log.record(ask());
+      const id = first.decision.decision_id;
+      const refusal = (table: string, key: string, set: string) =>
+        client.query(`UPDATE ${table} SET ${set} WHERE ${key} = $1`, [id]).then(
+          () => null,
+          (error: Error) => error.message,
+        );
+      for (const set of [
+        "count = count - 1",
+        "count = count",
+        "last_at = last_at + interval '1 second'",
+        "count = count + 1, last_at = last_at - interval '1 microsecond'",
+        "count = count + 1, decision_id = gen_random_uuid()",
+        "count = count + 1, read_key = '\\x00'",
+        "count = count + 1, window_start = window_start - interval '1 hour'",
+      ]) {
+        expect(
+          await refusal("authz_decision_repeats", "decision_id", set),
+          set,
+        ).toBe("authz_decision_repeats only counts up");
+      }
+      expect(await keptOf(first)).toEqual([counted(first, 2)]);
+      expect(
+        await refusal(
+          "authz_decision_repeats",
+          "decision_id",
+          "count = count + 1, last_at = last_at + interval '1 second'",
+        ),
+      ).toBeNull();
+      expect(await keptOf(first)).toEqual([counted(first, 3)]);
+      expect(await refusal("authz_decisions", "id", "at = now()")).toBe(
+        "authz_decisions is append-only",
+      );
+    });
   });
 });

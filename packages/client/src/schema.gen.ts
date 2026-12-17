@@ -11350,6 +11350,12 @@ export interface components {
                     server: string;
                     tool: string | null;
                 } | null;
+                /** @description Only on an ordinary allow of a read: the row stands for every such read by the same principal of the same target within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's. */
+                counted?: {
+                    count: number;
+                    /** Format: date-time */
+                    last_at: string;
+                };
             }[];
             next_cursor: string | null;
             /**
@@ -11415,6 +11421,12 @@ export interface components {
                 server: string;
                 tool: string | null;
             } | null;
+            /** @description Only on an ordinary allow of a read: the row stands for every such read by the same principal of the same target within one hour (UTC). `count` is how many there were, `at` the first and `last_at` the last; `request_id` is the first one's. */
+            counted?: {
+                count: number;
+                /** Format: date-time */
+                last_at: string;
+            };
             /** @description Send as `cursor` to continue after this row. */
             cursor: string;
         } | {

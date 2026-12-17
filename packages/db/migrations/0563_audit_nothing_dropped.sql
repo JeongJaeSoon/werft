@@ -32,4 +32,35 @@ ALTER TABLE "egress_denials" ADD COLUMN IF NOT EXISTS "last_at" timestamp with t
 DROP INDEX CONCURRENTLY IF EXISTS "egress_denials_repeat_idx";--> statement-breakpoint
 CREATE UNIQUE INDEX CONCURRENTLY "egress_denials_repeat_idx" ON "egress_denials" USING btree ("attempt_id","turn_id","host","port","method","reason") NULLS NOT DISTINCT;--> statement-breakpoint
 ALTER TABLE "egress_denials" DROP CONSTRAINT IF EXISTS "egress_denials_turn_host_key", DROP CONSTRAINT IF EXISTS "egress_denials_repeat_key", ADD CONSTRAINT "egress_denials_repeat_key" UNIQUE USING INDEX "egress_denials_repeat_idx";--> statement-breakpoint
+-- An ordinary allow of a read that comes again within the hour (UTC) is
+-- counted here, beside the one authz_decisions row that hour keeps of it:
+-- that table refuses every UPDATE, and goes on refusing. A row here only
+-- counts up. The trigger refuses an update that does not raise the count,
+-- that moves the last time back, or that changes what the row counts. The
+-- apps' role gets no DELETE on the table (app-role.ts). The table is new, so
+-- its keys are built with it.
+CREATE TABLE IF NOT EXISTS "authz_decision_repeats" (
+	"decision_id" uuid PRIMARY KEY NOT NULL,
+	"read_key" "bytea" NOT NULL,
+	"window_start" timestamp with time zone NOT NULL,
+	"count" integer DEFAULT 1 NOT NULL,
+	"last_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "authz_decision_repeats_window_key" UNIQUE("read_key","window_start"),
+	CONSTRAINT "authz_decision_repeats_count_check" CHECK ("authz_decision_repeats"."count" >= 1)
+);--> statement-breakpoint
+CREATE OR REPLACE FUNCTION "authz_decision_repeats_count_up"() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF NEW."count" <= OLD."count"
+    OR NEW."last_at" < OLD."last_at"
+    OR NEW."decision_id" IS DISTINCT FROM OLD."decision_id"
+    OR NEW."read_key" IS DISTINCT FROM OLD."read_key"
+    OR NEW."window_start" IS DISTINCT FROM OLD."window_start" THEN
+    RAISE EXCEPTION 'authz_decision_repeats only counts up';
+  END IF;
+  RETURN NEW;
+END
+$$;--> statement-breakpoint
+DROP TRIGGER IF EXISTS "authz_decision_repeats_count_up" ON "authz_decision_repeats";--> statement-breakpoint
+CREATE TRIGGER "authz_decision_repeats_count_up" BEFORE UPDATE ON "authz_decision_repeats"
+  FOR EACH ROW EXECUTE FUNCTION "authz_decision_repeats_count_up"();--> statement-breakpoint
 RESET lock_timeout;

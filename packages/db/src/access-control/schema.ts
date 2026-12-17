@@ -748,6 +748,32 @@ export const authzDecisions = pgTable(
   ],
 );
 
+// How often an ordinary allow of a read came within one hour, beside the one
+// authz_decisions row that hour keeps of it (a row no write may change). No
+// foreign key, as on that table. A row only counts up: its migration's
+// trigger refuses every other update, and the apps' role may not delete one.
+export const authzDecisionRepeats = pgTable(
+  "authz_decision_repeats",
+  {
+    decisionId: uuid("decision_id").primaryKey(),
+    // sha256 of the decision row less its id and its request's: what makes
+    // a read the same one come again.
+    readKey: bytea("read_key").notNull(),
+    // The hour, UTC, whose reads the row counts.
+    windowStart: timestamp("window_start", { withTimezone: true }).notNull(),
+    // The reads of that hour, the first (the decision row's) among them.
+    count: integer().notNull().default(1),
+    lastAt: timestamp("last_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique("authz_decision_repeats_window_key").on(
+      table.readKey,
+      table.windowStart,
+    ),
+    check("authz_decision_repeats_count_check", sql`${table.count} >= 1`),
+  ],
+);
+
 export const apiKeys = pgTable(
   "api_keys",
   {

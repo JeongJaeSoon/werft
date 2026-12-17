@@ -33,6 +33,11 @@ type ActionRule = {
   agentAdmin?: true;
   /** Recorded when allowed, besides every action with roles or a conversation's. */
   recordAllowed?: true;
+  /**
+   * An ordinary allow of it changes nothing, so the same one again within
+   * the hour is counted on one row. Left out, every allow has its own row.
+   */
+  readOnly?: true;
 };
 
 const MANAGERS: readonly WorkspaceRole[] = WORKSPACE_MANAGER_ROLES;
@@ -40,7 +45,7 @@ const EVERY_ROLE: readonly WorkspaceRole[] = WORKSPACE_ROLE_VALUES;
 
 // One row per action, so adding an action is adding its row.
 const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
-  "workspace.read": { judged: "workspace_read" },
+  "workspace.read": { judged: "workspace_read", readOnly: true },
   "workspace.manage": { roles: MANAGERS },
   "audit_retention.manage": { roles: MANAGERS },
   "audit_log.read": { roles: MANAGERS },
@@ -52,8 +57,8 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "agent.create": { roles: EVERY_ROLE },
   // Judged by who is inside the agent rather than by role, and an ordinary
   // allow when allowed: they change nothing.
-  "agent.read": { judged: "agent_read" },
-  "agent.settings_read": { judged: "agent_read" },
+  "agent.read": { judged: "agent_read", readOnly: true },
+  "agent.settings_read": { judged: "agent_read", readOnly: true },
   "agent.manage": { roles: MANAGERS, agentAdmin: true },
   "agent.emergency_stop": { roles: MANAGERS, agentAdmin: true },
   "agent.restore": { roles: MANAGERS },
@@ -73,7 +78,7 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   // Making a routine and stopping it are judged as a start in its channel;
   // this turns one on again or deletes it, beside the one who made it.
   "routine.manage": { roles: MANAGERS, agentAdmin: true, recordAllowed: true },
-  "session.read": { scope: "sessions:read" },
+  "session.read": { scope: "sessions:read", readOnly: true },
   "session.submit": { scope: "sessions:write" },
   "session.approve": { scope: "sessions:approve", recordAllowed: true },
   "session.control": { scope: "sessions:control", outOfShare: true },
@@ -156,6 +161,18 @@ export const RECORDED_ALLOW_ACTIONS = actionsWhere(
     rule.judged === "conversation" ||
     rule.recordAllowed === true,
 );
+
+const READ_ONLY_ACTIONS: ReadonlySet<string> = actionsWhere(
+  (rule) => rule.readOnly === true,
+);
+
+/**
+ * The one line between reads and changes in the record of ordinary allows.
+ * An action it does not know is a change.
+ */
+export function readOnlyAction(action: string): boolean {
+  return READ_ONLY_ACTIONS.has(action);
+}
 
 /** Whether the policy has a way to judge the action at all. */
 export function judgedAction(action: AuthorizationAction): boolean {

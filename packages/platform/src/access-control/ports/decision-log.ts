@@ -3,6 +3,7 @@ import type {
   AuthorizationReason,
   AuthorizationRequest,
 } from "@werft-ai/contracts";
+import { readOnlyAction } from "../action-rules.ts";
 import type { Principal } from "../policy.ts";
 
 export type DecisionEntry = {
@@ -14,6 +15,15 @@ export type DecisionEntry = {
    */
   ordinary?: boolean;
 };
+
+/**
+ * Whether the log counts the entry on the row its hour already keeps of the
+ * same read, instead of adding a row: an ordinary allow of an action that
+ * changes nothing. Every other decision is a row of its own.
+ */
+export function countedRead(entry: DecisionEntry): boolean {
+  return entry.ordinary === true && readOnlyAction(entry.request.action);
+}
 
 export interface DecisionLog {
   /**

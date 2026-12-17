@@ -284,7 +284,8 @@ integration("authz_decisions on PostgreSQL", () => {
       let sent = 0;
       const counted = new Proxy(timedDb, {
         get(target, property, receiver) {
-          if (property === "insert") sent += 1;
+          // A read is written by the statement that counts it.
+          if (property === "execute") sent += 1;
           return Reflect.get(target, property, receiver);
         },
       });
@@ -353,6 +354,91 @@ integration("authz_decisions on PostgreSQL", () => {
     );
     const [row] = await rowsFor(caller.requestId);
     expect(row?.outcome).toBe("deny");
+  });
+
+  /** One member's allowed read of one session, as often as asked. */
+  function sameRead() {
+    const caller = callerFor(
+      member(randomUUID()),
+      { kind: "api" },
+      randomUUID(),
+    );
+    const sessionId = randomUUID();
+    return () => ({
+      request: {
+        subject: caller.subject,
+        action: "session.read",
+        resource: {
+          kind: "session",
+          id: sessionId,
+          owner_scope: caller.ownerId,
+        },
+        request_id: randomUUID(),
+      } satisfies AuthorizationRequest,
+      decision: {
+        outcome: "allow" as const,
+        reason_code: "ok" as const,
+        effective_scopes: ["sessions:read" as const],
+        policy_version: "m17",
+        decision_id: randomUUID(),
+      },
+      ordinary: true,
+    });
+  }
+
+  const countsOf = async (principalId: string | undefined) =>
+    (
+      await pool.query<{ id: string; count: number | null }>(
+        "SELECT d.id, r.count FROM authz_decisions d LEFT JOIN authz_decision_repeats r ON r.decision_id = d.id WHERE d.principal_id = $1",
+        [principalId],
+      )
+    ).rows;
+
+  test("reads of one member made at once through two logs, as two api processes write them, are one decision row whose count is all of them", async () => {
+    const read = sameRead();
+    const first = read();
+    const logs = [createPostgresDecisionLog(db), createPostgresDecisionLog(db)];
+    await logs[0]?.record(first);
+    await Promise.all(
+      Array.from({ length: 80 }, (_, index) => logs[index % 2]?.record(read())),
+    );
+    expect(await countsOf(first.request.subject.principal?.id)).toEqual([
+      { id: first.decision.decision_id, count: 81 },
+    ]);
+  }, 30_000);
+
+  test("a count is not lowered, kept or moved, and what it counts is not changed: the table's trigger refuses, and the decision row beside it takes no update", async () => {
+    const read = sameRead();
+    const first = read();
+    const log = createPostgresDecisionLog(db);
+    await log.record(first);
+    await log.record(read());
+    const id = first.decision.decision_id;
+    const refusal = (statement: string) =>
+      pool.query(statement, [id]).then(
+        () => null,
+        (error: Error) => error.message,
+      );
+    for (const set of [
+      "count = count - 1",
+      "count = count",
+      "count = count + 1, last_at = last_at - interval '1 microsecond'",
+      "count = count + 1, decision_id = gen_random_uuid()",
+      "count = count + 1, window_start = window_start - interval '1 hour'",
+    ]) {
+      expect(
+        await refusal(
+          `UPDATE authz_decision_repeats SET ${set} WHERE decision_id = $1`,
+        ),
+        set,
+      ).toBe("authz_decision_repeats only counts up");
+    }
+    expect(
+      await refusal("UPDATE authz_decisions SET at = now() WHERE id = $1"),
+    ).toBe("authz_decisions is append-only");
+    expect(await countsOf(first.request.subject.principal?.id)).toEqual([
+      { id, count: 2 },
+    ]);
   });
 
   test("an access decision keeps its axis, turn, grant and rule; others leave them null", async () => {

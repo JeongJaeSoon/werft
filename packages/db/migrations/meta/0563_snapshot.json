@@ -923,6 +923,62 @@
       },
       "isRLSEnabled": false
     },
+    "public.authz_decision_repeats": {
+      "name": "authz_decision_repeats",
+      "schema": "",
+      "columns": {
+        "decision_id": {
+          "name": "decision_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "read_key": {
+          "name": "read_key",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "window_start": {
+          "name": "window_start",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "last_at": {
+          "name": "last_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "authz_decision_repeats_window_key": {
+          "name": "authz_decision_repeats_window_key",
+          "nullsNotDistinct": false,
+          "columns": ["read_key", "window_start"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "authz_decision_repeats_count_check": {
+          "name": "authz_decision_repeats_count_check",
+          "value": "\"authz_decision_repeats\".\"count\" >= 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.authz_decisions": {
       "name": "authz_decisions",
       "schema": "",

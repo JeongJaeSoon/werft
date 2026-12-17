@@ -116,6 +116,7 @@ describe("database schema", () => {
       "approval_checkpoints",
       "attempts",
       "auth_attempt_windows",
+      "authz_decision_repeats",
       "authz_decisions",
       "bootstrap_token_uses",
       "budget_accounts",

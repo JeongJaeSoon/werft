@@ -78,10 +78,11 @@ const SCRAM_ITERATIONS = 4096;
 const LOCK_KEY = "db:app-role";
 /**
  * The audit tables, each with the function that deletes its rows past
- * retention. A receipt is never deleted.
+ * retention. A receipt is never deleted, nor is the count of a read.
  */
 const AUDIT_TABLES: readonly { table: string; expire: string | null }[] = [
   { table: "receipts", expire: null },
+  { table: "authz_decision_repeats", expire: null },
   { table: "authz_decisions", expire: "authz_decisions_expire(integer)" },
   { table: "tool_call_audits", expire: "tool_call_audits_expire(integer)" },
 ];
@@ -383,9 +384,15 @@ export async function ensureAppRole(
     for (const statement of grants(role)) await db.query(statement);
     const noDelete: string[] = [];
     for (const { table, expire } of AUDIT_TABLES) {
+      // This file runs under the image of the release before too, whose
+      // migrations may not have made the table yet.
+      const exists = await db.query(
+        "SELECT to_regclass($1) IS NOT NULL AS made",
+        [`public.${table}`],
+      );
+      if (!(exists.rows[0] as { made: boolean }).made) continue;
       // The release before deletes expired rows itself, and until its
-      // successor's migration has made the function the right stays: this
-      // file runs under that release's image too.
+      // successor's migration has made the function the right stays.
       if (expire !== null) {
         const made = await db.query(
           "SELECT to_regprocedure($1) IS NOT NULL AS made",

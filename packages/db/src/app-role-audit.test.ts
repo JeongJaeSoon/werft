@@ -368,6 +368,43 @@ describe("audit rows and the role the apps connect as", () => {
     },
   );
 
+  test("the count of a read is not its to delete or to truncate, though it adds one and counts it up", async () => {
+    const db = await prepared();
+    const add = (count: number) =>
+      `INSERT INTO authz_decision_repeats (decision_id, read_key, window_start, count) VALUES (gen_random_uuid(), sha256(gen_random_uuid()::text::bytea), date_trunc('hour', now()), ${count})`;
+    expect(await refusal(db, add(2))).toBeNull();
+    expect(
+      await refusal(db, "UPDATE authz_decision_repeats SET count = count + 1"),
+    ).toBeNull();
+    for (const statement of [
+      "DELETE FROM authz_decision_repeats",
+      "TRUNCATE authz_decision_repeats",
+    ]) {
+      expect(await refusal(db, statement), statement).toBe(
+        INSUFFICIENT_PRIVILEGE,
+      );
+    }
+    expect(
+      (await db.query("SELECT count::int AS count FROM authz_decision_repeats"))
+        .rows,
+    ).toEqual([{ count: 3 }]);
+  });
+
+  test("under the release before, whose migrations made no table of counts, the run prepares the role all the same", async () => {
+    const db = await database();
+    await db.query("DROP TABLE authz_decision_repeats");
+    await ensureAppRole(db, {
+      role: APP_ROLE,
+      password: randomBytes(18).toString("base64url"),
+    });
+    expect(await refusal(db, "DELETE FROM receipts")).toBe(
+      INSUFFICIENT_PRIVILEGE,
+    );
+    expect(await refusal(db, "DELETE FROM authz_decisions")).toBe(
+      INSUFFICIENT_PRIVILEGE,
+    );
+  });
+
   test("under the release before, whose migrations made no such function, a table stays its to delete until the function is there; a receipt never is", async () => {
     const db = await database();
     await db.query("DROP FUNCTION authz_decisions_expire(integer)");
