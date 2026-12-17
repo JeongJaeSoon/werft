@@ -1,5 +1,6 @@
 import type {
   ListMembersQuery,
+  NewSessionShareScope,
   UserLocale,
   ViewMark,
   WebSessionId,
@@ -131,6 +132,8 @@ export type ResolvedWebSession = {
   workspaceId: string;
   role: MembershipRole;
   expiresAt: Date;
+  /** Who sees a new session they open here; absent until they first choose. */
+  newSessionShareScope?: NewSessionShareScope;
 };
 
 /** One of a user's live web sessions, as its owner sees it. */

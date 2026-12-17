@@ -158,15 +158,22 @@ describe("에이전트 상세 탭", () => {
     expect(document.activeElement === visiblePanel()).toBe(true);
   });
 
-  test("머리의 버튼 줄은 새 세션 뒤 맨 끝에 에이전트 목록으로 돌아가는 버튼을 두고, 제목 위 위치 줄은 없다", async () => {
+  test("머리의 버튼 줄은 새 세션 하나이고, 목록으로 돌아가는 길은 제목 위 위치 줄의 링크 하나다", async () => {
     renderAt(DETAIL, { ...meOk, ...agentServer().routes });
     const heading = await screen.findByRole("heading", { level: 1 });
     const header = heading.closest("header") as HTMLElement;
+    const trail = await within(header).findByRole("navigation", {
+      name: "위치",
+    });
     expect(
-      within(header).queryByRole("navigation", { name: "위치" }),
-    ).toBeNull();
-    const back = within(header).getByRole("link", { name: "에이전트 목록" });
-    expect(back.getAttribute("href")).toBe("/agents");
+      within(trail)
+        .getAllByRole("link")
+        .map((link) => [link.textContent, link.getAttribute("href")]),
+    ).toEqual([["에이전트", "/agents"]]);
+    // The trail's link is the head's only one: no button back to the list.
+    expect(within(header).getAllByRole("link")).toEqual(
+      within(trail).getAllByRole("link"),
+    );
     const create = within(header).getByRole("button", {
       name: /이 에이전트로 새 세션/,
     });
@@ -175,13 +182,10 @@ describe("에이전트 상세 탭", () => {
         .getAllByRole("button")
         .map((button) => button.textContent),
     ).toEqual(["이 에이전트로 새 세션"]);
-    // The keyboard reaches the title, the command, then the way back.
+    // The keyboard reaches the title, then the command.
     expect(
       heading.compareDocumentPosition(create) &
         Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      create.compareDocumentPosition(back) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
 
@@ -264,11 +268,13 @@ describe("에이전트 상세 탭", () => {
       within(summary).getByText("지금 설정", { selector: "dt" })
         .nextElementSibling?.textContent,
     ).toBe("-");
-    expect(within(summary).getByText("v1")).toBeDefined();
+    // Settings are named by when they were saved, never by a version number.
+    expect(within(summary).queryByText(/^v\d+$/)).toBeNull();
+    expect(summary.textContent).not.toContain("버전");
     // What applies now, not only to new sessions.
     expect(screen.getByRole("region", { name: "지금 쓰는 값" })).toBeDefined();
-    // Not released yet: the raw card is the latest version's.
-    expect(screen.getByText("최신 버전 기준 · 읽기 전용")).toBeDefined();
+    // Not released yet: the raw card is the latest save's.
+    expect(screen.getByText("최신 저장 기준 · 읽기 전용")).toBeDefined();
     expect(screen.queryByLabelText("답변 언어")).toBeNull();
     expect(screen.queryByRole("heading", { name: "버전 기록" })).toBeNull();
 
@@ -357,21 +363,17 @@ describe("에이전트 상세 탭", () => {
     ).toEqual({ mcp: null });
   });
 
-  test("개요의 켜기까지 단계는 아직 켜지지 않았다고 하고 배포 탭으로 잇는다", async () => {
+  test("게시 전 개요의 켜기까지 단계는 아직 켜지지 않았다고만 하고 비어 있는 변경 이력으로 잇지 않는다", async () => {
     renderAt(DETAIL, { ...meOk, ...agentServer().routes });
-    const user = await setupUser();
     const section = (
       await screen.findByRole("heading", { name: "켜기까지" })
     ).closest("section") as HTMLElement;
     expect(
       await within(section).findByText(/아직 게시하지 않았습니다/),
     ).toBeDefined();
-    within(section).getByRole("button", { name: "변경 이력 탭으로" }).focus();
-    await user.keyboard("{Enter}");
-    await waitFor(() => expect(selected()).toBe("변경 이력"));
-    // The keyboard goes on to the tab it opened.
-    const releaseTab = screen.getByRole("tab", { name: "변경 이력" });
-    expect(document.activeElement === releaseTab).toBe(true);
+    expect(
+      within(section).queryByRole("button", { name: "변경 이력 탭으로" }),
+    ).toBeNull();
   });
 
   test("최근 세션은 이 에이전트의 세션만 묻는다", async () => {
@@ -410,7 +412,7 @@ describe("에이전트 상세 탭", () => {
               status: "running",
               last_event_at: "2026-10-02T00:00:00.000Z",
             }),
-            // A server from before release labels names the card version.
+            // A server from before release labels: no version number stands in.
             session("1a2b3c4d-3d1e-4c7a-9b2f-5e6d7c8a9b02", {
               admission_state: "paused",
               agent: { id: AGENT_ID, name: "agent", release_version_no: 2 },
@@ -439,12 +441,7 @@ describe("에이전트 상세 탭", () => {
         "세션 상태: 열림",
         "설정: 2026-10-30_14:30:28",
       ],
-      [
-        "1a2b3c4d",
-        "작업 상태: 쉬는 중",
-        "세션 상태: 일시 정지됨",
-        "설정: 버전 2",
-      ],
+      ["1a2b3c4d", "작업 상태: 쉬는 중", "세션 상태: 일시 정지됨", ""],
       [
         "2b3c4d5e",
         "작업 상태: 중단됨",
@@ -863,7 +860,7 @@ describe("에이전트 상세 탭", () => {
     expect(
       within(section).queryByRole("button", { name: "변경 이력 탭으로" }),
     ).toBeNull();
-    expect(section.textContent).not.toContain("지금 설정: 버전");
+    expect(section.textContent).not.toContain("지금 설정을 씁니다.");
     const user = await setupUser();
     await user.click(screen.getByRole("tab", { name: "상세 설정" }));
     const summary = await screen.findByRole("region", {
@@ -872,7 +869,7 @@ describe("에이전트 상세 탭", () => {
     expect(
       within(summary).getByText(/일시 정지 상태라 새 세션은 쓰지 않습니다/),
     ).toBeDefined();
-    expect(within(summary).queryByText(/지금 설정의 버전입니다/)).toBeNull();
+    expect(within(summary).queryByText(/^지금 설정입니다/)).toBeNull();
   });
 
   for (const [status, label] of [
@@ -904,7 +901,7 @@ describe("에이전트 상세 탭", () => {
     });
   }
 
-  test("v3을 저장한 뒤 v2로 되돌리면 개요는 버전 3을 쓰지 않는 중이라 하고, [이 설정 쓰기]로 변경 이력과 같은 확인을 거쳐 버전 3을 쓴다", async () => {
+  test("일부러 v2로 되돌려 둔 에이전트는 할 일이 아니라서 설정 쓰기 단계가 완료이고 머리 배지는 켜짐이며, 버전 번호도 [이 설정 쓰기]도 없이 지금 설정을 쓴다고만 한다", async () => {
     const server = agentServer();
     const card = server.versions[0]?.card;
     if (!card) throw new Error("fake agent has no version");
@@ -913,62 +910,10 @@ describe("에이전트 상세 탭", () => {
     await released(server, { ...card, language: "ja" });
     await backTo(server, 2);
     expect(server.detail().draft).toBeNull();
-    const { api } = renderAt(DETAIL, { ...meOk, ...server.routes });
-    const step = await activateStep();
-    await waitFor(() =>
-      expect(stepText(step)).toBe(
-        "지금 설정: 버전 2. 더 새로 저장한 버전 3은(는) 쓰지 않는 중입니다.",
-      ),
-    );
-    const user = await setupUser();
-    await user.click(
-      within(step).getByRole("button", { name: "이 설정 쓰기" }),
-    );
-    const confirm = await screen.findByRole("dialog");
-    expect(
-      within(confirm).getByRole("heading", { name: /의 설정을 쓸까요\?$/ }),
-    ).toBeDefined();
-    await user.click(
-      within(confirm).getByRole("button", { name: "이 설정 쓰기" }),
-    );
-    const v3 = server.releases.find(
-      (release) => release.version_id === server.versions[2]?.id,
-    );
-    await waitFor(() =>
-      expect(
-        api.calls.find(
-          (call) =>
-            call.method === "POST" &&
-            call.path === `/v1/agents/${AGENT_ID}/activate`,
-        )?.body,
-      ).toEqual({ release_id: v3?.id, expected_revision: 3 }),
-    );
-    // The outcome is told where the change history tells it.
-    await waitFor(() => expect(selected()).toBe("변경 이력"));
-    expect(
-      await within(visiblePanel()).findByText(/^이제 .+의 설정을 씁니다\./),
-    ).toBeDefined();
-    await user.click(screen.getByRole("tab", { name: "개요" }));
-    await waitFor(async () =>
-      expect(stepText(await activateStep())).toBe("지금 설정: 버전 3"),
-    );
-  });
-
-  test("일부러 v2로 되돌려 둔 에이전트는 할 일이 아니라서 설정 쓰기 단계가 완료이고 머리 배지는 켜짐이며, 더 새로 저장한 버전 3은 쓰지 않는 중이라는 말만 남는다", async () => {
-    const server = agentServer();
-    const card = server.versions[0]?.card;
-    if (!card) throw new Error("fake agent has no version");
-    await released(server);
-    await released(server, { ...card, language: "en" });
-    await released(server, { ...card, language: "ja" });
-    await backTo(server, 2);
     renderAt(DETAIL, { ...meOk, ...server.routes });
     const step = await activateStep();
-    await waitFor(() =>
-      expect(stepText(step)).toBe(
-        "지금 설정: 버전 2. 더 새로 저장한 버전 3은(는) 쓰지 않는 중입니다.",
-      ),
-    );
+    await waitFor(() => expect(stepText(step)).toBe("지금 설정을 씁니다."));
+    expect(within(step).queryByRole("button")).toBeNull();
     expect(step.textContent).toContain("(완료)");
     expect(step.textContent).not.toContain("(할 일)");
     const section = step.closest("section") as HTMLElement;
@@ -976,7 +921,7 @@ describe("에이전트 상세 탭", () => {
     expect(within(section).queryByText("할 일 있음")).toBeNull();
   });
 
-  test("에이전트를 관리하지 않는 구성원에게는 더 새로 저장한 버전이 쓰지 않는 중이라는 말만 있고 [이 설정 쓰기] 단추는 없다", async () => {
+  test("에이전트를 관리하지 않는 구성원에게도 지금 설정을 쓴다는 말만 있고 단추는 없다", async () => {
     const server = agentServer();
     const card = server.versions[0]?.card;
     if (!card) throw new Error("fake agent has no version");
@@ -991,15 +936,11 @@ describe("에이전트 상세 탭", () => {
     // Access is read-only once the page has told so; before that no button.
     await screen.findByText(/설정을 볼 수만 있습니다/);
     const step = await activateStep();
-    await waitFor(() =>
-      expect(stepText(step)).toBe(
-        "지금 설정: 버전 1. 더 새로 저장한 버전 2은(는) 쓰지 않는 중입니다.",
-      ),
-    );
+    await waitFor(() => expect(stepText(step)).toBe("지금 설정을 씁니다."));
     expect(within(step).queryByRole("button")).toBeNull();
   });
 
-  test("가장 최근에 저장한 버전을 쓰면 개요는 최신이라는 말 없이 지금 설정의 버전만 말한다", async () => {
+  test("가장 최근에 저장한 버전을 쓰면 개요는 버전 번호 없이 지금 설정을 쓴다고만 한다", async () => {
     const server = agentServer();
     const card = server.versions[0]?.card;
     if (!card) throw new Error("fake agent has no version");
@@ -1007,11 +948,11 @@ describe("에이전트 상세 탭", () => {
     await released(server, { ...card, language: "en" });
     renderAt(DETAIL, { ...meOk, ...server.routes });
     const step = await activateStep();
-    await waitFor(() => expect(stepText(step)).toBe("지금 설정: 버전 2"));
+    await waitFor(() => expect(stepText(step)).toBe("지금 설정을 씁니다."));
     expect(within(step).queryByRole("button")).toBeNull();
   });
 
-  test("release만 만들고 켜지 않은 version은 배포하지 않았다고 하지 않는다", async () => {
+  test("release만 만들고 켜지 않은 version은 아직 쓰지 않는 설정이라고만 하고 변경 이력은 말하지 않는다", async () => {
     const server = agentServer();
     server.releases.push(releaseFixture(0));
     expect(server.detail().releases).toHaveLength(1);
@@ -1020,9 +961,9 @@ describe("에이전트 상세 탭", () => {
       name: "에이전트 카드",
     });
     expect(
-      await within(summary).findByText(/변경 이력에 있지만 아직 쓰지 않는/),
+      await within(summary).findByText("아직 쓰지 않는 설정입니다. 읽기 전용."),
     ).toBeDefined();
-    expect(within(summary).queryByText(/변경 이력에 아직 없는/)).toBeNull();
+    expect(summary.textContent).not.toContain("변경 이력");
   });
 
   test("version이 없는 에이전트도 카드 탭에 이름과 식별자를 보인다", async () => {
@@ -1184,13 +1125,13 @@ describe("에이전트 상세 탭", () => {
       within(table).getAllByRole("row").slice(1).map(releaseCells),
     ).toEqual([
       [
-        "2026-10-11_10:01:00 v2",
+        "2026-10-11_10:01:00",
         "지금 설정",
         "2026-10-11T02:01:00.000Z",
         "구성원",
       ],
       [
-        "2026-10-11_10:00:00 v1",
+        "2026-10-11_10:00:00",
         "이전",
         "2026-10-11T02:00:00.000Z ~ 2026-10-11T02:01:00.000Z",
         "구성원",
@@ -1207,7 +1148,7 @@ describe("에이전트 상세 탭", () => {
     );
   });
 
-  test("이름·활성화 시각이 없는 예전 API 응답이면 카드 버전과 —로 보이고 깨지지 않는다", async () => {
+  test("이름·활성화 시각이 없는 예전 API 응답이면 지금 설정을 만든 시각과 —로 보이고 깨지지 않는다", async () => {
     const server = agentServer();
     await released(server);
     for (const release of server.releases as Record<string, unknown>[]) {
@@ -1228,7 +1169,7 @@ describe("에이전트 상세 탭", () => {
     const table = await screen.findByRole("table");
     expect(
       within(table).getAllByRole("row").slice(1).map(releaseCells),
-    ).toEqual([["버전 1 v1", "지금 설정", "—", "구성원"]]);
+    ).toEqual([["2026-10-11T01:00:00.000Z", "지금 설정", "—", "구성원"]]);
   });
 
   test("배포 탭은 배포 기록 표만 두고 자격 연결은 접근 탭에 있으며, 만든 사람은 구성원 이름으로 쓴다", async () => {
@@ -1260,18 +1201,18 @@ describe("에이전트 상세 탭", () => {
       within(table)
         .getAllByRole("columnheader")
         .map((head) => head.textContent),
-    ).toEqual(["버전", "상태", "쓴 기간", "만든 사람", "동작"]);
+    ).toEqual(["저장 시각", "상태", "쓴 기간", "만든 사람", "동작"]);
     const row = within(table).getAllByRole("row")[1] as HTMLElement;
-    // The column and the version cell's narrow-only list both say it.
+    // The column and the saved-at cell's narrow-only list both say it.
     await within(row).findAllByText("이민호");
     expect(releaseCells(row)).toEqual([
-      "2026-10-11_10:00:00 v1",
+      "2026-10-11_10:00:00",
       "지금 설정",
       "2026-10-11T02:00:00.000Z",
       "이민호",
     ]);
     expect(row.textContent).toContain("지금 설정");
-    // A narrow table keeps the version and action columns; the version
+    // A narrow table keeps the saved-at and action columns; the saved-at
     // cell shows the status and lists every column it drops, the
     // activation as a time.
     expect(table.dataset.narrowAt).toBe("860");
@@ -1280,7 +1221,7 @@ describe("에이전트 상세 탭", () => {
         .getAllByRole("columnheader")
         .filter((head) => head.dataset.hideNarrow !== "true")
         .map((head) => head.textContent),
-    ).toEqual(["버전", "동작"]);
+    ).toEqual(["저장 시각", "동작"]);
     expect(table.style.getPropertyValue("--grid-table-narrow-columns")).toBe(
       "minmax(0,1fr) max-content",
     );
@@ -1352,9 +1293,7 @@ describe("에이전트 상세 탭", () => {
 
   test("release가 없으면 빈 상태만 보이고 릴리스를 만드는 단추는 없다", async () => {
     renderAt(`${DETAIL}?tab=release`, { ...meOk, ...agentServer().routes });
-    expect(
-      await screen.findByText("아직 저장한 설정이 없습니다."),
-    ).toBeDefined();
+    expect(await screen.findByText("아직 쓴 설정이 없습니다.")).toBeDefined();
     expect(screen.queryByRole("table")).toBeNull();
     expect(screen.queryByRole("button", { name: "새 릴리스" })).toBeNull();
     expect(screen.queryByRole("dialog")).toBeNull();

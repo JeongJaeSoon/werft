@@ -1728,7 +1728,7 @@ export interface paths {
         put?: never;
         /**
          * Change who sees the session
-         * @description `private` is the creator alone; `people` and `team` add the people or the current members of the teams named; `workspace` is every member, or only those inside the agent while `audience_limited` holds (GET /v1/sessions/{id}/share). A person's session is changed only by its creator; a session an API key made, by admins and the admins of its agent. Anyone else the session is visible to gets 403; anyone it is not visible to, 404. Open event streams that may no longer see the session end. Writes a `share_session` receipt unless the share was already as asked (`receipt_id` null).
+         * @description `private` is the creator alone; `people` and `team` add the people or the current members of the teams named; `workspace` is every member, or only those inside the agent while `audience_limited` holds (GET /v1/sessions/{id}/share). A person's session is changed only by its creator; a session an API key made, by admins and the admins of its agent. Anyone else the session is visible to gets 403; anyone it is not visible to, 404. A session that is `private` now stays so: any other scope is 409 `REVISION_CONFLICT` with `reason_code` `private_session`, whoever asks, and the team goes on in a new session. Narrowing a shared session to `private` is allowed and is then kept. A preview is 409 with `preview_session`, a private channel's session with `private_channel_session`. Open event streams that may no longer see the session end. Writes a `share_session` receipt unless the share was already as asked (`receipt_id` null).
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -5726,9 +5726,9 @@ export interface paths {
         };
         /**
          * The workspace's teams, by name
-         * @description Admins. Archived teams are left out. `q` keeps the teams whose name contains it, ignoring case. By `name`, then `id`, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A team renamed while the pages are read can show twice or not at all; every other team shows once.
+         * @description Every member reads it, and so does a member's personal key (`workspace.read`); an agent's key is 403. `member_count` counts the active people only. Archived teams are left out. `q` keeps the teams whose name contains it, ignoring case. By `name`, then `id`, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A team renamed while the pages are read can show twice or not at all; every other team shows once.
          *
-         *     **Auth:** cookie session only; no scope.
+         *     **Scope:** `sessions:read` (API key or cookie session).
          */
         get: operations["listTeams"];
         put?: never;
@@ -5776,9 +5776,9 @@ export interface paths {
         };
         /**
          * A team and its members
-         * @description An admin reads any team. Anyone else reads only a team they are in now, read only: changing it stays with admins. Any other team is 403.
+         * @description An admin, and a person in the team now, read all of it (`TeamDetail`), read only: changing it stays with admins. Any other member, and a member's personal key, read its public view (`TeamPublicDetail`): the active people in it, each by `user_id`, `display_name` and `role` alone. An agent's key is 403.
          *
-         *     **Auth:** cookie session only; no scope.
+         *     **Scope:** `sessions:read` (API key or cookie session).
          */
         get: operations["getTeam"];
         put?: never;
@@ -6781,12 +6781,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * The usage summary of a period, one bucket per UTC day
-         * @description Splits `GET /v1/usage/summary` by the UTC day each session was created on: one bucket per day the period `[since, until)` touches, oldest first, days without sessions included. `scope`, `since`, `until` and who may read which scope are exactly the summary's; the period spans at most 366 days. `bucket` is `day`, the only size.
+         * The usage summary of a period, one bucket per UTC hour, day or week
+         * @description Splits `GET /v1/usage/summary` by the UTC hour, day or week each session was created in: one bucket per span the period `[since, until)` touches, oldest first, empty ones included. `scope`, `since`, `until` and who may read which scope are exactly the summary's; the period spans at most 366 days.
          *
-         *     The buckets of one response add up to the summary of the same period: `session_count`, `cost_usd` and `token_count` sum, and `cost_complete` is false on a day whose sessions include one the summary would mark incomplete. `run_seconds` is the floor of the running total of turn time minus the floor of the one before it, so two days of 0.6 seconds read 0 and 1, as the summary reads 1. A long session's cost and time count on the day it started.
+         *     `bucket` is `day` when left out, or `hour`, `week` or `auto`. `hour` takes a period of at most 31 days. Weeks are seven UTC days counted back from the period's last day, so the last week ends at `until` and the first may be shorter (90 days read as 13 weeks, the first of 6 days). `auto` reads hours for a period of up to a day, days up to 31 days and weeks past that. The response's `bucket` is the unit read. Each bucket's `since` and `until` are its span cut to the period, `date` is its first UTC day and `days` the UTC days it touches.
          *
-         *     `conversation_cost_usd` is the conversation calls (a Slack mention or DM an agent answers, not a session) created that day, apart from `cost_usd`: the day's whole spend is the two together. It counts a call as it settled, as `GET /v1/usage/breakdown?by=agent` `conversation` does, under the same `scope` (`me`: the calls asked for by the caller as a person; a key no person created has none). `conversation_cost_complete` is false on a day with a call reserved, in flight, timed out or resolved without a report. A report that came after its call was resolved is added as its adjustment, on the day the call was made.
+         *     The buckets of one response add up to the summary of the same period: `session_count`, `cost_usd` and `token_count` sum, and `cost_complete` is false on a bucket whose sessions include one the summary would mark incomplete. `run_seconds` is the floor of the running total of turn time minus the floor of the one before it, so two days of 0.6 seconds read 0 and 1, as the summary reads 1, and weeks add up to the same seconds as days. A long session's cost and time count in the bucket it started in.
+         *
+         *     `conversation_cost_usd` is the conversation calls (a Slack mention or DM an agent answers, not a session) created in the bucket, apart from `cost_usd`: the bucket's whole spend is the two together. It counts a call as it settled, as `GET /v1/usage/breakdown?by=agent` `conversation` does, under the same `scope` (`me`: the calls asked for by the caller as a person; a key no person created has none). `conversation_cost_complete` is false on a bucket with a call reserved, in flight, timed out or resolved without a report. A report that came after its call was resolved is added as its adjustment, in the bucket the call was made in.
          *
          *     `unknown_price` is of the whole period, as the summary gives it: the sessions' calls on a model nothing prices, which have no amount and are in no bucket's `cost_usd`. It changes nothing.
          *
@@ -6978,6 +6980,13 @@ export interface components {
             model?: string;
             /** @description Starts a preview: the agent's admin tries `agent_release_id` before publishing it, including a release never activated. Only a person signed in to the console may send it (400 for an API key or Slack), and only one who manages the release's agent (403 `FORBIDDEN` with `reason_code: role`; someone who cannot see the agent gets 404 as for a release that is not there). The session is shared with its creator alone and cannot be widened (409), every later message and answer needs the sender to still manage the agent, and it counts toward no achievement. Omitted, false. */
             preview?: boolean;
+            /**
+             * @description Who sees the session: `private`, its creator alone, or `workspace`. Omitted, `workspace`; the server never fills in the sender's remembered choice. Sent by a person signed in to the console, it also becomes their choice for this workspace, `session_defaults.share_scope` of `GET /v1/auth/me`, in the same write as the session, unless `remember_share_scope` is false; an API key's choice is not remembered. A preview is always `private`.
+             * @enum {string}
+             */
+            share_scope?: "private" | "workspace";
+            /** @description False: `share_scope` opens this session alone and the sender's remembered choice stays as it was, as when the console continues a private session in a team one. Omitted, true. */
+            remember_share_scope?: boolean;
             /** @description How long the session's permission and question requests wait for an answer, in seconds: `park_after_seconds` before the platform parks the turn and frees its worker (0 parks at once), `expire_after_seconds` from the request until it stops taking answers and is denied. Each can only shorten the installation's value; a longer one is taken as the installation's. Omitted, the installation's values apply. A request takes the values in force when it is raised. */
             permission_wait?: {
                 park_after_seconds?: number;
@@ -7171,6 +7180,8 @@ export interface components {
             since: string;
             until?: string;
             /** Format: uuid */
+            team_id?: string;
+            /** Format: uuid */
             agent_id?: string;
             /** @enum {string} */
             group_by?: "agent" | "user";
@@ -7180,6 +7191,8 @@ export interface components {
             scope: "installation" | "me" | "agent";
             since: string;
             until?: string;
+            /** Format: uuid */
+            team_id?: string;
             /** Format: uuid */
             agent_id?: string;
             /** @enum {string} */
@@ -7202,23 +7215,33 @@ export interface components {
             scope: "installation" | "me";
             since: string;
             until?: string;
+            /** Format: uuid */
+            team_id?: string;
+            /** Format: uuid */
+            agent_id?: string;
             /**
              * @default day
              * @enum {string}
              */
-            bucket: "day";
+            bucket: "hour" | "day" | "week" | "auto";
         };
         UsageBreakdownQuery: {
             /** @enum {string} */
             scope: "installation" | "me";
             since: string;
             until?: string;
+            /** Format: uuid */
+            team_id?: string;
+            /** Format: uuid */
+            agent_id?: string;
             /** @enum {string} */
             by: "model" | "agent";
         };
         UsagePeopleQuery: {
             since: string;
             until?: string;
+            /** Format: uuid */
+            team_id?: string;
             /** Format: uuid */
             agent_id?: string;
         };
@@ -12922,6 +12945,10 @@ export interface components {
             } | null;
             scopes: ("sessions:read" | "sessions:write" | "sessions:approve" | "sessions:control" | "sessions:recover")[];
             permissions: ("workspace.read" | "workspace.manage" | "audit_retention.manage" | "audit_log.read" | "member.manage" | "team.manage" | "api_key.manage" | "api_key.manage_own" | "account.link" | "agent.create" | "agent.read" | "agent.settings_read" | "agent.manage" | "agent.emergency_stop" | "agent.restore" | "agent.admin.manage" | "agent.ownerless.manage" | "agent.usage.manage" | "credential.bind" | "variable.workspace.manage" | "variable.agent.manage" | "binding.manage" | "binding.approve" | "binding.reenable" | "routine.manage" | "session.read" | "session.submit" | "session.approve" | "session.control" | "session.recover" | "session.share" | "session.rename" | "session.audit_read" | "session.admin_list" | "session.cleanup_restore" | "session.execution_revoke" | "conversation.view" | "conversation.post" | "task.spawn" | "usage.installation_read" | "usage.agent_read" | "usage.people_read" | "judgment.read" | "conversation_turn.read" | "egress_denial.read" | "egress_destination.read" | "egress_request.create" | "installation.settings.manage" | "achievement_rule.manage" | "achievement.review" | "memory.read" | "memory.write" | "artifact.read" | "delivery.send" | "mcp.use")[];
+            session_defaults?: {
+                /** @enum {string} */
+                share_scope: "private" | "workspace";
+            };
         };
         UpdateAuthMeRequest: {
             /** @enum {string} */
@@ -13260,6 +13287,8 @@ export interface components {
             };
             /** Format: date-time */
             refreshed_at: string;
+            /** @enum {string} */
+            bucket?: "hour" | "day" | "week";
             unknown_price: {
                 call_count: number;
                 token_count: number;
@@ -13267,6 +13296,11 @@ export interface components {
             buckets: {
                 /** Format: date */
                 date: string;
+                /** Format: date-time */
+                since?: string;
+                /** Format: date-time */
+                until?: string;
+                days?: number;
                 session_count: number;
                 cost_usd: string;
                 cost_complete: boolean;
@@ -13519,6 +13553,7 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
+                audience_limited?: boolean;
                 /**
                  * @description The record's state, as before: a draft that was never switched on is `active` too. Do not read it as switched on; read `activation`.
                  * @enum {string}
@@ -13932,6 +13967,7 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
+                audience_limited?: boolean;
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
                 /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
@@ -14214,6 +14250,7 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
+                audience_limited?: boolean;
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
                 /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
@@ -14741,6 +14778,26 @@ export interface components {
                 disabled_at: string | null;
             }[];
         };
+        TeamPublicDetail: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            workspace_id: string;
+            name: string;
+            member_count: number;
+            created_by: string | null;
+            /** Format: date-time */
+            created_at: string;
+            revision: number;
+            members: {
+                /** Format: uuid */
+                user_id: string;
+                display_name: string | null;
+                /** @enum {string} */
+                role: "lead" | "member";
+            }[];
+        };
+        GetTeamResponse: components["schemas"]["TeamDetail"] | components["schemas"]["TeamPublicDetail"];
         TeamChangeResponse: {
             team: {
                 /** Format: uuid */
@@ -14885,6 +14942,7 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
+                audience_limited?: boolean;
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
                 /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
@@ -14931,6 +14989,7 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
+                audience_limited?: boolean;
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
                 /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
@@ -14977,6 +15036,7 @@ export interface components {
                     /** Format: uuid */
                     managing_team_id: string;
                     managing_team_name: string;
+                    audience_limited?: boolean;
                     /** @enum {string} */
                     status: "active" | "paused" | "archived";
                     /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
@@ -15026,6 +15086,7 @@ export interface components {
                 /** Format: uuid */
                 managing_team_id: string;
                 managing_team_name: string;
+                audience_limited?: boolean;
                 /** @enum {string} */
                 status: "active" | "paused" | "archived";
                 /** @description Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field. */
@@ -59748,7 +59809,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
+            /** @description - `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read. */
             403: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -60086,7 +60147,7 @@ export interface operations {
                      *       ]
                      *     }
                      */
-                    "application/json": components["schemas"]["TeamDetail"];
+                    "application/json": components["schemas"]["GetTeamResponse"];
                 };
             };
             /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
@@ -60104,7 +60165,7 @@ export interface operations {
                     };
                 };
             };
-            /** @description - `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
+            /** @description - `FORBIDDEN`: Scope: the credential does not hold `sessions:read`, checked before the body or the resource is read. */
             403: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];
@@ -66974,6 +67035,7 @@ export interface operations {
                 since: string;
                 /** @description End of the period, exclusive, in the same forms as `since`. Without it the period ends when the figures are read. */
                 until?: string;
+                team_id?: string;
                 /** @description With `scope=agent`, the agent whose sessions to count; refused with any other scope. */
                 agent_id?: string;
                 /** @description Adds `groups`: the same sessions under their agent or the user holding them. */
@@ -67107,6 +67169,7 @@ export interface operations {
                 since: string;
                 /** @description End of the period, exclusive, in the same forms as `since`. Without it the period ends when the figures are read. */
                 until?: string;
+                team_id?: string;
                 /** @description With `scope=agent`, the agent whose sessions to count; refused with any other scope. */
                 agent_id?: string;
                 /** @description `agent` adds `groups`, the same figures per agent. */
@@ -67463,8 +67526,11 @@ export interface operations {
                 since: string;
                 /** @description End of the period, exclusive, in the same forms as `since`. Without it the period ends when the figures are read. */
                 until?: string;
+                team_id?: string;
+                /** @description Counts only the sessions of this agent, any of its releases. */
+                agent_id?: string;
                 /** @description The size of one bucket; `day` is the only one. */
-                bucket?: "day";
+                bucket?: "hour" | "day" | "week" | "auto";
             };
             header?: never;
             path?: never;
@@ -67486,6 +67552,7 @@ export interface operations {
                      *         "until": "2026-10-11T08:15:43.000Z"
                      *       },
                      *       "refreshed_at": "2026-10-11T08:15:43.000Z",
+                     *       "bucket": "day",
                      *       "unknown_price": {
                      *         "call_count": 3,
                      *         "token_count": 41200
@@ -67493,6 +67560,9 @@ export interface operations {
                      *       "buckets": [
                      *         {
                      *           "date": "2026-10-09",
+                     *           "since": "2026-10-09T00:00:00.000Z",
+                     *           "until": "2026-10-10T00:00:00.000Z",
+                     *           "days": 1,
                      *           "session_count": 5,
                      *           "cost_usd": "1.204100",
                      *           "cost_complete": true,
@@ -67503,6 +67573,9 @@ export interface operations {
                      *         },
                      *         {
                      *           "date": "2026-10-10",
+                     *           "since": "2026-10-10T00:00:00.000Z",
+                     *           "until": "2026-10-11T00:00:00.000Z",
+                     *           "days": 1,
                      *           "session_count": 0,
                      *           "cost_usd": "0",
                      *           "cost_complete": true,
@@ -67513,6 +67586,9 @@ export interface operations {
                      *         },
                      *         {
                      *           "date": "2026-10-11",
+                     *           "since": "2026-10-11T00:00:00.000Z",
+                     *           "until": "2026-10-11T08:15:43.000Z",
+                     *           "days": 1,
                      *           "session_count": 2,
                      *           "cost_usd": "0.381000",
                      *           "cost_complete": false,
@@ -67600,6 +67676,9 @@ export interface operations {
                 since: string;
                 /** @description End of the period, exclusive, in the same forms as `since`. Without it the period ends when the figures are read. */
                 until?: string;
+                team_id?: string;
+                /** @description Counts only the sessions of this agent, any of its releases. */
+                agent_id?: string;
                 /** @description Groups by the model the metered calls named, or by agent. */
                 by: "model" | "agent";
             };
@@ -67727,6 +67806,7 @@ export interface operations {
                 since: string;
                 /** @description End of the period, exclusive, in the same forms as `since`. Without it the period ends when the figures are read. */
                 until?: string;
+                team_id?: string;
                 /** @description Counts only the sessions of this agent, any of its releases. */
                 agent_id?: string;
             };

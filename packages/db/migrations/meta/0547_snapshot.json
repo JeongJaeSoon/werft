@@ -1,6 +1,6 @@
 {
-  "id": "ad5a315e-1a35-4d2e-9170-26e5b7db2245",
-  "prevId": "04843f56-7c09-4b3e-8631-9a13b4e5a999",
+  "id": "977ce11b-664c-4aaf-9a1f-b2af4aa0a407",
+  "prevId": "82dcbf04-6f24-481c-b4ff-1673556a5e12",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -2972,6 +2972,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "new_session_share_scope": {
+          "name": "new_session_share_scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -3023,6 +3029,10 @@
         "memberships_role_check": {
           "name": "memberships_role_check",
           "value": "\"memberships\".\"role\" IN ('admin', 'member')"
+        },
+        "memberships_new_session_share_scope_check": {
+          "name": "memberships_new_session_share_scope_check",
+          "value": "\"memberships\".\"new_session_share_scope\" IN ('private', 'workspace')"
         }
       },
       "isRLSEnabled": false
@@ -5734,6 +5744,12 @@
         },
         "objects_purged_at": {
           "name": "objects_purged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "context_retired_at": {
+          "name": "context_retired_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -12811,7 +12827,7 @@
       "checkConstraints": {
         "budget_accounts_owner_kind_check": {
           "name": "budget_accounts_owner_kind_check",
-          "value": "\"budget_accounts\".\"owner_kind\" IN ('user','team')"
+          "value": "\"budget_accounts\".\"owner_kind\" IN ('user','team','agent')"
         },
         "budget_accounts_period_check": {
           "name": "budget_accounts_period_check",
@@ -13001,7 +13017,7 @@
       "checkConstraints": {
         "budget_limits_subject_check": {
           "name": "budget_limits_subject_check",
-          "value": "\"budget_limits\".\"subject\" IN ('person_default','user','team')"
+          "value": "\"budget_limits\".\"subject\" IN ('person_default','user','team','agent')"
         },
         "budget_limits_subject_id_check": {
           "name": "budget_limits_subject_id_check",
@@ -24420,6 +24436,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "handover_requested_at": {
+          "name": "handover_requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "handover_told_at": {
+          "name": "handover_told_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "slot_reserved_at": {
           "name": "slot_reserved_at",
           "type": "timestamp with time zone",
@@ -24508,6 +24536,22 @@
           ],
           "isUnique": false,
           "where": "\"worker_launches\".\"slot_released_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "worker_launches_handover_told_idx": {
+          "name": "worker_launches_handover_told_idx",
+          "columns": [
+            {
+              "expression": "slot_released_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"worker_launches\".\"handover_told_at\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}

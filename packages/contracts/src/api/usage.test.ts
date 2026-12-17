@@ -154,17 +154,40 @@ describe("usagePeopleResponseSchema", () => {
 });
 
 describe("usageSeriesQuerySchema", () => {
-  test("buckets by day unless told otherwise, and only by day", () => {
+  test("buckets by day unless told otherwise, by hour, day, week or auto", () => {
     expect(
       usageSeriesQuerySchema.parse({ scope: "me", since: "2026-10-01" }).bucket,
     ).toBe("day");
-    expect(
+    const bucket = (value: string) =>
       usageSeriesQuerySchema.safeParse({
         scope: "me",
         since: "2026-10-01",
-        bucket: "week",
-      }).success,
-    ).toBe(false);
+        until: "2026-10-02",
+        bucket: value,
+      }).success;
+    expect(["hour", "day", "week", "auto", "month", ""].map(bucket)).toEqual([
+      true,
+      true,
+      true,
+      true,
+      false,
+      false,
+    ]);
+  });
+
+  test("an hour bucket spans at most 31 days; the others keep 366", () => {
+    const ok = (bucket: string, until: string) =>
+      usageSeriesQuerySchema.safeParse({
+        scope: "me",
+        since: "2026-10-01",
+        until,
+        bucket,
+      }).success;
+    expect(ok("hour", "2026-11-01")).toBe(true);
+    expect(ok("hour", "2026-11-02")).toBe(false);
+    expect(ok("hour", "2026-11-01T00:00:00.001Z")).toBe(false);
+    expect(ok("day", "2026-11-02")).toBe(true);
+    expect(ok("auto", "2027-10-01")).toBe(true);
   });
 
   test("spans at most 366 days, the summary's period rules included", () => {
@@ -215,6 +238,43 @@ describe("usageSeriesResponseSchema", () => {
       ],
     });
     expect(parsed.buckets).toHaveLength(2);
+  });
+
+  test("reads a week series' unit and each bucket's span, and no other unit", () => {
+    const week = {
+      period: {
+        since: "2026-09-18T00:00:00Z",
+        until: "2026-12-17T00:00:00Z",
+      },
+      refreshed_at: "2026-12-17T00:00:00Z",
+      bucket: "week",
+      unknown_price: { call_count: 0, token_count: 0 },
+      buckets: [
+        {
+          date: "2026-09-18",
+          since: "2026-09-18T00:00:00Z",
+          until: "2026-09-24T00:00:00Z",
+          days: 6,
+          session_count: 0,
+          cost_usd: "0",
+          cost_complete: true,
+          token_count: 0,
+          run_seconds: 0,
+          conversation_cost_usd: "0",
+          conversation_cost_complete: true,
+        },
+      ],
+    };
+    expect(usageSeriesResponseSchema.parse(week).buckets[0]?.days).toBe(6);
+    expect(
+      usageSeriesResponseSchema.safeParse({ ...week, bucket: "auto" }).success,
+    ).toBe(false);
+    expect(
+      usageSeriesResponseSchema.safeParse({
+        ...week,
+        buckets: [{ ...week.buckets[0], days: 8 }],
+      }).success,
+    ).toBe(false);
   });
 });
 

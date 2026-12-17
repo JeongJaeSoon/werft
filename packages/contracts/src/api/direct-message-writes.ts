@@ -6,7 +6,7 @@ import {
   conversationTopicIdSchema,
 } from "../domain/conversation.ts";
 import { agentIdSchema } from "../shared/ids.ts";
-import { CONVERSATION_TURN_TEXT_MAX } from "../worker-protocol/conversation-runtime.ts";
+import { CONVERSATION_TURN_TEXT_MAX } from "../worker-protocol/conversation-turn.ts";
 import { DM_NOT_STARTED_REASON_VALUES } from "./direct-messages.ts";
 
 // A person's own message to an agent in their DM, written in the console.

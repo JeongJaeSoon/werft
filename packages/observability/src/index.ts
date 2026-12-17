@@ -149,17 +149,63 @@ export interface LogRecord {
   readonly fields?: LogFields;
 }
 
-/** An Error as the record's `error`, masked; the stack only when debug is asked for. */
+export const PARAMS_WITHHELD = "[params withheld]";
+// A failed Drizzle query's text ends with the statement's parameter values,
+// which hold whatever the request carried (a token hash, a person's words).
+// Nothing says where they end, so the rest of the text goes, wherever the
+// text was copied to.
+const QUERY_PARAMS = /(Failed query: [\s\S]*?\nparams: )[\s\S]*/;
+
+/** `text` with a failed query's parameter values cut, as the log shows it. */
+export function withheldParams(text: string): string {
+  return text.includes("\nparams: ")
+    ? text.replace(QUERY_PARAMS, (_, head: string) => head + PARAMS_WITHHELD)
+    : text;
+}
+
+/**
+ * An Error as the record's `error`, masked; the stack only when debug is
+ * asked for. A failed query is named by its class, and its SQLSTATE is the
+ * driver error's under it.
+ */
 export function logError(error: Error, withStack: boolean): LogError {
-  const code = (error as { code?: unknown }).code;
+  const failed = error as { query?: unknown; params?: unknown };
+  const query =
+    typeof failed.query === "string" && Array.isArray(failed.params);
+  const code =
+    (error as { code?: unknown }).code ??
+    (query
+      ? (error.cause as { code?: unknown } | null | undefined)?.code
+      : undefined);
+  const shown = (text: string) => sanitizeText(withheldParams(text));
   return {
-    kind: sanitizeText(error.name),
-    message: sanitizeText(error.message),
+    kind: shown(query ? error.constructor.name : error.name),
+    message: shown(error.message),
     ...(withStack && error.stack !== undefined
-      ? { stack: sanitizeText(error.stack) }
+      ? { stack: shown(error.stack) }
       : {}),
-    ...(typeof code === "string" ? { code: sanitizeText(code) } : {}),
+    ...(typeof code === "string" ? { code: shown(code) } : {}),
   };
+}
+
+// Fields copy an error's text by hand, or hold the error itself: each string
+// loses a failed query's parameter values, and an Error is shown as the
+// record's `error` is, never as its own properties (a query's `params`).
+function withheldFields(value: unknown, withStack: boolean): unknown {
+  if (typeof value === "string") return withheldParams(value);
+  if (value instanceof Error) return logError(value, withStack);
+  if (Array.isArray(value)) {
+    return value.map((entry) => withheldFields(entry, withStack));
+  }
+  if (value !== null && typeof value === "object") {
+    return Object.fromEntries(
+      Object.entries(value).map(([key, held]) => [
+        key,
+        withheldFields(held, withStack),
+      ]),
+    );
+  }
+  return value;
 }
 
 export interface LogSink {
@@ -272,7 +318,10 @@ export class StructuredLogger {
       const lifted = raised instanceof Error ? raised : undefined;
       const rest: Record<string, unknown> = {
         ...sanitizeFields(
-          lifted === undefined ? (fields ?? {}) : others,
+          withheldFields(
+            lifted === undefined ? (fields ?? {}) : others,
+            this.level === "debug",
+          ) as LogFields,
           this.includeMessageBodies,
         ),
       };
@@ -298,7 +347,7 @@ export class StructuredLogger {
         level,
         ...logIdentity,
         ...(event === undefined ? {} : { event }),
-        message: sanitizeText(message),
+        message: sanitizeText(withheldParams(message)),
         ...top,
         // Read when the line is written: the active span changes inside one request.
         ...spanLogFields(),

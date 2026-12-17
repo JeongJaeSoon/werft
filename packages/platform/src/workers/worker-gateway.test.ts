@@ -163,6 +163,8 @@ function notified(stopWaiting?: AbortSignal) {
     naps: [] as number[],
     waiters: [] as { sessionId: string; signal: AbortSignal; wake(): void }[],
     queued: false,
+    /** What the next fenced reads say of a seat handover, one each. */
+    handover: [] as ({ handoverUnread: true } | { stopBackground: true })[],
     listening: true,
     async napping(count: number) {
       for (let tries = 0; harness.naps.length < count; tries += 1) {
@@ -181,6 +183,7 @@ function notified(stopWaiting?: AbortSignal) {
           outcome: "ok",
           leaseExpiresAt: new Date(input.now.getTime() + 30_000),
           input: harness.queued ? GO(input.now) : null,
+          ...harness.handover.shift(),
         };
       },
       async nextInputPending() {
@@ -725,6 +728,47 @@ describe("WorkerGateway", () => {
       true,
       true,
       true,
+    ]);
+  });
+
+  test("a fenced read that found a seat handover's launch row held is made again at the poll's next wake, the short interval on, and tells the worker once the row is free", async () => {
+    const poll = notified();
+    poll.handover.push(
+      { handoverUnread: true },
+      { handoverUnread: true },
+      { stopBackground: true },
+    );
+    const polling = poll.instance.nextInput(principal, {
+      ...scope,
+      wait_ms: 20_000,
+    });
+    await poll.napping(1);
+    // Nothing is handed out, and the wait is not the 5 s of a poll nothing
+    // is queued for: the lock-free question is not even asked.
+    expect(poll.naps).toEqual([250]);
+    expect(poll.order).toEqual(["armed", "fenced"]);
+
+    // The wait over (a wake stands in for the 250 ms), the fenced read is
+    // made again without the lock-free question, which knows of no miss.
+    poll.waiters[0]?.wake();
+    await poll.napping(2);
+    expect(poll.naps).toEqual([250, 250]);
+    expect(poll.order).toEqual(["armed", "fenced", "armed", "fenced"]);
+
+    poll.waiters[1]?.wake();
+    expect(await polling).toEqual({
+      input: null,
+      lease_expires_at: "2026-09-22T00:00:30.000Z",
+      stop_background: true,
+    });
+    expect(poll.naps).toEqual([250, 250]);
+    expect(poll.order).toEqual([
+      "armed",
+      "fenced",
+      "armed",
+      "fenced",
+      "armed",
+      "fenced",
     ]);
   });
 

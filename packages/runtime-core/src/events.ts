@@ -81,9 +81,13 @@ export type RuntimeEventBody =
   | { type: "tool.admitted"; toolCallId: string }
   | { type: "approval.requested"; request: ApprovalRequested }
   | { type: "approval.resolved"; localId: string; outcome: ApprovalOutcome }
+  /**
+   * `wakeup_unreadable`: a wakeup the engine set came back with no time the
+   * run could read (`detail.tool_call_id`), so `pendingWakeups` leaves it out.
+   */
   | {
       type: "runtime.warning";
-      kind: "api_retry" | "transcript_mirror_failed";
+      kind: "api_retry" | "transcript_mirror_failed" | "wakeup_unreadable";
       detail: Record<string, unknown>;
     }
   | { type: "turn.ended"; turn: TurnEnded };

@@ -34,6 +34,7 @@ import { TEST_MODEL } from "@werft-ai/db/testing/spec-pins";
 import {
   formatTraceparent,
   MemoryLogSink,
+  PARAMS_WITHHELD,
   StructuredLogger,
   turnTraceId,
 } from "@werft-ai/observability";
@@ -41,7 +42,7 @@ import { createOtelTracer } from "@werft-ai/observability/otel";
 import { createWorkerGateway, type WorkerGateway } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, count, eq, isNotNull } from "drizzle-orm";
+import { and, count, DrizzleQueryError, eq, isNotNull, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { testCatalog } from "../../../testing/catalog.ts";
 import { releaseIn, TEST_OWNER } from "../../../testing/releases.ts";
@@ -1479,6 +1480,116 @@ describe("/internal/worker bundles", () => {
     ).toEqual({ status: 401, code: "UNAUTHORIZED" });
     expect(sink.records.filter((record) => record.level === "error")).toEqual(
       [],
+    );
+  });
+
+  test("a pending-control poll whose cursor is past int4 is a bad request under a token that holds, and logs no error", async () => {
+    const sink = new MemoryLogSink();
+    app = createApiApp({
+      logger: new StructuredLogger({ sinks: [sink] }),
+      registerInternalRoutes: (router) => registerWorkerRoutes(router, gateway),
+    });
+    const { binding } = await claimed((await seedSession()).session_id);
+    expect(
+      await errorOf(
+        await post("pending-control", binding.session_credential, {
+          ...scope(binding),
+          answers_after: INT4_MAX + 1,
+        }),
+      ),
+    ).toEqual({ status: 400, code: "BAD_REQUEST" });
+    expect(sink.records.filter((record) => record.level === "error")).toEqual(
+      [],
+    );
+  });
+});
+
+describe("/internal/worker over storage that fails a query", () => {
+  test("answers a retryable 503 that carries none of the failed query's parameters, and logs its statement alone", async () => {
+    const planted = `planted-${crypto.randomUUID()}`;
+    const failing = async (): Promise<never> => {
+      await db.execute(sql`select ${planted}::text, ${INT4_MAX + 1}::int4`);
+      throw new Error("the query was meant to fail");
+    };
+    await expect(failing()).rejects.toBeInstanceOf(DrizzleQueryError);
+    const sink = new MemoryLogSink();
+    const failingApp = createApiApp({
+      logger: new StructuredLogger({ sinks: [sink] }),
+      registerInternalRoutes: (router) =>
+        registerWorkerRoutes(
+          router,
+          createWorkerGateway({
+            work: createPostgresWorkerUnitOfWork(db),
+            catalog: { connections: {}, repositories: {} },
+            checkpoints: acceptAllCheckpoints,
+            checkpointProtocol: {
+              requestCheckpoint: failing,
+              getRestorePlan: failing,
+              protectedCommits: failing,
+            },
+            options: {
+              sessionBudget: failing,
+              leaseTtlMs: LEASE_TTL_MS,
+              now: () => clock,
+            },
+          }),
+        ),
+    });
+    const send = (path: string, token: string, body: unknown) =>
+      failingApp.request(`/internal/worker/${path}`, {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify(body),
+      });
+    const launch = await launchSession(db, {
+      sessionId: (await seedSession()).session_id,
+    });
+    const { binding } = await claimed((await seedSession()).session_id);
+    const answers = [
+      // The setting reads (unreadable) and the checkpoint reads
+      // (checkpointInfrastructure) answer alike.
+      await send("bootstrap-claim", launch.nonce, {
+        execution_id: launch.executionId,
+        execution_generation: launch.generation,
+        credential: { kind: "launch_nonce", nonce: launch.nonce },
+      }),
+      await send(
+        "protected-commits",
+        binding.session_credential,
+        scope(binding),
+      ),
+    ];
+    const bodies: string[] = [];
+    for (const answer of answers) {
+      expect(answer.status).toBe(503);
+      const body = await answer.text();
+      bodies.push(body);
+      expect(
+        apiErrorResponseSchema.parse(JSON.parse(body)).error,
+      ).toMatchObject({ code: "BACKEND_UNAVAILABLE", retryable: true });
+    }
+    expect(bodies.join("\n")).not.toContain(planted);
+    expect(bodies.map((body) => JSON.parse(body).error.message)).toEqual([
+      "The session's cost and token limits could not be read",
+      "Checkpoint storage could not be read",
+    ]);
+    // Every line the app wrote, the request lines beside the causes.
+    expect(JSON.stringify(sink.records)).not.toContain(planted);
+    const causes = sink.records.filter(
+      (record) => record.message === "API request answered without its cause",
+    );
+    expect(causes.map(({ level, error }) => ({ level, error }))).toEqual(
+      Array.from({ length: 2 }, () => ({
+        level: "warn",
+        error: {
+          kind: "DrizzleQueryError",
+          message: `Failed query: select $1::text, $2::int4\nparams: ${PARAMS_WITHHELD}`,
+          code: "22003",
+        },
+      })),
     );
   });
 });
