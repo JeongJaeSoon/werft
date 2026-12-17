@@ -452,6 +452,44 @@ exports[`컴포넌트 갤러리 360px 1`] = `
       <button data-slot="button" class="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control font-medium text-control transition-[background-color,border-color] duration-[var(--werft-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-invalid:border-destructive motion-reduce:transition-none [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 border border-transparent text-muted-foreground hover:bg-hover hover:text-foreground h-[var(--werft-control-height)] px-3" type="button" data-werft-button="">나중에</button>
     </div>
   </div>
+  <h2>SideNavSections</h2>
+  <div data-slot="side-nav-layout" class="flex w-full flex-col gap-4 lg:flex-row lg:gap-8">
+    <nav data-slot="side-nav" aria-label="Slack 구역" class="sticky z-10 border-b bg-surface top-0 -mx-4 px-4 md:-mx-6 md:px-6 lg:top-4 lg:z-auto lg:mx-0 lg:w-[var(--werft-layout-toc-width)] lg:flex-none lg:self-start lg:border-0 lg:bg-transparent lg:px-0">
+      <button type="button" class="flex h-10 w-full items-center gap-2 text-left text-control focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus-ring lg:hidden" aria-expanded="false" aria-controls="_id27_">
+        <span class="flex-none text-caption text-subtle-foreground">Slack 구역</span> <span class="min-w-0 flex-1 truncate font-medium">위험 구역</span>
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-down size-4 shrink-0" aria-hidden="true">
+          <path d="m6 9 6 6 6-6">
+          </path>
+        </svg>
+      </button>
+      <div id="_id27_" class="hidden max-h-[calc(100dvh-2.5rem)] flex-col gap-0.5 overflow-y-auto lg:mt-0 lg:flex lg:max-h-[calc(100dvh-2rem)] lg:pb-0">
+        <div role="group" class="flex flex-col gap-0.5">
+          <a href="#gallery-app" data-slot="side-nav-link" class="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-control text-control transition-[background-color,border-color] duration-[var(--werft-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-invalid:border-destructive motion-reduce:transition-none [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 border border-transparent text-muted-foreground hover:bg-hover hover:text-foreground h-[var(--werft-control-height)] w-full justify-start px-2.5 font-normal" data-werft-button="">앱</a>
+          <a href="#gallery-channels" data-slot="side-nav-link" class="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-control text-control transition-[background-color,border-color] duration-[var(--werft-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-invalid:border-destructive motion-reduce:transition-none [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 border border-transparent text-muted-foreground hover:bg-hover hover:text-foreground h-[var(--werft-control-height)] w-full justify-start px-2.5 font-normal" data-werft-button="">채널</a>
+        </div>
+        <div role="group" aria-labelledby="_id28_" class="flex flex-col gap-0.5">
+          <p id="_id28_" class="m-0 px-2.5 pt-3 pb-1 text-caption text-subtle-foreground">관리</p>
+          <a href="#gallery-danger" data-slot="side-nav-link" class="inline-flex shrink-0 items-center gap-2 whitespace-nowrap rounded-control text-control transition-[background-color,border-color] duration-[var(--werft-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-invalid:border-destructive motion-reduce:transition-none [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 border border-transparent hover:bg-hover hover:text-foreground h-[var(--werft-control-height)] w-full justify-start px-2.5 bg-hover font-medium text-foreground" data-werft-button="" aria-current="location">위험 구역</a>
+        </div>
+      </div>
+    </nav>
+    <div class="min-w-0 flex-1">
+      <div class="flex flex-col gap-8">
+        <section id="gallery-app" tabindex="-1">
+          <h3>앱</h3>
+          <p>청구서 문의에 답하고 환불을 접수합니다.</p>
+        </section>
+        <section id="gallery-channels" tabindex="-1">
+          <h3>채널</h3>
+          <p>청구서 문의에 답하고 환불을 접수합니다.</p>
+        </section>
+        <section id="gallery-danger" tabindex="-1">
+          <h3>위험 구역</h3>
+          <p>청구서 문의에 답하고 환불을 접수합니다.</p>
+        </section>
+      </div>
+    </div>
+  </div>
   <h2>Dialog</h2>
 </div>"
 `;

@@ -131,6 +131,9 @@ export {
   SideNavLink,
   type SideNavLinkProps,
   type SideNavProps,
+  type SideNavSectionGroup,
+  SideNavSections,
+  type SideNavSectionsProps,
 } from "./side-nav.tsx";
 export { StatCard, type StatCardProps } from "./stat-card.tsx";
 export {

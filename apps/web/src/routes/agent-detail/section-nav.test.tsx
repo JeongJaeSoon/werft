@@ -170,7 +170,7 @@ describe("SectionNavLayout", () => {
       renderPage();
       const user = await setupUser();
       const target = document.getElementById("c") as HTMLElement;
-      const scroll = mock(() => {});
+      const scroll = mock((_options: unknown) => {});
       target.scrollIntoView = scroll;
       await user.click(screen.getByRole("link", { name: "위험 구역" }));
       expect(scroll.mock.calls).toEqual([
@@ -189,7 +189,7 @@ describe("SectionNavLayout", () => {
     try {
       renderPage();
       const user = await setupUser();
-      const scroll = mock(() => {});
+      const scroll = mock((_options: unknown) => {});
       (document.getElementById("b") as HTMLElement).scrollIntoView = scroll;
       await user.click(screen.getByRole("link", { name: "채널" }));
       expect(scroll.mock.calls).toEqual([
