@@ -3,6 +3,7 @@ import { achievementRulesKo } from "./achievement-rules.ts";
 import { achievementsKo } from "./achievements.ts";
 import { agentAccessKo } from "./agent-access.ts";
 import { agentAdminsKo } from "./agent-admins.ts";
+import { agentBudgetKo } from "./agent-budget.ts";
 import { agentConversationsKo } from "./agent-conversations.ts";
 import { agentCredentialsKo } from "./agent-credentials.ts";
 import { agentEmergencyStopKo } from "./agent-emergency-stop.ts";
@@ -477,6 +478,7 @@ export const ko = {
   ...agentCredentialsKo,
   ...agentOverviewKo,
   ...agentAdminsKo,
+  ...agentBudgetKo,
   ...modelsKo,
   ...settingsKo,
   ...sessionsKo,
