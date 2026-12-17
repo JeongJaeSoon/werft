@@ -91,13 +91,13 @@ export const rawUiValuesAllowlist: RawUiCounts = {
     "raw-length": 1,
   },
   "packages/react/src/components/operations/usage-cost-table.tsx": {
-    "raw-length": 16,
+    "raw-length": 15,
   },
   "packages/react/src/components/operations/usage-daily-cost.tsx": {
     "raw-length": 1,
   },
   "packages/react/src/components/operations/usage-initiator-split.tsx": {
-    "raw-length": 3,
+    "raw-length": 2,
   },
   "packages/react/src/components/operations/usage-kpis.tsx": {
     "raw-length": 5,
@@ -106,7 +106,7 @@ export const rawUiValuesAllowlist: RawUiCounts = {
     "raw-length": 1,
   },
   "packages/react/src/components/operations/usage-token-mix.tsx": {
-    "raw-length": 3,
+    "raw-length": 2,
   },
   "packages/react/src/components/session/session-overview.tsx": {
     "raw-length": 5,

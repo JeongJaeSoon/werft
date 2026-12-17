@@ -241,8 +241,10 @@ export const agentWorkspaceMcpServerTools = pgTable(
   ],
 );
 
-// The credential a server's calls go with, one per subject: only the
-// workspace's own for now. A sign-in in progress is the pending_* columns; its
+// The credential a server's calls go with, one per subject: the workspace's,
+// `agent:<agent id>` or `user:<user id>` (lower-case ids, no foreign key: the
+// agent's delete and the person's lost access drop theirs in the same
+// transaction). A sign-in in progress is the pending_* columns; its
 // PKCE verifier and the tokens are secrets of owner
 // `workspace_mcp:<server id>:<subject>`.
 export const workspaceMcpConnections = pgTable(
@@ -281,7 +283,7 @@ export const workspaceMcpConnections = pgTable(
     ),
     check(
       "workspace_mcp_connections_subject_check",
-      sql`${table.subject} = 'workspace'`,
+      sql`${table.subject} = 'workspace' OR ${table.subject} ~ '^(agent|user):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'`,
     ),
     check(
       "workspace_mcp_connections_state_check",

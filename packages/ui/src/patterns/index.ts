@@ -29,6 +29,8 @@ export {
   BarChartLegend,
   type BarChartLegendProps,
   type BarChartProps,
+  ChartXAxis,
+  niceMax,
 } from "./bar-chart.tsx";
 export {
   type BrandMarkProps,

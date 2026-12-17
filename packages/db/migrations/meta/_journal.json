@@ -3202,10 +3202,17 @@
       "breakpoints": true
     },
     {
-      "idx": 567,
+      "idx": 564,
       "version": "7",
-      "when": 1797540475123,
-      "tag": "0567_api_key_lifetime_applied",
+      "when": 1797543624000,
+      "tag": "0564_mcp_connection_subjects",
+      "breakpoints": true
+    },
+    {
+      "idx": 565,
+      "version": "7",
+      "when": 1797545000000,
+      "tag": "0565_api_key_lifetime_applied",
       "breakpoints": true
     }
   ]
