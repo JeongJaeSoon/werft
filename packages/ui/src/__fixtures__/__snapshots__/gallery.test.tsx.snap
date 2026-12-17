@@ -2388,6 +2388,117 @@ exports[`컴포넌트 갤러리 360px 1`] = `
 </div>"
 `;
 
+exports[`컴포넌트 갤러리 열린 검색 창 1`] = `
+"<div role="dialog" id="radix-_id1_" data-state="open" data-slot="command-search" class="fixed left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] translate-x-[-50%] rounded-card border bg-background shadow-pop top-[12vh] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-[var(--werft-layout-command-width)]" tabindex="-1" aria-labelledby="radix-_id2_" style="pointer-events: auto;">
+  <h2 id="radix-_id2_" data-slot="dialog-title" class="font-medium text-body leading-5 sr-only">검색</h2>
+  <div class="flex h-12 items-center gap-2 border-b px-4 text-subtle-foreground">
+    <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-search size-4 shrink-0" aria-hidden="true">
+      <path d="m21 21-4.34-4.34">
+      </path>
+      <circle cx="11" cy="11" r="8">
+      </circle>
+    </svg>
+    <input role="combobox" autocomplete="off" spellcheck="false" aria-label="화면 찾기" aria-autocomplete="list" aria-expanded="true" aria-controls="_id3_-list" aria-activedescendant="_id3_-option-0" aria-describedby="_id3_-hint" placeholder="화면 찾기" class="h-full min-w-0 flex-1 border-0 bg-transparent text-control text-foreground outline-none placeholder:text-muted-foreground" type="text" value="">
+  </div>
+  <div role="listbox" id="_id3_-list" aria-label="화면 찾기" class="max-h-[min(52vh,26.25rem)] overflow-y-auto px-2 pt-1 pb-2">
+    <div role="group" aria-labelledby="_id3_-group-0">
+      <div id="_id3_-group-0" data-slot="command-search-group" class="px-2 pt-3 pb-1 text-caption text-subtle-foreground leading-4">화면</div>
+      <div role="option" id="_id3_-option-0" aria-selected="true" data-slot="command-search-item" data-active="true" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-messages-square" aria-hidden="true">
+          <path d="M16 10a2 2 0 0 1-2 2H6.828a2 2 0 0 0-1.414.586l-2.202 2.202A.71.71 0 0 1 2 14.286V4a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z">
+          </path>
+          <path d="M20 9a2 2 0 0 1 2 2v10.286a.71.71 0 0 1-1.212.502l-2.202-2.202A2 2 0 0 0 17.172 19H10a2 2 0 0 1-2-2v-1">
+          </path>
+        </svg>
+        <span class="min-w-0 flex-1 truncate">대화</span>
+      </div>
+      <div role="option" id="_id3_-option-1" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-house lucide-home" aria-hidden="true">
+          <path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8">
+          </path>
+          <path d="M3 10a2 2 0 0 1 .709-1.528l7-6a2 2 0 0 1 2.582 0l7 6A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z">
+          </path>
+        </svg>
+        <span class="min-w-0 flex-1 truncate">홈</span>
+      </div>
+      <div role="option" id="_id3_-option-2" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-bot" aria-hidden="true">
+          <path d="M12 8V4H8">
+          </path>
+          <rect width="16" height="12" x="4" y="8" rx="2">
+          </rect>
+          <path d="M2 14h2">
+          </path>
+          <path d="M20 14h2">
+          </path>
+          <path d="M15 13v2">
+          </path>
+          <path d="M9 13v2">
+          </path>
+        </svg>
+        <span class="min-w-0 flex-1 truncate">에이전트</span>
+      </div>
+      <div role="option" id="_id3_-option-3" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-gauge" aria-hidden="true">
+          <path d="m12 14 4-4">
+          </path>
+          <path d="M3.34 19a10 10 0 1 1 17.32 0">
+          </path>
+        </svg>
+        <span class="min-w-0 flex-1 truncate">사용량·한도</span>
+      </div>
+      <div role="option" id="_id3_-option-4" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-users" aria-hidden="true">
+          <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2">
+          </path>
+          <path d="M16 3.128a4 4 0 0 1 0 7.744">
+          </path>
+          <path d="M22 21v-2a4 4 0 0 0-3-3.87">
+          </path>
+          <circle cx="9" cy="7" r="4">
+          </circle>
+        </svg>
+        <span class="min-w-0 flex-1 truncate">구성원</span>
+      </div>
+      <div role="option" id="_id3_-option-5" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-settings" aria-hidden="true">
+          <path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915">
+          </path>
+          <circle cx="12" cy="12" r="3">
+          </circle>
+        </svg>
+        <span class="min-w-0 flex-1 truncate">일반<span class="ml-1 text-caption text-muted-foreground">워크스페이스</span>
+        </span>
+      </div>
+      <div role="option" id="_id3_-option-6" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-settings" aria-hidden="true">
+          <path d="M9.671 4.136a2.34 2.34 0 0 1 4.659 0 2.34 2.34 0 0 0 3.319 1.915 2.34 2.34 0 0 1 2.33 4.033 2.34 2.34 0 0 0 0 3.831 2.34 2.34 0 0 1-2.33 4.033 2.34 2.34 0 0 0-3.319 1.915 2.34 2.34 0 0 1-4.659 0 2.34 2.34 0 0 0-3.32-1.915 2.34 2.34 0 0 1-2.33-4.033 2.34 2.34 0 0 0 0-3.831A2.34 2.34 0 0 1 6.35 6.051a2.34 2.34 0 0 0 3.319-1.915">
+          </path>
+          <circle cx="12" cy="12" r="3">
+          </circle>
+        </svg>
+        <span class="min-w-0 flex-1 truncate">MCP 서버<span class="ml-1 text-caption text-muted-foreground">에이전트 연결</span>
+        </span>
+      </div>
+      <div role="option" id="_id3_-option-7" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-globe" aria-hidden="true">
+          <circle cx="12" cy="12" r="10">
+          </circle>
+          <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20">
+          </path>
+          <path d="M2 12h20">
+          </path>
+        </svg>
+        <span class="min-w-0 flex-1 truncate">언어·테마<span class="ml-1 text-caption text-muted-foreground">개인 설정</span>
+        </span>
+      </div>
+    </div>
+  </div>
+  <div role="status" class="sr-only">8개 찾음</div>
+  <p id="_id3_-hint" class="m-0 border-t px-4 py-2 text-caption text-subtle-foreground leading-4">↑↓ 고르기 · Enter 열기 · Esc 닫기</p>
+</div>"
+`;
+
 exports[`컴포넌트 갤러리 열린 다이얼로그까지 포함한 좁은 화면 1`] = `
 "<div role="dialog" id="radix-_id1_" data-state="open" data-slot="dialog-content" class="fixed top-[50%] left-[50%] z-50 grid w-full max-w-[calc(100%-2rem)] gap-4 rounded-card border bg-background p-4 shadow-pop sm:max-w-[30rem] werft-dialog translate-x-0 translate-y-0" data-werft-dialog="_id2_" data-tone="danger" tabindex="-1" aria-describedby="radix-_id3_" aria-labelledby="radix-_id4_" style="pointer-events: auto;">
   <h2 id="radix-_id4_" data-slot="dialog-title" class="font-medium text-body werft-dialog__title leading-[inherit]">에이전트를 보관할까요?</h2>

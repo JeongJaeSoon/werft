@@ -60,6 +60,7 @@ import {
 } from "../i18n/i18n.tsx";
 import { EgressRequestMarker } from "./egress-request-marker.tsx";
 import { MAIN_CONTENT_ID } from "./main.tsx";
+import { MenuSearch } from "./menu-search.tsx";
 import { useSidebarFold } from "./sidebar-fold.ts";
 import { SkillPendingMarker } from "./skill-pending-marker.tsx";
 import { chooseTheme, THEMES, type Theme, useTheme } from "./theme.ts";
@@ -463,6 +464,7 @@ export function AppSidebar({
             {t(admin.label)}
           </AppNavSwitchItem>
         </AppNavSwitch>
+        <MenuSearch groups={groups} onNavigate={onNavigate} />
         <AppNavList aria-label={t("nav.label")}>
           {side.items.map((item) =>
             item.to === "/sessions" ? (

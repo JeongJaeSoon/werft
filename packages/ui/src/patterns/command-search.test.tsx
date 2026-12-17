@@ -1,0 +1,210 @@
+import { describe, expect, mock, test } from "bun:test";
+import { useState } from "react";
+
+import { setupDom, setupUser } from "../test-support/dom.ts";
+
+const { render, waitFor, fireEvent } = await setupDom();
+// Radix decides at import time whether a DOM exists; loaded any earlier, its
+// portals silently never mount. See the note in test-support/dom.ts.
+const { CommandSearch } = await import("./command-search.tsx");
+
+const ITEMS = [
+  { id: "agents", group: "화면", label: "에이전트" },
+  { id: "sessions", group: "화면", label: "세션" },
+  { id: "general", group: "화면", label: "일반", sub: "워크스페이스" },
+  { id: "mcp", group: "화면", label: "MCP 서버", sub: "에이전트 연결" },
+  { id: "docs", group: "문서", label: "Werft 문서" },
+];
+
+function Harness({
+  onSelect = () => {},
+  items = ITEMS,
+}: {
+  onSelect?: (id: string) => void;
+  items?: typeof ITEMS;
+}) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)}>
+        검색
+      </button>
+      <button type="button">다른 단추</button>
+      <CommandSearch
+        open={open}
+        onOpenChange={setOpen}
+        items={items}
+        onSelect={(item) => onSelect(item.id)}
+        label="검색"
+        placeholder="화면 찾기"
+        emptyMessage="찾은 것이 없습니다"
+        hint="↑↓ 고르기 · Enter 열기 · Esc 닫기"
+        resultCountMessage={(count) => `${count}개 찾음`}
+      />
+    </>
+  );
+}
+
+function input() {
+  return document.querySelector<HTMLInputElement>('[role="combobox"]');
+}
+
+function labels() {
+  return Array.from(
+    document.querySelectorAll('[role="option"] > span:first-of-type'),
+  ).map((span) => span.firstChild?.textContent);
+}
+
+function activeLabel() {
+  const id = input()?.getAttribute("aria-activedescendant");
+  const option = id ? document.getElementById(id) : null;
+  return option?.querySelector("span")?.firstChild?.textContent ?? null;
+}
+
+async function openFrom(getByText: (text: string) => HTMLElement) {
+  const user = await setupUser();
+  await user.click(getByText("검색"));
+  await waitFor(() => expect(document.activeElement).toBe(input()));
+  return user;
+}
+
+describe("CommandSearch", () => {
+  test("열면 입력에 초점이 가고, 빈 글이면 모든 줄을 묶음 제목 아래 차례대로 보인다", async () => {
+    const { getByText } = render(<Harness />);
+    expect(input()).toBeNull();
+    await openFrom(getByText);
+    expect(input()?.getAttribute("placeholder")).toBe("화면 찾기");
+    expect(labels()).toEqual([
+      "에이전트",
+      "세션",
+      "일반",
+      "MCP 서버",
+      "Werft 문서",
+    ]);
+    expect(
+      Array.from(
+        document.querySelectorAll('[data-slot="command-search-group"]'),
+      ).map((head) => head.textContent),
+    ).toEqual(["화면", "문서"]);
+    expect(activeLabel()).toBe("에이전트");
+    expect(document.querySelector('[role="status"]')?.textContent).toBe(
+      "5개 찾음",
+    );
+  });
+
+  test("창의 폭은 검색 창 토큰이고 위에서 12vh에 놓인다", async () => {
+    const { getByText } = render(<Harness />);
+    await openFrom(getByText);
+    const box = document.querySelector('[data-slot="command-search"]');
+    expect(box?.className).toContain(
+      "sm:max-w-[var(--werft-layout-command-width)]",
+    );
+    expect(box?.className).toContain("top-[12vh]");
+    expect(box?.getAttribute("role")).toBe("dialog");
+    expect(
+      box?.getAttribute("aria-labelledby") &&
+        document.getElementById(box.getAttribute("aria-labelledby") ?? "")
+          ?.textContent,
+    ).toBe("검색");
+  });
+
+  test("이름과 보조 글을 대소문자·전각을 무시하고 거른다", async () => {
+    const { getByText } = render(<Harness />);
+    const user = await openFrom(getByText);
+    await user.type(input() as HTMLInputElement, "ｍｃｐ");
+    expect(labels()).toEqual(["MCP 서버"]);
+    await user.clear(input() as HTMLInputElement);
+    await user.type(input() as HTMLInputElement, "워크스페이스");
+    expect(labels()).toEqual(["일반"]);
+    expect(document.querySelector('[role="status"]')?.textContent).toBe(
+      "1개 찾음",
+    );
+  });
+
+  test("맞는 줄이 없으면 빈 글을 보이고 Enter는 아무것도 고르지 않는다", async () => {
+    const onSelect = mock((_: string) => {});
+    const { getByText } = render(<Harness onSelect={onSelect} />);
+    const user = await openFrom(getByText);
+    await user.type(input() as HTMLInputElement, "없는화면{Enter}");
+    expect(labels()).toEqual([]);
+    expect(getByText("찾은 것이 없습니다", { selector: "p" })).toBeTruthy();
+    expect(input()?.hasAttribute("aria-activedescendant")).toBe(false);
+    expect(onSelect).toHaveBeenCalledTimes(0);
+  });
+
+  test("↓↑는 끝에서 처음으로 돌고, Home·End는 처음과 끝으로 간다", async () => {
+    const { getByText } = render(<Harness />);
+    const user = await openFrom(getByText);
+    await user.keyboard("{ArrowDown}");
+    expect(activeLabel()).toBe("세션");
+    await user.keyboard("{ArrowUp}{ArrowUp}");
+    expect(activeLabel()).toBe("Werft 문서");
+    await user.keyboard("{ArrowDown}");
+    expect(activeLabel()).toBe("에이전트");
+    await user.keyboard("{End}");
+    expect(activeLabel()).toBe("Werft 문서");
+    await user.keyboard("{Home}");
+    expect(activeLabel()).toBe("에이전트");
+  });
+
+  test("글을 바꾸면 첫 줄로 돌아간다", async () => {
+    const { getByText } = render(<Harness />);
+    const user = await openFrom(getByText);
+    await user.keyboard("{ArrowDown}{ArrowDown}");
+    expect(activeLabel()).toBe("일반");
+    await user.type(input() as HTMLInputElement, "에");
+    expect(labels()).toEqual(["에이전트", "MCP 서버"]);
+    expect(activeLabel()).toBe("에이전트");
+  });
+
+  test("Enter는 가리킨 줄을 고르고 창을 닫으며, 초점을 연 단추로 돌리지 않는다", async () => {
+    const onSelect = mock((_: string) => {});
+    const { getByText } = render(<Harness onSelect={onSelect} />);
+    const user = await openFrom(getByText);
+    await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
+    expect(onSelect.mock.calls).toEqual([["general"]]);
+    await waitFor(() => expect(input()).toBeNull());
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    expect(document.activeElement).not.toBe(getByText("검색"));
+  });
+
+  test("줄을 누르면 그 줄을 고른다", async () => {
+    const onSelect = mock((_: string) => {});
+    const { getByText } = render(<Harness onSelect={onSelect} />);
+    const user = await openFrom(getByText);
+    await user.click(getByText("MCP 서버"));
+    expect(onSelect.mock.calls).toEqual([["mcp"]]);
+    await waitFor(() => expect(input()).toBeNull());
+  });
+
+  test("IME 조합 중의 Enter는 고르지 않는다", async () => {
+    const onSelect = mock((_: string) => {});
+    const { getByText } = render(<Harness onSelect={onSelect} />);
+    await openFrom(getByText);
+    fireEvent.keyDown(input() as HTMLInputElement, {
+      key: "Enter",
+      keyCode: 229,
+    });
+    expect(onSelect).toHaveBeenCalledTimes(0);
+    expect(input()).not.toBeNull();
+  });
+
+  test("Esc로 닫으면 초점이 연 단추로 돌아온다", async () => {
+    const { getByText } = render(<Harness />);
+    const user = await openFrom(getByText);
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(input()).toBeNull());
+    await waitFor(() => expect(document.activeElement).toBe(getByText("검색")));
+  });
+
+  test("다시 열면 글과 가리킨 줄이 처음부터다", async () => {
+    const { getByText } = render(<Harness />);
+    const user = await openFrom(getByText);
+    await user.type(input() as HTMLInputElement, "세{ArrowDown}");
+    await user.keyboard("{Escape}");
+    await waitFor(() => expect(input()).toBeNull());
+    await openFrom(getByText);
+    expect(input()?.value).toBe("");
+    expect(activeLabel()).toBe("에이전트");
+  });
+});
