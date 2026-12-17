@@ -93,6 +93,7 @@ import { budgetAccountAttention } from "./budget-account-attention.ts";
 import { egressDenialsAccess } from "./egress-denial-read.ts";
 import { fleetCounts } from "./fleet.ts";
 import { readInputLimits } from "./input-limits.ts";
+import { type AgentReleaseLookup, namedRelease } from "./named-release.ts";
 import { notRunnable, workspaceStoppedError } from "./not-runnable.ts";
 import { PLAIN_ORIGIN_WORDS } from "./plain-origin-words.ts";
 import type { OriginRefusal, OriginWording } from "./ports/origin-wording.ts";
@@ -255,7 +256,7 @@ export function createSessionService(deps: {
   reader: SessionReader;
   catalog: SessionCatalogView;
   // Resolves a release a session pins; absent, no session may name one.
-  releases?: {
+  releases?: AgentReleaseLookup & {
     resolveRelease(
       workspaceId: string,
       releaseId: string,
@@ -274,11 +275,6 @@ export function createSessionService(deps: {
     >;
     // The active release of the release's agent, or null.
     activeReleaseOf(workspaceId: string, id: string): Promise<string | null>;
-    // The agent's active release, or null for an agent not in the workspace.
-    activeReleaseOfAgent(
-      workspaceId: string,
-      agentId: string,
-    ): Promise<string | null>;
     // Why a new session cannot run the release (paused or archived agent,
     // release never approved), or null.
     notRunnableReason(
@@ -481,15 +477,7 @@ export function createSessionService(deps: {
     if ((actor.subject.principal?.workspace_id ?? null) === null) {
       throw NOT_FOUND();
     }
-    // An agent sent is answered through its active release, so what follows
-    // judges and hides it exactly as it would that release.
-    const named =
-      body.agent_id === undefined
-        ? body.agent_release_id
-        : await deps.releases.activeReleaseOfAgent(
-            actor.ownerId,
-            body.agent_id,
-          );
+    const named = await namedRelease(deps.releases, actor.ownerId, body);
     if (named == null) throw NOT_FOUND();
     const seen = await authorization.usageOfRelease?.(
       actor.subject,

@@ -61,6 +61,8 @@ function setup(options: {
   append?: AppendMessageResult["outcome"];
   /** The release reads fine; absent, its integrity check fails. */
   releaseResolves?: true;
+  /** The agent's active release; absent, the agent is not there. */
+  agentActive?: string;
 }) {
   const asked: AuthorizationRequest[] = [];
   const accepted: AcceptSessionInput[] = [];
@@ -94,7 +96,7 @@ function setup(options: {
     },
     releases: {
       activeReleaseOf: async (_workspaceId, releaseId) => releaseId,
-      activeReleaseOfAgent: async () => null,
+      activeReleaseOfAgent: async () => options.agentActive ?? null,
       async resolveRelease(_workspaceId, releaseId) {
         resolved++;
         if (releaseId !== "rel-1") {
@@ -285,6 +287,50 @@ describe("a start of an open agent by someone outside its managing team", () => 
     expect(shapeOf(hidden)).toBe(shapeOf(missing));
     expect(resolved()).toBe(0);
     expect(accepted[0]).toMatchObject({ agentPrivate: true });
+  });
+});
+
+describe("a start by agent_id of an agent hidden from the requester", () => {
+  const byAgent = {
+    idempotencyKey: "key-1",
+    body: { agent_id: AGENT, message: "hello" },
+  };
+  const missingAgent = () =>
+    failure(setup({}).service.createSession(actor, byAgent as never));
+
+  test("a private agent the requester may not use is 404, never the release's integrity", async () => {
+    const { service, resolved, accepted } = setup({
+      agentActive: "rel-1",
+      usage: { allowed: false },
+      accept: "agent_private",
+    });
+    const hidden = await failure(
+      service.createSession(actor, byAgent as never),
+    );
+    expect((hidden as SessionServiceError).code).toBe("NOT_FOUND");
+    expect(shapeOf(hidden)).toBe(shapeOf(await missingAgent()));
+    expect(resolved()).toBe(0);
+    expect(accepted[0]).toMatchObject({
+      agentPrivate: true,
+      agentReleaseId: "rel-1",
+    });
+  });
+
+  test("an open agent sent by someone outside its managing team is 404, not 403", async () => {
+    const { service, resolved } = setup({
+      agentActive: "rel-1",
+      usage: { allowed: true, basis: "public", teamId: null },
+      inside: false,
+      decides: "role",
+      releaseResolves: true,
+      accept: "agent_private",
+    });
+    const hidden = await failure(
+      service.createSession(actor, byAgent as never),
+    );
+    expect((hidden as SessionServiceError).code).toBe("NOT_FOUND");
+    expect(shapeOf(hidden)).toBe(shapeOf(await missingAgent()));
+    expect(resolved()).toBe(0);
   });
 });
 

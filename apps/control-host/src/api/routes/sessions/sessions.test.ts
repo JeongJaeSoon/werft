@@ -3,7 +3,10 @@ import {
   type AgentRelease,
   type ApiErrorCode,
   apiErrorResponseSchema,
+  CSRF_HEADER_NAME,
+  CSRF_HEADER_VALUE,
   requestBodyInvalidDetailsSchema,
+  WEB_SESSION_COOKIE_NAME,
 } from "@werft-ai/contracts";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
@@ -11,7 +14,9 @@ import {
   type Caller,
   createAuthorizationPolicy,
   createSessionService,
+  type IdentityStore,
   InvalidCursorError,
+  type ResolvedWebSession,
   type SessionControl,
   type SessionDetailRecord,
   type SessionReader,
@@ -104,7 +109,11 @@ function app(
   overrides: Partial<SessionUnitOfWork & SessionReader & SessionControl> = {},
   logger?: StructuredLogger,
   authorization: AuthorizationPolicy = createAuthorizationPolicy(),
-  options: { workspace?: boolean; connectionId?: string } = {},
+  options: {
+    workspace?: boolean;
+    connectionId?: string;
+    identity?: IdentityStore;
+  } = {},
 ) {
   const build = (policy: AuthorizationPolicy) =>
     createSessionService({
@@ -181,6 +190,7 @@ function app(
   const starter = build(allowing);
   return createApiApp({
     ...(logger ? { logger } : {}),
+    ...(options.identity ? { identity: options.identity } : {}),
     registerRoutes: (router) =>
       registerSessionRoutes(
         router,
@@ -304,6 +314,74 @@ describe("POST /v1/sessions validation", () => {
     ]);
     // Both starts run the agent's active release.
     expect(pinned).toEqual([RELEASE, RELEASE]);
+  });
+
+  // A key's preview is refused by the service anyway; only a console caller,
+  // whom the service lets preview, shows the body check itself.
+  test("a console preview by agent_id is 400 on agent_id; by agent_release_id it starts", async () => {
+    const session: ResolvedWebSession = {
+      sessionId: crypto.randomUUID(),
+      userId: crypto.randomUUID(),
+      email: "ada@example.com",
+      displayName: "Ada",
+      locale: null,
+      workspaceId: crypto.randomUUID(),
+      role: "admin",
+      expiresAt: new Date(Date.now() + 60_000),
+    };
+    const identity = {
+      resolveWebSession: async () => session,
+      renewWebSession: async () => null,
+    } as unknown as IdentityStore;
+    const pinned: string[] = [];
+    const console = app(
+      {
+        acceptInputAtomic: async (input) => {
+          pinned.push(input.agentReleaseId);
+          return {
+            outcome: "accepted",
+            response: {
+              session_id: crypto.randomUUID(),
+              turn_id: "1",
+              receipt_id: crypto.randomUUID(),
+              receipt_status: "accepted",
+              status: "queued",
+            },
+          };
+        },
+      },
+      undefined,
+      undefined,
+      { identity },
+    );
+    const request = (body: unknown) =>
+      console.request("/v1/sessions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+          Cookie: `${WEB_SESSION_COOKIE_NAME}=${crypto.randomUUID()}`,
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: JSON.stringify(body),
+      });
+    const { agent_release_id: _, ...unnamed } = valid;
+    const byAgent = await request({
+      ...unnamed,
+      agent_id: release().agent_id,
+      preview: true,
+    });
+    expect(byAgent.status).toBe(400);
+    const { error } = apiErrorResponseSchema.parse(await byAgent.json());
+    expect(
+      requestBodyInvalidDetailsSchema
+        .parse(error.details)
+        .issues.map((issue) => issue.path),
+    ).toEqual(["agent_id"]);
+    expect(pinned).toEqual([]);
+    const byRelease = await request({ ...valid, preview: true });
+    expect(byRelease.status).toBe(201);
+    expect(pinned).toEqual([RELEASE]);
   });
 
   // 94S-1999: a session's Slack thread (and with it a private channel's
