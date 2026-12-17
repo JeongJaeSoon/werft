@@ -195,7 +195,7 @@ import {
   type InputSources,
   recordCutOff,
 } from "./cut-off-input.ts";
-import type { CutTurnRequesterParticipation } from "./cut-turn-retry.ts";
+import type { RoutinesParticipation } from "./cut-turn-retry.ts";
 import { drainBlocker, drainOf, openDrainReceipt } from "./drain.ts";
 import { authorizeEgress, specConnectionId } from "./egress-authorize.ts";
 import { egressReportCredentials } from "./egress-forward.ts";
@@ -274,10 +274,7 @@ import {
 import { sessionRepositoryOf } from "./session-repository.ts";
 import { launchAsks, launchAskUnread, seatHandoverPolls } from "./slot-room.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
-import {
-  pauseForTokensIfDue,
-  type RoutineRunTokensParticipation,
-} from "./token-pause.ts";
+import { pauseForTokensWith } from "./token-pause.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
 import { handsSlotBack, newTurnHeld } from "./turn-end-return.ts";
 import {
@@ -1996,8 +1993,7 @@ async function issueCredentials(
 export type WorkerSources = InputSources &
   ContinuationSources &
   Pick<SessionPlaceParticipation, "place"> &
-  CutTurnRequesterParticipation &
-  RoutineRunTokensParticipation;
+  RoutinesParticipation;
 
 /**
  * The worker's side of a session, with the surface's part in sources: what
@@ -2016,6 +2012,7 @@ export function createPostgresWorkerUnitOfWork(
   // First: it refuses the factory without its sources, before any statement.
   const confirmGone = confirmExecutionGone(db, sources, options);
   const handoverAtPoll = seatHandoverPolls(options.logger);
+  const pauseIfDue = pauseForTokensWith(sources);
   return {
     claimAtomic(input: ClaimInput): Promise<ClaimResult> {
       return db.transaction(async (tx) => {
@@ -2523,9 +2520,7 @@ export function createPostgresWorkerUnitOfWork(
         if (await engineUninstalled(tx, fenced, input.engines)) {
           return { ...none, draining: true as const };
         }
-        if (await pauseForTokensIfDue(tx, sources, fenced, input, now)) {
-          return none;
-        }
+        if (await pauseIfDue(tx, fenced, input, now)) return none;
         // A seat handover asked of this launch: told on a poll that hands
         // out nothing, taken back for a turn. A worker already going goes.
         const handover =
@@ -3261,14 +3256,7 @@ export function createPostgresWorkerUnitOfWork(
             })
             .where(openDrainReceipt(fence.sessionId));
         }
-        await pauseForTokensIfDue(
-          tx,
-          sources,
-          fenced,
-          input,
-          now,
-          options.logger,
-        );
+        await pauseIfDue(tx, fenced, input, now, options.logger);
         // The attempt's first turn was told them in its input.
         await clearToldDroppedPaths(tx, fence.sessionId, fence.attemptId);
         return {
