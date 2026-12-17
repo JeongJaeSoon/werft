@@ -217,7 +217,6 @@ export {
   EGRESS_DENIALS_PER_ATTEMPT,
   type EgressDenialOutcome,
   type EgressDenialReport,
-  expireEgressDenials,
   recordEgressDenial,
 } from "./sessions/egress-denials.ts";
 export {
@@ -551,7 +550,6 @@ export * from "./sessions/storage-counter-check.ts";
 export * from "./sessions/task-close.ts";
 export * from "./sessions/task-fields.ts";
 export * from "./sessions/telemetry-ingest-store.ts";
-export { expireToolCallAudits } from "./sessions/tool-call-audit.ts";
 export * from "./sessions/tool-calls.ts";
 export { expireOverdueInterrupts } from "./sessions/turn-interrupts.ts";
 export {

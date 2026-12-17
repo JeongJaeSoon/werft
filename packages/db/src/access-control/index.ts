@@ -33,10 +33,6 @@ export {
   approvalWaitRecipientHolds,
   userLocale,
 } from "./approval-wait-recipients.ts";
-export {
-  expireByAuditRetention,
-  pastAuditRetention,
-} from "./authz-decisions.ts";
 export { lockUnboundRefs } from "./credential-bindings.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
 export { ENV_START_RETENTION_MS, plainEnvOf } from "./env-variables.ts";

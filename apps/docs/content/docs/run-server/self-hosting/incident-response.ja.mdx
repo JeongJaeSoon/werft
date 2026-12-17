@@ -102,7 +102,7 @@ kubectl -n werft logs -l app.kubernetes.io/component=egress-proxy --prefix --tai
 
 Kubernetes では、取った `egress-proxy.log` に上の 2 つの `grep` を同じ形で実行します。`egress-no-session.log` には全セッションの行が混ざるので、時刻と host でこのセッションの分を選びます。
 
-worker コンテナと Pod は終了後に scheduler が消すため、worker のログはログ収集器に送っておいた分しか残りません（[可観測性・ログ・トレース](/run-server/self-hosting/observability)）。監査ログはワークスペースの保持期間を過ぎると消えるので書き出しておきます（[監査ログと保持期間](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간)）。
+worker コンテナと Pod は終了後に scheduler が消すため、worker のログはログ収集器に送っておいた分しか残りません（[可観測性・ログ・トレース](/run-server/self-hosting/observability)）。監査ログはワークスペースの保持期間を過ぎても DB から消えません。監査ログの画面にはその期間内のものだけが表示されます（[監査ログと保持期間](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간)）。
 
 ### 5. セッションを閉じて新しいセッションへ [#5-세션을-닫고-새-세션으로]
 

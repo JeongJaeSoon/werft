@@ -13,7 +13,6 @@ import { ensureAppRole } from "./app-role.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import { databaseServerAddresses } from "./sessions/database-server-addresses.ts";
-import { expireToolCallAudits } from "./sessions/tool-call-audit.ts";
 
 // A real server reached over TCP as its superuser, as compose's migrate
 // reaches it: the role logs in with its password here, which nothing
@@ -147,6 +146,7 @@ integration("the role the apps connect as, on a real server", () => {
     ["deleting a receipt", "DELETE FROM receipts"],
     ["deleting an authorization decision", "DELETE FROM authz_decisions"],
     ["deleting a tool call audit", "DELETE FROM tool_call_audits"],
+    ["deleting a refused egress destination", "DELETE FROM egress_denials"],
     ["rewriting what a receipt was for", "UPDATE receipts SET operation = 'x'"],
     ["rewriting who asked for a receipt", "UPDATE receipts SET actor = NULL"],
     ["redating a receipt", "UPDATE receipts SET created_at = now()"],
@@ -244,26 +244,28 @@ integration("the role the apps connect as, on a real server", () => {
     );
   });
 
-  test("an audit row past retention is deleted over its own connection, by the function, and a newer one stays", async () => {
+  test("an audit row past retention stays over its own connection: the old retention functions return no row and delete none", async () => {
     await asApp(first, async (client) => {
-      const audit = (ageDays: number) =>
-        client
-          .query<{ id: string }>(
-            "INSERT INTO tool_call_audits (at, owner_id, session_id, turn_id, attempt_id, call_key, phase, tool_name, decision, basis, source, record_version) VALUES (now() - make_interval(days => $1::int), 'owner', gen_random_uuid(), 1, 'att_1', gen_random_uuid()::text, 'decided', 'Bash', 'allow', 'trusted_tool', 'worker_report', 1) RETURNING id",
-            [ageDays],
-          )
-          .then(({ rows }) => rows[0]?.id ?? "");
-      const expired = await audit(AUDIT_RETENTION_DEFAULT_DAYS + 1);
-      const kept = await audit(AUDIT_RETENTION_DEFAULT_DAYS - 1);
-      const db = drizzle(client, { schema }) as unknown as Database;
-      expect(
-        await expireToolCallAudits(db, { limit: 100, dryRun: false }),
-      ).toBe(1);
-      const left = await client.query<{ id: string }>(
-        "SELECT id FROM tool_call_audits WHERE id = ANY($1::uuid[])",
-        [[expired, kept]],
+      const old = AUDIT_RETENTION_DEFAULT_DAYS + 100;
+      const decision = await client.query<{ id: string }>(
+        "INSERT INTO authz_decisions (id, at, owner_id, surface, action, resource_kind, outcome, reason_code, policy_version, request_id) VALUES (gen_random_uuid(), now() - make_interval(days => $1::int), 'owner', '{\"kind\":\"api\"}', 'session.read', 'session', 'deny', 'role', 'v1', 'req') RETURNING id",
+        [old],
       );
-      expect(left.rows).toEqual([{ id: kept }]);
+      const audit = await client.query<{ id: string }>(
+        "INSERT INTO tool_call_audits (at, owner_id, session_id, turn_id, attempt_id, call_key, phase, tool_name, decision, basis, source, record_version) VALUES (now() - make_interval(days => $1::int), 'owner', gen_random_uuid(), 1, 'att_1', gen_random_uuid()::text, 'decided', 'Bash', 'allow', 'trusted_tool', 'worker_report', 1) RETURNING id",
+        [old],
+      );
+      for (const name of ["authz_decisions", "tool_call_audits"]) {
+        const returned = await client.query(
+          `SELECT id FROM ${name}_expire(100) AS id`,
+        );
+        expect(returned.rows, name).toEqual([]);
+      }
+      const left = await client.query<{ id: string }>(
+        "SELECT id FROM authz_decisions WHERE id = $1 UNION ALL SELECT id FROM tool_call_audits WHERE id = $2",
+        [decision.rows[0]?.id, audit.rows[0]?.id],
+      );
+      expect(left.rows).toHaveLength(2);
     });
   });
 

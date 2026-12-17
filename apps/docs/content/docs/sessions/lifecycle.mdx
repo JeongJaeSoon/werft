@@ -240,7 +240,7 @@ egress proxy가 허용 목록에 없는 연결을 막으면 세션 기록에 `�
 
 각 기록에는 막힌 까닭(`reason`), 풀어 본 요청이면 그 메서드(`method`), git clone·fetch가 막혔으면 안내 종류(`hint: "git_fetch"`)가 함께 실린다. 경로는 이때도 남기지 않으며, 이 칸이 생기기 전의 기록에는 셋이 없다. 값의 뜻은 [막힌 주소 확인하기](/agents/network-access#막힌-주소-확인하기)에 있다.
 
-기록은 `GET /v1/sessions/{id}/egress-denials`(cursor 페이지네이션)로 읽는다. workspace admin과 해당 에이전트 관리자만 볼 수 있고(읽기 권한 없는 세션은 `404`, 그 외 `403`), 조회할 때마다 감사 기록이 남는다. 실행 시도가 끝나도 워크스페이스 감사 보존 기간(`audit_retention_days`, 기본 90일, 최소 30일) 동안 유지된 뒤 reconciler가 삭제한다.
+기록은 `GET /v1/sessions/{id}/egress-denials`(cursor 페이지네이션)로 읽는다. workspace admin과 해당 에이전트 관리자만 볼 수 있고(읽기 권한 없는 세션은 `404`, 그 외 `403`), 조회할 때마다 감사 기록이 남는다. 기록은 실행 시도가 끝나도, 워크스페이스 감사 보존 기간(`audit_retention_days`)이 지나도 지우지 않는다.
 
 ## 다음 단계
 

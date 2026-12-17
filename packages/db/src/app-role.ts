@@ -77,13 +77,30 @@ const URL_SAFE = /^[A-Za-z0-9._~-]+$/;
 const SCRAM_ITERATIONS = 4096;
 const LOCK_KEY = "db:app-role";
 /**
- * The audit tables, each with the function that deletes its rows past
- * retention. A receipt is never deleted.
+ * The audit tables, none of whose rows is ever deleted. A release before
+ * deleted some itself, and this file runs under that release's image too, so
+ * a table's right stays until the migration that stopped that release's
+ * deleting has left its sign: the function named, and the comment on it when
+ * one is named.
  */
-const AUDIT_TABLES: readonly { table: string; expire: string | null }[] = [
-  { table: "receipts", expire: null },
-  { table: "authz_decisions", expire: "authz_decisions_expire(integer)" },
-  { table: "tool_call_audits", expire: "tool_call_audits_expire(integer)" },
+const KEPT_MARK = "audit rows kept: deletes nothing";
+const AUDIT_TABLES: readonly {
+  table: string;
+  after: { fn: string; mark: string | null } | null;
+}[] = [
+  { table: "receipts", after: null },
+  {
+    table: "authz_decisions",
+    after: { fn: "authz_decisions_expire(integer)", mark: null },
+  },
+  {
+    table: "tool_call_audits",
+    after: { fn: "tool_call_audits_expire(integer)", mark: null },
+  },
+  {
+    table: "egress_denials",
+    after: { fn: "authz_decisions_expire(integer)", mark: KEPT_MARK },
+  },
 ];
 /**
  * What settling a receipt writes: what became of the operation and when.
@@ -382,14 +399,11 @@ export async function ensureAppRole(
     await refuseOwned(db, role, found.migrating);
     for (const statement of grants(role)) await db.query(statement);
     const noDelete: string[] = [];
-    for (const { table, expire } of AUDIT_TABLES) {
-      // The release before deletes expired rows itself, and until its
-      // successor's migration has made the function the right stays: this
-      // file runs under that release's image too.
-      if (expire !== null) {
+    for (const { table, after } of AUDIT_TABLES) {
+      if (after !== null) {
         const made = await db.query(
-          "SELECT to_regprocedure($1) IS NOT NULL AS made",
-          [`public.${expire}`],
+          "SELECT to_regprocedure($1) IS NOT NULL AND ($2::text IS NULL OR obj_description(to_regprocedure($1), 'pg_proc') = $2) AS made",
+          [`public.${after.fn}`, after.mark],
         );
         if (!(made.rows[0] as { made: boolean }).made) continue;
       }
