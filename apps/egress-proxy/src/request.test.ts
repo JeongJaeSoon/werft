@@ -63,6 +63,36 @@ describe("parseRequestHead", () => {
     );
   });
 
+  test("a forward request carries its methods, its path and the path as written", () => {
+    expect(
+      parseRequestHead(
+        head(
+          "POST http://a.test/v1/../admin/%2e?q=/x HTTP/1.1",
+          "X-HTTP-Method-Override: GET",
+          "X-Method-Override:  DELETE ",
+        ),
+      ),
+    ).toMatchObject({
+      kind: "forward",
+      methods: ["POST", "GET", "DELETE"],
+      path: "/admin/",
+      rawPath: "/v1/../admin/%2e",
+    });
+    for (const [target, path, rawPath] of [
+      ["http://a.test", "/", "/"],
+      ["http://a.test?x=1", "/", "/"],
+      ["http://a.test:8080/a//b#f", "/a//b", "/a//b"],
+      ["http://a.test\\..\\b", "/b", "\\..\\b"],
+    ]) {
+      expect(parseRequestHead(head(`GET ${target} HTTP/1.1`))).toMatchObject({
+        kind: "forward",
+        methods: ["GET"],
+        path,
+        rawPath,
+      });
+    }
+  });
+
   test("an absolute URL with no port defaults to 80", () => {
     expect(parseRequestHead(head("GET http://a.test/ HTTP/1.1"))).toMatchObject(
       { host: "a.test", port: 80 },
@@ -250,6 +280,137 @@ describe("parseRequestHead", () => {
         head("GET http://a.test/ HTTP/1.1", "X-Test: a\tb", "X-Name: café"),
       ),
     ).toMatchObject({ kind: "forward" });
+  });
+});
+
+describe("a request read inside a connection whose TLS the proxy ended", () => {
+  const authority = {
+    host: "api.example.com",
+    port: 443,
+    proxyAuthorization: () => "the CONNECT's",
+  };
+  const read = (...lines: string[]) =>
+    parseRequestHead(head(...lines), authority);
+
+  test("an origin-form request is for the authority, with its methods, its path and the path as written", () => {
+    const request = read(
+      "POST /v1/../items?page=2#top HTTP/1.1",
+      "Host: API.example.com",
+      "X-HTTP-Method-Override: DELETE",
+      "Proxy-Authorization: Basic inside",
+      "Connection: keep-alive",
+      "Content-Length: 0",
+    );
+    if (request.kind !== "forward") throw new Error(request.kind);
+    expect(request.inspected).toBe(true);
+    expect([request.host, request.port]).toEqual(["api.example.com", 443]);
+    expect(request.methods).toEqual(["POST", "DELETE"]);
+    expect(request.path).toBe("/items");
+    expect(request.rawPath).toBe("/v1/../items");
+    expect(request.keepAlive).toBe(true);
+    expect(request.upgrade).toBeUndefined();
+    // The CONNECT's credentials, never a field sent inside the TLS.
+    expect(request.proxyAuthorization()).toBe("the CONNECT's");
+    // What is sent is what the URL parser made of the target.
+    expect(request.head).toBe(
+      "POST /items?page=2 HTTP/1.1\r\nhost: api.example.com\r\nx-http-method-override: DELETE\r\ncontent-length: 0\r\n\r\n",
+    );
+  });
+
+  test("the host field may name the port, and no other host or port", () => {
+    expect(read("GET / HTTP/1.1", "host: api.example.com:443").kind).toBe(
+      "forward",
+    );
+    for (const host of [
+      "other.example.com",
+      "api.example.com:8443",
+      "api.example.com.",
+      "api.example.com@other.example.com",
+    ]) {
+      expect(read("GET / HTTP/1.1", `host: ${host}`)).toEqual({
+        kind: "invalid",
+        status: 403,
+        reason: "egress denied: the host field is not the CONNECT authority",
+      });
+    }
+  });
+
+  test("no host field, or two, is refused", () => {
+    for (const request of [
+      read("GET / HTTP/1.1"),
+      read("GET / HTTP/1.1", "host: api.example.com", "host: api.example.com"),
+    ]) {
+      expect(request).toEqual({
+        kind: "invalid",
+        status: 400,
+        reason: "one host field is required",
+      });
+    }
+  });
+
+  test("a target that is no path stays with the authority or is refused", () => {
+    for (const line of [
+      "GET https://other.example.com/ HTTP/1.1",
+      "GET other.example.com/ HTTP/1.1",
+      "OPTIONS * HTTP/1.1",
+      "CONNECT other.example.com:443 HTTP/1.1",
+    ]) {
+      expect(read(line, "host: api.example.com")).toEqual({
+        kind: "invalid",
+        status: 400,
+        reason: "only origin-form requests are read here",
+      });
+    }
+    // A path that reads like another authority is a path on this one.
+    const request = read(
+      "GET //other.example.com/x HTTP/1.1",
+      "host: api.example.com",
+    );
+    if (request.kind !== "forward") throw new Error(request.kind);
+    expect(request.host).toBe("api.example.com");
+    expect(request.head).toStartWith(
+      "GET //other.example.com/x HTTP/1.1\r\nhost: api.example.com\r\n",
+    );
+  });
+
+  test("a request that asks to leave HTTP says so, and its upgrade is not sent on", () => {
+    const request = read(
+      "GET /socket HTTP/1.1",
+      "host: api.example.com",
+      "connection: Upgrade",
+      "upgrade: websocket",
+    );
+    if (request.kind !== "forward") throw new Error(request.kind);
+    expect(request.upgrade).toBe(true);
+    expect(request.head).toBe(
+      "GET /socket HTTP/1.1\r\nhost: api.example.com\r\n\r\n",
+    );
+  });
+
+  test("a body's framing is held to as a plain request's is", () => {
+    expect(
+      read(
+        "POST / HTTP/1.1",
+        "host: api.example.com",
+        "content-length: 1",
+        "transfer-encoding: chunked",
+      ),
+    ).toEqual({
+      kind: "invalid",
+      status: 400,
+      reason: "both transfer-encoding and content-length",
+    });
+  });
+
+  test("a port other than 443 is named to the upstream", () => {
+    const request = parseRequestHead(
+      head("GET / HTTP/1.1", "host: api.example.com:8443"),
+      { ...authority, port: 8443 },
+    );
+    if (request.kind !== "forward") throw new Error(request.kind);
+    expect(request.head).toBe(
+      "GET / HTTP/1.1\r\nhost: api.example.com:8443\r\n\r\n",
+    );
   });
 });
 

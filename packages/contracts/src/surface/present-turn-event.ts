@@ -50,6 +50,12 @@ export type TurnEventMessageKey =
   | "session.event.error.budgetAccountUser"
   | "session.event.error.budgetAccountTeam"
   | "session.event.error.budgetAccountAgent"
+  | "session.event.error.budgetAccountUserZoned"
+  | "session.event.error.budgetAccountTeamZoned"
+  | "session.event.error.budgetAccountAgentZoned"
+  | "session.event.error.budgetAccountUserDated"
+  | "session.event.error.budgetAccountTeamDated"
+  | "session.event.error.budgetAccountAgentDated"
   | "session.event.error.budgetReserve"
   | "session.event.error.sessionSpend"
   | "session.event.error.sessionUnknownPriceTokens"
@@ -135,12 +141,35 @@ const GENERIC: TurnEventPresentation = {
   summary: [],
 };
 
+/**
+ * A budget account refusal's words per owner; `zoned` names the month's zone,
+ * `dated` also the day it lifts on.
+ */
 export const BUDGET_ACCOUNT_EVENT_MESSAGES: Readonly<
-  Record<BudgetOwnerKind, TurnEventMessageKey>
+  Record<
+    BudgetOwnerKind,
+    {
+      plain: TurnEventMessageKey;
+      zoned: TurnEventMessageKey;
+      dated: TurnEventMessageKey;
+    }
+  >
 > = {
-  user: "session.event.error.budgetAccountUser",
-  team: "session.event.error.budgetAccountTeam",
-  agent: "session.event.error.budgetAccountAgent",
+  user: {
+    plain: "session.event.error.budgetAccountUser",
+    zoned: "session.event.error.budgetAccountUserZoned",
+    dated: "session.event.error.budgetAccountUserDated",
+  },
+  team: {
+    plain: "session.event.error.budgetAccountTeam",
+    zoned: "session.event.error.budgetAccountTeamZoned",
+    dated: "session.event.error.budgetAccountTeamDated",
+  },
+  agent: {
+    plain: "session.event.error.budgetAccountAgent",
+    zoned: "session.event.error.budgetAccountAgentZoned",
+    dated: "session.event.error.budgetAccountAgentDated",
+  },
 };
 
 const SUMMARY_MAX = 200;
@@ -671,6 +700,19 @@ function present(
         // Only the call's reserve took the account over its line; an event
         // an older image wrote keeps none and reads as the limit reached.
         const reserve = costUsdSchema.safeParse(data.reserve_cost_usd);
+        // UTC, or none as an older image kept it, keeps the UTC words.
+        const zone =
+          typeof data.budget_time_zone === "string" &&
+          data.budget_time_zone !== "UTC"
+            ? clip(data.budget_time_zone)
+            : null;
+        // The day it lifts on there; none from an image older than it.
+        const date =
+          typeof data.budget_lifts_on === "string"
+            ? clip(data.budget_lifts_on)
+            : null;
+        const words =
+          BUDGET_ACCOUNT_EVENT_MESSAGES[data.budget_owner as BudgetOwnerKind];
         return {
           label: message("session.event.kind.error"),
           summary: [
@@ -678,11 +720,11 @@ function present(
               ? message("session.event.error.budgetReserve", {
                   cost: noticeUsd(Number(reserve.data)),
                 })
-              : message(
-                  BUDGET_ACCOUNT_EVENT_MESSAGES[
-                    data.budget_owner as BudgetOwnerKind
-                  ],
-                ),
+              : date !== null
+                ? message(words.dated, { date, zone: zone ?? "UTC" })
+                : zone === null
+                  ? message(words.plain)
+                  : message(words.zoned, { zone }),
           ],
           error: true,
         };

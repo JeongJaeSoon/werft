@@ -1731,6 +1731,23 @@ describe("UsageFilters", () => {
     await user.click(getByRole("button", { name: "설치 전체" }));
     expect(picked).toEqual(["installation"]);
   });
+
+  test("범위와 기간 전환 단추는 둘 다 시안 seg-sm(size=sm)이다", () => {
+    const { getByRole } = withPlatform(
+      <UsageFilters
+        scope="me"
+        onScopeChange={() => {}}
+        days={30}
+        onDaysChange={() => {}}
+      />,
+    );
+    for (const name of ["내 사용량", "설치 전체", "7일", "30일", "90일"]) {
+      const item = getByRole("button", { name }).className.split(" ");
+      for (const sm of ["h-6", "px-2", "text-caption"]) {
+        expect(item).toContain(sm);
+      }
+    }
+  });
 });
 
 describe("UsageCostTable", () => {

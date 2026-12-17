@@ -140,6 +140,8 @@
 | `checkpoint_output_totals` | `sessions` | Kiel. trigger가 쓴다(세션 데이터 집계) |
 | `checkpoint_outputs` | `sessions` | Kiel |
 | `control_intents` | `sessions` | Kiel |
+| `egress_access_reporters` | `sessions` | Kiel. egress proxy 프로세스마다 마지막으로 더한 접속 묶음의 번호 한 줄. 같은 번호나 낮은 번호의 묶음은 다시 더하지 않는다(`sessions/egress-accesses.ts`) |
+| `egress_accesses` | `sessions` | Kiel. 허용되어 나간 외부 접속: turn(밖이면 없음) × 길(일반 접속, git 읽기, 공개 패키지) × host:port 한 줄에 연결 수와 바이트 합계. 경로·쿼리·헤더·본문은 두지 않는다. 세션 정리 뒤에도 남는다(`sessions/egress-accesses.ts`) |
 | `egress_allow_request_agents` | `sessions` | Kiel. 허용 요청에 붙은 에이전트 하나의 요청(누가, 한 줄 메모, 요청할 때 옮겨 적은 처음·마지막 막힌 때와 기록된 막힌 turn 수)(`sessions/egress-allow-requests.ts`) |
 | `egress_allow_requests` | `sessions` | Kiel. 막힌 host:port의 허용 요청. 주소마다 열린 줄은 하나이고, 관리자가 허용하거나 돌려보내면 닫힌 채 남는다(`sessions/egress-allow-requests.ts`) |
 | `egress_bundle_entries` | `sessions` | Kiel. 묶음의 주소 항목(허용·차단, host:port, 메서드와 경로 칸, 공개·사설). 차단이 허용을 이긴다. 옛 표 `workspace_egress_destinations`의 행이 지워지면 trigger가 그 워크스페이스 모든 묶음에서 같은 host:port의 허용을 지운다(`sessions/egress-destinations.ts`) |
@@ -213,6 +215,7 @@
 | `slack_thread_status` | `surface` | Wache |
 | `surface_bindings` | `surface` | Wache. Architect A4: access-control/surface-bindings.ts가 남의 표를 쓴다 |
 | `task_thread_mirrors` | `surface` | Wache |
+| `thread_personal_sessions` | `surface` | Wache. Slack 스레드에서 부탁해 본인만 쓰는 개인 세션과 그 스레드의 이음. 스레드 × 사람마다 하나. 세션 link는 두지 않는다. 세션이 지워지면 같이 지워진다 |
 | `agent_usage_targets` | `usage` | 걸침 |
 | `conversation_repository_read_tallies` | `usage` | 걸침. 에이전트가 스스로 도는 대화 턴의 저장소 읽기를 도구와 결과(읽음, 거절 까닭)별로 센다. 에이전트 칸이 없고 지우지 않는다. 대화 읽기 도구가 쓰고(`conversations/turn-repository-reads.ts`) metrics 역할이 scrape 때 읽는다 |
 | `provider_usage_totals` | `usage` | 걸침. trigger가 쓴다(세션 데이터 집계) |

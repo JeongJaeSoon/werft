@@ -42,7 +42,6 @@ import {
   LinkTabs,
   Page,
   PageBreadcrumb,
-  PageBreadcrumbCurrent,
   PageBreadcrumbLink,
   RowAction,
   RowList,
@@ -857,7 +856,6 @@ function NewKeyScreen({ kind }: { readonly kind: KeyKind }) {
               {t(screen.title)}
             </Link>
           </PageBreadcrumbLink>
-          <PageBreadcrumbCurrent>{t(screen.newTitle)}</PageBreadcrumbCurrent>
         </PageBreadcrumb>
       }
     >

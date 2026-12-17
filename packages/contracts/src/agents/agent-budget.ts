@@ -7,8 +7,8 @@ import {
 } from "../shared/index.ts";
 
 // An agent's monthly budget limit (the agent's budget account), months cut in
-// the installation's budget time zone. Each part may be unset; with neither the agent has no limit. The cost
-// fits the ledger's numeric(14, 6).
+// the installation's budget time zone. Each part may be unset; with neither
+// the agent has no limit. The cost fits the ledger's numeric(14, 6).
 export const AGENT_BUDGET_COST_USD_MAX = 99_999_999;
 export const agentBudgetLimitSchema = z
   .object({
@@ -58,7 +58,11 @@ const agentBudgetPartUsageSchema = <T extends z.ZodNumber>(amount: T) =>
 export const agentBudgetUsageSchema = z
   .object({
     period_start: z.iso.date().meta({
-      description: "This month's first day.",
+      description: "This month's first day in `time_zone`.",
+    }),
+    time_zone: z.string().min(1).meta({
+      description:
+        "The installation's budget time zone that cut this month: it starts at 00:00 on the 1st there.",
     }),
     agent_stop_percent: z.number().int().min(1).max(100).meta({
       description: "Where the agent's own work stops, in percent of a limit.",

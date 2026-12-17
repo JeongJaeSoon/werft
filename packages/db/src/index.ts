@@ -202,6 +202,14 @@ export * from "./sessions/component-addresses.ts";
 export * from "./sessions/control-unit-of-work.ts";
 export { markCutTurnRetrySince } from "./sessions/cut-turn-retry-since.ts";
 export * from "./sessions/database-server-addresses.ts";
+export {
+  addEgressAccessBatch,
+  type EgressAccessAddress,
+  type EgressAccessBatch,
+  type EgressAccessBatchOutcome,
+  type EgressAccessTally,
+  recordEgressAccess,
+} from "./sessions/egress-accesses.ts";
 export { createPostgresEgressAllowRequestStore } from "./sessions/egress-allow-requests.ts";
 export { createPostgresEgressCaStore } from "./sessions/egress-ca.ts";
 export {
@@ -581,6 +589,7 @@ export * from "./surface/slack-outbox.ts";
 export * from "./surface/slack-settings.ts";
 export * from "./surface/slack-source-marks.ts";
 export * from "./surface/task-proposal-messages.ts";
+export * from "./surface/thread-personal-sessions.ts";
 export * from "./usage/agent-usage.ts";
 export * from "./usage/metrics-reader.ts";
 export * from "./usage/usage-reader.ts";
