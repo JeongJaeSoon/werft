@@ -204,6 +204,11 @@ import { startFreshAvailable } from "./recovery-control.ts";
 import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
 import {
+  lockedNotRunnable,
+  workspaceStopRefusesInput,
+  workspaceStopRefusesStart,
+} from "./runnable-gates.ts";
+import {
   type ArchivedEventCache,
   type ArchivedEventSource,
   archiveChunkHolding,
@@ -417,29 +422,6 @@ async function insertQueuedTurn(
 }
 
 /**
- * Whether the release's agent is paused or archived, read under a share lock
- * on the agent row so a pause that commits later waits for this acceptance,
- * and one that committed earlier is seen. Approval is not read again: it is
- * recorded once and never withdrawn, so what the service saw cannot go stale.
- * An agent no one administers still starts: an admin names an admin
- * again from the console's ownerless list.
- */
-export async function lockedNotRunnable(
-  tx: Database,
-  releaseId: string,
-): Promise<"agent_inactive" | null> {
-  const [row] = await tx
-    .select({ status: agents.status })
-    .from(agentReleases)
-    .innerJoin(agents, eq(agents.id, agentReleases.agentId))
-    .where(eq(agentReleases.id, releaseId))
-    .limit(1)
-    .for("share", { of: agents });
-  if (row === undefined) return null;
-  return row.status !== "active" ? "agent_inactive" : null;
-}
-
-/**
  * The acceptance of a session's input. `participation` is the part the
  * surface an input came from has in it; left out, no surface takes part and
  * an input that brings anything from one is not accepted (withoutSurface).
@@ -558,6 +540,9 @@ export function createPostgresSessionUnitOfWork(
           }
         } else if (input.preview) {
           return { outcome: "preview_refused" };
+        }
+        if (await workspaceStopRefusesStart(tx, scope, workspaceId)) {
+          return { outcome: "not_runnable", reason: "workspace_stopped" };
         }
         if (input.notRunnableReason !== undefined) {
           return {
@@ -1024,6 +1009,19 @@ export function createPostgresSessionUnitOfWork(
         // why, whether it is pausing, paused or stopped by now.
         if (session.sourceDeletedAt !== null) {
           return { outcome: "source_deleted", sessionStopped: true };
+        }
+        const stopReceipt = await workspaceStopRefusesInput(
+          tx,
+          scope,
+          sessionId,
+          session.workspaceId,
+        );
+        if (stopReceipt !== null) {
+          return {
+            outcome: "emergency_stopped",
+            workspaceStopped: true,
+            receiptId: stopReceipt,
+          };
         }
         // The session's surface holds it stopped: nothing goes in, a
         // continuation included, until it lets go.

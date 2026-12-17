@@ -3270,6 +3270,32 @@
         ],
         "additionalProperties": false
       },
+      "WorkspaceEmergencyStopRequest": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "reason"
+        ],
+        "additionalProperties": false
+      },
+      "PersonalMcpReviewRequest": {
+        "type": "object",
+        "properties": {
+          "personal_mcp_review_all": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "personal_mcp_review_all"
+        ],
+        "additionalProperties": false
+      },
       "CreateAchievementCategoryRequest": {
         "type": "object",
         "properties": {
@@ -10000,9 +10026,12 @@
                       "type": "boolean"
                     },
                     "closed_reason": {
-                      "description": "Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.",
+                      "description": "Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`) cancelled the request, and it takes no answer again, turned on again or not.",
                       "type": "string",
-                      "const": "agent_emergency_stopped"
+                      "enum": [
+                        "agent_emergency_stopped",
+                        "workspace_emergency_stopped"
+                      ]
                     },
                     "kind": {
                       "type": "string",
@@ -10182,9 +10211,12 @@
                       "type": "boolean"
                     },
                     "closed_reason": {
-                      "description": "Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.",
+                      "description": "Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`) cancelled the request, and it takes no answer again, turned on again or not.",
                       "type": "string",
-                      "const": "agent_emergency_stopped"
+                      "enum": [
+                        "agent_emergency_stopped",
+                        "workspace_emergency_stopped"
+                      ]
                     },
                     "kind": {
                       "type": "string",
@@ -10335,9 +10367,12 @@
                       "type": "boolean"
                     },
                     "closed_reason": {
-                      "description": "Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.",
+                      "description": "Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`) cancelled the request, and it takes no answer again, turned on again or not.",
                       "type": "string",
-                      "const": "agent_emergency_stopped"
+                      "enum": [
+                        "agent_emergency_stopped",
+                        "workspace_emergency_stopped"
+                      ]
                     },
                     "kind": {
                       "type": "string",
@@ -10517,9 +10552,12 @@
                       "type": "boolean"
                     },
                     "closed_reason": {
-                      "description": "Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.",
+                      "description": "Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`) cancelled the request, and it takes no answer again, turned on again or not.",
                       "type": "string",
-                      "const": "agent_emergency_stopped"
+                      "enum": [
+                        "agent_emergency_stopped",
+                        "workspace_emergency_stopped"
+                      ]
                     },
                     "kind": {
                       "type": "string",
@@ -10697,9 +10735,12 @@
                           "type": "boolean"
                         },
                         "closed_reason": {
-                          "description": "Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.",
+                          "description": "Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`) cancelled the request, and it takes no answer again, turned on again or not.",
                           "type": "string",
-                          "const": "agent_emergency_stopped"
+                          "enum": [
+                            "agent_emergency_stopped",
+                            "workspace_emergency_stopped"
+                          ]
                         },
                         "kind": {
                           "type": "string",
@@ -10879,9 +10920,12 @@
                           "type": "boolean"
                         },
                         "closed_reason": {
-                          "description": "Only on an item of `cancelled`: an emergency stop of the session's agent cancelled the request, and it takes no answer again, the agent turned on again or not.",
+                          "description": "Only on an item of `cancelled`: an emergency stop of the session's agent (`agent_emergency_stopped`) or of its whole workspace (`workspace_emergency_stopped`) cancelled the request, and it takes no answer again, turned on again or not.",
                           "type": "string",
-                          "const": "agent_emergency_stopped"
+                          "enum": [
+                            "agent_emergency_stopped",
+                            "workspace_emergency_stopped"
+                          ]
                         },
                         "kind": {
                           "type": "string",
@@ -12101,6 +12145,10 @@
                     "default": true,
                     "type": "boolean"
                   },
+                  "personal_mcp_review_all": {
+                    "default": false,
+                    "type": "boolean"
+                  },
                   "achievement_judge": {
                     "type": "object",
                     "properties": {
@@ -12185,6 +12233,7 @@
                   "audit_retention_days",
                   "slack_guest_enabled",
                   "web_fetch_preflight",
+                  "personal_mcp_review_all",
                   "achievement_judge"
                 ],
                 "additionalProperties": false
@@ -17203,6 +17252,7 @@
               "enable_achievement_rule",
               "set_achievement_judge",
               "set_web_fetch_preflight",
+              "set_personal_mcp_review_all",
               "set_agent_memory_access",
               "set_memory_ceiling",
               "set_agent_dm_enabled",
@@ -17270,6 +17320,9 @@
               "emergency_stop_surface_binding",
               "emergency_stop_agent",
               "reenable_agent",
+              "emergency_stop_workspace",
+              "reenable_workspace",
+              "refuse_egress",
               "revert_memory_file",
               "purge_memory_file",
               "release_memory_file",
@@ -17960,6 +18013,10 @@
                     "default": true,
                     "type": "boolean"
                   },
+                  "personal_mcp_review_all": {
+                    "default": false,
+                    "type": "boolean"
+                  },
                   "achievement_judge": {
                     "type": "object",
                     "properties": {
@@ -18044,6 +18101,7 @@
                   "audit_retention_days",
                   "slack_guest_enabled",
                   "web_fetch_preflight",
+                  "personal_mcp_review_all",
                   "achievement_judge"
                 ],
                 "additionalProperties": false
@@ -20374,6 +20432,98 @@
         },
         "required": [
           "web_fetch_preflight",
+          "receipt_id"
+        ],
+        "additionalProperties": false
+      },
+      "WorkspaceEmergencyStopResponse": {
+        "type": "object",
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "stopped": {
+            "type": "object",
+            "properties": {
+              "sessions": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "turns": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              },
+              "posts": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 9007199254740991
+              }
+            },
+            "required": [
+              "sessions",
+              "turns",
+              "posts"
+            ],
+            "additionalProperties": false
+          },
+          "receipt_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "workspace_id",
+          "stopped",
+          "receipt_id"
+        ],
+        "additionalProperties": false
+      },
+      "ReenableWorkspaceResponse": {
+        "type": "object",
+        "properties": {
+          "workspace_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          },
+          "receipt_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "workspace_id",
+          "receipt_id"
+        ],
+        "additionalProperties": false
+      },
+      "PersonalMcpReviewResponse": {
+        "type": "object",
+        "properties": {
+          "personal_mcp_review_all": {
+            "type": "boolean"
+          },
+          "receipt_id": {
+            "type": "string",
+            "format": "uuid",
+            "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+          }
+        },
+        "required": [
+          "personal_mcp_review_all",
           "receipt_id"
         ],
         "additionalProperties": false
@@ -28726,6 +28876,10 @@
                         "default": true,
                         "type": "boolean"
                       },
+                      "personal_mcp_review_all": {
+                        "default": false,
+                        "type": "boolean"
+                      },
                       "achievement_judge": {
                         "type": "object",
                         "properties": {
@@ -28810,6 +28964,7 @@
                       "audit_retention_days",
                       "slack_guest_enabled",
                       "web_fetch_preflight",
+                      "personal_mcp_review_all",
                       "achievement_judge"
                     ],
                     "additionalProperties": false
@@ -28854,6 +29009,7 @@
               "enum": [
                 "workspace.read",
                 "workspace.manage",
+                "workspace.emergency_stop",
                 "audit_retention.manage",
                 "audit_log.read",
                 "member.manage",
@@ -42641,84 +42797,6 @@
                                     "additionalProperties": false
                                   },
                                   "description": "Why the checker refused the tree; empty otherwise."
-                                },
-                                "auto_approval": {
-                                  "anyOf": [
-                                    {
-                                      "type": "object",
-                                      "properties": {
-                                        "result": {
-                                          "type": "string",
-                                          "enum": [
-                                            "approved",
-                                            "pending"
-                                          ]
-                                        },
-                                        "reason": {
-                                          "anyOf": [
-                                            {
-                                              "type": "string",
-                                              "enum": [
-                                                "checks_failed",
-                                                "baseline_changed"
-                                              ]
-                                            },
-                                            {
-                                              "type": "null"
-                                            }
-                                          ]
-                                        },
-                                        "checks": {
-                                          "type": "array",
-                                          "items": {
-                                            "type": "object",
-                                            "properties": {
-                                              "rule": {
-                                                "type": "string",
-                                                "enum": [
-                                                  "scripts_added",
-                                                  "large_change",
-                                                  "new_url",
-                                                  "hidden_unicode",
-                                                  "instruction_like",
-                                                  "description_changed"
-                                                ]
-                                              },
-                                              "paths": {
-                                                "type": "array",
-                                                "items": {
-                                                  "type": "string"
-                                                }
-                                              },
-                                              "samples": {
-                                                "type": "array",
-                                                "items": {
-                                                  "type": "string"
-                                                }
-                                              }
-                                            },
-                                            "required": [
-                                              "rule",
-                                              "paths",
-                                              "samples"
-                                            ],
-                                            "additionalProperties": false
-                                          },
-                                          "description": "The fixed-rule checks the version failed against the approved version before it; empty when it failed none or was not checked."
-                                        }
-                                      },
-                                      "required": [
-                                        "result",
-                                        "reason",
-                                        "checks"
-                                      ],
-                                      "additionalProperties": false
-                                    },
-                                    {
-                                      "type": "null"
-                                    }
-                                  ],
-                                  "description": "How auto-approve judged the version this content is, while it is on: a new version (`created`) or one still `pending` (`unchanged`); null otherwise."
                                 }
                               },
                               "required": [
@@ -42727,8 +42805,7 @@
                                 "commit",
                                 "result",
                                 "version_id",
-                                "issues",
-                                "auto_approval"
+                                "issues"
                               ],
                               "additionalProperties": false
                             },
@@ -59891,6 +59968,7 @@
                       "audit_retention_days": 90,
                       "slack_guest_enabled": false,
                       "web_fetch_preflight": true,
+                      "personal_mcp_review_all": false,
                       "achievement_judge": {
                         "connection_id": null,
                         "threshold": 0.9,
@@ -63582,6 +63660,1021 @@
               "application/json": {
                 "schema": {
                   "$ref": "#/components/schemas/WebFetchPreflightResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "PAYLOAD_TOO_LARGE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspaces/{id}/emergency-stop": {
+      "post": {
+        "operationId": "emergencyStopWorkspace",
+        "tags": [
+          "Workspace settings"
+        ],
+        "summary": "Stop all of the workspace's work at once (admin)",
+        "description": "Turns the workspace's `kill_switch` setting on, with the `reason` (required; empty or blank answers 400) kept in the receipt. In the same transaction every open task session of the workspace, whatever its agent, is stopped as an emergency stop of one agent stops its own (POST /v1/agents/{id}/emergency-stop): its running turn ends `failed` with `terminal_reason` `emergency_stopped`, its queued input is cancelled, its worker is fenced out at once, and one with a committed checkpoint is paused with `pause_reason` `emergency_stopped`. Every approval and question those sessions wait on is cancelled as that stop cancels them, with `reason_code: workspace_emergency_stopped` in place of `agent_emergency_stopped`, every conversation turn of the workspace ends without a decision, and every post not yet sent is cancelled. While the stop holds, each refusal carries `details.reason_code` `workspace_stopped`: no new session starts, on the web, the API or Slack (409 `AGENT_NOT_RUNNABLE`, with a failed `create_session` receipt); no session takes a message, a resume or a `start_fresh` or `retry_restore` recovery decision (403 FORBIDDEN, with a failed receipt of that operation); no conversation turn starts; and the egress authorizer answers no call of the workspace's sessions (403 FORBIDDEN to the worker, with one `refuse_egress` receipt per attempt). A call already streaming is cut when the egress proxy next asks, within 30 seconds. Nothing goes on by itself once the workspace is on again (POST /v1/workspaces/{id}/reenable): a paused session resumes only when a person resumes it, and its cut-off turn goes on only from its [Continue]. The answer is the counts of sessions, turns and posts stopped. A workspace stopped already answers 409 REVISION_CONFLICT. Admins of the workspace, signed in; API keys are refused. Writes an `emergency_stop_workspace` receipt with the reason, the counts and `cancelled_requests`. The current value is `workspace.settings.kill_switch` in GET /v1/auth/me.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The workspace's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "reason": "A credential of the workspace may have leaked"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceEmergencyStopRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "What the stop ended.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "workspace_id": "019a0000-0000-7000-8000-0000000000a1",
+                  "stopped": {
+                    "sessions": 4,
+                    "turns": 5,
+                    "posts": 1
+                  },
+                  "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/WorkspaceEmergencyStopResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "- `REVISION_CONFLICT`: `expected_revision` is not the session's current `revision`. Reread the session, check the intent still holds, and retry with the new revision.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REVISION_CONFLICT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "PAYLOAD_TOO_LARGE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspaces/{id}/reenable": {
+      "post": {
+        "operationId": "reenableWorkspace",
+        "tags": [
+          "Workspace settings"
+        ],
+        "summary": "Turn an emergency-stopped workspace on again (admin)",
+        "description": "Turns the workspace's `kill_switch` setting off: it starts sessions and conversation turns again, its sessions take input, and the egress authorizer answers their calls. The `reason` is required (empty or blank answers 400). Sessions the stop paused stay paused: each goes on only when a person resumes it, and its cut-off turn only from its [Continue]. What the stop cancelled stays cancelled. A workspace no stop holds answers 200 with a null `receipt_id` and nothing written, so a second call changes nothing. Admins of the workspace, signed in; API keys are refused. Writes a `reenable_workspace` receipt with the reason and `emergency_stop_receipt_id`, the receipt of the stop it ended.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The workspace's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "reason": "The credential was rotated"
+              },
+              "schema": {
+                "$ref": "#/components/schemas/WorkspaceEmergencyStopRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "The workspace, on again; `receipt_id` is null when it was not stopped.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "workspace_id": "019a0000-0000-7000-8000-0000000000a1",
+                  "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ReenableWorkspaceResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "- `BAD_REQUEST`: The request is malformed: the body is not JSON or does not match the request schema. Fix the request before retrying.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BAD_REQUEST"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "- `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "NOT_FOUND"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "- `PAYLOAD_TOO_LARGE`: The body is larger than 64 KiB.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "PAYLOAD_TOO_LARGE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/workspaces/{id}/personal-mcp-review": {
+      "post": {
+        "operationId": "setPersonalMcpReview",
+        "tags": [
+          "Workspace settings"
+        ],
+        "summary": "Hold every personal MCP connection result for its owner's review (admin)",
+        "description": "Off by default. While on, a result a person's own MCP connection produced in a channel is never posted to the thread before that person reviews it: [Allow] is no longer offered, and an [Allow] chosen before it is read as review. DMs and sessions only that person can see post nowhere shared and are not affected. Writes a `set_personal_mcp_review_all` receipt naming who changed it. The current value is `workspace.settings.personal_mcp_review_all` in GET /v1/auth/me. Admins, signed in; API keys are refused, and the caller is refused before the body is read.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "description": "The workspace's id.",
+            "schema": {
+              "type": "string",
+              "format": "uuid",
+              "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+            }
+          },
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "example": {
+                "personal_mcp_review_all": true
+              },
+              "schema": {
+                "$ref": "#/components/schemas/PersonalMcpReviewRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Saved; the setting as it is now and the change's receipt.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "personal_mcp_review_all": true,
+                  "receipt_id": "c4a1e9d2-7b3f-4e8a-a6c5-1d2e3f4a5b6c"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/PersonalMcpReviewResponse"
                 }
               }
             }
@@ -80592,6 +81685,7 @@
                       "audit_retention_days": 90,
                       "slack_guest_enabled": false,
                       "web_fetch_preflight": true,
+                      "personal_mcp_review_all": false,
                       "achievement_judge": {
                         "connection_id": null,
                         "threshold": 0.9,
@@ -91221,7 +92315,7 @@
           "Pending requests"
         ],
         "summary": "Answer a pending permission or question request",
-        "description": "Answers one pending request by `request_id`: a permission with `action` `allow` or `deny` (a denial needs a `reason` the model can act on), a question with one answer per question, by option ids or free text where the question allows it. The answer is stored and the request closes at once: the pending list drops it and a `status` event ends the wait. The worker then hands the answer to the engine, and the receipt settles when it reports: `succeeded` once delivered, `failed` if the request expired (`REQUEST_EXPIRED`) or was cancelled (`REQUEST_STALE`, with why in its message: an interrupt, a park, a shutdown, the worker refusing the answer, or the engine having closed the request already) first, `unknown` if the execution ended before it reported or the engine no longer knew the request, so it may or may not have acted on the answer.\n\nA parked request (`state: parked`) is answered the same way, whichever worker asked. The answer is kept until every request of its `group` is answered or expired; the one that closes the group resumes the session (`resumed: true`), and the receipt settles once the turn that resumes it has the answer. `waiting_for` counts the group's requests still open. A parked request that expired unanswered while its session stays paused on it (`expired: true` in the list) still takes an answer, which carries the turn on with the session's other expired requests declined; once the session is resumed, written to or paused by a person instead, it answers `REQUEST_EXPIRED`. A session paused by a person rather than by its park keeps the answer and stays paused. A request an emergency stop of its agent cancelled takes no answer, the agent turned on again or not: 409 `REQUEST_EXPIRED` with `reason_code: agent_emergency_stopped`, and nothing changes.\n\nSeeing a session is not answering for it. Who answers depends on where the request's turn was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), its agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. An agent's admin answers even where the session is not shared with them. Only a signed-in person answers: a workspace key (personal or agent) gets 403 (`reason_code: role`). Anyone else the session is visible to gets 403 (`reason_code: role`) and the request stays open; anyone it is not visible to, 404. The key that started the session gets 403 (`reason_code: self_approval`) instead, with a failed `answer` receipt named by `error.details.receipt_id`. Either way the request stays open for a person who may answer it.\n\n**Scope:** `sessions:approve` (API key or cookie session). **Idempotency-Key:** required.",
+        "description": "Answers one pending request by `request_id`: a permission with `action` `allow` or `deny` (a denial needs a `reason` the model can act on), a question with one answer per question, by option ids or free text where the question allows it. The answer is stored and the request closes at once: the pending list drops it and a `status` event ends the wait. The worker then hands the answer to the engine, and the receipt settles when it reports: `succeeded` once delivered, `failed` if the request expired (`REQUEST_EXPIRED`) or was cancelled (`REQUEST_STALE`, with why in its message: an interrupt, a park, a shutdown, the worker refusing the answer, or the engine having closed the request already) first, `unknown` if the execution ended before it reported or the engine no longer knew the request, so it may or may not have acted on the answer.\n\nA parked request (`state: parked`) is answered the same way, whichever worker asked. The answer is kept until every request of its `group` is answered or expired; the one that closes the group resumes the session (`resumed: true`), and the receipt settles once the turn that resumes it has the answer. `waiting_for` counts the group's requests still open. A parked request that expired unanswered while its session stays paused on it (`expired: true` in the list) still takes an answer, which carries the turn on with the session's other expired requests declined; once the session is resumed, written to or paused by a person instead, it answers `REQUEST_EXPIRED`. A session paused by a person rather than by its park keeps the answer and stays paused. A request an emergency stop of its agent cancelled takes no answer, the agent turned on again or not: 409 `REQUEST_EXPIRED` with `reason_code: agent_emergency_stopped`, and nothing changes; one an emergency stop of its workspace cancelled answers the same with `reason_code: workspace_emergency_stopped`.\n\nSeeing a session is not answering for it. Who answers depends on where the request's turn was asked: in a public channel, the console or the API, the person who asked for the turn (for a key's turn, the person who made the key), its agent's admins and the workspace's admins; in a private channel, those of them who are members of the channel now; in a direct message, only the person who asked. An agent's admin answers even where the session is not shared with them. Only a signed-in person answers: a workspace key (personal or agent) gets 403 (`reason_code: role`). Anyone else the session is visible to gets 403 (`reason_code: role`) and the request stays open; anyone it is not visible to, 404. The key that started the session gets 403 (`reason_code: self_approval`) instead, with a failed `answer` receipt named by `error.details.receipt_id`. Either way the request stays open for a person who may answer it.\n\n**Scope:** `sessions:approve` (API key or cookie session). **Idempotency-Key:** required.",
         "x-scope": "sessions:approve",
         "security": [
           {
@@ -143089,7 +144183,7 @@
           "Slack callbacks"
         ],
         "summary": "Slack's Events API request URL for one agent's app",
-        "description": "Called by Slack, not by people: each agent app's event subscription points here (Finalize registers it when an https events address is known: `CONSOLE_ORIGIN`, or the address saved with PUT /v1/slack-settings when events enter apart from the console). The body is read up to 256 KiB (413 above that), then checked in this order: the `v0` signature (`X-Slack-Signature`) over the raw bytes with the app's signing secret, the `X-Slack-Request-Timestamp` within 300 seconds, then the JSON. An unknown agent, an agent without a created app, an app without a signing secret, a wrong, missing or stale signature all answer the same 401. A signed `url_verification` answers its `challenge`. An `event_callback` is stored once per `(team_id, event_id)`, so Slack's retries (`X-Slack-Retry-Num`) answer 200 without a second row; one for another app or team than the agent's install, from a bot, or of a message subtype other than `thread_broadcast`, is stored as dropped with its reason. `app_uninstalled` and `tokens_revoked` mark the install revoked and revoke the agent's identity on it, so the console shows the app as needing a reinstall; a repeat or an event sent before a reinstall changes nothing. Any other envelope type answers 200 and is ignored. A failed write answers 5xx so Slack sends the event again, and so does a signed event not stored within 2.5 seconds (503), inside Slack's 3-second limit; a write that lands after that answer is the one the retry finds. Counted only once the signature holds, so a request that fails it takes no room: per agent (installation config `slack_events_agent_per_minute`), other bots' posts to an agent apart from people's (`slack_events_bot_per_minute`), and overall (`slack_events_global_per_minute`), each per api process and minute; past one, 429 with `Retry-After`. Reads of the signing secret of an agent this process has not found before, as for an unknown agent id, are bounded at 1,000 a minute per process (429); a known agent's secret is read again past its cache time without counting. While the installation config cannot be read, 503.\n\n**Auth:** public; no credential. **Idempotency-Key:** ignored.",
+        "description": "Called by Slack, not by people: each agent app's event subscription points here (Finalize registers it when an https events address is known: `CONSOLE_ORIGIN`, or the address saved with PUT /v1/slack-settings when events enter apart from the console). The body is read up to 256 KiB (413 above that), then checked in this order: the `v0` signature (`X-Slack-Signature`) over the raw bytes with the app's signing secret, the `X-Slack-Request-Timestamp` within 300 seconds, then the JSON. An unknown agent, an agent without a created app, an app without a signing secret, a wrong, missing or stale signature all answer the same 401. A signed `url_verification` answers its `challenge`. An `event_callback` is stored once per `(team_id, event_id)`, so Slack's retries (`X-Slack-Retry-Num`) answer 200 without a second row; one for another app or team than the agent's install, from a bot, or of a message subtype other than `thread_broadcast`, is stored as dropped with its reason. `app_uninstalled` and `tokens_revoked` mark the install revoked and revoke the agent's identity on it, so the console shows the app as needing a reinstall; a repeat or an event sent before a reinstall changes nothing. `user_change` and `team_join` are not stored: only the person's kind (a member, a guest, or of another organization) is taken for the agent's install where the event arrives, and nothing else of the profile is kept or logged; one without its user object answers 400. Any other envelope type answers 200 and is ignored. A failed write answers 5xx so Slack sends the event again, and so does a signed event not stored within 2.5 seconds (503), inside Slack's 3-second limit; a write that lands after that answer is the one the retry finds. Counted only once the signature holds, so a request that fails it takes no room: per agent (installation config `slack_events_agent_per_minute`), other bots' posts to an agent apart from people's (`slack_events_bot_per_minute`), and overall (`slack_events_global_per_minute`), each per api process and minute; past one, 429 with `Retry-After`. A signed `user_change` or `team_join` is counted in none of these three: Slack sends one per profile change of anyone in the team and bounds them itself per app and team. Reads of the signing secret of an agent this process has not found before, as for an unknown agent id, are bounded at 1,000 a minute per process (429); a known agent's secret is read again past its cache time without counting. While the installation config cannot be read, 503.\n\n**Auth:** public; no credential. **Idempotency-Key:** ignored.",
         "security": [],
         "parameters": [
           {

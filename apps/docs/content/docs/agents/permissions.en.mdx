@@ -277,6 +277,14 @@ Workspace MCP servers run with the **shared connection's credentials**, not the 
 
 When a server the workspace registered rejects the connected credential with a 401 (expired, revoked, and so on), the egress proxy does not pass the server's body or headers to the session and answers only `401 mcp_server_unauthorized`. As with the refusals above, the Claude engine reports that the server's tools cannot be found. A workspace admin reconnecting the server clears it. The built-in servers (`werft`, `github`) are not covered by this note.
 
+### Personal account MCP review switch
+
+The workspace setting **Personal account MCP review** (**Review every result from a personal account before posting**) is off by default. While it is on, a result that someone's own MCP connection produced in a channel is never posted to the thread before that person reviews it, and the question card no longer offers [Allow]. An [Allow] chosen before the switch was turned on is read as review. DMs and sessions only that person can see post nothing to a shared place, so they do not change. Only workspace admins can change it.
+
+This version **only stores** the value. Applying it to results comes in a later PR, and until that lands nothing about how results are posted changes.
+
+The API is `POST /v1/workspaces/{id}/personal-mcp-review` with the body `{ "personal_mcp_review_all": true }`. It needs a signed-in admin; API keys are refused. The response carries the saved value and a `receipt_id`, and every change leaves a `set_personal_mcp_review_all` receipt naming who made it. Read the current value from `workspace.settings.personal_mcp_review_all` in `GET /v1/auth/me`.
+
 ### Built-in `werft` MCP server
 
 Every task session also carries the built-in `werft` server (`werft://docs/…`). Outside `plan` mode, Claude sessions read these docs with `ListMcpResourcesTool` and `ReadMcpResourceTool` without asking. Resources from other MCP servers are not passed to sessions.

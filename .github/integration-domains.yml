@@ -375,6 +375,7 @@ domains:
       - tests/e2e/real-model.
       - tests/e2e/shared-network.
       - tests/execution-backend-env.
+      - tests/workspace-storage-declaration.
       - tests/fetch-pinned.
       - tests/ci-issue-scripts.
       - tests/integration-jobs.

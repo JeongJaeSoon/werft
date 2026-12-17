@@ -7,7 +7,10 @@
 import {
   createPostgresAgentStore,
   createPostgresLinkedAccountStore,
+  createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
+  createPostgresSlackPeopleKindStore,
+  createPostgresSlackSourceMarkStore,
   type Database,
 } from "@werft-ai/db";
 import {
@@ -335,6 +338,7 @@ export interface SlackServicesStageDeps {
   inbox: Param<typeof createSlackEventsService>["inbox"];
   sourceMarks: Param<typeof createSlackEventsService>["sourceMarks"];
   mirrorEchoes: Param<typeof createSlackEventsService>["mirrorEchoes"];
+  people: Param<typeof createSlackEventsService>["people"];
   eventsGate: Param<typeof createSlackEventsService>["gate"];
   identities: AgentIdentityStore;
   installs: SurfaceInstallStore;
@@ -348,6 +352,21 @@ export interface SlackServicesStageDeps {
     Param<typeof createSlackAppService>["activeReleaseWarning"]
   >;
   logger: StructuredLogger;
+}
+
+/** The events service's stores that only close over `db`. */
+export function slackEventsStores(
+  db: Database,
+): Pick<
+  SlackServicesStageDeps,
+  "inbox" | "sourceMarks" | "mirrorEchoes" | "people"
+> {
+  return {
+    inbox: createPostgresSlackInboundEventStore(db),
+    sourceMarks: createPostgresSlackSourceMarkStore(db),
+    mirrorEchoes: createPostgresSlackOutboxStore(db),
+    people: createPostgresSlackPeopleKindStore(db),
+  };
 }
 
 export interface SlackServicesStage {
@@ -422,6 +441,7 @@ export function wireSlackServices(
     inbox: inboxWithRequestTrace(deps.inbox),
     sourceMarks: deps.sourceMarks,
     mirrorEchoes: deps.mirrorEchoes,
+    people: deps.people,
     apps: appStore,
     identities: deps.identities,
     installs: deps.installs,
