@@ -1,11 +1,11 @@
 import type { Database } from "@werft-ai/db";
-import {
-  createLogger,
-  setLogIdentity,
-  withheldParams,
-} from "@werft-ai/observability";
+import { createLogger, setLogIdentity } from "@werft-ai/observability";
 import { messageOf, UsageError } from "@werft-ai/platform";
-import { openJobDatabase, withJobDatabase } from "../job-database.ts";
+import {
+  openJobDatabase,
+  reportUncaught,
+  withJobDatabase,
+} from "../job-database.ts";
 import { LOG_SERVICES } from "../role-start.ts";
 
 /** What a command that opens its own database is handed; tests hand their own. */
@@ -60,17 +60,6 @@ export async function runDatabaseCommand<C>(
       `unexpected error: ${error instanceof Error ? error.name : typeof error}`,
     );
   }
-}
-
-/**
- * What a command did not catch, on stderr with exit 1 as an uncaught throw
- * would, but without what the runtime prints of it: a failed query's
- * parameter values, and every property of the error beside them.
- */
-export function reportUncaught(error: unknown): void {
-  const text = error instanceof Error ? (error.stack ?? error.message) : error;
-  console.error(withheldParams(String(text)));
-  process.exitCode = 1;
 }
 
 /**
