@@ -178,17 +178,24 @@ describe("CommandSearch", () => {
   });
 
   test("보조 글이 있는 줄의 이름은 두 낱말로 읽힌다", async () => {
-    const { getByText, getByRole } = render(<Harness />);
+    const { getByText } = render(<Harness />);
     await openFrom(getByText);
-    expect(getByRole("option", { name: "일반 워크스페이스" }).id).toBe(
-      document.querySelectorAll('[role="option"]')[2]?.id as string,
-    );
+    // The words themselves: an inline span adds no space to a name, and this
+    // DOM's name calculation would put one in where a browser does not.
     expect(
-      getByRole("option", { name: "MCP 서버 에이전트 연결" }),
-    ).toBeTruthy();
+      Array.from(document.querySelectorAll('[role="option"]')).map(
+        (option) => option.textContent,
+      ),
+    ).toEqual([
+      "에이전트",
+      "세션",
+      "일반 워크스페이스",
+      "MCP 서버 에이전트 연결",
+      "Werft 문서",
+    ]);
   });
 
-  test("가리킨 줄을 보이게 스크롤하고, 글을 바꿔 첫 줄로 가도 그렇다", async () => {
+  test("가리킨 줄을 보이게 스크롤하고, 글을 바꾸면 첫 줄이 같아도 다시 스크롤한다", async () => {
     const scrolled: string[] = [];
     const original = HTMLElement.prototype.scrollIntoView;
     HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
@@ -199,13 +206,14 @@ describe("CommandSearch", () => {
       const user = await openFrom(getByText);
       await user.keyboard("{End}");
       expect(scrolled.at(-1)).toBe("Werft 문서");
-      await user.type(input() as HTMLInputElement, "e");
-      expect(labels()).toEqual(["Werft 문서"]);
-      await user.clear(input() as HTMLInputElement);
-      await user.keyboard("{End}");
+      await user.keyboard("{Home}");
+      expect(scrolled.at(-1)).toBe("에이전트");
+      // The list scrolled by the wheel: the first row is still the one
+      // pointed at, and new words bring it back into view.
+      scrolled.length = 0;
       await user.type(input() as HTMLInputElement, "에");
       expect(activeLabel()).toBe("에이전트");
-      expect(scrolled.at(-1)).toBe("에이전트");
+      expect(scrolled).toEqual(["에이전트"]);
     } finally {
       HTMLElement.prototype.scrollIntoView = original;
     }
