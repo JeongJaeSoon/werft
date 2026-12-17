@@ -123,17 +123,6 @@ function rootOfColumns(turn: StoredTurnRequester): BudgetRoot | null {
 /** Either limit may be unset; a row with neither limits nothing. */
 export type BudgetLimit = { costUsd: number | null; tokens: number | null };
 
-/**
- * A person's own limit, whatever it says, wins over the workspace's limit
- * for every person; with neither the person has no limit.
- */
-export function personLimitOf(
-  own: BudgetLimit | null,
-  workspaceDefault: BudgetLimit | null,
-): BudgetLimit | null {
-  return own ?? workspaceDefault;
-}
-
 /** One account period as its row keeps it. */
 export type BudgetHeld = { spent: BudgetAmount; reserved: BudgetAmount };
 

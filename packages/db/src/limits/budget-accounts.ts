@@ -10,7 +10,6 @@ import {
   type BudgetReserveResult,
   type BudgetSettleResult,
   budgetRefusalReason,
-  personLimitOf,
   ROOT_NONE_LIMIT_PERCENT,
 } from "@werft-ai/platform";
 import {
@@ -19,7 +18,6 @@ import {
   eq,
   isNotNull,
   isNull,
-  or,
   type SQL,
   sql,
 } from "drizzle-orm";
@@ -35,8 +33,6 @@ import {
 
 /** What a budget limit row is for. */
 export type BudgetLimitTarget =
-  | { kind: "person_default" }
-  | { kind: "user"; userId: string }
   | { kind: "team"; teamId: string }
   | { kind: "agent"; agentId: string };
 
@@ -44,12 +40,8 @@ function subjectOf(target: BudgetLimitTarget) {
   return { subject: target.kind, subjectId: subjectIdOf(target) };
 }
 
-function subjectIdOf(target: BudgetLimitTarget): string | null {
+function subjectIdOf(target: BudgetLimitTarget): string {
   switch (target.kind) {
-    case "person_default":
-      return null;
-    case "user":
-      return target.userId;
     case "team":
       return target.teamId;
     case "agent":
@@ -65,9 +57,7 @@ function subjectIs(workspaceId: string, target: BudgetLimitTarget) {
   return and(
     eq(budgetLimits.workspaceId, workspaceId),
     eq(budgetLimits.subject, subject),
-    subjectId === null
-      ? isNull(budgetLimits.subjectId)
-      : eq(budgetLimits.subjectId, subjectId),
+    eq(budgetLimits.subjectId, subjectId),
   );
 }
 
@@ -132,28 +122,14 @@ export async function budgetLimitOf(
   workspaceId: string,
   owner: BudgetOwner,
 ): Promise<BudgetLimit | null> {
-  const rows = await db
-    .select({
-      subject: budgetLimits.subject,
-      costUsd: budgetLimits.costUsd,
-      tokens: budgetLimits.tokens,
-    })
+  // A person's account is only read back from a reservation made before
+  // agents had accounts; no limit row holds it.
+  if (owner.kind === "user") return null;
+  const [row] = await db
+    .select({ costUsd: budgetLimits.costUsd, tokens: budgetLimits.tokens })
     .from(budgetLimits)
-    .where(
-      owner.kind === "user"
-        ? or(
-            subjectIs(workspaceId, owner),
-            subjectIs(workspaceId, { kind: "person_default" }),
-          )
-        : subjectIs(workspaceId, owner),
-    );
-  const of = (subject: string): BudgetLimit | null => {
-    const row = rows.find((candidate) => candidate.subject === subject);
-    return row ? { costUsd: row.costUsd, tokens: row.tokens } : null;
-  };
-  return owner.kind === "user"
-    ? personLimitOf(of("user"), of("person_default"))
-    : of(owner.kind);
+    .where(subjectIs(workspaceId, owner));
+  return row ? { costUsd: row.costUsd, tokens: row.tokens } : null;
 }
 
 // The month an account period covers. a0 cuts months in UTC.

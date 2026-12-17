@@ -934,12 +934,6 @@ describe("InstallationLimits", () => {
       "구성원별 상한은 없습니다. 설치 전체의 슬롯을 함께 씁니다",
     ],
     [
-      "구성원당 월 비용",
-      "—제공 안 됨",
-      "설정 안 됨",
-      "구성원별 월 비용 한도는 없습니다",
-    ],
-    [
       "구성원당 성과물 저장",
       "미계측",
       "한도 없음",
@@ -961,7 +955,9 @@ describe("InstallationLimits", () => {
       ["세션 토큰", "세션마다 셉니다", "2,000,000"],
       ["턴 시간", "세션마다 셉니다", "1시간 0분"],
     ]);
-    expect(tableRows(getByRole).slice(0, 3)).toEqual(STATIC_MEMBER_ROWS);
+    expect(tableRows(getByRole).slice(0, STATIC_MEMBER_ROWS.length)).toEqual(
+      STATIC_MEMBER_ROWS,
+    );
     expect(
       [
         ...getByRole("table", { name: "한도" }).querySelectorAll(
@@ -970,7 +966,7 @@ describe("InstallationLimits", () => {
       ]
         .filter((el) => el.textContent === "—")
         .map((el) => el.nextElementSibling?.className),
-    ).toEqual(["sr-only", "sr-only"]);
+    ).toEqual(["sr-only"]);
     expect(queryByText("실행 용량") === null).toBe(true);
     expect(queryAllByRole("meter")).toHaveLength(0);
     expect(document.body.textContent).toContain(
@@ -983,13 +979,15 @@ describe("InstallationLimits", () => {
     const { getByRole, getAllByRole } = withPlatform(
       <InstallationLimits scope="me" limits={undefined} />,
     );
-    expect(tableRows(getByRole).slice(0, 3)).toEqual(STATIC_MEMBER_ROWS);
+    expect(tableRows(getByRole).slice(0, STATIC_MEMBER_ROWS.length)).toEqual(
+      STATIC_MEMBER_ROWS,
+    );
     // The value cell holds a decorative skeleton and no value yet; the one
     // status below is what a screen reader hears.
     const pending = [
       ...getByRole("table", { name: "한도" }).querySelectorAll("[role=row]"),
     ]
-      .slice(4)
+      .slice(1 + STATIC_MEMBER_ROWS.length)
       .map((row) => {
         const cells = row.querySelectorAll("[role=cell]");
         return [

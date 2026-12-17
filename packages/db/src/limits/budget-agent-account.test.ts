@@ -104,12 +104,12 @@ test("an agent's account is held to the agent's own limit row, not the person de
   const agentId = randomUUID();
   const agent = { kind: "agent", agentId } as const;
   await saveBudgetLimit(db, workspaceId, agent, { costUsd: 1, tokens: null });
-  await saveBudgetLimit(
-    db,
+  await db.insert(budgetLimits).values({
     workspaceId,
-    { kind: "person_default" },
-    { costUsd: 1_000, tokens: null },
-  );
+    subject: "person_default",
+    costUsd: 1_000,
+    tokens: null,
+  });
   expect(await budgetLimitRowOf(db, workspaceId, agent)).toMatchObject({
     limit: { costUsd: 1, tokens: null },
   });
@@ -146,6 +146,26 @@ test("an agent's account is held to the agent's own limit row, not the person de
     ownerId: agentId,
     reservedCostUsd: 0.75,
   });
+});
+
+test("a person's account from before agents had accounts is held to no limit, whatever rows a person once had", async () => {
+  const userId = randomUUID();
+  await db.insert(budgetLimits).values([
+    { workspaceId, subject: "user", subjectId: userId, costUsd: 0, tokens: 0 },
+    { workspaceId, subject: "person_default", costUsd: 0, tokens: 0 },
+  ]);
+  expect(
+    await budgetLimitOf(db, workspaceId, { kind: "user", userId }),
+  ).toBeNull();
+});
+
+test("an owner kind the ledger does not know is an error, never no limit", async () => {
+  await expect(
+    budgetLimitOf(db, workspaceId, {
+      kind: "robot",
+      robotId: randomUUID(),
+    } as never),
+  ).rejects.toThrow("budget limit of unknown subject: robot");
 });
 
 test("an agent's limit row needs the agent's id, as a team's does", async () => {
