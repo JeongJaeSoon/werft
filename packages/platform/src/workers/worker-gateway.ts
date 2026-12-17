@@ -3418,31 +3418,28 @@ export function createWorkerGateway(deps: {
     ): Promise<CheckpointRequestResponse> {
       const fence = requireScope(principal, request);
       const service = requireProtocol();
+      const { preparation } = request;
       const durable =
-        request.preparation.status === "rejected"
-          ? checkpointPendingReason(request.preparation)
+        preparation.status === "rejected"
+          ? checkpointPendingReason(preparation)
           : null;
       const state = await work.checkpointStateAtomic({
         fence,
         now: now(),
+        preparation,
         ...(durable === null ? {} : { pendingReason: durable }),
         ...(durable === "workspace_too_large"
           ? { workspaceLimitBytes: await checkpointWorkspaceLimitNow() }
           : {}),
       });
       if (state.outcome !== "ok") rejected(state);
-      if (request.preparation.status === "rejected") {
-        return {
-          status: "blocked",
-          reason: request.preparation.reason,
-          detail: request.preparation.detail,
-        };
+      if (preparation.status === "rejected") {
+        return { ...preparation, status: "blocked" };
       }
       // Built from the pointer the fenced transaction read, so the answer
       // and the fence come from one snapshot. The revision it names is the
       // only one finalize will accept next; a pointer that moves in between
       // (another finalize of this attempt) makes the upload a 409 there.
-      const preparation = request.preparation;
       const decision = await checkpointInfrastructure(() =>
         service.requestCheckpoint({
           attemptId: fence.attemptId,
@@ -3462,6 +3459,7 @@ export function createWorkerGateway(deps: {
         status: "ready",
         revision: decision.request.revision,
         manifest_ref: decision.request.manifestRef,
+        checkpoint_workspace_limit_bytes: await checkpointWorkspaceLimitNow(),
       };
     },
 

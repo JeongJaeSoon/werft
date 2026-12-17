@@ -232,7 +232,7 @@ function render(node: Nodes, ctx: Context, key: number): ReactNode {
           {table}
         </div>
       ) : (
-        <TableContainer key={key} label={ctx.tableLabel}>
+        <TableContainer key={key} label={ctx.tableLabel} framed={true}>
           {table}
         </TableContainer>
       );

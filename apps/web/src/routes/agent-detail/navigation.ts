@@ -10,6 +10,7 @@ import {
 export const AGENT_TABS = [
   "overview",
   "conversations",
+  "routines",
   "card",
   "release",
   "access",

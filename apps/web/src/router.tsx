@@ -31,7 +31,11 @@ import {
   NewApiKeyScreen,
   OrgKeysScreen,
 } from "./routes/api-keys.tsx";
-import { AuditLogScreen } from "./routes/audit-log.tsx";
+import {
+  AuditLogScreen,
+  type AuditLogSearch,
+  auditLogSearch,
+} from "./routes/audit-log.tsx";
 import { BootstrapScreen } from "./routes/bootstrap.tsx";
 import {
   DmAgentScreen,
@@ -488,6 +492,8 @@ const loginProvider = createRoute({
 const auditLog = createRoute({
   getParentRoute: () => authed,
   path: "/settings/workspace/audit-log",
+  validateSearch: (search: Record<string, unknown>): AuditLogSearch =>
+    auditLogSearch(search),
   component: AuditLogScreen,
 });
 
