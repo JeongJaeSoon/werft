@@ -177,6 +177,29 @@ describe("a routine draft's [Start] through the API role's interactions", () => 
     ]);
   });
 
+  test("a presser a message of theirs would only bring an approval ask for turns nothing on: only an allow turns a routine on", async () => {
+    const stage = await proposalPressStage(db);
+    const { slackUserId } = await stage.member();
+    const card = await routineCard(stage);
+    const wired = wiredProposalPresses(
+      db,
+      stage,
+      (request) =>
+        ({
+          outcome:
+            request.action === "session.submit" ? "require_approval" : "allow",
+          reason_code: "role",
+          effective_scopes: [],
+        }) as unknown as AuthorizationDecision,
+    );
+
+    await wired.press(slackUserId, card.press);
+    expect(await wired.results(1)).toEqual(["proposal:refused"]);
+
+    expect(await routinesOf(stage.workspaceId)).toEqual([]);
+    expect((await proposalOf(card.proposalId))?.state).toBe("open");
+  });
+
   test("a presser whose Slack account links to no one turns nothing on and is told they have no right here", async () => {
     const stage = await proposalPressStage(db);
     const { slackUserId } = await stage.member(null);
