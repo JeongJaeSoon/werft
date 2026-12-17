@@ -46,7 +46,7 @@ async function openByRow() {
 // Both sides' menus, then the workspace settings by group, then the
 // personal settings, each settings page with its group's name.
 const OWNER_FOUND = [
-  ["대화", null],
+  ["수신함", null],
   ["홈", null],
   ["에이전트", null],
   ["세션", null],
@@ -120,7 +120,7 @@ describe("menu search", () => {
     await ready();
     await openByRow();
     expect(found()).toEqual([
-      ["대화", null],
+      ["수신함", null],
       ["에이전트", null],
       ["세션", null],
       ["사용량·한도", null],
