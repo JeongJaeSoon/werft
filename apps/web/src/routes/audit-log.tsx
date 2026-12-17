@@ -566,7 +566,12 @@ function AuditTable({
             className={grouped ? "border-t-0" : undefined}
           >
             <GridTableCell className="min-w-0">
-              <TableTime value={row.at} locale={locale} />
+              <TableTime
+                value={row.at}
+                locale={locale}
+                className="block min-w-0 truncate"
+                title={formatTableDateTime(row.at, locale)}
+              />
             </GridTableCell>
             <GridTableCell cardLabel={column.actor} className="min-w-0">
               <Line text={row.surface ? `${actor} · ${row.surface}` : actor} />
@@ -605,9 +610,17 @@ function AuditTable({
             </GridTableCell>
             <GridTableCell cardLabel={column.request} className="min-w-0">
               {row.request_id === null ? null : grouped ? (
-                <Text variant="meta">{t("auditLog.sameRequest")}</Text>
+                <Text
+                  variant="meta"
+                  className="min-w-0 truncate"
+                  title={t("auditLog.sameRequest")}
+                >
+                  {t("auditLog.sameRequest")}
+                </Text>
               ) : (
-                <Code title={row.request_id}>{short(row.request_id)}</Code>
+                <Code className="block min-w-0 truncate" title={row.request_id}>
+                  {short(row.request_id)}
+                </Code>
               )}
             </GridTableCell>
           </GridTableRow>
@@ -620,7 +633,7 @@ function AuditTable({
 // Time | who | what | target | server | tool | outcome | request, each a
 // share of the width, so the table fills it however short the rows are; one
 // card per row at 640px or less.
-const COLUMNS = [1.1, 1.3, 1.4, 1.1, 1, 1.2, 1.2, 0.8]
+const COLUMNS = [1.9, 1.2, 1.3, 1.1, 0.9, 1.2, 1.1, 1]
   .map((share) => `minmax(0,${share}fr)`)
   .join(" ");
 const ALIGN = Array.from({ length: 8 }, () => "start" as const);
