@@ -167,6 +167,37 @@ describe("the mark of an audit row", () => {
     ).toBe(true);
   });
 
+  test("a receipt settled after its mark came down is marked again, past the version exported", async () => {
+    const id = await row("receipts", null);
+    const bundle = await pick("receipts");
+    if (bundle === null) throw new Error("nothing picked");
+    expect(
+      await confirmAuditExportBundle(db, {
+        table: "receipts",
+        workspaceId: null,
+        ...stored(),
+        rows: bundle.rows,
+      }),
+    ).toBe(1);
+    expect(await marksOf("receipts")).toEqual([]);
+
+    await client.query(
+      "UPDATE receipts SET status = 'succeeded', result = '{\"done\":true}', updated_at = now() WHERE id = $1",
+      [id],
+    );
+    const [again, ...rest] = await marksOf("receipts");
+    expect(rest).toEqual([]);
+    expect(again?.id).toBe(id);
+    expect(BigInt(again?.version ?? 0)).toBeGreaterThan(
+      BigInt(bundle.rows[0]?.version ?? 0),
+    );
+    const next = await pick("receipts");
+    expect(JSON.parse(next?.rows[0]?.line ?? "{}").row).toMatchObject({
+      status: "succeeded",
+      result: { done: true },
+    });
+  });
+
   test("a row audit retention deletes takes its mark with it", async () => {
     const kept = await row("authz_decisions", null);
     await row("authz_decisions", null, 24 * 91);
@@ -200,7 +231,8 @@ describe("the mark of an egress denial", () => {
     },
   });
 
-  test("carries the workspace of its session, and the denial goes out as a bundle of that workspace", async () => {
+  /** One refusal the proxy reported for a claimed attempt. */
+  async function denied() {
     const gateway: WorkerGateway = testWorkerGateway(db, CATALOG);
     const worker = await claimedSession(db, gateway, OWNER);
     const [credential] = await db
@@ -219,12 +251,17 @@ describe("the mark of an egress denial", () => {
       port: 443,
     });
     if (recorded.outcome !== "recorded") throw new Error(recorded.outcome);
-    const session = await one<{ workspace_id: string | null }>(
-      "SELECT workspace_id::text AS workspace_id FROM sessions WHERE id = $1",
-      [recorded.sessionId],
-    );
     const denial = await one<{ id: string }>(
       "SELECT id::text AS id FROM egress_denials",
+    );
+    return { id: denial.id, sessionId: recorded.sessionId };
+  }
+
+  test("carries the workspace of its session, and the denial goes out as a bundle of that workspace", async () => {
+    const denial = await denied();
+    const session = await one<{ workspace_id: string | null }>(
+      "SELECT workspace_id::text AS workspace_id FROM sessions WHERE id = $1",
+      [denial.sessionId],
     );
     expect(
       (await marksOf("egress_denials")).map((mark) => [
@@ -239,8 +276,49 @@ describe("the mark of an egress denial", () => {
     expect(JSON.parse(bundle?.rows[0]?.line ?? "{}").row).toMatchObject({
       host: "example.com",
       port: 443,
-      session_id: recorded.sessionId,
+      session_id: denial.sessionId,
     });
+  });
+
+  test("a denial updated keeps its one mark at a larger version, and one updated after its mark came down is marked again, past the version exported", async () => {
+    const { id } = await denied();
+    const [written] = await marksOf("egress_denials");
+    // Any UPDATE of the row: the trigger names no column.
+    await client.query(
+      "UPDATE egress_denials SET method = 'GET' WHERE id = $1",
+      [id],
+    );
+    const [updated, ...others] = await marksOf("egress_denials");
+    expect(others).toEqual([]);
+    expect(updated?.id).toBe(id);
+    expect(BigInt(updated?.version ?? 0)).toBeGreaterThan(
+      BigInt(written?.version ?? 0),
+    );
+
+    const bundle = await pick("egress_denials");
+    if (bundle === null) throw new Error("nothing picked");
+    expect(
+      await confirmAuditExportBundle(db, {
+        table: "egress_denials",
+        workspaceId: bundle.workspaceId,
+        ...stored(),
+        rows: bundle.rows,
+      }),
+    ).toBe(1);
+    expect(await marksOf("egress_denials")).toEqual([]);
+
+    await client.query(
+      "UPDATE egress_denials SET method = 'POST' WHERE id = $1",
+      [id],
+    );
+    const [again, ...rest] = await marksOf("egress_denials");
+    expect(rest).toEqual([]);
+    expect(again?.id).toBe(id);
+    expect(BigInt(again?.version ?? 0)).toBeGreaterThan(
+      BigInt(bundle.rows[0]?.version ?? 0),
+    );
+    const next = await pick("egress_denials");
+    expect(JSON.parse(next?.rows[0]?.line ?? "{}").row.method).toBe("POST");
   });
 });
 
