@@ -13,7 +13,7 @@ type Unit = UsageSeriesResponse["bucket"];
 export type UsageTrendKind = "sessions" | "runTime" | "tokens";
 
 // A BarChart's height with its x labels, so the lines sit in the same box.
-const CHART_HEIGHT = "11.25rem";
+const CHART_HEIGHT = "calc(var(--spacing) * 45)";
 // The line's plot is one unit a bucket wide and PLOT tall, stretched to its box.
 const PLOT = 100;
 const TICKS = [1, 0.75, 0.5, 0.25, 0] as const;
@@ -102,9 +102,9 @@ function TrendLine({
     <div
       data-trend="line"
       aria-hidden="true"
-      className="grid grid-cols-[48px_1fr] gap-x-2"
+      className="grid grid-cols-[auto_1fr] gap-x-2"
     >
-      <div className="relative h-40 text-right text-caption text-subtle-foreground leading-4 tabular-nums">
+      <div className="relative h-40 w-12 text-right text-caption text-subtle-foreground leading-4 tabular-nums">
         {TICKS.map((share) => (
           <span
             key={share}
@@ -119,8 +119,20 @@ function TrendLine({
         aria-hidden="true"
         viewBox={`0 0 ${values.length} ${PLOT}`}
         preserveAspectRatio="none"
-        className="block h-40 w-full min-w-0 border-border-strong border-b bg-[linear-gradient(var(--werft-chart-grid)_1px,transparent_1px)] bg-size-[100%_40px]"
+        className="block h-40 w-full min-w-0 border-border-strong border-b"
       >
+        {/* A line every quarter of the plot; the baseline is the border. */}
+        {TICKS.slice(0, -1).map((share) => (
+          <line
+            key={share}
+            x1={0}
+            x2={values.length}
+            y1={(1 - share) * PLOT}
+            y2={(1 - share) * PLOT}
+            className="stroke-chart-grid"
+            vectorEffect="non-scaling-stroke"
+          />
+        ))}
         <path
           d={trendPath(values, top)}
           className="fill-none stroke-chart-mark"
@@ -195,7 +207,7 @@ export function UsageTrendCard({
       <div className="relative flex min-w-0 flex-col gap-3 px-4">
         {error ?? (
           <StatValue className="text-title">
-            <Value loading={buckets === undefined} width="5rem">
+            <Value loading={buckets === undefined} width="9ch">
               {text(values.reduce((sum, value) => sum + value, 0))}
             </Value>
           </StatValue>

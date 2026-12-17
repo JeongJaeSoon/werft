@@ -107,7 +107,7 @@ export function UsageTotalsCard({
         <div className="grid grid-cols-2 gap-3 @3xl:grid-cols-6">
           <Tile
             label={kpis.messages.cost}
-            value={value("5rem", (t) => usd(t.cost_usd))}
+            value={value("9ch", (t) => usd(t.cost_usd))}
             // The split is card 8's and the unreported days are card 1's
             // hatching; what stays is what the figure leaves out.
             note={
@@ -119,22 +119,22 @@ export function UsageTotalsCard({
           />
           <Tile
             label={kpis.messages.sessions}
-            value={value("3rem", (t) => format.count(t.session_count))}
+            value={value("5ch", (t) => format.count(t.session_count))}
             note={kpis.messages.sessionsNote}
           />
           <Tile
             label={kpis.messages.runTime}
-            value={value("6rem", (t) => format.duration(t.run_seconds))}
+            value={value("11ch", (t) => format.duration(t.run_seconds))}
             note={messages.runTimeNote}
           />
           <Tile
             label={kpis.messages.tokens}
-            value={value("4rem", (t) => format.tokens(t.token_count))}
+            value={value("7ch", (t) => format.tokens(t.token_count))}
             note={tokensNote(totals, notes)}
           />
           <Tile
             label={messages.perSession}
-            value={value("4rem", (t) =>
+            value={value("7ch", (t) =>
               t.session_count === 0
                 ? "—"
                 : usd(t.session_cost_usd / t.session_count),
@@ -144,7 +144,7 @@ export function UsageTotalsCard({
           <Tile
             label={messages.cacheHit}
             value={
-              <Value loading={mix === undefined} width="4rem">
+              <Value loading={mix === undefined} width="7ch">
                 {hit === null ? "—" : format.percent(hit, 1)}
               </Value>
             }
