@@ -1990,6 +1990,29 @@ describe("사용량·한도", () => {
     ).toEqual(["2026-09-25T00:00:00.000Z", "2026-07-27T00:00:00.000Z"]);
   });
 
+  test("사용량 탭: 읽은 시각은 필터 줄 끝에, 규칙 문장은 격자 아래 메모로 남는다", async () => {
+    setSystemTime(NOW);
+    renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...usageRoutes,
+    });
+    const rule = await screen.findByText(
+      "설치 전체 · 2026-09-25 – 2026-10-24 (UTC) · 세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다",
+    );
+    const readAt = await screen.findByText("10월 24일 12:40 기준 · UTC");
+    expect(
+      readAt.parentElement?.contains(
+        screen.getByRole("button", { name: "30일" }),
+      ),
+    ).toBe(true);
+    expect(
+      rule.previousElementSibling?.contains(
+        screen.getByRole("figure", { name: "일자별 추정 비용, 30일" }),
+      ),
+    ).toBe(true);
+  });
+
   test("사용량 탭: 새 기간·범위를 읽는 동안 남은 수치에는 그 수치의 기준 줄이 붙는다", async () => {
     setSystemTime(NOW);
     let release = () => {};
@@ -2010,7 +2033,7 @@ describe("사용량·한도", () => {
       screen.getByText(
         (_, el) =>
           el?.textContent ===
-          `${scope} · ${first} – 2026-10-24 (UTC) · 세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다 · 오후 12:40에 읽은 값`,
+          `${scope} · ${first} – 2026-10-24 (UTC) · 세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다`,
       );
     await waitFor(() => basis("설치 전체", "2026-09-25"));
     const user = await setupUser();
@@ -2234,10 +2257,10 @@ describe("사용량·한도", () => {
       ).toHaveLength(4),
     );
     await new Promise((resolve) => setTimeout(resolve, 50));
-    expect(screen.getByText(/오후 12:40에 읽은 값$/)).toBeTruthy();
+    expect(screen.getByText("10월 24일 12:40 기준 · UTC")).toBeTruthy();
     release();
     await waitFor(() => expect(busy()).toBeNull());
-    expect(screen.getByText(/오후 12:41에 읽은 값$/)).toBeTruthy();
+    expect(screen.getByText("10월 24일 12:41 기준 · UTC")).toBeTruthy();
   });
 
   test("사용량 탭: 모델별만 실패하면 나머지는 그 기간으로 보이고 모델별 자리에 오류가 난다", async () => {

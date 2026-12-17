@@ -64,6 +64,7 @@ import {
   UsageKpis,
   UsageOutcomes,
   type UsagePeriod,
+  UsageReadAt,
   UsageTokenMix,
   UsageTotalsCard,
   UsageTrendCard,
@@ -635,9 +636,7 @@ export function OperationsUsageScreen() {
         onDaysChange={filters.setDays}
         basis={
           shown?.series.error || empty ? undefined : (
-            <UsageBasis
-              scope={shown?.scope ?? filters.scope}
-              period={shown?.series.data?.period ?? period}
+            <UsageReadAt
               refreshedAt={shown?.series.data?.refreshed_at}
               className="ml-auto leading-4"
             />
@@ -659,7 +658,10 @@ export function OperationsUsageScreen() {
           <EmptyState title={t("operations.usageEmpty")} />
         </div>
       ) : (
-        <div aria-busy={fetching || undefined} className="min-w-0">
+        <div
+          aria-busy={fetching || undefined}
+          className="flex min-w-0 flex-col gap-4"
+        >
           <UsageGrid>
             <UsageCell span={8}>
               <UsageDailyCost
@@ -749,6 +751,10 @@ export function OperationsUsageScreen() {
               />
             </UsageCell>
           </UsageGrid>
+          <UsageBasis
+            scope={shown?.scope ?? filters.scope}
+            period={shown?.series.data?.period ?? period}
+          />
         </div>
       )}
     </>

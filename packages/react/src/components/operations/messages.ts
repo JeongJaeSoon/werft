@@ -272,8 +272,26 @@ export interface UsageTrendMessages {
 export interface UsageBasisMessages {
   readonly scope: Readonly<Record<"me" | "installation", string>>;
   readonly rule: string;
-  readonly readAt: (at: string) => string;
+  /** An instant in UTC as the mockup ends its toolbar: "12월 16일 14:16 기준 · UTC". */
+  readonly asOf: (iso: string) => string;
 }
+
+/** An instant's UTC month, day and 24-hour clock, each as a number string. */
+function utcParts(iso: string) {
+  const at = new Date(iso);
+  const two = (n: number) => String(n).padStart(2, "0");
+  return {
+    at,
+    month: at.getUTCMonth() + 1,
+    day: at.getUTCDate(),
+    clock: `${two(at.getUTCHours())}:${two(at.getUTCMinutes())}`,
+  };
+}
+
+const EN_MONTH = new Intl.DateTimeFormat("en", {
+  month: "short",
+  timeZone: "UTC",
+});
 
 export interface SessionCountsMessages {
   readonly title: string;
@@ -795,7 +813,10 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       usageBasis: {
         scope: { me: "내 사용량", installation: "설치 전체" },
         rule: "세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다",
-        readAt: (at) => `${at}에 읽은 값`,
+        asOf: (iso) => {
+          const { month, day, clock } = utcParts(iso);
+          return `${month}월 ${day}일 ${clock} 기준 · UTC`;
+        },
       },
     },
     ja: {
@@ -1092,7 +1113,10 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       usageBasis: {
         scope: { me: "自分の使用量", installation: "インストール全体" },
         rule: "セッションのコスト・トークン・実行時間はセッションを開始した日に、会話のコストは呼び出した日に計上されます",
-        readAt: (at) => `${at} に読み込んだ値`,
+        asOf: (iso) => {
+          const { month, day, clock } = utcParts(iso);
+          return `${month}月${day}日 ${clock} 時点・UTC`;
+        },
       },
     },
     en: {
@@ -1389,7 +1413,10 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       usageBasis: {
         scope: { me: "My usage", installation: "Whole installation" },
         rule: "A session's cost, tokens and run time count on the day it started; a conversation's cost on the day of each call",
-        readAt: (at) => `Read at ${at}`,
+        asOf: (iso) => {
+          const { at, day, clock } = utcParts(iso);
+          return `As of ${EN_MONTH.format(at)} ${day}, ${clock} · UTC`;
+        },
       },
     },
   };
