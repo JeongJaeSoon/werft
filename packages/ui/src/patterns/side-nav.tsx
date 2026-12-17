@@ -40,6 +40,9 @@ const WIDE = {
   hideFoldedBar: "lg:hidden",
 } as const;
 const FOLDED_BAR_TOP = "top-0";
+// A jump lands a section below the 40px bar (plus 16), whatever scroll margin
+// the section sets itself on a wide screen.
+const FOLDED_BAR_CLEARANCE = "max-lg:[&_[id][tabindex='-1']]:scroll-mt-14";
 // PageFrame's padding, so the folded line runs to the frame's edges.
 const FOLDED_BAR_BLEED = "-mx-4 px-4 md:-mx-6 md:px-6";
 
@@ -306,6 +309,7 @@ export function SideNavSections({
   );
   return (
     <SideNavLayout
+      className={FOLDED_BAR_CLEARANCE}
       nav={
         <SideNav
           aria-label={label}
@@ -320,8 +324,11 @@ export function SideNavSections({
         >
           {groups
             .filter((group) => group.items.length > 0)
-            .map((group) => (
-              <SideNavGroup key={group.label ?? ""} label={group.label}>
+            .map((group, index) => (
+              <SideNavGroup
+                key={group.label ?? `group-${index}`}
+                label={group.label}
+              >
                 {group.items.map(link)}
               </SideNavGroup>
             ))}

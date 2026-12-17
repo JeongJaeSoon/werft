@@ -107,6 +107,37 @@ describe("SideNavSections", () => {
     expect(current()).toEqual(["위험 구역"]);
   });
 
+  test("폰에서는 구역이 접힌 막대(40)와 여백 16 아래에 서도록 scroll-margin을 덮는다", () => {
+    renderPage();
+    const root = document.querySelector(
+      "[data-slot=side-nav-layout]",
+    ) as HTMLElement;
+    expect(root.className.split(" ")).toContain(
+      "max-lg:[&_[id][tabindex='-1']]:scroll-mt-14",
+    );
+  });
+
+  test("제목 없는 그룹이 둘이어도 항목을 모두 그린다", () => {
+    render(
+      <SideNavSections
+        aria-label="구역"
+        groups={[
+          { items: [{ id: "a", label: "앱" }] },
+          { items: [{ id: "b", label: "채널" }] },
+        ]}
+      >
+        {["a", "b"].map((id) => (
+          <section key={id} id={id} tabIndex={-1} />
+        ))}
+      </SideNavSections>,
+    );
+    expect(
+      screen()
+        .getAllByRole("link")
+        .map((link) => link.textContent),
+    ).toEqual(["앱", "채널"]);
+  });
+
   test("접힌 한 줄은 지금 구역의 이름을 보인다", async () => {
     renderPage();
     await scrollTo({ tops: { a: -500, b: 50, c: 700 } });

@@ -453,7 +453,7 @@ exports[`컴포넌트 갤러리 360px 1`] = `
     </div>
   </div>
   <h2>SideNavSections</h2>
-  <div data-slot="side-nav-layout" class="flex w-full flex-col gap-4 lg:flex-row lg:gap-8">
+  <div data-slot="side-nav-layout" class="flex w-full flex-col gap-4 lg:flex-row lg:gap-8 max-lg:[&amp;_[id][tabindex='-1']]:scroll-mt-14">
     <nav data-slot="side-nav" aria-label="Slack 구역" class="sticky z-10 border-b bg-surface top-0 -mx-4 px-4 md:-mx-6 md:px-6 lg:top-4 lg:z-auto lg:mx-0 lg:w-[var(--werft-layout-toc-width)] lg:flex-none lg:self-start lg:border-0 lg:bg-transparent lg:px-0">
       <button type="button" class="flex h-10 w-full items-center gap-2 text-left text-control focus-visible:-outline-offset-2 focus-visible:outline-2 focus-visible:outline-focus-ring lg:hidden" aria-expanded="false" aria-controls="_id27_">
         <span class="flex-none text-caption text-subtle-foreground">Slack 구역</span> <span class="min-w-0 flex-1 truncate font-medium">위험 구역</span>
