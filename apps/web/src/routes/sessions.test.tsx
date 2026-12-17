@@ -2355,6 +2355,81 @@ describe("session detail", () => {
     ).toBeTruthy();
   });
 
+  test("a budget account's refusal kept with the day it lifts on names that day, in each language, UTC too", async () => {
+    const routes = {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, {
+          ...detail,
+          attention: {
+            code: "BUDGET_EXCEEDED",
+            reason:
+              "The requester's monthly budget account refused a model call",
+            budget_owner: "user",
+            budget_time_zone: "UTC",
+            budget_lifts_on: "2027-02-01",
+          },
+        }),
+      [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
+        json(200, { ...usage, budget_exceeded: false }),
+    };
+    for (const [locale, words] of [
+      [
+        "ko",
+        "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 2027-02-01(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+      ],
+      [
+        "en",
+        "The requester's monthly budget limit was reached, so the model could not be called. It lifts on 2027-02-01 (UTC), or sooner when a workspace admin raises the limit.",
+      ],
+      [
+        "ja",
+        "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。2027-02-01（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
+      ],
+    ] as const) {
+      renderAt(`/sessions/${SESSION_ID}`, routes, locale);
+      expect(await screen.findByText(words), locale).toBeTruthy();
+      cleanup();
+    }
+  });
+
+  test("an agent's own budget account refusal kept with the day it lifts on names that day and its zone, in each language", async () => {
+    const routes = {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, {
+          ...detail,
+          attention: {
+            code: "BUDGET_EXCEEDED",
+            reason: "The agent's monthly budget account refused a model call",
+            budget_owner: "agent",
+            budget_time_zone: "Asia/Seoul",
+            budget_lifts_on: "2027-02-01",
+          },
+        }),
+      [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
+        json(200, { ...usage, budget_exceeded: false }),
+    };
+    for (const [locale, words] of [
+      [
+        "ko",
+        "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 2027-02-01(Asia/Seoul)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+      ],
+      [
+        "en",
+        "The agent's monthly budget limit was reached, so the model could not be called. It lifts on 2027-02-01 (Asia/Seoul), or sooner when a workspace admin raises the limit.",
+      ],
+      [
+        "ja",
+        "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。2027-02-01（Asia/Seoul）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
+      ],
+    ] as const) {
+      renderAt(`/sessions/${SESSION_ID}`, routes, locale);
+      expect(await screen.findByText(words), locale).toBeTruthy();
+      cleanup();
+    }
+  });
+
   test("a budget account's refusal only the call's reserve made names that cost, not the limit reached", async () => {
     const refused = {
       ...detail,
