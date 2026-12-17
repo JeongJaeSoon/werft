@@ -25,6 +25,8 @@ A team monthly budget limit applies only to autonomous work started by the team'
 
 Through the API, read with `GET /v1/teams/{team_id}/budget-limit` and update with `PUT /v1/teams/{team_id}/budget-limit` (admins only). `PUT` replaces `cost_usd` and `tokens` together, and setting both to `null` removes the limit. Saved limits apply from the next model-call reservation against that month's spent and reserved totals and write a `set_team_budget_limit` receipt on change.
 
+In the web console, the **Monthly budget** section on the agent's **Settings** tab shows this month's spend in money and tokens and the budget state, and an admin changes the values there. For anyone who can read the budget, the **Overview** tab's **Cost, last 7 days** figure adds "n% of this month's budget".
+
 An agent's monthly budget is read with `GET /v1/agents/{id}/budget-limit` and updated with `PUT /v1/agents/{id}/budget-limit`. Admins and the agent's admins can read it; only admins can update it. `PUT` replaces `cost_usd` and `tokens` together, and setting both to `null` removes the budget; send the `revision` you read as `expected_revision`, and a budget changed in the meantime is refused with 409. A saved budget applies from the next model-call reservation, is not part of an agent release, and writes a `set_agent_budget_limit` receipt on change. The response's `usage` shows, per part, whether 80% was reached (`agent_stopped`) and whether 100% was reached (`stopped`).
 
 ## Configure execution settings
@@ -82,16 +84,22 @@ Below it, **Waiting by agent · now** counts, by agent, the sessions waiting for
 
 ### Usage
 
-On **Usage & limits > Usage**, pick a date range (Last N days); admins can switch **Scope** between **My usage** and **Whole installation**.
+On **Usage & limits > Usage**, pick a date range (last 7, 30 or 90 days); admins can switch **Scope** between **My usage** and **Whole installation**. The filter row ends with the time the figures were read, in UTC (for example `As of Dec 16, 14:16 · UTC`).
 
-| Card | Meaning |
+The **Totals for the period** card sums up the whole period in six tiles.
+
+| Tile | Meaning |
 | --- | --- |
+| Cost | Price-table estimate for sessions and conversations (calls to models of unknown price are noted separately with their count and tokens) |
 | Sessions | Sessions started during the period |
 | Run time | Turn start to end time, including waits for answers |
-| Cost | Price-table **Estimate** (notes in-progress/unreported turns and unpriced models separately) |
 | Tokens | Total tokens across all model calls |
+| Cost per session | Session cost ÷ sessions (conversation cost left out; `—` when there are no sessions) |
+| Cache hit rate | Input tokens read from cache ÷ (cache reads + fresh input + cache writes) (`—` when nothing was input or the per-model figures could not be read) |
 
-Below the cards appear **Who started it**, **Cost per outcome** (task sessions + opening conversation cost divided by outcomes reached), **Cost per day**, **Token mix**, **By model**, and **By agent**.
+The **Sessions** (bars), **Run time** and **Tokens** (lines) trend cards show the total and how it moved over the period. 7 and 30 days show one slot a day; 90 days group into weeks. Weeks are counted back from the last day, so the first one can be shorter than 7 days; its x-axis label is a range such as `11/13–11/19`, and only as many labels as fit the card are shown. Each slot's value is also in a table that screen readers read. If the trend cannot be read, only these three cards show the failure and **Try again**; the other cards stay.
+
+The page also shows **Cost per day**, **By agent**, **By model**, **Token mix**, **Who started it**, and **Cost per outcome** (task sessions + opening conversation cost divided by outcomes reached). Under the card grid, one line gives the scope, the period (UTC) and the counting rule: a session's cost, tokens and run time count on the day it started; a conversation's cost on the day of each call.
 
 - **Models set to no cost by an admin**: Listed at the bottom when present (`admin_zeroed` in `GET /v1/usage/summary` and `GET /v1/sessions/{id}/usage`). Counts session calls only, excludes Slack mention/DM conversations, and is not split by connection.
 - **Preview sessions**: [Preview sessions](/agents/create) are excluded from `session_count` in `GET /v1/usage/outcomes` and `GET /v1/usage/achievements` while their cost remains in `cost_usd`, so session counts may be lower than in `GET /v1/usage/summary`.

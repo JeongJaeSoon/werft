@@ -119,7 +119,7 @@ In an open task thread (channel or DM) of an agent with the conversation switch 
 
 - **Who can stop**: Only users authorized to control that session (requester or member with write access). Unauthorized users see an ephemeral notice and their message is treated as normal input.
 - **Session stays open**: Reply in the same thread to continue. If cancelled before the first turn started with queued messages dropped, the task closes immediately.
-- **Stopped or paused threads**: Mentioning the agent in a stopped session thread restarts it if the sender can control the session, attaching up to 50 unmentioned human replies posted while stopped as reference context on the first human turn. Sessions paused by emergency stop must be resumed on the web after re-enabling the channel.
+- **Stopped or paused threads**: Mentioning the agent in a stopped session thread restarts it if the sender can control the session, attaching up to 50 unmentioned human replies posted while stopped as reference context on the first human turn. Sessions paused by emergency stop must be resumed on the web after re-enabling the channel. While a workspace admin has emergency-stopped the whole workspace (`POST /v1/workspaces/{id}/emergency-stop`), no thread of the workspace takes a new request and the channel shows one line saying so; after `POST /v1/workspaces/{id}/reenable`, stopped sessions still need a person to resume them on the web console ([details](/integrations/slack-use)).
 
 ## Thread commands
 

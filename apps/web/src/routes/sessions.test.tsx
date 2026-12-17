@@ -3536,8 +3536,11 @@ describe("session detail", () => {
         "이 세션을 찾을 수 없습니다. 지워졌거나 볼 권한이 없는 세션입니다.",
       ),
     ).toBeTruthy();
+    // The sidebar's count of the person's own sessions is no read of this one.
     expect(
-      api.calls.filter((call) => call.path.startsWith("/v1/sessions/")),
+      api.calls.filter((call) =>
+        call.path.startsWith(`/v1/sessions/${OTHER_ID}`),
+      ),
     ).toHaveLength(1);
     expect(stream.requests).toHaveLength(0);
   });
