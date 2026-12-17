@@ -166,6 +166,7 @@ import {
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { queueAchievementJudgment } from "./achievement-judgments.ts";
+import { claimedColumns } from "./attempt-claim-columns.ts";
 import {
   carryStoppedTurnOn,
   endedAtBoundary,
@@ -2255,9 +2256,7 @@ export function createPostgresWorkerUnitOfWork(
             .set({
               authRevision: session.authRevision,
               leaseExpiresAt,
-              model: session.model,
-              agentReleaseId: session.agentReleaseId,
-              imagePackagesDigest: input.imagePackagesDigest ?? null,
+              ...claimedColumns(session, input),
             })
             .where(eq(attempts.id, bound.attempt.id))
             .returning();
@@ -2407,9 +2406,7 @@ export function createPostgresWorkerUnitOfWork(
             state: "allocated",
             leaseExpiresAt,
             startedAt: input.now,
-            model: session.model,
-            agentReleaseId: session.agentReleaseId,
-            imagePackagesDigest: input.imagePackagesDigest ?? null,
+            ...claimedColumns(session, input),
           })
           .returning();
         if (!attempt) throw new Error("Failed to insert attempt");

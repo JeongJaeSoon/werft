@@ -3151,6 +3151,13 @@
       "when": 1797503464740,
       "tag": "0545_checkpoint_context_retired",
       "breakpoints": true
+    },
+    {
+      "idx": 546,
+      "version": "7",
+      "when": 1797505950408,
+      "tag": "0546_attempt_egress_ca_fingerprints",
+      "breakpoints": true
     }
   ]
 }

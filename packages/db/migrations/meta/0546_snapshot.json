@@ -1,6 +1,6 @@
 {
-  "id": "c2be5864-b4b4-4282-88a9-de254ef7c106",
-  "prevId": "5b95ec3d-f775-493a-9d62-b90b7073d45c",
+  "id": "82dcbf04-6f24-481c-b4ff-1673556a5e12",
+  "prevId": "c2be5864-b4b4-4282-88a9-de254ef7c106",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -21437,6 +21437,12 @@
         "image_packages_digest": {
           "name": "image_packages_digest",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "egress_ca_fingerprints": {
+          "name": "egress_ca_fingerprints",
+          "type": "text[]",
           "primaryKey": false,
           "notNull": false
         },

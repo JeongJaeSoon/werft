@@ -61,7 +61,7 @@ import {
   timestampSchema,
   turnIdSchema,
 } from "../shared/index.ts";
-import { workerCapabilitiesSchema } from "./capabilities.ts";
+import { egressTrustSchema, workerCapabilitiesSchema } from "./capabilities.ts";
 import {
   imagePackagesClaimSchema,
   imagePackagesRoute,
@@ -79,6 +79,7 @@ import {
 import { workerScopeSchema } from "./worker-scope.ts";
 
 export * from "./capabilities.ts";
+export * from "./claim-git-identity.ts";
 export * from "./image-packages.ts";
 export * from "./image-runtime.ts";
 export * from "./tool-call-audit.ts";
@@ -553,24 +554,6 @@ export const claimGitAuthorSchema = z
   .object({ name: trailerValueSchema, email: trailerValueSchema })
   .strict();
 
-/**
- * The emails of the co-author lines engines add on their own, which no
- * session commit keeps. The one list: claims
- * hand it to the worker's hook, and the push check reads it here. A list only
- * grows while an image that still adds a removed email may run.
- */
-export const ENGINE_COAUTHOR_EMAILS = ["noreply@anthropic.com"] as const;
-
-/**
- * The author and committer of a worker image's commits when a claim names no
- * App bot (apps/worker/Dockerfile sets the same pair in the image's git
- * config). A push expects it for such a claim.
- */
-export const IMAGE_GIT_AUTHOR = {
-  name: "Werft",
-  email: "noreply@werft.invalid",
-} as const;
-
 export const claimGitStripSchema = z
   .array(
     z
@@ -744,6 +727,7 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // No credential route takes it; the proxy reads it off a request no operator
   // list allows, to ask for allowed addresses. Top-level: older workers drop it.
   egress_report: egressTokenAuthSchema.optional(),
+  egress_trust: egressTrustSchema.optional(),
   image_packages_wanted: z.literal(true).optional(),
 });
 
