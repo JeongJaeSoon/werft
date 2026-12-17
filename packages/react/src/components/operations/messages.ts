@@ -1343,7 +1343,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         description: "The two add up to this period's cost",
         personStarted: "Started by a person",
         agentItself: "The agent itself (routines, timers)",
-        peopleCaption: "Of which conversation calls, by person",
+        peopleCaption: "Conversation calls among them, by person",
         descriptionThree: "The three add up to this period's cost",
         person: "People",
         agent: "Agent",

@@ -485,6 +485,52 @@ describe("누가 시작했나 카드", () => {
     );
     expect(view.getByText("+ 단가 미상 2건")).toBeTruthy();
     view.unmount();
+    // Nothing of known price: the two parts say no amount, not a free $0.00.
+    const unpriced = withPlatform(
+      <UsageInitiatorSplit
+        totals={{
+          ...SPLIT_TOTALS,
+          cost_usd: "0",
+          session_by_requester: { person_usd: "0", agent_usd: "0" },
+          conversation: {
+            ...SPLIT_TOTALS.conversation,
+            cost_usd: "0",
+            by_class: {
+              judgment_usd: "0",
+              turn_usd: "0",
+              summary_usd: "0",
+              other_usd: "0",
+            },
+            by_requester: { person_usd: "0", agent_usd: "0" },
+          },
+          unknown_price: { call_count: 2, token_count: 45 },
+        }}
+      />,
+    );
+    expect(
+      tableRows(unpriced.getByRole("table", { name: "누가 시작했나" })).map(
+        (cells) => cells[2],
+      ),
+    ).toEqual(["금액 미상", "금액 미상"]);
+    expect(unpriced.getByText("단가 미상 2건")).toBeTruthy();
+    unpriced.unmount();
+  });
+
+  test("읽는 동안에도 두 줄 꼴과 대화 종류 자리를 두어, 읽고 나서 줄 수가 바뀌지 않는다", () => {
+    const view = withPlatform(<UsageInitiatorSplit totals={undefined} />);
+    expect(
+      tableRows(view.getByRole("table", { name: "누가 시작했나" })).map(
+        (cells) => cells[0],
+      ),
+    ).toEqual(["사람이 시작", "에이전트 스스로 (루틴, 타이머)"]);
+    expect(view.getByText("두 줄을 더하면 이 기간의 비용입니다")).toBeTruthy();
+    expect(
+      tableRows(view.getByRole("table", { name: "대화 호출 비용의 종류" })).map(
+        (cells) => cells[0],
+      ),
+    ).toEqual(["대화 턴", "끼어들지 판단", "채널 요약"]);
+    expect(view.queryByText("작업 세션")).toBeNull();
+    view.unmount();
   });
 });
 

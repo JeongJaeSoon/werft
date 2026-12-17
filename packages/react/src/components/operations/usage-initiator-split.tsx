@@ -51,37 +51,45 @@ export function UsageInitiatorSplit({
   const conversation = totals?.conversation;
   const split = conversation?.by_requester;
   const sessions = totals?.session_by_requester;
+  // Only an answer without the sessions' split is drawn in three parts; while
+  // it is read the card already has the two, as today's API answers.
+  const threeParts = !loading && sessions === undefined;
   const plus = (a: string | undefined, b: string | undefined) =>
     String(Number(a ?? 0) + Number(b ?? 0));
-  const parts = sessions
+  const parts = threeParts
     ? ([
+        ["person", messages.person, split?.person_usd ?? "0"],
+        ["agent", messages.agent, split?.agent_usd ?? "0"],
+        ["session", messages.session, totals?.cost_usd ?? "0"],
+      ] as const)
+    : ([
         [
           "person",
           messages.personStarted,
-          plus(sessions.person_usd, split?.person_usd),
+          plus(sessions?.person_usd, split?.person_usd),
         ],
         [
           "agent",
           messages.agentItself,
-          plus(sessions.agent_usd, split?.agent_usd),
+          plus(sessions?.agent_usd, split?.agent_usd),
         ],
-      ] as const)
-    : ([
-        ["person", messages.person, split?.person_usd ?? "0"],
-        ["agent", messages.agent, split?.agent_usd ?? "0"],
-        ["session", messages.session, totals?.cost_usd ?? "0"],
       ] as const);
   const total = parts.reduce((sum, [, , usd]) => sum + Number(usd), 0);
-  // Task sessions of calls of unknown price alone: a $0.00 would read as free.
+  // Calls of unknown price alone: a $0.00 would read as free.
   const unknownCalls = totals?.unknown_price?.call_count ?? 0;
   const sessionUnpriced =
     Number(totals?.cost_usd ?? 0) === 0 && unknownCalls > 0;
+  const partsUnpriced = !threeParts && total === 0 && unknownCalls > 0;
+  const unpriced = (key: string) =>
+    key === "session"
+      ? sessionUnpriced
+      : partsUnpriced && (key === "person" || key === "agent");
   // As the cost table: the known amount, then its calls of unknown price.
   // Split by requester, they could be either part's, so they stand below.
   const unknownLine =
     unknownCalls === 0
       ? null
-      : (sessions ? total === 0 : sessionUnpriced)
+      : (threeParts ? sessionUnpriced : partsUnpriced)
         ? unknownPrice.calls(format.count(unknownCalls))
         : `+ ${unknownPrice.calls(format.count(unknownCalls))}`;
   const talkTotal = Number(conversation?.cost_usd ?? 0);
@@ -112,9 +120,7 @@ export function UsageInitiatorSplit({
       </GridTableCell>
       <GridTableCell lines className="items-end tabular-nums">
         <Value loading={loading}>
-          {key === "session" && sessionUnpriced
-            ? unknownPrice.noAmount
-            : format.usd(usd)}
+          {unpriced(key) ? unknownPrice.noAmount : format.usd(usd)}
         </Value>
         {key === "session" && !loading && unknownLine ? (
           <Text
@@ -146,7 +152,9 @@ export function UsageInitiatorSplit({
     <UsageCard
       card="initiator"
       title={messages.title}
-      description={sessions ? messages.description : messages.descriptionThree}
+      description={
+        threeParts ? messages.descriptionThree : messages.description
+      }
     >
       <GridTable aria-label={messages.title} {...table}>
         {parts.flatMap(([key, label, usd]) => [
@@ -158,7 +166,7 @@ export function UsageInitiatorSplit({
           ),
           // Each person's figure is their conversation calls alone: under
           // a part that holds sessions too, a line says so.
-          ...(key === "person" && sessions && shares.length > 0
+          ...(key === "person" && !threeParts && shares.length > 0
             ? [
                 <GridTableRow key="people">
                   <GridTableCell className="col-span-full ps-4">
@@ -188,12 +196,12 @@ export function UsageInitiatorSplit({
             : []),
         ])}
       </GridTable>
-      {sessions && !loading && unknownLine ? (
+      {!threeParts && !loading && unknownLine ? (
         <Text as="p" variant="meta" className="px-4">
           {unknownLine}
         </Text>
       ) : null}
-      {conversation ? (
+      {loading || conversation ? (
         <>
           <Text as="p" variant="meta" id={kindsId} className="px-4">
             {messages.kinds}
@@ -201,13 +209,14 @@ export function UsageInitiatorSplit({
           <GridTable aria-labelledby={kindsId} {...table}>
             {KINDS.filter(
               ([kind, field]) =>
-                kind !== "other" || Number(conversation.by_class[field]) > 0,
+                kind !== "other" ||
+                Number(conversation?.by_class[field] ?? 0) > 0,
             ).map(([kind, field]) =>
               row(
                 `kind:${kind}`,
                 messages[kind],
                 messages[kind],
-                conversation.by_class[field],
+                conversation?.by_class[field] ?? "0",
                 false,
                 talkTotal,
               ),
