@@ -51,9 +51,25 @@ export const SEAT_RULES = {
   yieldedRecentlyMs: 30 * 60_000,
   /**
    * How long a slot a turn yielded is kept for the short session it was
-   * asked for: about one scheduler pass.
+   * asked for, and one a seat handover gave back for a waiting person:
+   * about one scheduler pass.
    */
   yieldEntrustMs: 30_000,
+  /**
+   * How long a seat handover counts as a slot on its way back with nothing
+   * more heard of it: from the ask until a poll tells its worker, and from
+   * then until the slot is back. A worker that does not poll, an older
+   * gateway that knows no handover, or a capture that takes longer holds no
+   * waiting person up past it: the next worker is asked.
+   */
+  handoverUntoldMs: 120_000,
+  /**
+   * How long a session nobody is marked as waiting on stands in line before
+   * a seat kept for a person is its too: well past one handover's capture,
+   * so a person still comes first while it runs, and work no person waits on
+   * is not passed over for good while marked sessions keep coming.
+   */
+  personSeatOpensAfterMs: 5 * 60_000,
 } as const;
 
 /**
@@ -217,9 +233,10 @@ const later = (a: Date, b: Date | null) => (b !== null && b > a ? b : a);
  * just gave its slot back for room takes only the seats all of them leave.
  * The first `entrusted` seats are picked among the short sessions that
  * could have asked for a yield while any waits, and the `personFirst` seats
- * after them among the sessions a person waits on while any waits, by the
- * same order. Neither keeps a seat empty: with none of those waiting, it
- * goes by the line.
+ * after them among the sessions a person waits on, or that waited
+ * `SEAT_RULES.personSeatOpensAfterMs`, while any waits, by the same order.
+ * Neither keeps a seat empty: with none of those waiting, it goes by the
+ * line.
  */
 export function planLaunches(input: {
   seats: number;
@@ -347,7 +364,10 @@ export function planLaunches(input: {
       return (s) => s.order === SHORT && s.returnedForRoom !== true;
     }
     if (seat < entrusted + personFirst) {
-      return (s) => s.awaitedByPerson === true && s.returnedForRoom !== true;
+      return (s) =>
+        (s.awaitedByPerson === true ||
+          s.waitedMs >= SEAT_RULES.personSeatOpensAfterMs) &&
+        s.returnedForRoom !== true;
     }
     return null;
   };

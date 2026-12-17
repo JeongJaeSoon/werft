@@ -40,6 +40,9 @@ const MIGRATIONS_ONLY = [
   "constraint agents.agents_managing_team_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // An agent is made with an admin row; checked at commit.
   "constraint agents.agents_start_with_admin TRIGGER DEFERRABLE INITIALLY DEFERRED",
+  // 0549: older rows may hold a host past 253 characters, so the CHECK is added
+  // NOT VALID and never validated; retention deletes those rows.
+  "constraint egress_denials.egress_denials_host_check CHECK ((char_length(host) <= 253)) NOT VALID",
   "constraint member_team_members.member_team_members_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
   "constraint member_teams.member_teams_keep_one TRIGGER DEFERRABLE INITIALLY DEFERRED",
   // Every workspace keeps a live admin; checked at commit.
@@ -237,6 +240,12 @@ const MIGRATIONS_ONLY = [
   "trigger CREATE TRIGGER workspace_egress_destinations_removed AFTER DELETE ON public.workspace_egress_destinations FOR EACH ROW EXECUTE FUNCTION egress_destination_removed() enabled=O",
 ];
 
+// The same 0549 CHECK as schema.ts declares it, without the NOT VALID the
+// migration leaves it with.
+const SCHEMA_ONLY = [
+  "constraint egress_denials.egress_denials_host_check CHECK ((char_length(host) <= 253))",
+];
+
 const databases: TempDatabase[] = [];
 const pools: Pool[] = [];
 const folders: string[] = [];
@@ -275,7 +284,7 @@ integrationTest(
     const migrated = await database({ migrate: true });
     expect(
       diffCatalogs(await readCatalog(migrated.execute), await schemaCatalog()),
-    ).toEqual({ migrationsOnly: MIGRATIONS_ONLY, schemaOnly: [] });
+    ).toEqual({ migrationsOnly: MIGRATIONS_ONLY, schemaOnly: SCHEMA_ONLY });
   },
   60_000,
 );
@@ -305,6 +314,7 @@ integrationTest(
     ).toEqual({
       migrationsOnly: MIGRATIONS_ONLY,
       schemaOnly: [
+        ...SCHEMA_ONLY,
         "constraint worker_launches.worker_launches_launch_attempts_check CHECK ((launch_attempts >= 0))",
       ],
     });

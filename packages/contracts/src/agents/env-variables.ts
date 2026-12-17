@@ -142,22 +142,6 @@ export const cardEnvDeclarationSchema = z
     "env must not repeat a name",
   );
 
-// A value reaches the process environment only as text, so one string per name.
-const valueSchema = z.string().superRefine((value, ctx) => {
-  const problem = envValueProblem(value, "plain");
-  if (problem === "invalid_text" || problem === "too_large") {
-    ctx.addIssue({ code: "custom", message: problem });
-  }
-});
-
-/**
- * `runtime_config.env`, which only an older server sends; a worker drops it
- * unread.
- */
-export const runtimeEnvSchema = z
-  .record(envVariableNameSchema, valueSchema)
-  .refine((env) => Object.keys(env).length > 0, "env must not be empty");
-
 export const deleteEnvVariableResponseSchema = z
   .object({
     /** Agents that received the value and sessions not closed yet. */

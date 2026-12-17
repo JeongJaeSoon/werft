@@ -72,6 +72,7 @@ import {
 } from "./achievement-rules.ts";
 import { acquireFence } from "./fence.ts";
 import { createPostgresSessionOutcomes } from "./session-outcomes.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { advanceCheckpointPointer } from "./worker-unit-of-work.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -862,6 +863,7 @@ integration("achievement judgments on PostgreSQL", () => {
         const fenced = await acquireFence(tx, fence);
         if (fenced.outcome !== "ok") throw new Error(fenced.outcome);
         const advanced = await advanceCheckpointPointer(tx, {
+          notices: slackSessionThreadNotices,
           fence,
           session: fenced.session,
           checkpoint: checkpoint(steps.length),

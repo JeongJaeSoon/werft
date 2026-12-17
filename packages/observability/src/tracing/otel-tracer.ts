@@ -24,7 +24,7 @@ import {
 } from "@opentelemetry/sdk-trace";
 import { sanitizeText } from "@werft-ai/system";
 
-import { imageVersion } from "../index.ts";
+import { imageVersion, withheldParams } from "../index.ts";
 import type { SpanExporterLike } from "./bounded-exporter.ts";
 import type { TracingSettings } from "./config.ts";
 import type { IngestSpan } from "./ingest-span.ts";
@@ -409,7 +409,11 @@ export function createOtelTracer(config: OtelTracerConfig): OtelTracer {
         return await runWithSpanContext(context, () => fn(span));
       } catch (error) {
         span.setError(
-          sanitizeText(error instanceof Error ? error.message : String(error)),
+          sanitizeText(
+            withheldParams(
+              error instanceof Error ? error.message : String(error),
+            ),
+          ),
         );
         throw error;
       } finally {

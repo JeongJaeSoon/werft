@@ -2,6 +2,8 @@ import type {
   ModelCutCause,
   ReleaseUnappliedReason,
 } from "@werft-ai/contracts";
+import type { CheckpointStateInput } from "@werft-ai/platform";
+import type { CheckpointSizeRefusal } from "@werft-ai/runtime-core";
 import type { Database } from "../queries.ts";
 
 /** What stopped, for the event and the notice. */
@@ -57,7 +59,25 @@ export type SessionThreadNotices = {
   ): Promise<number>;
   enqueueCheckpointStorageLimitNotices(
     tx: Database,
-    input: { sessionId: string; pointerRevision: number; limitBytes: number },
+    input: {
+      sessionId: string;
+      pointerRevision: number;
+      limitBytes: number;
+      refusal?: CheckpointSizeRefusal;
+    },
+  ): Promise<number>;
+  enqueueCheckpointRefusalNotices(
+    tx: Database,
+    input: Pick<
+      CheckpointStateInput,
+      "pendingReason" | "preparation" | "workspaceLimitBytes"
+    >,
+    at: { sessionId: string; pointerRevision: number },
+  ): Promise<void>;
+  enqueueTranscriptNearFullNotices(
+    tx: Database,
+    sessionId: string,
+    transcriptBytes: number,
   ): Promise<number>;
   enqueueCheckpointUnrestoredNotices(
     tx: Database,

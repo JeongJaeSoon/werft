@@ -79,6 +79,15 @@ export const RSS_PER_TUNNEL_KIB = 20;
 
 export const TUNNEL_BYTES = RSS_PER_TUNNEL_KIB * 1024;
 
+/**
+ * The same for a connection this proxy ends the TLS of (intercept.ts), which
+ * holds a TLS state towards the client and another towards the upstream: a
+ * tunnel's bytes when it is admitted, and the rest once it is to be read.
+ */
+export const RSS_PER_INSPECTED_KIB = 35;
+
+export const INSPECTED_BYTES = RSS_PER_INSPECTED_KIB * 1024;
+
 /** What set how many connections there are: the descriptors, or the memory. */
 export type ConnectionsFrom = "open_files" | "memory";
 

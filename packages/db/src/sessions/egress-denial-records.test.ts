@@ -127,6 +127,8 @@ describe("a session's refused destinations, page by page", () => {
       host: "a.example",
       port: 443,
       created_at: "2026-12-08T00:00:00.000Z",
+      // A row from before the reason: off the lists.
+      reason: "not_listed",
     });
     expect(whole.items[4]?.turn_id).toBe("2");
     expect(

@@ -20,6 +20,7 @@ import {
   installationHostsRetry,
   installationHostsUnknown,
 } from "../extensions/index.ts";
+import { egressEntryRulesOf } from "./egress-entry-rules.ts";
 import type {
   EgressDestinationChange,
   EgressDestinationNetworkCheck,
@@ -304,6 +305,8 @@ const viewOf = (record: EgressDestinationRecord): EgressDestination => ({
   port: record.port,
   network: record.network,
   source: record.source,
+  methods: record.methods,
+  path_patterns: record.pathPatterns,
   created_by:
     record.createdBy === null
       ? null
@@ -455,6 +458,7 @@ export function createEgressDestinationService(
       body: CreateEgressDestinationRequest,
     ): Promise<{ destination: EgressDestination; created: boolean }> {
       const change = await manager(caller);
+      const rules = egressEntryRulesOf(body);
       const port = body.port ?? EGRESS_DESTINATION_DEFAULT_PORT;
       const { host, network } = await judge(
         change.workspaceId,
@@ -471,6 +475,7 @@ export function createEgressDestinationService(
         host,
         port,
         network,
+        ...rules,
       });
       if (added.outcome === "actor_inactive") throw ACTOR_INACTIVE();
       if (added.outcome === "packages_redirect_host") {

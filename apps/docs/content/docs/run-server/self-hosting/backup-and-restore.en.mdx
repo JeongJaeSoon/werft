@@ -37,6 +37,8 @@ scripts/test-ops.sh backup
 
 This command stops `api`, `slack`, `scheduler`, `reconciler`, `maintenance`, and `worker`, bundles the database and objects into `backups/backup-<timestamp>` under the state directory, and restarts the services. If restarting the services fails, the command fails even when the backup completed. Never treat failed (`.failed`) or incomplete (`.partial`) backups as valid.
 
+The database also holds the installation CA row used for HTTPS inspection (`egress_cas`). Operators do not make this CA: the API makes it on its own when it is first needed and seals it with the master key. So never leave this table out of a backup or a restore. If it is restored without it, the API makes a new CA, and sessions that started trusting the old CA get certificate errors on inspected addresses. The sealed key opens only under the master key in use at backup time, so keep the separate copy of the secret key safe as well.
+
 An example retention policy is 14 days on the host and 90 days in encrypted offsite storage. Alert when no successful backup exists for 26 hours, the command exits non-zero, or service restart fails.
 
 <a id="2-별도-대상-복원" />

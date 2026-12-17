@@ -160,6 +160,7 @@ import {
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { queueAchievementJudgment } from "./achievement-judgments.ts";
+import { claimedColumns } from "./attempt-claim-columns.ts";
 import {
   carryStoppedTurnOn,
   endedAtBoundary,
@@ -268,6 +269,7 @@ import {
   streamClock,
 } from "./session-events.ts";
 import { sessionRepositoryOf } from "./session-repository.ts";
+import { launchAsks, launchAskUnread, seatHandoverPolls } from "./slot-room.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
 import type { SessionThreadNotices } from "./thread-notices.ts";
 import { pauseForTokensIfDue } from "./token-pause.ts";
@@ -766,6 +768,7 @@ async function outputsAreEvidence(
 export async function advanceCheckpointPointer(
   tx: Database,
   input: {
+    notices: SessionThreadNotices;
     fence: WorkerFence;
     session: SessionRow;
     checkpoint: CheckpointRef;
@@ -901,7 +904,12 @@ export async function advanceCheckpointPointer(
  */
 async function parkOnApprovalCheckpoint(
   tx: Database,
-  input: { session: SessionRow; executionId: string; now: Date },
+  input: {
+    notices: SessionThreadNotices;
+    session: SessionRow;
+    executionId: string;
+    now: Date;
+  },
 ): Promise<boolean> {
   const { session, now } = input;
   const systemPark =
@@ -1013,6 +1021,7 @@ async function parkOnApprovalCheckpoint(
   };
   const promotedRuntime = runtimeOfColumns(checkpoint);
   const advanced = await advanceCheckpointPointer(tx, {
+    notices: input.notices,
     fence,
     session,
     checkpoint: {
@@ -1101,9 +1110,10 @@ async function parkOnApprovalCheckpoint(
   return true;
 }
 
-async function warnNearTranscriptLimit(
+export async function warnNearTranscriptLimit(
   tx: Database,
   input: {
+    notices: SessionThreadNotices;
     fence: WorkerFence;
     session: SessionRow;
     checkpoint: CheckpointRef;
@@ -1146,6 +1156,11 @@ async function warnNearTranscriptLimit(
     attemptId: input.fence.attemptId,
     now: input.now,
   });
+  await input.notices.enqueueTranscriptNearFullNotices(
+    tx,
+    input.fence.sessionId,
+    bytes,
+  );
 }
 
 function storedPendingReason(
@@ -1551,23 +1566,6 @@ async function giveUpOnCatalogMismatch(
   });
   await quarantineLaunch(tx, ref, session.id, modelRemovedCause(detail));
   return "catalog_mismatch";
-}
-
-async function drainRequested(
-  tx: Database,
-  attempt: Pick<AttemptRow, "executionId" | "executionGeneration">,
-): Promise<boolean> {
-  const [launch] = await tx
-    .select({ drainRequestedAt: workerLaunches.drainRequestedAt })
-    .from(workerLaunches)
-    .where(
-      and(
-        eq(workerLaunches.executionId, attempt.executionId),
-        eq(workerLaunches.generation, attempt.executionGeneration),
-      ),
-    )
-    .limit(1);
-  return launch?.drainRequestedAt != null;
 }
 
 /**
@@ -2122,6 +2120,7 @@ export function createPostgresWorkerUnitOfWork(
   const writeBeat = (options.beats ?? heartbeatLane(db, options)).beat;
   // First: it refuses the factory without its sources, before any statement.
   const confirmGone = confirmExecutionGone(db, sources, options);
+  const handoverAtPoll = seatHandoverPolls(options.logger);
   return {
     claimAtomic(input: ClaimInput): Promise<ClaimResult> {
       return db.transaction(async (tx) => {
@@ -2268,9 +2267,7 @@ export function createPostgresWorkerUnitOfWork(
             .set({
               authRevision: session.authRevision,
               leaseExpiresAt,
-              model: session.model,
-              agentReleaseId: session.agentReleaseId,
-              imagePackagesDigest: input.imagePackagesDigest ?? null,
+              ...claimedColumns(session, input),
             })
             .where(eq(attempts.id, bound.attempt.id))
             .returning();
@@ -2422,9 +2419,7 @@ export function createPostgresWorkerUnitOfWork(
             state: "allocated",
             leaseExpiresAt,
             startedAt: input.now,
-            model: session.model,
-            agentReleaseId: session.agentReleaseId,
-            imagePackagesDigest: input.imagePackagesDigest ?? null,
+            ...claimedColumns(session, input),
           })
           .returning();
         if (!attempt) throw new Error("Failed to insert attempt");
@@ -2628,9 +2623,8 @@ export function createPostgresWorkerUnitOfWork(
         // session lock `requestDrain` and `requestIdleStop` take before they
         // judge it: told so on a poll that hands it nothing, an idle worker
         // stops the way an idle timeout stops it, its room free for another.
-        const draining =
-          fenced.attempt.state === "draining" ||
-          (await drainRequested(tx, fenced.attempt));
+        const asks = await launchAsks(tx, fenced.attempt);
+        const draining = fenced.attempt.state === "draining" || asks.drain;
         // The session's model left its connection's list after this attempt
         // claimed it: it finishes what it holds and goes, and the session's
         // next claim stops it with the reason, its queue kept.
@@ -2683,6 +2677,13 @@ export function createPostgresWorkerUnitOfWork(
           return { ...none, draining: true as const };
         }
         if (await pauseForTokensIfDue(tx, fenced, input, now)) return none;
+        // A seat handover asked of this launch: told on a poll that hands
+        // out nothing, taken back for a turn. A worker already going goes.
+        const handover =
+          asks.handover && !draining && !modelGone && !overBudget
+            ? await handoverAtPoll(tx, fenced.attempt)
+            : null;
+        if (handover !== null) return { ...none, ...handover };
         if (!head) return none;
         const { message, turn } = head;
 
@@ -2859,7 +2860,7 @@ export function createPostgresWorkerUnitOfWork(
             SELECT 1 FROM ${workerLaunches}
             WHERE ${workerLaunches.executionId} = ${attempts.executionId}
               AND ${workerLaunches.generation} = ${attempts.executionGeneration}
-              AND ${workerLaunches.drainRequestedAt} IS NOT NULL
+              AND ${launchAskUnread()}
           )`,
           // The head nextInputAtomic reads: still queued, or a turn this
           // attempt already holds.
@@ -3177,6 +3178,7 @@ export function createPostgresWorkerUnitOfWork(
         let checkpointRevision: number | null = null;
         if (input.checkpoint) {
           const advanced = await advanceCheckpointPointer(tx, {
+            notices: sources.notices,
             fence,
             session: fenced.session,
             checkpoint: input.checkpoint,
@@ -3473,6 +3475,7 @@ export function createPostgresWorkerUnitOfWork(
           return { outcome: "lease_expired" };
         }
         const advanced = await advanceCheckpointPointer(tx, {
+          notices: sources.notices,
           fence,
           session: fenced.session,
           checkpoint: input.checkpoint,
@@ -3550,15 +3553,10 @@ export function createPostgresWorkerUnitOfWork(
               now: input.now,
             });
           }
-          if (
-            pendingReason !== input.pendingReason &&
-            input.pendingReason === "workspace_too_large" &&
-            input.workspaceLimitBytes !== undefined
-          ) {
-            await sources.notices.enqueueCheckpointStorageLimitNotices(tx, {
+          if (pendingReason !== input.pendingReason) {
+            await sources.notices.enqueueCheckpointRefusalNotices(tx, input, {
               sessionId: fence.sessionId,
               pointerRevision: fenced.session.checkpointRevision ?? -1,
-              limitBytes: input.workspaceLimitBytes,
             });
           }
           expectFenced(
@@ -3902,6 +3900,7 @@ export function confirmExecutionGone(
       const crashParked =
         found !== undefined &&
         (await parkOnApprovalCheckpoint(tx, {
+          notices: sources.notices,
           session: found,
           executionId,
           now,

@@ -22,9 +22,15 @@ export type BudgetRoot =
   | { kind: "slack_bot" }
   | { kind: "none" };
 
+/**
+ * Whose account a reservation is held on. This image chooses `user` and
+ * `team`; `agent` is read back from a reservation a newer image made, so a
+ * replay of it is the same reservation and settles where it was held.
+ */
 export type BudgetOwner =
   | { kind: "user"; userId: string }
-  | { kind: "team"; teamId: string };
+  | { kind: "team"; teamId: string }
+  | { kind: "agent"; agentId: string };
 
 /**
  * Where a call is charged, and the root kind kept beside it: a personal
