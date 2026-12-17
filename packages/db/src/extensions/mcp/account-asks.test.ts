@@ -164,6 +164,23 @@ describe("MCP account questions as the database keeps them", () => {
     expect(rows).toEqual([]);
   });
 
+  test("a question is not opened for a turn only another session has", async () => {
+    const store = createPostgresMcpAccountAskStore(db);
+    const { ask } = await world();
+    const other = await world();
+    await db.insert(turns).values({
+      sessionId: other.sessionId,
+      sequence: 2,
+      message: "turn 2",
+      status: "completed",
+      requesterKind: "user",
+      requesterId: other.userId,
+    });
+    await expect(store.open({ ...ask, turn: 2 })).rejects.toThrow(
+      /has no turn 2/,
+    );
+  });
+
   test("a turn a key asked has no person as its requester", async () => {
     const store = createPostgresMcpAccountAskStore(db);
     const { ask } = await world("key");

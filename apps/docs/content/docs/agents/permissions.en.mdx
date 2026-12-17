@@ -279,11 +279,13 @@ When a server the workspace registered rejects the connected credential with a 4
 
 ### Slack card asking which account to try again with
 
+This version does not send this card yet. Sending the card and retrying with the chosen value will be added in a later PR.
+
 When the channel's shared account could not complete an MCP server call, or writing to the server from the channel is allowed only with the account of the person who asked, the agent asks that person which account to try again with. The card is an ephemeral Slack message in the turn's thread that only the requester sees. Others in the channel do not see it, and the answer goes to the requester only.
 
-- **Buttons**: only the choices the card offers appear, from **With the agent's account**, **With my own account** (**Do it with my account** for a write), **Allow**, **Review before posting** and **Don't**. When none of the choices uses a personal account, a **Connect (server name) in the console** link appears instead.
+- **Buttons**: only the choices the card offers appear, from **With the agent's account**, **With my own account** (**Do it with my account** for a write), **Allow**, **Review before posting** and **Don't**. When none of the choices uses a personal account, a **Connect (server name) in the console** link appears instead, but only if a `connectUrl` exists and is safe.
 - When **Allow** and **Review before posting** appear together, the card adds: "The check for sensitive content is a screen, not a guarantee. To see everything first, choose [Review before posting]." To see every result first, choose **Review before posting**.
-- Pressing a button with the **Do the same for (server name) next time** checkbox ticked remembers the choice for that server.
+- Pressing a button with the **Do the same for (server name) next time** checkbox ticked records the chosen value (it is put to use in a later PR).
 - **Who can press**: only the person who asked the turn. A question takes one answer. If someone else presses, only they see "Only the person who asked can answer this question". On a question already answered they see "This question has already been answered", and once its time has run out, "This question has closed because its time ran out. Ask again if it is still needed". A button that does not match the card is refused with "This button can't be handled. Please ask again".
 
 ### Built-in `werft` MCP server
