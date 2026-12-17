@@ -30,6 +30,7 @@ import {
   type RecoveryDecisionResponse,
   type RestartSessionResponse,
   type ResumeSessionResponse,
+  type SessionDetail,
   type SessionEgressDenial,
   type SessionEventPayload,
   type TerminateSessionResponse,
@@ -591,6 +592,39 @@ export function useContinueTurn(id: string) {
     },
     onSuccess: () =>
       refreshSession(queryClient, client, id, ["list", "detail", "turns"]),
+  });
+}
+
+/**
+ * Renames the session. The detail shows the new title at once and goes back
+ * to the one it had when the server refuses.
+ */
+export function useRenameSession(id: string) {
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const detail = sessionQuery(client, id);
+  return useMutation<
+    unknown,
+    ApiError,
+    Body["UpdateSessionRequest"],
+    { readonly before: SessionDetail | undefined }
+  >({
+    onMutate: async ({ title }) => {
+      await queryClient.cancelQueries({ ...detail, exact: true });
+      const before = queryClient.getQueryData(detail.queryKey);
+      queryClient.setQueryData(detail.queryKey, (shown) =>
+        shown ? { ...shown, title } : shown,
+      );
+      return { before };
+    },
+    mutationFn: (body) =>
+      unwrap(
+        client.PATCH("/v1/sessions/{id}", { params: { path: { id } }, body }),
+      ),
+    onError: (_error, _body, context) =>
+      queryClient.setQueryData(detail.queryKey, context?.before),
+    onSettled: () =>
+      refreshSession(queryClient, client, id, ["list", "detail"]),
   });
 }
 
