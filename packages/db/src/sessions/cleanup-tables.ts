@@ -90,6 +90,8 @@ export const SESSION_TABLES_ON_PURGE = {
   // A conversation record that goes with its conversation turn, not the session.
   task_proposals: "keep",
   task_thread_mirrors: "purge",
+  // The thread a personal session was attached to, no text, like its links.
+  thread_personal_sessions: "keep",
   tool_call_audits: "keep",
   // Its delete trigger counts the calls left: a delete would lower the count.
   tool_calls: "keep",
