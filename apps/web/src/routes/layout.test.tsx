@@ -786,7 +786,7 @@ describe("app shell", () => {
     expect(classes).not.toContain("overflow-visible");
   });
 
-  test("the box around the sidebar is no landmark and no stop: Tab runs head, switch, rows, person", async () => {
+  test("the box around the sidebar is no landmark and no stop: Tab runs head, switch, search, rows, person", async () => {
     renderAt("/", signedIn);
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     await waitFor(() =>
@@ -804,7 +804,7 @@ describe("app shell", () => {
     const user = await setupUser();
     screen.getByRole("button", { name: "사이드바 접기" }).focus();
     const stops = ["사이드바 접기"];
-    for (let stop = 0; stop < 10; stop++) {
+    for (let stop = 0; stop < 11; stop++) {
       await user.tab();
       const active = document.activeElement as HTMLElement;
       expect(box.contains(active)).toBe(true);
@@ -814,6 +814,8 @@ describe("app shell", () => {
       "사이드바 접기",
       "업무",
       "관리",
+      // The key hint is hidden from screen readers but is the row's text.
+      "검색Ctrl K",
       "홈",
       "에이전트",
       "세션",

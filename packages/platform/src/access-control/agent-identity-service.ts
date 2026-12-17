@@ -16,8 +16,6 @@ import {
 import type {
   AgentIdentityRecord,
   AgentIdentityStore,
-  SlackEventAgent,
-  SlackEventKey,
 } from "./ports/agent-identity-store.ts";
 import { requirePermitted } from "./require-permitted.ts";
 import {
@@ -173,27 +171,3 @@ export function createAgentIdentityService(deps: {
 export type AgentIdentityService = ReturnType<
   typeof createAgentIdentityService
 >;
-
-/**
- * The agent a Slack event moves, for the Slack channel to call on every event
- * it processes: read now, never cached. `agentId` is the agent the event's
- * request URL names, when it names one; an event for another agent than the
- * app's is dropped.
- */
-export async function agentForSlackEvent(
-  store: Pick<AgentIdentityStore, "resolveSlackEvent">,
-  event: SlackEventKey & { agentId?: string },
-): Promise<SlackEventAgent> {
-  const resolved = await store.resolveSlackEvent({
-    appId: event.appId,
-    teamId: event.teamId,
-  });
-  if (
-    resolved.status === "resolved" &&
-    event.agentId !== undefined &&
-    event.agentId.toLowerCase() !== resolved.agentId
-  ) {
-    return { status: "dropped", reason: "agent_mismatch" };
-  }
-  return resolved;
-}

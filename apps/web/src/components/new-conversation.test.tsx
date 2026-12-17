@@ -236,6 +236,34 @@ describe("the new conversation dialog", () => {
     expect(changed === first).toBe(false);
   });
 
+  test("an answer that never came, then another agent picked: the same words go under a new key", async () => {
+    const first = workAgent("결제 담당");
+    const second = workAgent("배포 담당");
+    const { posted } = start({
+      agents: [first, second],
+      answer: () => apiError(503, "UNAVAILABLE", "try again"),
+    });
+    const { user, dialog, text } = await openDialog();
+    await user.type(text, "요약{Enter}");
+    await within(dialog).findByRole("alert");
+    await user.click(within(dialog).getByRole("radio", { name: /배포 담당/ }));
+    await user.click(within(dialog).getByRole("button", { name: "보내기" }));
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    const [sent, resent] = posted();
+    expect(sent?.body).toMatchObject({
+      agent_release_id: first.active_release_id,
+      message: "요약",
+    });
+    expect(resent?.body).toMatchObject({
+      agent_release_id: second.active_release_id,
+      message: "요약",
+    });
+    expect(
+      resent?.headers.get("Idempotency-Key") ===
+        sent?.headers.get("Idempotency-Key"),
+    ).toBe(false);
+  });
+
   test("closed by mistake and opened again, the message is still there", async () => {
     start();
     const first = await openDialog();

@@ -801,7 +801,9 @@ function ClosedRequests({
             {t(
               request.closed_reason === "agent_emergency_stopped"
                 ? "session.pending.closedEmergencyStop"
-                : "session.pending.closed",
+                : request.closed_reason === "workspace_emergency_stopped"
+                  ? "session.pending.closedWorkspaceEmergencyStop"
+                  : "session.pending.closed",
             )}
           </Text>
         </li>

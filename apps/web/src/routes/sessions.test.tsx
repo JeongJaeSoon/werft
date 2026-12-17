@@ -1184,7 +1184,7 @@ describe("sessions list", () => {
       "",
       "작업 상태: 작업 중",
       // The absolute time, then its relative hover text.
-      expect.stringMatching(/^\d+월 \d+일 오[전후] \d\d:\d\d./),
+      expect.stringMatching(/^10월 11일 17:14./),
       "진행 중",
     ]);
     expect(

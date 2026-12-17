@@ -3193,6 +3193,20 @@
       "when": 1797519631425,
       "tag": "0562_thread_personal_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 563,
+      "version": "7",
+      "when": 1797538007202,
+      "tag": "0563_slack_people_kinds",
+      "breakpoints": true
+    },
+    {
+      "idx": 564,
+      "version": "7",
+      "when": 1797543624000,
+      "tag": "0564_mcp_connection_subjects",
+      "breakpoints": true
     }
   ]
 }

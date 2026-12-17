@@ -88,37 +88,12 @@ export const baseline: Baseline = {
     "packages/db/src/github/catalog-repositories.ts -> sessions/installation-settings.ts",
     "packages/db/src/github/github-webhook-settings.ts -> sessions/installation-settings.ts",
     "packages/db/src/sessions/control-unit-of-work.ts -> agents/rename-control.ts",
-    "packages/db/src/sessions/cut-off-input.ts -> action/push-follow-ups.ts",
-    "packages/db/src/sessions/emergency-stop.ts -> action/push-intents.ts",
-    "packages/db/src/sessions/installation-settings.ts -> secrets/secret-values.ts",
-    "packages/db/src/sessions/pending-requests.ts -> action/push-requests.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> access-control/administers.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> access-control/agent-caller-limits.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> access-control/credential-bindings.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> action/push-follow-ups.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> agents/release-labels.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> checkpoints/checkpoint-runtime.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> extensions/mcp/agent-workspace-mcp.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> github/github-settings.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> limits/exchange-budget.ts",
-    "packages/db/src/sessions/postgres-unit-of-work.ts -> limits/workspace-limit.ts",
-    "packages/db/src/sessions/session-fleet.ts -> access-control/session-shares.ts",
-    "packages/db/src/sessions/settings-document.ts -> github/catalog-repositories.ts",
-    "packages/db/src/sessions/settings-document.ts -> secrets/secret-values.ts",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> access-control/agent-caller-limits.ts",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> access-control/model-cut-notices.ts",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> action/push-follow-ups.ts",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> action/push-intents.ts",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> checkpoints/checkpoint-runtime.ts",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> limits/provider-exchanges.ts",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> scheduler/launch-quarantine.ts",
     "packages/db/src/usage/metrics-reader.ts -> sessions/input-limits.ts",
     "packages/db/src/usage/usage-reader.ts -> sessions/input-limits.ts",
   ],
   kielToWacheImports: [
     // What the code held when L1 came in, after the db root move: each pair
     // is a Wache file a Kiel file loads, or one that declares a name it uses.
-    "packages/db/src/action/pull-request-drain.ts -> packages/platform/src/surface/action-notice.ts",
     "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/index.ts",
     "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/turn-sources.ts",
     // A foreign key declaration, kept on purpose: the database guards it.
@@ -217,9 +192,7 @@ export const baseline: Baseline = {
   directFetch: {},
   slackFiles: [],
   slackExports: {
-    "access-control/agent-identity-service.ts": 1,
     "access-control/policy.ts": 2,
-    "access-control/ports/agent-identity-store.ts": 2,
     "access-control/ports/workspace-settings.ts": 1,
   },
   testRelativeImports: [
@@ -228,8 +201,6 @@ export const baseline: Baseline = {
     // test registers none, so going through it leaves every later DOM test in
     // the same process without its portals.
     "apps/web/src/i18n/i18n.test.ts -> ../../../../packages/react/src/components/operations/messages.ts",
-    "apps/worker/src/workspace-storage-declaration.integration.test.ts -> ../../../packages/adapters/execution/kubernetes/src/specs.ts",
-    "apps/worker/src/workspace-storage-declaration.integration.test.ts -> ../../control-host/src/scheduler/config.ts",
     "packages/sdk/src/client.test.ts -> ../../../docs/openapi.json",
   ],
   undeclaredImports: [

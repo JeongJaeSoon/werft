@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import type { SessionSummary } from "@werft-ai/contracts";
 import { json, me } from "../test-support/fake-api.ts";
 import {
   workAgent,
@@ -268,6 +269,48 @@ describe("the work side's rows", () => {
         name: "전체 1,000+, 세션 모두 보기",
       }).textContent,
     ).toBe("전체 1,000+");
+  });
+
+  test("exactly 1,000: the rest's count is a number, not 'more'", async () => {
+    renderAt("/inbox", {
+      ...signedIn,
+      ...workRoutes({ sessions: sessions(), total: 1_000 }),
+    });
+    await waitFor(() =>
+      expect(moreOf("세션")).toEqual([["994개 더 보기", "/my-sessions"]]),
+    );
+    expect(
+      within(group("세션")).getByRole("link", {
+        name: "전체 1000, 세션 모두 보기",
+      }).textContent,
+    ).toBe("전체 1000");
+  });
+
+  test("a status this build has not learned reads as unknown; the screen still draws", async () => {
+    // The production client only warns on a contract mismatch, so the value
+    // reaches the screen as the server sent it.
+    const newer = {
+      ...workSession("새 상태", "idle"),
+      status: "archiving",
+    } as unknown as SessionSummary;
+    renderAt(
+      "/inbox",
+      {
+        ...signedIn,
+        ...workRoutes({ sessions: [newer, ...sessions().slice(0, 2)] }),
+      },
+      "ko",
+      "warn",
+    );
+    await waitFor(() => expect(sessionRows()).toHaveLength(3));
+    expect(sessionRows()).toContain(`${AGENT} · 새 상태`);
+    expect(
+      within(group("세션")).getByText(", 상태를 알지 못함").isConnected,
+    ).toBe(true);
+    expect(screen.queryByText("문제가 생겼습니다")).toBeNull();
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+      "수신함",
+    );
   });
 
   test("agents: the open one shows when it is eighth, and the heading opens them all", async () => {
