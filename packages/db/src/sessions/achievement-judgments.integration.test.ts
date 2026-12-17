@@ -54,6 +54,7 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { insertDecisionModel } from "../testing/decision-model.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
@@ -72,7 +73,6 @@ import {
 } from "./achievement-rules.ts";
 import { acquireFence } from "./fence.ts";
 import { createPostgresSessionOutcomes } from "./session-outcomes.ts";
-import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { advanceCheckpointPointer } from "./worker-unit-of-work.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
