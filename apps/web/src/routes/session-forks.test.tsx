@@ -203,6 +203,33 @@ describe("세션 화면: 갈라진 세션", () => {
     expect(within(forks).getByText(/비공개 채널 확인이 아직/)).toBeTruthy();
   });
 
+  test("갈래가 있으면 상세 탭 주소가 상세 탭을 열고 맨 위에 갈라짐 묶음을 둔다", async () => {
+    at(
+      {
+        forked_from: {
+          session_id: SOURCE_ID,
+          title: "결제 웹훅 조사",
+          revision: 3,
+          readable: true,
+        },
+        forks: [],
+      },
+      "?tab=info",
+    );
+    await heading();
+    const tab = await screen.findByRole("tab", { name: "상세" });
+    await waitFor(() => expect(tab.getAttribute("aria-selected")).toBe("true"));
+    const panel = screen.getByRole("tabpanel", { name: "상세" });
+    const group = panel.querySelector("[data-slot=session-forks]");
+    expect(panel.firstElementChild).toBe(group);
+    const from = within(panel).getByRole("region", { name: "갈라져 나온 곳" });
+    expect(
+      within(from)
+        .getAllByRole("link")
+        .map((link) => [link.textContent, link.getAttribute("href")]),
+    ).toEqual([["결제 웹훅 조사체크포인트 #3에서", `/sessions/${SOURCE_ID}`]]);
+  });
+
   test("갈라진 곳도 갈라진 세션도 없으면 줄도 상세 탭도 없고, 상세 탭 주소는 대화를 연다", async () => {
     at({ forked_from: null, forks: [] }, "?tab=info");
     await heading();

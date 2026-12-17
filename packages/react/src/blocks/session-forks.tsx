@@ -139,7 +139,8 @@ export function SessionForkLine({
       ) : forks.length > 1 ? (
         <Button
           variant="link"
-          className="h-auto p-0 text-inherit"
+          // The line's own size and a link's look: it opens the list.
+          className="h-auto p-0 font-normal text-control underline underline-offset-2 md:text-body"
           onClick={onShowForks}
         >
           {t(many.key, { count: forks.length })}
