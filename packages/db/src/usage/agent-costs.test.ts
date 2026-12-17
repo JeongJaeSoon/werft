@@ -26,6 +26,7 @@ describe("agent costs since a day", () => {
   const busy = randomUUID();
   const free = randomUUID();
   const quiet = randomUUID();
+  const talker = randomUUID();
   const gone = randomUUID();
   const foreign = randomUUID();
   const since = new Date("2026-11-18T00:00:00.000Z");
@@ -96,7 +97,7 @@ describe("agent costs since a day", () => {
     await client.exec("SET session_replication_role = replica");
     db = drizzle(client, { schema }) as unknown as Database;
     for (const [id, agentIds] of [
-      [ws, [busy, free, quiet, gone]],
+      [ws, [busy, free, quiet, talker, gone]],
       [elsewhere, [foreign]],
     ] as const) {
       await db
@@ -134,6 +135,13 @@ describe("agent costs since a day", () => {
     await call({ agent: busy, at: "2026-11-20T00:00:00Z", state: "in_flight" });
     // free: spent nothing in the window.
     await session(free, "2026-12-01T00:00:00.000Z", 0);
+    // talker: conversation calls only, no session.
+    await call({
+      agent: talker,
+      at: "2026-12-10T00:00:00Z",
+      state: "settled",
+      cost: 0.75,
+    });
     // quiet: no session and no call. gone: deleted with spend in the window.
     await session(gone, "2026-12-01T00:00:00.000Z", 3);
     await db
@@ -165,6 +173,10 @@ describe("agent costs since a day", () => {
 
   test("an agent that spent nothing, and one with no session or call, read 0", async () => {
     expect(await costs([free, quiet])).toEqual({ [free]: 0, [quiet]: 0 });
+  });
+
+  test("an agent with conversation calls and no session reads the calls' cost", async () => {
+    expect(await costs([talker])).toEqual({ [talker]: 750_000 });
   });
 
   test("a deleted agent, another workspace's and an id of no agent are left out", async () => {
