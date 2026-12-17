@@ -61,6 +61,19 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
         list: hotfix("v2.0.0+incompatible"),
         mod: latestRetracts,
       },
+      // Both sources held back: the release's go.mod reads, the candidate's fails.
+      partial: {
+        list: [
+          ["v1.0.0", month],
+          ["v1.1.0", month],
+          ["v1.1.1", twoDays],
+          ["v1.2.0-rc.1", twoDays],
+        ],
+        mod: (version) =>
+          version === "v1.1.1"
+            ? latestRetracts(version)
+            : new Response("no", { status: 500 }),
+      },
       // Past go's own 16 MiB bound on a go.mod, or labelled with a coding the
       // proxy asked not to get (here over readable bytes): unread.
       huge: {
@@ -346,6 +359,30 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
     ).toEqual(["/example.com/incompatible/mod/@v/v1.1.1.mod"]);
   });
 
+  test("a Go list with one go.mod unread still leaves out what the go.mod it read retracts, and warns of the other", async () => {
+    const go = registry();
+    const { get, logged } = proxy(go.port);
+    const response = await get("/go/example.com/partial/mod/@v/list");
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("v1.0.0\n");
+    expect(
+      go.seen
+        .filter((seen) => seen.path.endsWith(".mod"))
+        .map((s) => s.path)
+        .sort(),
+    ).toEqual([
+      "/example.com/partial/mod/@v/v1.1.1.mod",
+      "/example.com/partial/mod/@v/v1.2.0-rc.1.mod",
+    ]);
+    expect(
+      logged
+        .filter(
+          (line) => line.message === "Credential route Go retractions unread",
+        )
+        .map((line) => [line.level, line.fields.version]),
+    ).toEqual([["warn", "v1.2.0-rc.1"]]);
+  });
+
   test("a Go list its retractions empty sends go to @latest, refused while held with the day it is taken and how to name an older version", async () => {
     const go = registry();
     const { get } = proxy(go.port);
@@ -387,12 +424,19 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
   test("a Go .info or @latest of a young release is refused in plain text Go prints; an old one is relayed", async () => {
     const go = registry();
     const { get, held } = proxy(go.port);
-    for (const path of ["@v/v1.1.0.info", "@latest"]) {
+    // Only @latest, which go asks when a list is empty, says how to go on.
+    const refusal = String.raw`example\.com/Azure/mod@v1\.1\.0 was published \d{4}-\d\d-\d\dT[^;]+; this installation takes a release once it is 7 days old \(from \d{4}-\d\d-\d\dT[^)]+\)`;
+    const how =
+      "; a version that has waited is still taken when named, as in go get example\\.com/Azure/mod@<version>";
+    for (const [path, note] of [
+      ["@v/v1.1.0.info", ""],
+      ["@latest", how],
+    ]) {
       const response = await get(`/go/example.com/!azure/mod/${path}`);
       expect(response.status).toBe(403);
       expect(response.headers.get("content-type")).toStartWith("text/plain");
-      expect(await response.text()).toStartWith(
-        "example.com/Azure/mod@v1.1.0 was published ",
+      expect(await response.text()).toMatch(
+        new RegExp(`^${refusal}${note}\\n$`),
       );
     }
     expect(held).toEqual([

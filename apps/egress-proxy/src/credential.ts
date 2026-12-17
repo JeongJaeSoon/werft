@@ -23,7 +23,6 @@ import {
   DEFAULT_AUTHORIZE_TIMEOUT_MS,
   DEFAULT_CREDENTIAL_PORT,
   DEFAULT_EXCHANGE_TIMEOUT_MS,
-  DEFAULT_GO_RETRACTIONS_TIMEOUT_MS,
   DEFAULT_MAX_BODY_BYTES_IN_FLIGHT,
   DEFAULT_MAX_EXCHANGES,
   DEFAULT_REGRANT_GRACE_MS,
@@ -391,8 +390,6 @@ export function startCredentialProxy(
   const resolve = options.resolve ?? systemResolver;
   const exchangeTimeoutMs =
     options.exchangeTimeoutMs ?? DEFAULT_EXCHANGE_TIMEOUT_MS;
-  const goRetractionsMs =
-    options.goRetractionsTimeoutMs ?? DEFAULT_GO_RETRACTIONS_TIMEOUT_MS;
   const exchangeDeadline =
     options.exchangeDeadline ?? ((ms: number) => AbortSignal.timeout(ms));
   const turnLine = createExchangeLine({
@@ -752,13 +749,7 @@ export function startCredentialProxy(
     refusedYoung,
     manifestForWorker,
     datedForWorker,
-  } = createPackageReads({
-    goRetractionsMs,
-    logger,
-    releaseTimes,
-    reply,
-    send,
-  });
+  } = createPackageReads({ logger, releaseTimes, reply, send }, options);
 
   async function exchange(
     request: Request,
@@ -1170,7 +1161,6 @@ export function startCredentialProxy(
         null,
         bunClient,
         fields,
-        async () => null,
         async () => null,
       );
     }

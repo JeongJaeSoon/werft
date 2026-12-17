@@ -1,4 +1,5 @@
 import { readAtMost } from "./credential-bodies.ts";
+import { DEFAULT_GO_RETRACTIONS_TIMEOUT_MS } from "./credential-constants.ts";
 import type { Dialable, Send } from "./credential-dial.ts";
 import type { EgressGrant } from "./credential-grant.ts";
 import type { Reply } from "./credential-replies.ts";
@@ -40,19 +41,22 @@ import {
 } from "./pypi-index.ts";
 
 /** A registry's answers as the worker gets them, young releases held back. */
-export function createPackageReads({
-  goRetractionsMs,
-  logger,
-  releaseTimes,
-  reply,
-  send,
-}: {
-  goRetractionsMs: number;
-  logger: ProxyLogger;
-  releaseTimes: ReleaseTimes;
-  reply: Reply;
-  send: Send;
-}) {
+export function createPackageReads(
+  {
+    logger,
+    releaseTimes,
+    reply,
+    send,
+  }: {
+    logger: ProxyLogger;
+    releaseTimes: ReleaseTimes;
+    reply: Reply;
+    send: Send;
+  },
+  { goRetractionsTimeoutMs }: { goRetractionsTimeoutMs?: number },
+) {
+  const goRetractionsMs =
+    goRetractionsTimeoutMs ?? DEFAULT_GO_RETRACTIONS_TIMEOUT_MS;
   /**
    * A listing with the releases younger than `cutoff` taken out, read whole
    * to be filtered; one too large or unreadable is refused, never relayed
@@ -69,7 +73,9 @@ export function createPackageReads({
     bunClient: boolean,
     fields: Readonly<Record<string, unknown>>,
     lookup: (version: string) => Promise<Map<string, number> | null>,
-    retractionsOf: (version: string) => Promise<GoRetraction[] | null>,
+    retractionsOf: (
+      version: string,
+    ) => Promise<GoRetraction[] | null> = async () => null,
   ): Promise<Response> {
     const body = await readAtMost(response, MAX_PACKUMENT_BYTES);
     const filtered =
