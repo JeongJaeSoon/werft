@@ -159,6 +159,11 @@ export {
   type UsageTokenMixProps,
 } from "./operations/usage-token-mix.tsx";
 export {
+  UsageToolCallsCard,
+  type UsageToolCallsCardProps,
+  type UsageToolCallsView,
+} from "./operations/usage-tool-calls.tsx";
+export {
   cacheHitRate,
   UsageTotalsCard,
   type UsageTotalsCardProps,

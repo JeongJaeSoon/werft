@@ -1278,6 +1278,92 @@ describe("사용량·한도", () => {
     });
   });
 
+  describe("도구 활동 탭: 첫 카드 도구 호출", () => {
+    /** Every UTC date of the asked period: calls 1..10 again and again, a failure each fifth day. */
+    const withDays = (request: Request) => {
+      const params = new URL(request.url).searchParams;
+      const since = Date.parse(params.get("since") ?? "");
+      const days = (Date.parse(params.get("until") ?? "") - since) / DAY_MS;
+      return json(200, {
+        ...TOOLS,
+        per_day: Array.from({ length: days }, (_, i) => ({
+          date: new Date(since + i * DAY_MS).toISOString().slice(0, 10),
+          calls: (i % 10) + 1,
+          failed: i % 5 === 0 ? 1 : 0,
+        })),
+      });
+    };
+    const card = () =>
+      document.querySelector<HTMLElement>('[data-card="toolCalls"]');
+    const figure = () =>
+      card()?.querySelector("[data-slot=tool-calls-figure]")?.textContent;
+    const tableRows = (box: HTMLElement) =>
+      within(box)
+        .getAllByRole("row")
+        .slice(1)
+        .map((row) =>
+          [...row.querySelectorAll("[role=cell]")].map(
+            (cell) => cell.textContent,
+          ),
+        );
+
+    test("기간을 따라 30일·90일의 날마다 막대와 표를 두고, 표의 합은 머리의 합과 같다", async () => {
+      setSystemTime(NOW);
+      renderAt("/operations/tools", {
+        "GET /v1/auth/me": () => json(200, me()),
+        ...usageRoutes,
+        "GET /v1/usage/tools": withDays,
+      });
+      await waitFor(() => expect(figure()).toBe("165실패 6"));
+      const user = await setupUser();
+      const chartName = () =>
+        within(card() as HTMLElement)
+          .getByRole("figure")
+          .getAttribute("aria-label");
+      expect(chartName()).toBe("일자별 도구 호출, 30일");
+      expect(document.querySelector("[data-slot=tools-summary]")).toBeNull();
+
+      await user.click(screen.getByRole("button", { name: "90일" }));
+      await waitFor(() => expect(figure()).toBe("495실패 18"));
+      expect(chartName()).toBe("일자별 도구 호출, 90일");
+
+      const views = within(card() as HTMLElement).getByRole("group", {
+        name: "보기",
+      });
+      await user.click(within(views).getByRole("button", { name: "표" }));
+      const table = await within(card() as HTMLElement).findByRole("table", {
+        name: "일자별 도구 호출, 90일",
+      });
+      const rows = tableRows(table);
+      expect(rows).toHaveLength(90);
+      // Newest first, back to the period's first day.
+      expect(rows[0]).toEqual(["10/24", "10"]);
+      expect(rows.at(-1)).toEqual(["7/27", "1"]);
+      expect(rows.reduce((sum, [, calls]) => sum + Number(calls), 0)).toBe(495);
+      expect(figure()).toBeUndefined();
+
+      await user.click(within(views).getByRole("button", { name: "그래프" }));
+      await waitFor(() => expect(figure()).toBe("495실패 18"));
+    });
+
+    test("per_day가 없는 옛 API면 카드 대신 지금의 요약 문장을 둔다", async () => {
+      setSystemTime(NOW);
+      renderAt("/operations/tools", {
+        "GET /v1/auth/me": () => json(200, me()),
+        ...usageRoutes,
+      });
+      await screen.findByRole("region", { name: "선택한 도구 Bash" });
+      await waitFor(() =>
+        expect(
+          document.querySelector("[data-slot=tools-summary]")?.textContent,
+        ).toBe(
+          "최근 30일 동안 에이전트가 도구를 3,960번 불렀고 모두 5시간 33분 동안 실행했습니다. 36번 실패했습니다 (0.9%).",
+        ),
+      );
+      expect(card()).toBeNull();
+    });
+  });
+
   test("도구 활동 탭: agent_id search param은 두 API에 그대로 간다", async () => {
     setSystemTime(NOW);
     const agent = "33333333-3333-4333-8333-333333333333";

@@ -4,6 +4,7 @@ import type {
   UsagePeopleResponse,
   UsageSeriesResponse,
   UsageSummaryResponse,
+  UsageToolsResponse,
 } from "@werft-ai/contracts";
 import { contractValidators } from "@werft-ai/core/schemas";
 import { json } from "../test-support/fake-api.ts";
@@ -143,6 +144,16 @@ describe("데모 픽스처", () => {
     );
     expect(micros(people.totals.cost_usd)).toBe(
       micros(talk.by_requester.person_usd),
+    );
+
+    const tools = answer<UsageToolsResponse>("/v1/usage/tools");
+    const days = tools.per_day ?? [];
+    expect(days).toHaveLength(30);
+    expect(total(days, (d) => d.calls)).toBe(
+      total(tools.tools, (t) => t.calls),
+    );
+    expect(total(days, (d) => d.failed)).toBe(
+      total(tools.tools, (t) => t.failed),
     );
   });
 

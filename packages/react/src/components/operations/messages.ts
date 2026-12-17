@@ -263,6 +263,21 @@ export interface UsageTrendMessages {
   readonly empty: string;
 }
 
+/** The tools tab's first card: every tool's calls per day. */
+export interface UsageToolCallsMessages {
+  readonly title: string;
+  /** Beside the period's calls: "실패 536". */
+  readonly failed: (failed: string) => string;
+  /** Names the chart and table switch. */
+  readonly view: string;
+  readonly chartView: string;
+  readonly tableView: string;
+  readonly day: string;
+  readonly calls: string;
+  readonly chart: (days: number) => string;
+  readonly tip: (day: string, calls: string, failed: string) => string;
+}
+
 export interface UsageBasisMessages {
   readonly scope: Readonly<Record<"me" | "installation", string>>;
   readonly rule: string;
@@ -415,6 +430,7 @@ export interface OperationsMessages {
   readonly usageTokenMix: UsageTokenMixMessages;
   readonly usageTotals: UsageTotalsMessages;
   readonly usageTrend: UsageTrendMessages;
+  readonly usageToolCalls: UsageToolCallsMessages;
   readonly usageBasis: UsageBasisMessages;
 }
 
@@ -783,6 +799,17 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         dayCount: (days) => `${days}일`,
         empty: "이 기간의 기록이 없습니다.",
       },
+      usageToolCalls: {
+        title: "도구 호출",
+        failed: (failed) => `실패 ${failed}`,
+        view: "보기",
+        chartView: "그래프",
+        tableView: "표",
+        day: "날짜",
+        calls: "도구 호출",
+        chart: (days) => `일자별 도구 호출, ${days}일`,
+        tip: (day, calls, failed) => `${day} · 호출 ${calls} · 실패 ${failed}`,
+      },
       usageBasis: {
         scope: { me: "내 사용량", installation: "설치 전체" },
         rule: "세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다",
@@ -1077,6 +1104,18 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         dayCount: (days) => `${days}日間`,
         empty: "この期間の記録はありません。",
       },
+      usageToolCalls: {
+        title: "ツール呼び出し",
+        failed: (failed) => `失敗 ${failed}`,
+        view: "表示",
+        chartView: "グラフ",
+        tableView: "表",
+        day: "日付",
+        calls: "ツール呼び出し",
+        chart: (days) => `日別ツール呼び出し、${days}日`,
+        tip: (day, calls, failed) =>
+          `${day} · 呼び出し ${calls} · 失敗 ${failed}`,
+      },
       usageBasis: {
         scope: { me: "自分の使用量", installation: "インストール全体" },
         rule: "セッションのコスト・トークン・実行時間はセッションを開始した日に、会話のコストは呼び出した日に計上されます",
@@ -1370,6 +1409,19 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         days: "Days",
         dayCount: (days) => (days === 1 ? "1 day" : `${days} days`),
         empty: "Nothing was recorded in this period.",
+      },
+      usageToolCalls: {
+        title: "Tool calls",
+        failed: (failed) => `${failed} failed`,
+        view: "View",
+        chartView: "Chart",
+        tableView: "Table",
+        day: "Date",
+        calls: "Tool calls",
+        chart: (days) =>
+          `Tool calls per day, ${days === 1 ? "1 day" : `${days} days`}`,
+        tip: (day, calls, failed) =>
+          `${day} · ${calls} calls · ${failed} failed`,
       },
       usageBasis: {
         scope: { me: "My usage", installation: "Whole installation" },

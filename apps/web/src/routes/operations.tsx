@@ -65,6 +65,7 @@ import {
   UsageOutcomes,
   type UsagePeriod,
   UsageTokenMix,
+  UsageToolCallsCard,
   UsageTotalsCard,
   UsageTrendCard,
   type UsageTrendKind,
@@ -849,11 +850,15 @@ export function OperationsToolsScreen() {
         aria-busy={tools.isPending || undefined}
         className="@container flex min-w-0 flex-col gap-8"
       >
-        {tools.isError ? null : rows?.length === 0 ? null : (
+        {tools.isError ? null : rows?.length === 0 ? null : tools.data &&
+          tools.data.per_day === undefined ? (
+          // An API from before per_day: its sentence over the listed tools.
           <ToolsSummary
             tools={rows}
             period={t("operations.recent", { days: filters.days })}
           />
+        ) : (
+          <UsageToolCallsCard perDay={tools.data?.per_day} />
         )}
         <PrivateChannelsPending pending={privateChannelsPending(calls.data)} />
         {/* No gap of its own: the picked tool keeps its space from the
