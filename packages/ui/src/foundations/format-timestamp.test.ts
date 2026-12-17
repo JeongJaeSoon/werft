@@ -127,6 +127,22 @@ describe("formatTableDateTime 오늘·어제", () => {
         timeZone: "UTC",
       }),
     ).toBe("12월 16일 23:59");
+    expect(
+      formatTableDateTime("2026-12-18T00:00:00.000Z", "ko", {
+        now,
+        timeZone: "UTC",
+      }),
+    ).toBe("오늘 00:00");
+    const justBefore = {
+      now: Date.parse("2026-12-17T23:59:59.999Z"),
+      timeZone: "UTC",
+    };
+    expect(formatTableDateTime(beforeMidnight, "ko", justBefore)).toBe(
+      "오늘 23:59",
+    );
+    expect(
+      formatTableDateTime("2026-12-16T23:59:59.000Z", "ko", justBefore),
+    ).toBe("어제 23:59");
   });
 
   test("새해 첫날의 어제는 지난해 12월 31일이다", () => {

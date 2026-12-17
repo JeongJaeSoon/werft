@@ -102,7 +102,7 @@ Rules from `tokens.css` and `styles.css` live in `@layer werft`, which sits afte
 
 ## Times in tables
 
-`TableTime` sorts a table cell's time by its Asia/Seoul date. A time from today reads `Today 1:52 PM`, one from yesterday `Yesterday 5:31 PM`, and anything older `Dec 9, 9:02 AM`. Korean reads `오늘 13:52`, `어제 17:31`, `12월 9일 09:02`, and Japanese `今日 13:52`, `昨日 17:31`, `12月9日 9:02`. Korean and Japanese use a 24-hour clock, English a 12-hour one. Hovering or reaching the time with the keyboard shows the relative time, such as `5 hr ago`. When a screen stays open past midnight, a single timer for the page redraws the cells, so `Today` turns into `Yesterday`.
+`TableTime` decides today and yesterday by the Asia/Seoul calendar. A time from today reads `Today 1:52 PM`, one from yesterday `Yesterday 5:31 PM`, and anything older `Dec 9, 9:02 AM`. Korean reads `오늘 13:52`, `어제 17:31`, `12월 9일 09:02`, and Japanese `今日 13:52`, `昨日 17:31`, `12月9日 9:02`. Korean and Japanese use a 24-hour clock, English a 12-hour one. Hovering or reaching the time with the keyboard shows the relative time, such as `5 hr ago`. When a screen stays open past midnight, a single timer for the page redraws the cells, so `Today` turns into `Yesterday`.
 
 For the same wording elsewhere, use `formatTableDateTime(iso, locale, { now, timeZone })`. Only with `now` does it name today and yesterday; without it, every time gets a date. `timeZone` defaults to Asia/Seoul.
 

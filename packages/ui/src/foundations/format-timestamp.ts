@@ -1,6 +1,6 @@
 /*
- * The zone is fixed to Asia/Seoul — the product is Korean-facing. Swap it for
- * the user's profile timezone when 설정 gains one.
+ * Times read in Asia/Seoul, the calendar every screen shares; only
+ * formatTableDateTime takes another zone.
  *
  * The *pattern* is assembled by hand rather than left to `dateStyle: "short"`,
  * which is not stable across platforms: the same instant rendered

@@ -17,9 +17,8 @@ const DAY_MS = 24 * HOUR_MS;
 
 /*
  * One timer for every table time on the page, so "오늘" turns into "어제" at
- * midnight on a screen left open. It wakes at most an hour apart: a day that
- * gains or loses an hour to daylight saving would otherwise put the wake-up
- * an hour off midnight.
+ * midnight on a screen left open. It wakes at most an hour apart, so a clock
+ * set while the page is open moves the wake-up within the hour.
  */
 const dayListeners = new Set<() => void>();
 let dayTimer: ReturnType<typeof setTimeout> | undefined;

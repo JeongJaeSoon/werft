@@ -1263,7 +1263,7 @@ describe("홈 요약", () => {
         "에이전트 없음",
         "—",
         expect.stringMatching(/^작업 상태: 답변 대기\d+(분|시간|일)$/),
-        expect.stringMatching(/^\d+월 \d+일 \d{2}:\d{2}$/),
+        "10월 1일 09:00",
         "진행 중",
       ],
       [
@@ -1271,7 +1271,7 @@ describe("홈 요약", () => {
         "에이전트 없음",
         "—",
         "작업 상태: 쉬는 중",
-        expect.stringMatching(/^\d+월 \d+일 \d{2}:\d{2}$/),
+        "10월 1일 09:00",
         // No finished turn has a run time to show.
         "—",
       ],

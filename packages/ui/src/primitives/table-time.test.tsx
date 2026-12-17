@@ -105,7 +105,7 @@ describe("TableTime", () => {
     }
   });
 
-  test("마지막 칸이 사라지면 자정 timer를 거둔다", () => {
+  test("칸이 남아 있으면 자정 timer를 두고, 마지막 칸이 사라지면 거둔다", () => {
     // 2026-12-17 23:00 in Seoul: the timer is the one set an hour out.
     setSystemTime(new Date("2026-12-17T14:00:00.000Z"));
     const ids: number[] = [];
@@ -124,9 +124,12 @@ describe("TableTime", () => {
       cleared.push(id);
     }) as unknown as typeof clearTimeout);
     try {
-      const view = render(<TableTime value={AT} now={NOW} />);
+      const first = render(<TableTime value={AT} now={NOW} />);
+      const second = render(<TableTime value={OLDER} now={NOW} />);
       expect(ids.length).toBe(1);
-      view.unmount();
+      first.unmount();
+      expect(cleared).not.toContain(ids[0]);
+      second.unmount();
       expect(cleared).toContain(ids[0]);
     } finally {
       schedule.mockRestore();
