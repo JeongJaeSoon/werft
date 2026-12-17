@@ -2276,6 +2276,35 @@ describe("session detail", () => {
     });
   }
 
+  // The console only warns of a response its contract does not know, so a
+  // newer api's owner reaches the screen as it is.
+  for (const budget_owner of ["workspace", "toString"]) {
+    test(`a budget owner this web does not know (${budget_owner}) keeps the session on screen`, async () => {
+      const refused = {
+        ...detail,
+        attention: {
+          code: "BUDGET_EXCEEDED",
+          reason: "refused",
+          budget_owner,
+        },
+      };
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        {
+          ...detailRoutes,
+          [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, refused),
+          [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
+            json(200, { ...usage, budget_exceeded: false }),
+        },
+        "ko",
+        "warn",
+      );
+      const heading = await screen.findByRole("heading", { level: 1 });
+      expect(heading.textContent).not.toBe("");
+      expect(screen.queryByText(/이번 달 예산 한도에 닿아/)).toBeNull();
+    });
+  }
+
   test("a budget account's refusal only the call's reserve made names that cost, not the limit reached", async () => {
     const refused = {
       ...detail,

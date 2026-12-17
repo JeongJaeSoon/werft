@@ -1246,7 +1246,8 @@ function BudgetExceeded({
       ? t("session.event.error.budgetReserve", {
           cost: OPERATIONS_MESSAGES[locale].format.usd(reserve),
         })
-      : owner !== undefined
+      : owner !== undefined &&
+          Object.hasOwn(BUDGET_ACCOUNT_EVENT_MESSAGES, owner)
         ? t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner])
         : refused?.session_limit === "spend"
           ? t("session.event.error.sessionSpend")
