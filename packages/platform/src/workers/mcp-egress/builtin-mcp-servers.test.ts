@@ -69,6 +69,7 @@ const extra: BuiltinMcpServer = {
     }),
     grantKey: KEY,
   },
+  reads: null,
 };
 
 function route(builtin: readonly BuiltinMcpServer[]) {

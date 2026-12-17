@@ -61,9 +61,26 @@ function unique<T extends { name: string }>(kind: string, items: T[]): T[] {
   return items;
 }
 
-/** The tools `parts` serve, by the server's own names. */
+const toolNames = (parts: readonly WerftMcpPart[], judged: boolean) =>
+  parts.flatMap((part) =>
+    (part.tools ?? [])
+      .filter((tool) => (tool.judged === true) === judged)
+      .map((tool) => tool.name),
+  );
+
+/**
+ * The tools `parts` serve that read only, by the server's own names: the
+ * ones a claim trusts.
+ */
 export function werftMcpToolNames(parts: readonly WerftMcpPart[]): string[] {
-  return parts.flatMap((part) => (part.tools ?? []).map((tool) => tool.name));
+  return toolNames(parts, false);
+}
+
+/** The `judged` tools `parts` serve: never trusted, and not every session's. */
+export function werftMcpJudgedToolNames(
+  parts: readonly WerftMcpPart[],
+): string[] {
+  return toolNames(parts, true);
 }
 
 export function createWerftMcpServer(deps: {
@@ -179,8 +196,10 @@ export function createWerftMcpServer(deps: {
             name: tool.name,
             description: tool.description,
             inputSchema: tool.inputSchema,
-            // Every tool of this server reads only.
-            annotations: { readOnlyHint: true },
+            // Every tool of this server but a judged one reads only.
+            ...(tool.judged === true
+              ? {}
+              : { annotations: { readOnlyHint: true } }),
           })),
         });
       case "tools/call": {

@@ -43,6 +43,7 @@ import {
   slackOutboxPresentation,
   slackOutboxText,
 } from "./slack-outbox-render.ts";
+import { slackPostedBySuffix } from "./slack-posted-by.ts";
 import { SLACK_REACTION_NAME } from "./slack-reaction.ts";
 import {
   classifySlackSendResult,
@@ -486,10 +487,14 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       modelLink === undefined
         ? claim.body
         : { ...claim.body, link_url: modelLink };
-    const reserve = slackAiLabelSuffix(
-      body.locale,
-      slackOutboxAiLabel(claim, postedAs?.aiLabel),
-    ).length;
+    // Who posted a thread post: a line of the text, ahead of the AI line.
+    const by = slackPostedBySuffix(claim, guard);
+    const reserve =
+      by.length +
+      slackAiLabelSuffix(
+        body.locale,
+        slackOutboxAiLabel(claim, postedAs?.aiLabel),
+      ).length;
     // A card's text is escaped already: a prompt card, in the thread or to
     // its requester alone.
     const rendered =
@@ -504,7 +509,7 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       { kind: claim.kind, body: shown },
       postedAs?.aiLabel,
     );
-    const suffix = slackAiLabelSuffix(body.locale, label);
+    const suffix = by + slackAiLabelSuffix(body.locale, label);
     const answer =
       shown === body ? rendered : slackOutboxText(shown, guard, suffix.length);
     // The notification, and the post when blocks cannot carry it.

@@ -55,6 +55,7 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
     locale: "en",
     routine_id: crypto.randomUUID(),
   },
+  thread_post: { text: "Here is the summary.", posted_by: "Ada" },
 };
 
 function rowOf(kind: SurfaceOutboxKind): SurfaceOutboxClaim {

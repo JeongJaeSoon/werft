@@ -34,6 +34,7 @@ import {
   WERFT_MCP_UPSTREAM_PATH,
   type WerftMcpPart,
   werftMcpBinding,
+  werftMcpJudgedToolNames,
   werftMcpToolNames,
 } from "@werft-ai/platform";
 import { acceptAllCheckpoints } from "@werft-ai/platform/testing/checkpoints";
@@ -49,7 +50,10 @@ import {
   githubMcpGrantKeyOf,
   werftMcpGrantKeyOf,
 } from "./egress/egress-authorizer.ts";
-import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
+import {
+  threadAttachments,
+  werftMcpParts,
+} from "./routes/extensions/builtin/werft-mcp.ts";
 
 const AUTHORIZER_BEARER = "authorizer-bearer-for-tests-0123456789abcdef";
 const GRANT_KEY = githubMcpGrantKeyOf({
@@ -120,6 +124,10 @@ beforeEach(async () => {
         agents: schema.createDatabaseAgentAuthority(db),
         sessions: schema.createPostgresSessionShareStore(db),
       }),
+      threadPosts: {
+        posts: schema.createPostgresThreadPostStore(db),
+        sharing: { sharingOf: async () => null },
+      },
     },
   );
   const store = createPostgresGitHubMcpStore(db);
@@ -132,6 +140,12 @@ beforeEach(async () => {
     werftMcp: {
       grantKey: WERFT_GRANT_KEY,
       tools: werftMcpToolNames(werftParts),
+      judged: {
+        tools: werftMcpJudgedToolNames(werftParts),
+        attached: threadAttachments(
+          schema.createPostgresThreadPersonalSessionStore(db),
+        ),
+      },
     },
     options: {
       sessionBudget: { costUsd: 1_000, tokens: null },
@@ -201,6 +215,8 @@ async function seeded(
     denyWerft?: boolean;
     /** The claiming worker announces `werft_mcp`, as this build's does. */
     werft?: boolean;
+    /** The session is its creator's personal one, attached to a Slack thread. */
+    attached?: boolean;
   } = {},
 ) {
   const github = options.github === undefined ? settings() : options.github;
@@ -307,6 +323,54 @@ async function seeded(
     message: "hello",
   });
   if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
+  if (options.attached) {
+    // The thread's channel, as Slack just said it is not shared.
+    const appId = `A${agentId.slice(0, 8).toUpperCase()}`;
+    const installationId = randomUUID();
+    await db.insert(schema.slackApps).values({
+      id: randomUUID(),
+      workspaceId,
+      kind: "agent",
+      agentId,
+      state: "created",
+      appId,
+      clientId: `1.${agentId.slice(0, 8)}`,
+      redirectUrl: "https://example.invalid/slack/callback",
+      eventsState: "verified",
+    });
+    await db.insert(schema.slackInstallations).values({
+      id: installationId,
+      workspaceId,
+      appId,
+      teamId: "T1",
+      status: "verified",
+      botUserId: "UBOT",
+      verifiedAt: new Date(),
+    });
+    await db.insert(schema.surfaceBindings).values({
+      id: randomUUID(),
+      workspaceId,
+      agentId,
+      surface: "slack",
+      installationId,
+      externalSurfaceId: "C1",
+      surfaceKind: "public_channel",
+      mode: "on",
+      ceilingActions: [],
+      ceilingDisclosure: "summary",
+      externalSharedAt: new Date(),
+    });
+    await db.insert(schema.threadPersonalSessions).values({
+      sessionId: accepted.response.session_id,
+      workspaceId,
+      agentId,
+      installationId,
+      channelId: "C1",
+      threadTs: "100.1",
+      requesterUserId: userId,
+      postMode: "allow",
+    });
+  }
   const launch = await launchSession(db, {
     sessionId: accepted.response.session_id,
   });
@@ -738,7 +802,93 @@ describe("the built-in werft MCP server on stored rows", () => {
       (
         listed.body as { result: { tools: Array<{ name: string }> } }
       ).result.tools.map((tool) => tool.name),
-    ).toEqual(werftMcpToolNames(werftParts));
+    ).toEqual([...werftMcpToolNames(werftParts), "post_to_thread"]);
+  });
+
+  // [Security] The post tool, on stored rows, from the claim to the outbox.
+  const POST = {
+    jsonrpc: "2.0",
+    id: 7,
+    method: "tools/call",
+    params: { name: "post_to_thread", arguments: { text: "The summary." } },
+  };
+  const posts = () =>
+    db
+      .select({
+        kind: schema.slackOutbox.kind,
+        channelId: schema.slackOutbox.channelId,
+        threadTs: schema.slackOutbox.threadTs,
+        sessionId: schema.slackOutbox.sessionId,
+        sessionLinkId: schema.slackOutbox.sessionLinkId,
+        body: schema.slackOutbox.body,
+      })
+      .from(schema.slackOutbox);
+
+  test("a session attached to no thread is not claimed the post tool, and its call of it is refused and posts nothing", async () => {
+    const { claim, token } = await seeded({ github: null, werft: true });
+    expect(JSON.stringify(claim.runtime_config)).not.toContain(
+      "post_to_thread",
+    );
+    // What the worker was claimed is not what is trusted: the call itself.
+    const refused = await relay(token, POST, "werft");
+    expect(refused.status).toBe(403);
+    expect(await posts()).toEqual([]);
+    // Every other tool of the server stays open to it.
+    const read = await relay(
+      token,
+      { ...POST, params: { name: "get_status", arguments: {} } },
+      "werft",
+    );
+    expect(read.status).toBe(200);
+  });
+
+  test("a session attached to a thread is claimed it untrusted, and its call posts once to that thread under its requester's name", async () => {
+    const { claim, token } = await seeded({
+      github: null,
+      werft: true,
+      attached: true,
+    });
+    expect(
+      claim.runtime_config.tools.filter((tool) =>
+        tool.startsWith("mcp__werft__"),
+      ),
+    ).toEqual(["mcp__werft__post_to_thread"]);
+    expect(claim.runtime_config.mcp_servers?.at(-1)?.trusted).toEqual(
+      werftMcpToolNames(werftParts).map((tool) => `mcp__werft__${tool}`),
+    );
+    const said = (answered: Awaited<ReturnType<typeof relay>>) =>
+      (answered.body as { result: { content: { text: string }[] } }).result
+        .content[0]?.text;
+    expect(said(await relay(token, POST, "werft"))).toBe(
+      "Posted to the thread.",
+    );
+    expect(said(await relay(token, POST, "werft"))).toBe(
+      "This text was already posted to the thread. It was not posted again.",
+    );
+    expect(await posts()).toEqual([
+      {
+        kind: "thread_post",
+        channelId: "C1",
+        threadTs: "100.1",
+        sessionId: claim.session_id,
+        sessionLinkId: null,
+        body: { text: "The summary.", posted_by: "owner" },
+      },
+    ]);
+    // A thread or a channel in the arguments is refused, not followed.
+    const aimed = await relay(
+      token,
+      {
+        ...POST,
+        params: {
+          name: "post_to_thread",
+          arguments: { text: "Elsewhere.", channel: "C9", thread_ts: "9.9" },
+        },
+      },
+      "werft",
+    );
+    expect(said(aimed)).toStartWith("Invalid arguments:");
+    expect(await posts()).toHaveLength(1);
   });
 
   test("a grant for one built-in server does not open the other", async () => {

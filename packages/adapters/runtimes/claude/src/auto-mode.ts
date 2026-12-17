@@ -15,6 +15,11 @@ import autoSettings from "./settings/auto.json" with { type: "json" };
  * rule describes them. What is left there is the engine's own work
  * (committing) and the tools the classifier still judges (merging, reviews
  * and workflows).
+ *
+ * Both sets carry the one rule on posting a result of a person's own
+ * connected accounts to a shared Slack thread, and the environment entry
+ * that names the post tool: a session gets that tool whichever set it runs.
+ * The rule is the whole of the judgment; the platform reads no post's text.
  */
 const rules = z
   .object({

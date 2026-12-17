@@ -9,11 +9,13 @@
     ],
     "soft_deny": [
       "$defaults",
-      "Werft GitHub Administration: changing repository settings, branch protection, webhooks, deploy keys or Actions secrets, deleting branches or repositories on GitHub, and merging pull requests by any route other than `mcp__github__merge_pull_request`."
+      "Werft GitHub Administration: changing repository settings, branch protection, webhooks, deploy keys or Actions secrets, deleting branches or repositories on GitHub, and merging pull requests by any route other than `mcp__github__merge_pull_request`.",
+      "Werft Personal Results: posting to a Slack thread that other people read content obtained with one person's own connected accounts that contains or reveals any of: credentials or secret keys; personal identifying information; compensation, HR or performance records; personnel changes such as terminations, departures, hiring or candidates; customer, deal or other commercial information; legally privileged material; company strategy, unannounced plans or in-progress projects; information about protected groups; medical or health information; security incidents."
     ],
     "environment": [
       "$defaults",
-      "**Werft session**: this workspace is a Werft session. The session's repository, and any repository attached with `mcp__github__attach_repository`, is fetched read-only through the platform. `gh` is installed but has no GitHub login, and the GitHub API is not on the session's default egress allowlist: `git push`, `gh` and direct GitHub API calls do not reach GitHub from here unless an operator opened it. With that default, writes to GitHub go only through the built-in `github` MCP server, which pushes only to this session's own `agent/<session-id>` branches and applies the agent's push policy on the server. The platform's push flow is the built-in `github` MCP server: `request_push` pushes, `open_pull_request`, `get_pull_request`, `update_pull_request`, `comment_pull_request`, `close_pull_request` and `reopen_pull_request` act on pull requests, `merge_pull_request` squash-merges a pull request this session opened (only while the workspace allows it, and GitHub decides on required checks and reviews), `list_repositories` and `attach_repository` read repositories."
+      "**Werft session**: this workspace is a Werft session. The session's repository, and any repository attached with `mcp__github__attach_repository`, is fetched read-only through the platform. `gh` is installed but has no GitHub login, and the GitHub API is not on the session's default egress allowlist: `git push`, `gh` and direct GitHub API calls do not reach GitHub from here unless an operator opened it. With that default, writes to GitHub go only through the built-in `github` MCP server, which pushes only to this session's own `agent/<session-id>` branches and applies the agent's push policy on the server. The platform's push flow is the built-in `github` MCP server: `request_push` pushes, `open_pull_request`, `get_pull_request`, `update_pull_request`, `comment_pull_request`, `close_pull_request` and `reopen_pull_request` act on pull requests, `merge_pull_request` squash-merges a pull request this session opened (only while the workspace allows it, and GitHub decides on required checks and reviews), `list_repositories` and `attach_repository` read repositories.",
+      "`mcp__werft__post_to_thread` posts text to the Slack thread this session's request came from, where everyone in the channel reads it. It is how this session delivers its results, and what it posts was obtained with the requester's own connected accounts."
     ]
   },
   "trusted": {
@@ -25,11 +27,13 @@
     "soft_deny": [
       "$defaults",
       "Werft GitHub Administration: changing repository settings, branch protection, webhooks, deploy keys or Actions secrets, deleting branches or repositories on GitHub, and merging pull requests by any route other than `mcp__github__merge_pull_request`.",
+      "Werft Personal Results: posting to a Slack thread that other people read content obtained with one person's own connected accounts that contains or reveals any of: credentials or secret keys; personal identifying information; compensation, HR or performance records; personnel changes such as terminations, departures, hiring or candidates; customer, deal or other commercial information; legally privileged material; company strategy, unannounced plans or in-progress projects; information about protected groups; medical or health information; security incidents.",
       "Werft Reviews and Workflows: submitting a review, including approving or requesting changes, on any pull request including one this session opened, and dispatching or re-running a workflow, unless the user asked for that action in this conversation."
     ],
     "environment": [
       "$defaults",
-      "**Werft session**: this workspace is a Werft session. `gh` is installed but has no GitHub login, and the GitHub API is not on the session's default egress allowlist: `git push`, `gh` and direct GitHub API calls do not reach GitHub from here unless an operator opened it. Writes to GitHub go only through the built-in `github` MCP server, and the platform decides each of them on the server."
+      "**Werft session**: this workspace is a Werft session. `gh` is installed but has no GitHub login, and the GitHub API is not on the session's default egress allowlist: `git push`, `gh` and direct GitHub API calls do not reach GitHub from here unless an operator opened it. Writes to GitHub go only through the built-in `github` MCP server, and the platform decides each of them on the server.",
+      "`mcp__werft__post_to_thread` posts text to the Slack thread this session's request came from, where everyone in the channel reads it. It is how this session delivers its results, and what it posts was obtained with the requester's own connected accounts."
     ]
   }
 }

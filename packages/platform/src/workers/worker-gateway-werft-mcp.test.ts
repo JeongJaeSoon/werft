@@ -62,12 +62,29 @@ async function claim(
   options: {
     capabilities?: Partial<typeof CAPABLE>;
     tools?: readonly string[];
+    /** The server's judged tools, and the one session attached to a thread. */
+    judged?: { tools: readonly string[]; attached: string | null };
   } = {},
 ) {
   const binding = testBinding({ sessionId: SESSION, ...bound });
+  const { judged } = options;
   const gateway = gatewayWith(
     { claimAtomic: async () => ({ outcome: "claimed", binding }) },
-    { werftMcp: { grantKey: KEY, tools: options.tools ?? [] } },
+    {
+      werftMcp: {
+        grantKey: KEY,
+        tools: options.tools ?? [],
+        ...(judged === undefined
+          ? {}
+          : {
+              judged: {
+                tools: judged.tools,
+                attached: async (sessionId: string) =>
+                  sessionId === judged.attached,
+              },
+            }),
+      },
+    },
   );
   const response = await gateway.bootstrapClaim(
     { kind: "bootstrap" },
@@ -170,6 +187,53 @@ describe("the built-in werft server in the claim", () => {
     }
     expect(two.runtime_config.tools).toEqual(one.runtime_config.tools);
     expect(werftOf(two)?.binding).toBe(werftOf(one)?.binding);
+  });
+
+  // [Security] The post tool writes to a thread other people read: the
+  // engine has to judge each call, so the claim must not trust it.
+  test("a judged tool is in the tool list of a session attached to a thread, and never trusted", async () => {
+    const response = await claim(
+      {},
+      {
+        tools: ["find"],
+        judged: { tools: ["post_to_thread"], attached: SESSION },
+      },
+    );
+    expect(
+      response.runtime_config.tools.filter((tool) =>
+        tool.startsWith("mcp__werft__"),
+      ),
+    ).toEqual(["mcp__werft__post_to_thread"]);
+    expect(werftOf(response)?.trusted).toEqual(["mcp__werft__find"]);
+  });
+
+  test("a session attached to no thread is claimed no judged tool, in its list or trusted", async () => {
+    const other = "9c1d2e3f-4a5b-4c6d-8e7f-0a1b2c3d4e5f";
+    const options = {
+      tools: ["find"],
+      judged: { tools: ["post_to_thread"], attached: other },
+    };
+    const response = await claim({}, options);
+    const without = await claim({}, { tools: ["find"] });
+    expect(response.runtime_config.tools).toEqual(without.runtime_config.tools);
+    expect(werftOf(response)?.trusted).toEqual(["mcp__werft__find"]);
+    expect(JSON.stringify(response.runtime_config)).not.toContain(
+      "post_to_thread",
+    );
+  });
+
+  test("a worker that did not announce werft_mcp is claimed no judged tool either", async () => {
+    const response = await claim(
+      {},
+      {
+        capabilities: BEFORE,
+        tools: ["find"],
+        judged: { tools: ["post_to_thread"], attached: SESSION },
+      },
+    );
+    expect(JSON.stringify(response.runtime_config)).not.toContain(
+      "post_to_thread",
+    );
   });
 
   test("with nothing to serve yet it carries the platform mark alone", async () => {

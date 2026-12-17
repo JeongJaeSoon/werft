@@ -14,10 +14,11 @@ export type WerftMcpToolResult = {
 };
 
 /**
- * A tool of the built-in `werft` server. Every one reads only, and answers
- * with no secret value: a token, a key or a credential is never part of a
- * result, only whether one is set. The server masks what looks like one on
- * the way out, as a second line and not as the way to keep it out.
+ * A tool of the built-in `werft` server. Every one but a `judged` one reads
+ * only, and all answer with no secret value: a token, a key or a credential
+ * is never part of a result, only whether one is set. The server masks what
+ * looks like one on the way out, as a second line and not as the way to keep
+ * it out.
  */
 export type WerftMcpTool = {
   name: string;
@@ -25,6 +26,12 @@ export type WerftMcpTool = {
   description: string;
   /** JSON Schema of the arguments; an object at its root. */
   inputSchema: Record<string, unknown>;
+  /**
+   * A tool that writes, which the engine's permission stage judges on every
+   * call (a person, or auto mode's classifier): a claim names it in `tools`
+   * and never in `trusted`, and only for the sessions its part serves.
+   */
+  judged?: true;
   call(args: unknown, call: WerftMcpCall): Promise<WerftMcpToolResult>;
 };
 
@@ -102,6 +109,7 @@ export function werftTool<Input extends z.ZodType>(tool: {
   name: string;
   description: string;
   input: Input;
+  judged?: true;
   call(args: z.infer<Input>, call: WerftMcpCall): Promise<WerftMcpToolResult>;
 }): WerftMcpTool {
   return {
@@ -111,6 +119,7 @@ export function werftTool<Input extends z.ZodType>(tool: {
       type: "object",
       ...z.toJSONSchema(tool.input, { io: "input", unrepresentable: "any" }),
     },
+    ...(tool.judged === true ? { judged: true as const } : {}),
     async call(args, call) {
       const parsed = tool.input.safeParse(args ?? {});
       if (!parsed.success) {

@@ -173,6 +173,7 @@ import {
 } from "./slack-input-holds.ts";
 import { entry, rowOf } from "./slack-outbox-entry.ts";
 import {
+  attachedThreadOf,
   conversationScopeOf,
   ownerOfAttachedThread,
   unpromptedOwnerRequests,
@@ -322,7 +323,8 @@ const addressed = (
       AND l.channel_id = ${row}.channel_id
       AND l.thread_id = ${row}.thread_ts
       AND ${linkTakes(row)}
-  )) OR (${row}.kind = 'notice' AND ${row}.session_link_id IS NULL AND ${ownerOfAttachedThread(row)}))
+  )) OR (${row}.kind = 'notice' AND ${row}.session_link_id IS NULL AND ${ownerOfAttachedThread(row)})
+    OR (${row}.kind = 'thread_post' AND ${row}.session_link_id IS NULL AND ${attachedThreadOf(row)}))
 )`;
 };
 

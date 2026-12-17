@@ -45,11 +45,18 @@ afterEach(async () => {
  * engine its exact allow rule; without it the tool is only in the allowlist.
  * `rules` is a same-name rule from the workspace's settings: the engine
  * judges deny, then ask, then allow, whichever settings each comes from.
+ * `judged` is the claim of a tool that writes (the werft server's post
+ * tool): the classifier's verdict on the call, the run sending a call it
+ * blocked to a person, and what that person answers. Told of an allow, the
+ * model makes the call once more.
  */
 async function turn(options: {
   permissionMode: PermissionMode;
   allowed?: boolean;
   rules?: { ask?: string[]; deny?: string[] };
+  judged?: { flagged: boolean; answer?: "allow" };
+  /** Another engine model than the mode's own. */
+  model?: string;
 }) {
   isolated = await createIsolatedWorkspace({ prefix: "allow-rules-" });
   const { home, workspace } = isolated;
@@ -62,11 +69,23 @@ async function turn(options: {
   }
   platform = startFakePlatformMcp({ bearer: BEARER });
   // In auto the fake's classifier blocks the call: only a rule lets it run.
-  const flagged = options.permissionMode === "auto";
-  model = startFakeAnthropicServer((_request, index) =>
-    index === 0 ? { ...toolReply(TOOL, {}), flagged } : textReply("done"),
-  );
-  const name = options.permissionMode === "auto" ? AUTO_MODEL : MODEL;
+  const { judged } = options;
+  const flagged = judged?.flagged ?? options.permissionMode === "auto";
+  const calls = judged?.answer === "allow" ? 2 : 1;
+  // By the calls the conversation holds, not by the request's number: the
+  // engine also asks the model things that are no step of the turn.
+  model = startFakeAnthropicServer((request) => {
+    const made = ((request.body.messages ?? []) as { content?: unknown }[])
+      .flatMap((message) =>
+        Array.isArray(message.content) ? message.content : [],
+      )
+      .filter((block) => (block as { type?: string }).type === "tool_use");
+    return made.length < calls
+      ? { ...toolReply(TOOL, {}), flagged }
+      : textReply("done");
+  });
+  const name =
+    options.model ?? (options.permissionMode === "auto" ? AUTO_MODEL : MODEL);
   const runtime = new ClaudeSdkRuntime({
     endpoints: [model.url],
     models: [name],
@@ -92,6 +111,7 @@ async function turn(options: {
       settingSources: options.rules === undefined ? [] : ["project"],
       tools: allowed ? [] : [TOOL],
       ...(allowed ? { servedTools: [TOOL] } : {}),
+      ...(judged === undefined ? {} : { classifierApproval: true as const }),
       identities: { mcpServers: { werft: "binding-1" } },
       mcpServers: {
         werft: remoteMcpRelay({
@@ -106,7 +126,13 @@ async function turn(options: {
     {
       onPermission: async ({ tool }) => {
         asked.push(tool);
-        return { behavior: "deny", message: "Nobody allows it here" };
+        return judged?.answer === "allow"
+          ? {
+              behavior: "allow",
+              // An allow of a refused call is good only with its approval.
+              approval: { localId: "local-1", inputHash: "a".repeat(64) },
+            }
+          : { behavior: "deny", message: "Nobody allows it here" };
       },
     },
   );
@@ -125,6 +151,39 @@ async function turn(options: {
   ]);
   return { asked, ran: platform.calls() };
 }
+
+// [Security] The werft server's post tool is claimed in the allowlist and
+// trusted by no one, so it gets no allow rule: auto mode's classifier judges
+// every call, and a call it blocks runs only after a person allows it.
+describe("a platform tool in the allowlist alone, as a judged tool is claimed, against the actual SDK", () => {
+  const claimed = { permissionMode: "auto", allowed: false } as const;
+
+  test("auto: a call the classifier blocks goes to a person and does not run on their refusal", async () => {
+    expect(await turn({ ...claimed, judged: { flagged: true } })).toEqual({
+      asked: [TOOL],
+      ran: 0,
+    });
+  }, 90_000);
+
+  test("auto: their allow lets that call run, once, with no second question", async () => {
+    expect(
+      await turn({ ...claimed, judged: { flagged: true, answer: "allow" } }),
+    ).toEqual({ asked: [TOOL], ran: 1 });
+  }, 90_000);
+
+  test("auto: a call the classifier passes runs with no one asked", async () => {
+    expect(await turn({ ...claimed, judged: { flagged: false } })).toEqual({
+      asked: [],
+      ran: 1,
+    });
+  }, 90_000);
+
+  test("auto on a model with no classifier: every call goes to a person", async () => {
+    expect(
+      await turn({ ...claimed, judged: { flagged: false }, model: MODEL }),
+    ).toEqual({ asked: [TOOL], ran: 0 });
+  }, 90_000);
+});
 
 describe("the platform's tools as exact allow rules, against the actual SDK", () => {
   for (const permissionMode of ["default", "auto", "dontAsk"] as const) {

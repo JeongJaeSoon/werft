@@ -18,7 +18,10 @@ export type BuiltinMcpJudgment =
       kind: "refused";
       message: string;
       /** Absent: refused with no receipt (the session pins no release). */
-      reason?: Extract<McpCallRefusalReason, "server_off" | "no_actor">;
+      reason?: Extract<
+        McpCallRefusalReason,
+        "server_off" | "no_actor" | "tool_not_allowed"
+      >;
     }
   | {
       kind: "rule";
@@ -34,10 +37,11 @@ export type BuiltinMcpEgress = {
    * the authorizer it asked, a listener no worker reaches.
    */
   upstreamPath: string;
-  judge(fenced: {
-    sessionId: string;
-    attemptId: string;
-  }): Promise<BuiltinMcpJudgment>;
+  judge(
+    fenced: { sessionId: string; attemptId: string },
+    /** The exchange asked for, for a server that judges a tool by its session. */
+    rpc: McpEgressRequest["rpc"],
+  ): Promise<BuiltinMcpJudgment>;
   /** The key the authorizer signs this server's grants with. */
   grantKey: Uint8Array;
   now?: () => number;
@@ -91,7 +95,7 @@ export function createBuiltinMcpEgress(
         audit,
       );
     };
-    const judged = await egress.judge(fenced);
+    const judged = await egress.judge(fenced, request.rpc);
     if (judged.kind === "refused") return refuse(judged.reason, judged.message);
     const verdict = decideMcpCall({
       server: request.server,

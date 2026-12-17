@@ -67,6 +67,19 @@ export const ownerOfAttachedThread = (row: SQL) => sql`EXISTS (
     AND la.external_user_id = ${row}.slack_user_id
 )`;
 
+/**
+ * Outbox row `row` is a post of a session attached to a thread
+ * (ThreadPersonalSession) to that very thread: while the attachment stands,
+ * and to no other thread or channel.
+ */
+export const attachedThreadOf = (row: SQL) => sql`EXISTS (
+  SELECT 1 FROM thread_personal_sessions p
+  WHERE p.session_id = ${row}.session_id
+    AND p.installation_id = ${row}.installation_id
+    AND p.channel_id = ${row}.channel_id
+    AND p.thread_ts = ${row}.thread_ts
+)`;
+
 /** SurfaceOutboxStore.unpromptedOwnerRequests. */
 export async function unpromptedOwnerRequests(
   db: Database,

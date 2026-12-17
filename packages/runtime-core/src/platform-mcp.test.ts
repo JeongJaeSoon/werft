@@ -32,6 +32,21 @@ describe("the built-in werft server's tools", () => {
     ]);
   });
 
+  // [Security] A served tool gets an exact allow rule, which the engine
+  // reads before auto mode's classifier: a tool that writes must not be one.
+  test("a tool of it the allowlist names and its entry does not trust is shown, and is not served", () => {
+    const werft = server({
+      platform: true,
+      tools: ["Read", "mcp__werft__post_to_thread", "mcp__docs__search"],
+      trusted: ["mcp__werft__find"],
+    });
+    expect(servedMcpTools(werft)).toEqual(["mcp__werft__find"]);
+    expect(exposedMcpTools(werft)).toEqual([
+      "mcp__werft__post_to_thread",
+      "mcp__werft__find",
+    ]);
+  });
+
   test("a server of that name the platform did not mark serves nothing this way", () => {
     const remote = server({ trusted: ["mcp__werft__find"] });
     expect(servedMcpTools(remote)).toEqual([]);

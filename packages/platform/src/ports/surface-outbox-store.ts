@@ -74,6 +74,10 @@ import type {
  * [Pause]; the others are grey lines with no button. A routine made in a
  * channel posts at the top of it (`threadTs` ""), one made in a thread
  * replies in that thread and never at the top.
+ * `thread_post`: a result a personal session attached to a thread posts to
+ * that thread with its post tool, as the agent's words over a line naming
+ * who posted it (`body.posted_by`). The session has no link: the thread is
+ * its attachment's, checked again when the row is claimed.
  */
 export const SURFACE_OUTBOX_KIND_VALUES = [
   "instruction",
@@ -93,6 +97,7 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "approval_dm",
   "task_proposal",
   "routine_notice",
+  "thread_post",
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
 
@@ -125,6 +130,7 @@ export const SURFACE_OUTBOX_KIND_TABLE = {
   approval_dm: { send: "notify", aiLabelled: true, look: "notice" },
   task_proposal: { send: "direct", aiLabelled: true, look: "answer" },
   routine_notice: { send: "direct", aiLabelled: false, look: "notice" },
+  thread_post: { send: "direct", aiLabelled: true, look: "answer" },
 } as const satisfies SurfaceOutboxKindTable;
 
 /** Every kind's row of the table; a kind missing any column does not compile. */
@@ -244,6 +250,11 @@ export type SurfaceOutboxBody = {
    * AI line; absent when no linked person asked.
    */
   requested_by?: string;
+  /**
+   * On a `thread_post`: the Werft name of the person whose session posted
+   * it, for the line under it. Read by the server when it is enqueued.
+   */
+  posted_by?: string;
   /**
    * On the thread line of stopped work, written with the row and moved by
    * `BoundReplyStore.holdFrom`: the earliest ts of the replies it was said

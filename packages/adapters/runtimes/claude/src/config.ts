@@ -121,7 +121,8 @@ export type ClaudeRuntimeConfig = DriverConfig & {
    * release pins them, so they are allowed without being in `tools`, and
    * they read only, so the run gives them allow rules like a trusted tool. They do not make the run one "with trusted tools":
    * the auto mode rules follow `trustedTools` alone. Not part of the
-   * checkpoint fingerprint.
+   * checkpoint fingerprint. A tool of that server that writes is never
+   * here: it is in `tools` with no allow rule, so the engine judges it.
    */
   servedTools?: readonly string[];
   plugins?: RuntimePlugin[];

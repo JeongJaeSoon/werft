@@ -1186,6 +1186,22 @@ describe("trustedTools", () => {
       expect(config.tools).not.toContain(FIND);
     });
 
+    // [Security] The post tool: in the allowlist, so the run may call it,
+    // and in neither list that skips the engine's judgment of a call.
+    test("a tool of it the claim puts in the allowlist and does not trust is neither served nor trusted", () => {
+      const POST = "mcp__werft__post_to_thread";
+      const claimed = start([
+        { ...werft, tools: [...tools, POST], trusted: [FIND] },
+      ]);
+      const config = claudeStartConfig(
+        { ...claimed, config: { ...claimed.config, tools: [...tools, POST] } },
+        deps,
+      );
+      expect(config.tools).toContain(POST);
+      expect(config.servedTools).toEqual([FIND]);
+      expect(config).not.toHaveProperty("trustedTools");
+    });
+
     test("with nothing to serve, the run has no served tools", () => {
       expect(claudeStartConfig(start([werft]), deps)).not.toHaveProperty(
         "servedTools",

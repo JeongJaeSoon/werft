@@ -85,6 +85,8 @@ import {
   createPostgresSurfaceBindingStore,
   createPostgresTaskCloses,
   createPostgresTeamStore,
+  createPostgresThreadPersonalSessionStore,
+  createPostgresThreadPostStore,
   createPostgresTimelineStore,
   createPostgresTopicTurnContexts,
   createPostgresTurnInterrupts,
@@ -191,7 +193,6 @@ import {
   createThreadPostTexts,
   createTimelineService,
   createUsageService,
-  createWerftMcpServer,
   createWorkerGateway,
   createWorkspaceMcpService,
   derivedSecretKey,
@@ -203,7 +204,6 @@ import {
   SKILL_DAILY_CHECK_PASS_MS,
   settingsJudgeConnections,
   turnNoApprover,
-  werftMcpToolNames,
   werftVersionOf,
   withConsoleRepositories,
 } from "@werft-ai/platform";
@@ -411,7 +411,7 @@ import {
   refuseDeletedAgents,
   registerAgentRoutes,
 } from "./routes/agents/agents.ts";
-import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
+import { wireWerftMcp } from "./routes/extensions/builtin/werft-mcp.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import {
   carriedPrivateHostsFromEnv,
@@ -1766,29 +1766,18 @@ if (titleEgressUrl === null) {
 }
 const githubMcpGrantKey =
   egressAuthorizer === null ? null : githubMcpGrantKeyOf(egressAuthorizer);
-// The built-in `werft` MCP server every session has: what it serves is its
-// parts', and a claim trusts exactly the tools they name.
-const werftVersion = werftVersionOf(process.env);
-const werftMcpServerParts = werftMcpParts(
-  { version: werftVersion },
-  {
-    statusStore: createPostgresWerftStatusStore(db),
-    responseLanguageOf: (sessionId) => sessionResponseLanguage(db, sessionId),
-    authorization,
+const werftMcp = wireWerftMcp({
+  version: werftVersionOf(process.env),
+  logger,
+  statusStore: createPostgresWerftStatusStore(db),
+  responseLanguageOf: (sessionId) => sessionResponseLanguage(db, sessionId),
+  authorization,
+  // Asked about a thread's channel again before a post, as a binding save is.
+  threadPosts: {
+    posts: createPostgresThreadPostStore(db),
+    sharing: slackChannelKinds,
   },
-);
-const werftMcp = createWerftMcpServer({
-  parts: werftMcpServerParts,
-  version: werftVersion,
-  // No message: an exception's text can carry what a part read.
-  onInternalError: (error, { method, name, call }) =>
-    logger.error("Werft MCP call failed", {
-      session_id: call.sessionId,
-      request_id: call.requestId,
-      method,
-      name,
-      error: error instanceof Error ? error.name : "error",
-    }),
+  attached: createPostgresThreadPersonalSessionStore(db),
 });
 const werftMcpGrantKey =
   egressAuthorizer === null ? null : werftMcpGrantKeyOf(egressAuthorizer);
@@ -2027,10 +2016,7 @@ const workers = createWorkerGateway({
   ...(werftMcpGrantKey === null
     ? {}
     : {
-        werftMcp: {
-          grantKey: werftMcpGrantKey,
-          tools: werftMcpToolNames(werftMcpServerParts),
-        },
+        werftMcp: { grantKey: werftMcpGrantKey, ...werftMcp.claimed },
       }),
   packagesMinReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
   packagesSwitch: (sessionId) => sessionPackagesSwitch(db, sessionId),
@@ -2141,7 +2127,7 @@ const authorizerListener =
                     ? {}
                     : {
                         werftMcp: {
-                          handle: werftMcp,
+                          handle: werftMcp.handle,
                           grantKey: werftMcpGrantKey,
                         },
                       }),

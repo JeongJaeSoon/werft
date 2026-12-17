@@ -11,6 +11,8 @@ function own(server: PlatformMcpServer, names: readonly string[]): string[] {
  * ones its claim entry trusts. The server decides what it serves, so no
  * release pins these names, they are in no allowlist and no checkpoint
  * fingerprint holds them. They read only, and a run calls them unasked.
+ * A tool of the server that writes is not one of them: the claim names it
+ * in the allowlist and does not trust it, so the engine judges each call.
  * Empty for any other server, whose trusted tools stay inside its allowlist.
  */
 export function servedMcpTools(server: PlatformMcpServer): string[] {

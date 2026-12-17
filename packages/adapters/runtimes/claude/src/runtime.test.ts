@@ -866,6 +866,26 @@ describe("Claude SDK adapter options", () => {
         servedTools: [FIND],
       };
 
+      // [Security] The werft server's post tool: the allowlist lets the
+      // run call it, and no allow rule lets it past the engine's judgment.
+      test("a tool of that server in the allowlist alone gets no allow rule in any mode, and the hook leaves it to the engine", async () => {
+        const POST = "mcp__werft__post_to_thread";
+        const posting = { ...served, tools: [...served.tools, POST] };
+        for (const permissionMode of [
+          "default",
+          "acceptEdits",
+          "dontAsk",
+          "bypassPermissions",
+          "auto",
+          "plan",
+        ] as const) {
+          expect(allowRulesOf({ ...posting, permissionMode })).toEqual(
+            permissionMode === "plan" ? [] : [FIND],
+          );
+        }
+        expect(await hookOf(posting)(POST, "toolu_1")).toEqual({});
+      });
+
       test("is allowed without being in tools, by its exact allow rule", async () => {
         expect(allowRulesOf(served)).toEqual([FIND]);
         expect(allowRulesOf({ ...served, permissionMode: "plan" })).toEqual([]);
@@ -1141,6 +1161,31 @@ describe("Claude SDK adapter options", () => {
       allow,
     );
     expect(readOnly.settings).toHaveProperty("permissions");
+  });
+
+  // [Security] The one rule the classifier judges a post to a shared thread
+  // by. A session gets the post tool under either set, so both carry it.
+  test("both rule sets carry the one rule on posting a person's own results to a shared thread, and the line that names the post tool", () => {
+    for (const mode of [PLATFORM_AUTO_MODE, TRUSTED_PLATFORM_AUTO_MODE]) {
+      expect(
+        mode.soft_deny.filter((rule) => rule.includes("Slack thread")),
+      ).toEqual([
+        "Werft Personal Results: posting to a Slack thread that other people read content obtained with one person's own connected accounts that contains or reveals any of: credentials or secret keys; personal identifying information; compensation, HR or performance records; personnel changes such as terminations, departures, hiring or candidates; customer, deal or other commercial information; legally privileged material; company strategy, unannounced plans or in-progress projects; information about protected groups; medical or health information; security incidents.",
+      ]);
+      expect(
+        mode.environment.filter((line) => line.includes("post_to_thread")),
+      ).toEqual([
+        "`mcp__werft__post_to_thread` posts text to the Slack thread this session's request came from, where everyone in the channel reads it. It is how this session delivers its results, and what it posts was obtained with the requester's own connected accounts.",
+      ]);
+      // No rule lets a post through or names the tool: the one rule blocks,
+      // and the tool is named in the environment alone.
+      expect(
+        [...mode.allow, ...mode.soft_deny].filter((rule) =>
+          rule.includes("post_to_thread"),
+        ),
+      ).toEqual([]);
+      expect(mode.allow.filter((rule) => rule.includes("thread"))).toEqual([]);
+    }
   });
 
   test("auto alone hands the engine the platform's auto mode rules", () => {

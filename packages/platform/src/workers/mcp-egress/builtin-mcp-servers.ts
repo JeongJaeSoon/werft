@@ -18,13 +18,23 @@ import {
 } from "./builtin-mcp-egress.ts";
 import { claimedGitHubMcp, githubMcpEgress } from "./github-mcp-egress.ts";
 import type { McpEgressDecision, McpEgressRequest } from "./mcp-egress.ts";
-import { claimedWerftMcp, werftMcpEgress } from "./werft-mcp-egress.ts";
+import {
+  claimedWerftMcp,
+  type WerftMcpDeps,
+  werftMcpEgress,
+} from "./werft-mcp-egress.ts";
 
 /** What a session pinned when it started, read by a claim. */
 export type McpClaimSession = {
   extensions?: readonly AttachedSkill[] | null;
   workspaceMcp?: readonly SessionWorkspaceMcp[];
   githubMcp?: SessionGitHubMcp | null;
+  /**
+   * The session is a personal one attached to the Slack thread it was asked
+   * from, read at the claim: not pinned, since the attachment is made with
+   * the session.
+   */
+  threadAttached?: boolean;
 };
 
 /** What the claiming worker announced. */
@@ -56,6 +66,11 @@ export type BuiltinMcpServer = {
   ): ClaimedMcpServer | null;
   /** Its rule, upstream and grant; null when this host does not serve it. */
   egress: BuiltinMcpEgress | null;
+  /**
+   * What a claim reads of the session for this server beyond what the
+   * session pinned; null when it reads nothing.
+   */
+  reads: ((sessionId: string) => Promise<Partial<McpClaimSession>>) | null;
 };
 
 /** The built-in servers, in the order a claim names them. */
@@ -65,9 +80,10 @@ export function builtinMcpServers(deps: {
     grantKey: Uint8Array;
   };
   // Absent: its route is not served, and a claim names it with no tools.
-  werft?: { grantKey: Uint8Array; tools: readonly string[] };
+  werft?: WerftMcpDeps;
 }): BuiltinMcpServer[] {
   const { github, werft } = deps;
+  const judged = werft?.judged;
   return [
     {
       name: GITHUB_MCP_SERVER,
@@ -77,15 +93,44 @@ export function builtinMcpServers(deps: {
           ? claimedGitHubMcp(session.githubMcp, worker.trust)
           : null,
       egress: github === undefined ? null : githubMcpEgress(github),
+      reads: null,
     },
     {
       name: WERFT_MCP_SERVER,
       fingerprinted: false,
-      claim: (_session, worker) =>
-        worker.werft ? claimedWerftMcp(werft?.tools ?? []) : null,
+      claim: (session, worker) =>
+        worker.werft
+          ? claimedWerftMcp(
+              werft?.tools ?? [],
+              session.threadAttached === true ? (judged?.tools ?? []) : [],
+            )
+          : null,
       egress: werft === undefined ? null : werftMcpEgress(werft),
+      reads:
+        judged === undefined
+          ? null
+          : async (sessionId) => ({
+              threadAttached: await judged.attached(sessionId),
+            }),
     },
   ];
+}
+
+/**
+ * The session's attachments for a claim's runtime config, with what its
+ * built-in servers read of the session now.
+ */
+export async function claimAttachments(
+  builtin: readonly BuiltinMcpServer[],
+  session: McpClaimSession & { sessionId: string },
+  worker: McpClaimWorker,
+): Promise<SessionAttachment[]> {
+  let read: McpClaimSession = session;
+  for (const server of builtin) {
+    if (server.reads === null) continue;
+    read = { ...read, ...(await server.reads(session.sessionId)) };
+  }
+  return sessionAttachmentsOf(builtin, read, worker);
 }
 
 type Decide<Decision> = (

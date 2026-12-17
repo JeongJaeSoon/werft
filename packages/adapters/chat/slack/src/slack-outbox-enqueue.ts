@@ -48,6 +48,7 @@ import {
   slackStartFreshNotice,
 } from "./slack-prompts.ts";
 import { slackProgressMessage } from "./slack-session-status.ts";
+import { slackThreadPostCard } from "./slack-thread-post-card.ts";
 
 /** Enqueues the instructions sent from the web or the API, once each. */
 export async function enqueueSlackInstructions(deps: {
@@ -959,15 +960,17 @@ export async function enqueueSlackOwnerPrompts(deps: {
       channelId: row.channelId,
       conversationScope: row.conversationScope ?? null,
     });
-    const message = slackPromptMessage(
-      { ...row.prompt, sessionId: row.sessionId },
-      {
-        locale,
-        requesterSlackUserId: row.requesterSlackUserId,
-        ...(link_url === undefined ? {} : { linkUrl: link_url }),
-        guard,
-      },
-    );
+    const prompt = { ...row.prompt, sessionId: row.sessionId };
+    const options = {
+      locale,
+      requesterSlackUserId: row.requesterSlackUserId,
+      ...(link_url === undefined ? {} : { linkUrl: link_url }),
+      guard,
+    };
+    // A call of the post tool shows the whole text an allow would post.
+    const message =
+      slackThreadPostCard(prompt, options) ??
+      slackPromptMessage(prompt, options);
     await deps.outbox.enqueue({
       ...slackOwnerNoticeEntry(
         row,

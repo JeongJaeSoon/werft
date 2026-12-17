@@ -1,0 +1,82 @@
+import { z } from "zod";
+import type { ChannelSharingReadable } from "../../../surface/ports/channel-kind-readable.ts";
+import type {
+  ThreadPostOutcome,
+  ThreadPostStore,
+} from "../../../surface/ports/thread-post-store.ts";
+import {
+  type WerftMcpPart,
+  type WerftMcpToolResult,
+  werftTool,
+} from "../part.ts";
+
+export const THREAD_POST_TOOL = "post_to_thread";
+/** The longest text a post takes: what one Slack message holds. */
+export const THREAD_POST_TEXT_MAX = 40_000;
+
+const DESCRIPTION = [
+  "Posts text to the Slack thread this session's request came from. Everyone in that channel can read the post, and it is how this session delivers a result to them.",
+  "The text is posted as given, as one message, under a line that names the person the session works for. It takes Markdown. There is no thread or channel to choose: the post goes only to the thread the request came from.",
+  "A call may wait for that person's approval before anything is posted, and may be refused. Posting the same text twice posts it once. It returns whether the text was posted, and why not when it was not.",
+].join("\n\n");
+
+// What the model is told. Fixed sentences: nothing read for the post is in them.
+const SAID: Record<ThreadPostOutcome, string> = {
+  posted: "Posted to the thread.",
+  duplicate:
+    "This text was already posted to the thread. It was not posted again.",
+  not_attached: "Not posted: this session is attached to no thread to post to.",
+  fenced: "Not posted: this run no longer holds the session.",
+  external:
+    "Not posted: the thread's channel is shared with another organization, so results from the requester's own accounts are not posted there. Do not try again.",
+  unconfirmed:
+    "Not posted: Slack could not confirm that the thread's channel is not shared with another organization. Do not try again in this turn.",
+};
+
+const said = (outcome: ThreadPostOutcome): WerftMcpToolResult => ({
+  ...(outcome === "posted" || outcome === "duplicate" ? {} : { isError: true }),
+  content: [{ type: "text", text: SAID[outcome] }],
+});
+
+/**
+ * The tool an attached personal session posts its results to its thread
+ * with. It is `judged`: the engine's permission stage decides each call (auto
+ * mode's classifier, or the requester), and nothing here reads what the text
+ * says. What is checked here is the place alone: the session is attached,
+ * its thread's channel is not shared with another organization, and the same
+ * text was not posted before.
+ */
+export function threadPostPart(deps: {
+  posts: ThreadPostStore;
+  /** Asked once about a channel Slack's word on has grown old or never came. */
+  sharing: ChannelSharingReadable;
+}): WerftMcpPart {
+  return {
+    tools: [
+      werftTool({
+        name: THREAD_POST_TOOL,
+        description: DESCRIPTION,
+        judged: true,
+        // Strict: a thread or channel in the arguments is refused, not ignored.
+        input: z.strictObject({
+          text: z
+            .string()
+            .max(THREAD_POST_TEXT_MAX)
+            .refine((text) => text.trim() !== "", "The text is empty")
+            .describe("The text to post, as Markdown."),
+        }),
+        async call({ text }, call) {
+          const target = await deps.posts.target(call.sessionId);
+          if (target === null) return said("not_attached");
+          if (target.place === "unconfirmed" || target.place === "stale") {
+            // The answer goes on the channel's binding, which the post reads.
+            await deps.sharing
+              .sharingOf(target.workspaceId, target.agentId, target.channelId)
+              .catch(() => null);
+          }
+          return said(await deps.posts.post({ ...call, text }));
+        },
+      }),
+    ],
+  };
+}

@@ -12,6 +12,7 @@ import {
 } from "@werft-ai/platform";
 import { slackAiLabelBlock, slackAiLabelMrkdwn } from "./slack-ai-label.ts";
 import { markdownToSlackMrkdwn, markdownToSlackParts } from "./slack-mrkdwn.ts";
+import { slackPostedByBlocks } from "./slack-posted-by.ts";
 import {
   escapeSlackControls,
   isSafeLink,
@@ -371,18 +372,20 @@ export function slackOutboxPresentation(
     claim.kind === "reply" || claim.kind === "conversation_reply"
       ? slackReplyBlocks(claim.body, guard)
       : null;
-  if (label === undefined) {
+  // Who posted a thread post, under it and over the AI line.
+  const by = slackPostedByBlocks(claim);
+  if (label === undefined && by.length === 0) {
     return table === null
       ? { kind: "text" }
       : { kind: "blocks", blocks: table, fallback: true };
   }
-  // The text, then the AI line; too big for blocks, the text carries both.
+  // The text, then those lines; too big for blocks, the text carries them.
   const said = table ?? slackTextSections(slackOutboxText(claim.body, guard));
-  return said === null || said.length >= 50
+  return said === null || said.length + by.length >= 50
     ? { kind: "text" }
     : {
         kind: "blocks",
-        blocks: withSlackAiLabel(said, locale, label),
+        blocks: withSlackAiLabel([...said, ...by], locale, label),
         fallback: true,
       };
 }

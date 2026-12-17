@@ -551,7 +551,7 @@ function answersByButton(questions: PendingQuestion[]): boolean {
   );
 }
 
-function slackDate(iso: string): string {
+export function slackDate(iso: string): string {
   const seconds = Math.floor(Date.parse(iso) / 1000);
   return Number.isFinite(seconds)
     ? `<!date^${seconds}^{date_short_pretty} {time}|${iso}>`
@@ -697,7 +697,7 @@ const cutAware = (guard: SlackTextGuard) => (text: string) =>
   guard(text).split("…").map(guard).join("…");
 
 // Slack refuses an empty text, so one the guard empties keeps a mark.
-const keptBy = (guard: SlackTextGuard) => (text: string) => {
+export const keptBy = (guard: SlackTextGuard) => (text: string) => {
   const kept = cutAware(guard)(text);
   return kept.trim() === "" && text.trim() !== "" ? "…" : kept;
 };
@@ -1108,9 +1108,9 @@ export function slackPromptMessage(
   };
 }
 
-const PROMPT_META_BLOCK = "prompt.meta";
+export const PROMPT_META_BLOCK = "prompt.meta";
 /** A link button: Slack opens the URL and sends a press nothing acts on. */
-const SLACK_OPEN_WEB_ACTION = "prompt.open_web";
+export const SLACK_OPEN_WEB_ACTION = "prompt.open_web";
 
 /**
  * The offered rules in plain words for the confirm dialog, which takes

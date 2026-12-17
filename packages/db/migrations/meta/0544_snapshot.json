@@ -1,6 +1,6 @@
 {
-  "id": "2dee143a-4211-4fd8-b993-fe1270b7794c",
-  "prevId": "a7cd2186-cbb6-4dae-885c-d66b4add80f9",
+  "id": "f13c4e37-f0ef-473c-9831-01d6ebcb4672",
+  "prevId": "2dee143a-4211-4fd8-b993-fe1270b7794c",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -27541,7 +27541,7 @@
         },
         "slack_outbox_kind_check": {
           "name": "slack_outbox_kind_check",
-          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice')"
+          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'thread_post')"
         },
         "slack_outbox_conversation_reply_check": {
           "name": "slack_outbox_conversation_reply_check",

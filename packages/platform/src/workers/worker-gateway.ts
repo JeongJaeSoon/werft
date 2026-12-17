@@ -201,6 +201,7 @@ import {
 } from "./legacy-runtime-configs.ts";
 import {
   builtinMcpServers,
+  claimAttachments,
   createMcpEgressRoute,
   sessionAttachmentsOf,
 } from "./mcp-egress/builtin-mcp-servers.ts";
@@ -703,7 +704,7 @@ export function createWorkerGateway(deps: {
   // the tools it serves, by its own names. Absent, its route is refused and
   // a claim names it with no tools; a worker that announced `werft_mcp` is
   // given it either way.
-  werftMcp?: { grantKey: Uint8Array; tools: readonly string[] };
+  werftMcp?: Parameters<typeof builtinMcpServers>[0]["werft"];
   // Absent, no attachment reaches a worker and its reports are dropped.
   attachments?: Pick<RepositoryAttachmentStore, "pending" | "settle">;
   // Absent, a worker fetches every attached repository at its branch tip,
@@ -2013,12 +2014,11 @@ export function createWorkerGateway(deps: {
           );
         default: {
           const binding = result.binding;
-          const trust = request.capabilities?.platform_tool_trust === true;
           const worker = {
-            trust,
+            trust: request.capabilities?.platform_tool_trust === true,
             werft: request.capabilities?.werft_mcp === true,
           };
-          const attached = sessionAttachmentsOf(builtinMcp, binding, worker);
+          const attached = await claimAttachments(builtinMcp, binding, worker);
           const mcp = attachedMcpServers(attached, "claimed");
           const current = sessionRuntimeConfig(binding, providerToken);
           // A launch on the previous image runs that image's engine, which
