@@ -109,6 +109,7 @@ import {
   newSessionGitHubReaders,
   openLostCheckpointNotices,
   readSettingsGeneration,
+  recordEgressAccess,
   recordInstallationHostsHeld,
   recordPackageHold,
   reportComponentAddresses,
@@ -2026,6 +2027,7 @@ const workers = createWorkerGateway({
       }),
   packagesMinReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
   packagesSwitch: (sessionId) => sessionPackagesSwitch(db, sessionId),
+  recordEgressAccess: (access) => recordEgressAccess(db, access),
   githubPackages: {
     store: githubPackagesStore,
     upstreams: githubPackagesConfig.upstreams,
