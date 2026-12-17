@@ -263,7 +263,7 @@ describe("GET /v1/teams/{team_id}", () => {
             user_id: person,
             email: "lead@example.com",
             display_name: "Lead",
-            role: "lead",
+            role: "lead" as const,
             added_by: null,
             added_at: "2026-10-12T00:00:00.000Z",
             disabled_at: null,
@@ -272,7 +272,9 @@ describe("GET /v1/teams/{team_id}", () => {
       },
       {
         ...TEAM_VIEW,
-        members: [{ user_id: person, display_name: "Lead", role: "lead" }],
+        members: [
+          { user_id: person, display_name: "Lead", role: "lead" as const },
+        ],
       },
     ]) {
       const read = await call(

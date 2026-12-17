@@ -680,7 +680,7 @@ describe("every member reads the teams (item 2014)", () => {
         user_id: USERS.team_member,
         email: "lead@example.com",
         display_name: "Lead",
-        role: "lead",
+        role: "lead" as const,
         added_by: USERS.owner,
         added_at: "2026-10-12T00:00:00.000Z",
         disabled_at: null,
@@ -689,7 +689,7 @@ describe("every member reads the teams (item 2014)", () => {
         user_id: USERS.agent_admin,
         email: "off@example.com",
         display_name: null,
-        role: "member",
+        role: "member" as const,
         added_by: USERS.admin,
         added_at: "2026-10-13T00:00:00.000Z",
         disabled_at: "2026-10-14T00:00:00.000Z",
@@ -699,7 +699,11 @@ describe("every member reads the teams (item 2014)", () => {
   const PUBLIC = {
     ...TEAM_VIEW,
     members: [
-      { user_id: USERS.team_member, display_name: "Lead", role: "lead" },
+      {
+        user_id: USERS.team_member,
+        display_name: "Lead",
+        role: "lead" as const,
+      },
     ],
   };
 
