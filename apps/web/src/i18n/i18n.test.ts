@@ -65,6 +65,11 @@ import {
   agentReleasesKo,
 } from "./agent-releases.ts";
 import {
+  agentRoutinesEn,
+  agentRoutinesJa,
+  agentRoutinesKo,
+} from "./agent-routines.ts";
+import {
   agentSettingsEn,
   agentSettingsJa,
   agentSettingsKo,
@@ -534,6 +539,7 @@ describe("i18n", () => {
         agentAccessKo,
         agentConversationsKo,
         agentFollowUpsKo,
+        agentRoutinesKo,
         agentMemoryKo,
         memoryAccessKo,
         usageKo,
@@ -594,6 +600,7 @@ describe("i18n", () => {
         agentAccessJa,
         agentConversationsJa,
         agentFollowUpsJa,
+        agentRoutinesJa,
         agentMemoryJa,
         memoryAccessJa,
         usageJa,
@@ -654,6 +661,7 @@ describe("i18n", () => {
         agentAccessEn,
         agentConversationsEn,
         agentFollowUpsEn,
+        agentRoutinesEn,
         agentMemoryEn,
         memoryAccessEn,
         usageEn,

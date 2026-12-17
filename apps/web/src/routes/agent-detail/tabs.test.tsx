@@ -115,6 +115,7 @@ describe("에이전트 상세 탭", () => {
     ).toEqual([
       "개요",
       "대화",
+      "정해진 시간 실행",
       "상세 설정",
       "변경 이력",
       "접근",
@@ -132,6 +133,9 @@ describe("에이전트 상세 탭", () => {
     await user.keyboard("{ArrowRight}");
     await waitFor(() => expect(selected()).toBe("대화"));
     expect(tabIn(history)).toBe("conversations");
+    await user.keyboard("{ArrowRight}");
+    await waitFor(() => expect(selected()).toBe("정해진 시간 실행"));
+    expect(tabIn(history)).toBe("routines");
     await user.keyboard("{ArrowRight}");
     await waitFor(() => expect(selected()).toBe("상세 설정"));
     expect(document.activeElement?.textContent).toBe("상세 설정");
@@ -1096,6 +1100,7 @@ describe("에이전트 상세 탭", () => {
     ).toEqual([
       "Overview",
       "Conversations",
+      "Scheduled runs",
       "Settings",
       "Change history",
       "Access",

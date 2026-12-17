@@ -76,6 +76,7 @@ import {
   ReleaseTab,
   useReleaseActivation,
 } from "./agent-detail/release-tab.tsx";
+import { RoutinesTab } from "./agent-detail/routines.tsx";
 import { shownVersion } from "./agent-detail/versions.tsx";
 
 // 24px under the tabs, sections 32px apart.
@@ -259,6 +260,13 @@ function AgentView({
           agent={agent}
           manages={manages}
           mounted={hasShown("conversations")}
+        />
+      </TabsContent>
+      <TabsContent {...tabPanel("routines")}>
+        <RoutinesTab
+          agentId={agent.id}
+          manages={manages}
+          mounted={hasShown("routines")}
         />
       </TabsContent>
       <TabsContent {...tabPanel("card")}>
