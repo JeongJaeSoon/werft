@@ -1353,6 +1353,7 @@ const workspaceMcp = createWorkspaceMcpService({
       return protocol === "https:" || protocol === "http:";
     },
   },
+  logger: { warn: (message, fields) => logger.warn(message, fields) },
   redirectUriFor: (serverId) =>
     workspaceMcpRedirectUri(consoleOrigin, serverId),
 });

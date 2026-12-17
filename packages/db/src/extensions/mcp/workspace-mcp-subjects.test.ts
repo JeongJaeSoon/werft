@@ -100,6 +100,7 @@ describe("a workspace MCP connection's subject", () => {
       await tx.insert(workspaceMcpConnections).values({
         serverId,
         subject: ref,
+        authKind: "bearer",
         state: "active",
         generation: 1,
         connectedAt: new Date(),
@@ -170,7 +171,11 @@ describe("a workspace MCP connection's subject", () => {
       await refusedBy(
         db
           .insert(workspaceMcpConnections)
-          .values({ serverId, subject: `agent:${agentId}` })
+          .values({
+            serverId,
+            subject: `agent:${agentId}`,
+            authKind: "bearer",
+          })
           .execute(),
       ),
     ).toBe("workspace_mcp_connections_pk");
@@ -191,7 +196,8 @@ describe("a workspace MCP connection's subject", () => {
     ]) {
       const insert = db
         .insert(workspaceMcpConnections)
-        .values({ serverId, subject })
+        // With a kind, so the subject is all the row has wrong.
+        .values({ serverId, subject, authKind: "bearer" })
         .execute();
       expect([subject, await refusedBy(insert)]).toEqual([
         subject,

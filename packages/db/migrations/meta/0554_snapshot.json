@@ -1,6 +1,6 @@
 {
-  "id": "98f81913-b658-4da1-8803-199bfef4b976",
-  "prevId": "d87f5ae2-25c2-4c4d-aaec-8e1ebbf470ee",
+  "id": "e6ebebb8-93ca-4118-8438-4d6dea79a005",
+  "prevId": "98f81913-b658-4da1-8803-199bfef4b976",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -10363,6 +10363,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "auth_kind": {
+          "name": "auth_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "state": {
           "name": "state",
           "type": "text",
@@ -10479,6 +10485,10 @@
           "name": "workspace_mcp_connections_subject_check",
           "value": "\"workspace_mcp_connections\".\"subject\" = 'workspace' OR \"workspace_mcp_connections\".\"subject\" ~ '^(agent|user):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'"
         },
+        "workspace_mcp_connections_auth_kind_check": {
+          "name": "workspace_mcp_connections_auth_kind_check",
+          "value": "(\"workspace_mcp_connections\".\"subject\" = 'workspace') = (\"workspace_mcp_connections\".\"auth_kind\" IS NULL) AND (\"workspace_mcp_connections\".\"auth_kind\" IS NULL OR \"workspace_mcp_connections\".\"auth_kind\" IN ('oauth', 'bearer'))"
+        },
         "workspace_mcp_connections_state_check": {
           "name": "workspace_mcp_connections_state_check",
           "value": "\"workspace_mcp_connections\".\"state\" IN ('none', 'active', 'needs_reauth')"
@@ -10531,6 +10541,12 @@
           "type": "text",
           "primaryKey": false,
           "notNull": true
+        },
+        "accepted_auth_kinds": {
+          "name": "accepted_auth_kinds",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
         },
         "network": {
           "name": "network",
@@ -10699,7 +10715,11 @@
         },
         "workspace_mcp_servers_oauth_check": {
           "name": "workspace_mcp_servers_oauth_check",
-          "value": "\"workspace_mcp_servers\".\"deleted_at\" IS NOT NULL OR (\"workspace_mcp_servers\".\"auth_kind\" = 'oauth') = (\"workspace_mcp_servers\".\"oauth\" IS NOT NULL)"
+          "value": "\"workspace_mcp_servers\".\"deleted_at\" IS NOT NULL OR \"workspace_mcp_servers\".\"oauth\" IS NOT NULL OR (\"workspace_mcp_servers\".\"auth_kind\" <> 'oauth' AND (\"workspace_mcp_servers\".\"accepted_auth_kinds\" IS NULL OR NOT ('oauth' = ANY (\"workspace_mcp_servers\".\"accepted_auth_kinds\"))))"
+        },
+        "workspace_mcp_servers_accepted_auth_kinds_check": {
+          "name": "workspace_mcp_servers_accepted_auth_kinds_check",
+          "value": "\"workspace_mcp_servers\".\"accepted_auth_kinds\" IS NULL OR (cardinality(\"workspace_mcp_servers\".\"accepted_auth_kinds\") >= 1 AND \"workspace_mcp_servers\".\"accepted_auth_kinds\" <@ ARRAY['oauth', 'bearer'] AND \"workspace_mcp_servers\".\"auth_kind\" = ANY (\"workspace_mcp_servers\".\"accepted_auth_kinds\"))"
         },
         "workspace_mcp_servers_tools_check": {
           "name": "workspace_mcp_servers_tools_check",
