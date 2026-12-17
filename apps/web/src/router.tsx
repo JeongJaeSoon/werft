@@ -570,7 +570,6 @@ const agent = createRoute({
         params,
         search: { ...search, tab: moved.tab },
         hash: moved.section,
-        replace: true,
       });
   },
   component: AgentDetailScreen,
