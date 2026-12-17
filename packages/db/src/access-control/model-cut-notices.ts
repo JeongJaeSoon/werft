@@ -6,6 +6,7 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
+  type CheckpointStateInput,
   checkpointFallbackDedupeKey,
   checkpointFallbackNoticeText,
   checkpointStorageLimitDedupeKey,
@@ -26,7 +27,11 @@ import {
   workerImageReplacedDedupeKey,
   workerImageReplacedNoticeText,
 } from "@werft-ai/platform";
-import type { CheckpointSizeRefusal } from "@werft-ai/runtime-core";
+import {
+  type CheckpointSizeRefusal,
+  readCheckpointSizeRefusal,
+  TRANSCRIPT_LIMITS,
+} from "@werft-ai/runtime-core";
 import { eq } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -210,41 +215,63 @@ export function enqueueCheckpointStorageLimitNotices(
 }
 
 /**
- * The thread hears that the transcript outgrew what a checkpoint holds and
- * how to carry on; once per session, since the transcript only grows.
+ * What the thread hears when a refusal that outlives the turn is first
+ * recorded: a workspace over what one checkpoint may pin (once until a
+ * checkpoint commits again), or a transcript past what it may hold (once per
+ * session, since the transcript only grows), each saying what went over when
+ * the worker's detail reads as a size.
  */
-export function enqueueCheckpointTranscriptFullNotices(
+export async function enqueueCheckpointRefusalNotices(
   tx: Database,
-  input: { sessionId: string; refusal?: CheckpointSizeRefusal },
-): Promise<number> {
-  return enqueueThreadNotice(tx, input.sessionId, {
-    text: (locale) => checkpointTranscriptFullNoticeText(locale, input.refusal),
-    dedupeKey: (workspaceId, linkId) =>
-      checkpointTranscriptFullDedupeKey(workspaceId, input.sessionId, linkId),
-  });
+  input: Pick<
+    CheckpointStateInput,
+    "pendingReason" | "preparation" | "workspaceLimitBytes"
+  >,
+  at: { sessionId: string; pointerRevision: number },
+): Promise<void> {
+  const refusal =
+    input.preparation?.status === "rejected"
+      ? readCheckpointSizeRefusal(input.preparation.detail)
+      : undefined;
+  if (
+    input.pendingReason === "transcript_too_large" ||
+    input.pendingReason === "transcript_part_too_large"
+  ) {
+    await enqueueThreadNotice(tx, at.sessionId, {
+      text: (locale) => checkpointTranscriptFullNoticeText(locale, refusal),
+      dedupeKey: (workspaceId, linkId) =>
+        checkpointTranscriptFullDedupeKey(workspaceId, at.sessionId, linkId),
+    });
+  } else if (
+    input.pendingReason === "workspace_too_large" &&
+    input.workspaceLimitBytes !== undefined
+  ) {
+    await enqueueCheckpointStorageLimitNotices(tx, {
+      ...at,
+      limitBytes: input.workspaceLimitBytes,
+      ...(refusal && { refusal }),
+    });
+  }
 }
 
 /**
  * The thread hears that the transcript passed the warning share of what a
  * checkpoint holds, while there is room to move on; once per session.
  */
-export function enqueueCheckpointTranscriptNearFullNotices(
+export function enqueueTranscriptNearFullNotices(
   tx: Database,
-  input: { sessionId: string; transcriptBytes: number; allowedBytes: number },
+  sessionId: string,
+  transcriptBytes: number,
 ): Promise<number> {
-  return enqueueThreadNotice(tx, input.sessionId, {
+  return enqueueThreadNotice(tx, sessionId, {
     text: (locale) =>
       checkpointTranscriptNearFullNoticeText(
         locale,
-        input.transcriptBytes,
-        input.allowedBytes,
+        transcriptBytes,
+        TRANSCRIPT_LIMITS.totalBytes,
       ),
     dedupeKey: (workspaceId, linkId) =>
-      checkpointTranscriptNearFullDedupeKey(
-        workspaceId,
-        input.sessionId,
-        linkId,
-      ),
+      checkpointTranscriptNearFullDedupeKey(workspaceId, sessionId, linkId),
   });
 }
 

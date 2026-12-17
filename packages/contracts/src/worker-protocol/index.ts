@@ -1216,9 +1216,7 @@ export const checkpointRequestResponseSchema = z.discriminatedUnion("status", [
     status: z.literal("ready"),
     revision: revisionSchema,
     manifest_ref: z.string().min(1),
-    // The setting as it stands now, so a value an administrator raised
-    // reaches a worker already refused under the claim's. Absent from an
-    // older API; the worker then holds to the claim's.
+    // Read at each request; an older API leaves it out for the claim's.
     checkpoint_workspace_limit_bytes: z.number().int().positive().optional(),
   }),
   z.object({

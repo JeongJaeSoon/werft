@@ -3,6 +3,7 @@ import type {
   AttemptState,
   CheckpointBlockReason,
   CheckpointRef,
+  CheckpointRequest,
   EGRESS_PURPOSE_VALUES,
   FinalizeRequest,
   ImagePackagesDigest,
@@ -21,7 +22,6 @@ import type {
 } from "@werft-ai/contracts";
 import { TURN_WORKER_OWNERSHIP_LOST_REASON } from "@werft-ai/contracts";
 import type {
-  CheckpointSizeRefusal,
   ImageRuntime,
   RuntimeFingerprint,
   SkillCalling,
@@ -653,9 +653,9 @@ export type CheckpointStateInput = {
   // With `workspace_too_large`: the limit the thread is told the workspace
   // went over, when that reason is first recorded.
   workspaceLimitBytes?: number;
-  // With `workspace_too_large` or a transcript reason: what the refusal's
-  // detail says went over, when it reads as one; the thread is told that.
-  sizeRefusal?: CheckpointSizeRefusal;
+  // The runtime's verdict as sent: a size refusal's detail tells the thread
+  // what went over, when it reads as one.
+  preparation?: CheckpointRequest["preparation"];
   // Set for a verdict on a checkpoint committed outside a turn: the reason
   // is recorded only while that turn still takes one, judged under the fence.
   outsideTurnId?: string;

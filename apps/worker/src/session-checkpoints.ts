@@ -8,6 +8,7 @@ import {
   type BootstrapClaimResponse,
   CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT,
   type CheckpointRef,
+  type CheckpointRequestResponse,
   MAX_RESTORE_ALTERNATES,
   type RestorePlanWire,
   unrestoredPathsOf,
@@ -951,11 +952,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
             bound,
             preparation,
             context,
-            {
-              manifestRef: answer.manifest_ref,
-              revision: answer.revision,
-              workspaceLimitBytes: answer.checkpoint_workspace_limit_bytes,
-            },
+            answer,
             timer,
           );
           outcome = "succeeded";
@@ -1294,14 +1291,10 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     bound: Bound,
     preparation: ReadyCheckpoint,
     context: CheckpointCaptureContext,
-    request: {
-      manifestRef: string;
-      revision: number;
-      workspaceLimitBytes: number | undefined;
-    },
+    request: Extract<CheckpointRequestResponse, { status: "ready" }>,
     timer: StageTimer,
   ): Promise<CheckpointRef> {
-    const { manifestRef } = request;
+    const manifestRef = request.manifest_ref;
     if (
       !manifestRef.startsWith(this.#options.objectPrefix) ||
       !manifestRef.endsWith("/manifest.json")
@@ -1334,7 +1327,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
       const version = versions.get(ref.key);
       return version === undefined ? ref : { ...ref, version };
     };
-
     const spool = await workerScratch(this.#options.workspaceRoot, "publish");
     if (spool === undefined) {
       throw new PublishFailure(
@@ -1371,7 +1363,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     const limits = this.#options.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS;
     const maxBundleBytes = limits.maxBundleBytes;
     const workspaceLimit =
-      request.workspaceLimitBytes ??
+      request.checkpoint_workspace_limit_bytes ??
       bound.claim.checkpoint_workspace_limit_bytes ??
       CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT;
     const previousChainBytes =
@@ -1464,7 +1456,6 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
         : [workingTreeSnapshotMismatch(capture.gitCommit)];
     const bases = capture.bundle.incremental ? (previous?.links ?? []) : [];
     timer.reused(bases.length);
-
     // Stored content by digest, as out/ files are: a part the checkpoint
     // this one builds on already holds, under any path, is named again
     // rather than uploaded. Only a versioned ref, which finalize vouches for.

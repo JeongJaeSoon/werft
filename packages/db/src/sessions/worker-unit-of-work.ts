@@ -105,10 +105,9 @@ import {
 import { builtinToolsDenyOf } from "../access-control/agent-caller-limits.ts";
 import {
   enqueueCheckpointFallbackNotices,
-  enqueueCheckpointStorageLimitNotices,
-  enqueueCheckpointTranscriptFullNotices,
-  enqueueCheckpointTranscriptNearFullNotices,
+  enqueueCheckpointRefusalNotices,
   enqueueCheckpointUnrestoredNotices,
+  enqueueTranscriptNearFullNotices,
   writeModelCut,
 } from "../access-control/model-cut-notices.ts";
 import { queuePushFollowUps } from "../action/push-follow-ups.ts";
@@ -1153,11 +1152,7 @@ export async function warnNearTranscriptLimit(
     attemptId: input.fence.attemptId,
     now: input.now,
   });
-  await enqueueCheckpointTranscriptNearFullNotices(tx, {
-    sessionId: input.fence.sessionId,
-    transcriptBytes: bytes,
-    allowedBytes: TRANSCRIPT_LIMITS.totalBytes,
-  });
+  await enqueueTranscriptNearFullNotices(tx, input.fence.sessionId, bytes);
 }
 
 function storedPendingReason(
@@ -3540,21 +3535,11 @@ export function createPostgresWorkerUnitOfWork(
               attemptId: fence.attemptId,
               now: input.now,
             });
-            await enqueueCheckpointTranscriptFullNotices(tx, {
-              sessionId: fence.sessionId,
-              ...(input.sizeRefusal && { refusal: input.sizeRefusal }),
-            });
           }
-          if (
-            pendingReason !== input.pendingReason &&
-            input.pendingReason === "workspace_too_large" &&
-            input.workspaceLimitBytes !== undefined
-          ) {
-            await enqueueCheckpointStorageLimitNotices(tx, {
+          if (pendingReason !== input.pendingReason) {
+            await enqueueCheckpointRefusalNotices(tx, input, {
               sessionId: fence.sessionId,
               pointerRevision: fenced.session.checkpointRevision ?? -1,
-              limitBytes: input.workspaceLimitBytes,
-              ...(input.sizeRefusal && { refusal: input.sizeRefusal }),
             });
           }
           expectFenced(

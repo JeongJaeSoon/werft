@@ -918,7 +918,11 @@ describe("a workspace over what one checkpoint may pin", () => {
       now: NOW,
       pendingReason: "workspace_too_large",
       workspaceLimitBytes: TEN_GB,
-      sizeRefusal: { kind: "untracked_files", value: 12_000, allowed: 10_000 },
+      preparation: {
+        status: "rejected",
+        reason: "workspace_too_large",
+        detail: "12000 untracked files, over the 10000 a checkpoint carries",
+      },
     });
 
     const rows = await w.outbox();
@@ -934,10 +938,10 @@ describe("a transcript over what a checkpoint holds", () => {
       fence,
       now: NOW,
       pendingReason: "transcript_too_large",
-      sizeRefusal: {
-        kind: "transcript",
-        value: 600 * 1024 ** 2,
-        allowed: 512 * 1024 ** 2,
+      preparation: {
+        status: "rejected",
+        reason: "transcript_too_large",
+        detail: `the transcript is ${600 * 1024 ** 2} bytes, over the ${512 * 1024 ** 2}-byte limit`,
       },
     });
 

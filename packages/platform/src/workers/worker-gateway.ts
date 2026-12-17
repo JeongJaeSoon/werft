@@ -71,10 +71,7 @@ import {
   repositoryInstructionsOn,
   sanitizeToolDecision,
 } from "@werft-ai/contracts";
-import {
-  type RuntimeFingerprint,
-  readCheckpointSizeRefusal,
-} from "@werft-ai/runtime-core";
+import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
 import {
   type AuthorizationPolicy,
   AuthorizationUndecidedError,
@@ -3428,39 +3425,28 @@ export function createWorkerGateway(deps: {
     ): Promise<CheckpointRequestResponse> {
       const fence = requireScope(principal, request);
       const service = requireProtocol();
+      const { preparation } = request;
       const durable =
-        request.preparation.status === "rejected"
-          ? checkpointPendingReason(request.preparation)
+        preparation.status === "rejected"
+          ? checkpointPendingReason(preparation)
           : null;
-      const sizeRefusal =
-        request.preparation.status === "rejected" &&
-        (durable === "workspace_too_large" ||
-          durable === "transcript_too_large" ||
-          durable === "transcript_part_too_large")
-          ? readCheckpointSizeRefusal(request.preparation.detail)
-          : undefined;
       const state = await work.checkpointStateAtomic({
         fence,
         now: now(),
+        preparation,
         ...(durable === null ? {} : { pendingReason: durable }),
         ...(durable === "workspace_too_large"
           ? { workspaceLimitBytes: await checkpointWorkspaceLimitNow() }
           : {}),
-        ...(sizeRefusal === undefined ? {} : { sizeRefusal }),
       });
       if (state.outcome !== "ok") rejected(state);
-      if (request.preparation.status === "rejected") {
-        return {
-          status: "blocked",
-          reason: request.preparation.reason,
-          detail: request.preparation.detail,
-        };
+      if (preparation.status === "rejected") {
+        return { ...preparation, status: "blocked" };
       }
       // Built from the pointer the fenced transaction read, so the answer
       // and the fence come from one snapshot. The revision it names is the
       // only one finalize will accept next; a pointer that moves in between
       // (another finalize of this attempt) makes the upload a 409 there.
-      const preparation = request.preparation;
       const decision = await checkpointInfrastructure(() =>
         service.requestCheckpoint({
           attemptId: fence.attemptId,
