@@ -72,6 +72,23 @@ function scheduleOf(
 
 const iso = (ms: number) => new Date(ms).toISOString();
 
+/**
+ * Whether the thread a routine is made in starts with a message of its
+ * channel, as Slack answers the agent's app now. Slack takes a reply to a
+ * thread it does not have without a refusal, so a run there would end quietly.
+ */
+export type RoutineThreadFinder = {
+  find(input: {
+    workspaceId: string;
+    agentId: string;
+    channelId: string;
+    threadTs: string;
+  }): Promise<
+    // `retryAfterSeconds`: Slack rate limited the ask and said how long to wait.
+    "found" | "not_found" | "unavailable" | { retryAfterSeconds: number }
+  >;
+};
+
 /** `readable`: the caller may read the agent; a start-only caller gets no instructions. */
 function routineView(routine: RoutineRecord, readable: boolean): Routine {
   if (routine.state === "deleted") throw NOT_FOUND();
@@ -109,6 +126,7 @@ export function createRoutineService(deps: {
   authorization: AuthorizationPolicy;
   store: RoutineStore;
   bindings: Pick<SurfaceBindingLookup, "findBinding" | "findLiveSlackChannel">;
+  threads: RoutineThreadFinder;
   now?: () => number;
 }) {
   const { authorization, store, bindings } = deps;
@@ -259,6 +277,30 @@ export function createRoutineService(deps: {
       const agentId = rawAgentId.toLowerCase();
       const { body } = input;
       const place = await channelOf(caller, agentId, body.binding_id);
+      if (body.thread_ts !== null) {
+        const thread = await deps.threads.find({
+          workspaceId: caller.ownerId,
+          agentId,
+          channelId: place.channelId,
+          threadTs: body.thread_ts,
+        });
+        if (thread === "not_found") {
+          throw badRequest(
+            "thread_not_found",
+            "The thread is not a message of the routine's channel",
+          );
+        }
+        if (thread !== "found") {
+          throw new SessionServiceError(
+            "BACKEND_UNAVAILABLE",
+            "Slack could not be asked for the thread, retry later",
+            {
+              afterSeconds:
+                thread === "unavailable" ? 1 : thread.retryAfterSeconds,
+            },
+          );
+        }
+      }
       const { schedule, timeZone } = scheduleOf(body.schedule, body.time_zone);
       const first = nextRunAt(schedule, timeZone, now());
       if (first === null) {

@@ -616,6 +616,49 @@ describe("에이전트 목록", () => {
     );
   });
 
+  test("긴급 정지 줄의 상태도 다른 줄과 같은 점·글 간격(gap-1.5)이다", async () => {
+    const base = agentServer().detail().agent;
+    const row = (name: string, stopped: boolean) => ({
+      ...base,
+      id: crypto.randomUUID(),
+      slug: name,
+      name,
+      status: "active" as const,
+      activation: "active" as const,
+      emergency_stop: stopped
+        ? {
+            stopped_at: "2026-12-17T09:00:00.000Z",
+            stopped_by: null,
+            reason: "사고 대응",
+          }
+        : null,
+    });
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/agents": () =>
+        json(200, {
+          items: [row("normal", false), row("stopped", true)],
+          next_cursor: null,
+        }),
+    });
+    await screen.findByRole("link", { name: "stopped" });
+    await waitFor(() =>
+      expect(
+        ["normal", "stopped"].map((name) => [
+          stateOf(screen.getByRole("link", { name }))?.getAttribute(
+            "data-state",
+          ),
+          stateOf(screen.getByRole("link", { name }))?.classList.contains(
+            "gap-1.5",
+          ),
+        ]),
+      ).toEqual([
+        ["active", true],
+        ["emergencyStopped", true],
+      ]),
+    );
+  });
+
   test("구성원은 전체 목록 대신 안내를 보고, 새 에이전트는 만들 수 있다", async () => {
     const { history } = renderAt("/agents", {
       "GET /v1/auth/me": () => json(200, memberMe()),

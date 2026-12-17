@@ -1,6 +1,6 @@
 {
-  "id": "253324ca-49d1-4b5b-aa68-1db308dbecb7",
-  "prevId": "977ce11b-664c-4aaf-9a1f-b2af4aa0a407",
+  "id": "bb8af004-5f29-4809-bb2d-0d7ab05d8bfe",
+  "prevId": "a3c29e71-6a44-4eea-9db3-e07ea0dc0c1d",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -22266,6 +22266,12 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "denied_methods": {
+          "name": "denied_methods",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",

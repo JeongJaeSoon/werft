@@ -45,8 +45,8 @@ export function inBudgetTimeZone(
     .replaceAll("（UTC）", `（${timeZone}）`);
 }
 
-/** A person's account, or an agent team's: the owner a refusal names. */
-export const BUDGET_OWNER_KIND_VALUES = ["user", "team"] as const;
+/** A person's account, an agent team's, or one agent's own. */
+export const BUDGET_OWNER_KIND_VALUES = ["user", "team", "agent"] as const;
 export type BudgetOwnerKind = (typeof BUDGET_OWNER_KIND_VALUES)[number];
 
 /**

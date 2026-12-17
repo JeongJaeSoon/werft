@@ -297,6 +297,31 @@ describe("the proxy's question about a destination", () => {
     expect(await find()).toEqual({ outcome: "unlisted" });
   });
 
+  test("an allow the store's one way in saved with methods and a path is told the same, and opens nothing for a proxy that reads none", async () => {
+    const { workspaceId, find } = await asking();
+    await insertEgressBundleEntries(db, [
+      {
+        id: crypto.randomUUID(),
+        bundleId: await placedBundle(db, workspaceId, null),
+        workspaceId,
+        host: "api.example.com",
+        port: 443,
+        network: "public",
+        methods: ["GET", "HEAD"],
+        pathPatterns: ["^/v1/"],
+      },
+    ]);
+    expect(await find("api.example.com", 443, undefined, true)).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+      rules: [
+        { kind: "allow", methods: ["GET", "HEAD"], pathPatterns: ["^/v1/"] },
+      ],
+    });
+    expect(await find()).toEqual({ outcome: "unlisted" });
+  });
+
   test("a proxy without entry rules is not opened an address an entry narrows", async () => {
     const { workspaceId, find } = await asking();
     await row({ workspaceId });
