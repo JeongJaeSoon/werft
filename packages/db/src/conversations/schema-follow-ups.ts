@@ -61,6 +61,8 @@ export const conversationFollowUps = pgTable(
       .notNull()
       .defaultNow(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
+    // When it was held; set only while held.
+    heldAt: timestamp("held_at", { withTimezone: true }),
   },
   (table) => [
     foreignKey({
@@ -125,6 +127,7 @@ export const conversationFollowUps = pgTable(
       "conversation_follow_ups_shape_check",
       sql`${table.dueAt} > ${table.createdAt}
         AND (${table.endedByUserId} IS NULL OR ${table.endReason} IS NOT DISTINCT FROM 'cancelled_by_person')
+        AND (${table.heldAt} IS NOT NULL) = (${table.state} = 'held')
         AND CASE ${table.state}
         WHEN 'pending' THEN ${table.note} IS NOT NULL AND ${table.endReason} IS NULL AND ${table.endedAt} IS NULL
         WHEN 'held' THEN ${table.note} IS NOT NULL AND ${table.endReason} IS NOT NULL AND ${table.endReason} IN (${sql.raw(sqlList(FOLLOW_UP_HOLD_REASON_VALUES))}) AND ${table.endedAt} IS NULL

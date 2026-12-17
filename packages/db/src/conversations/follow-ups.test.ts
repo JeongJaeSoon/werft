@@ -342,6 +342,12 @@ describe("follow-ups", () => {
       ],
       ["end_reason = 'server_down'", "shape"],
       ["state = 'held'", "shape"],
+      ["held_at = now()", "shape"],
+      ["state = 'held', end_reason = 'thread_quiet'", "shape"],
+      [
+        "state = 'cancelled', note = NULL, ended_at = now(), end_reason = 'cancelled_by_agent', held_at = now()",
+        "shape",
+      ],
       ["state = 'held', end_reason = 'server_down'", "shape"],
       ["state = 'held', end_reason = 'thread_quiet', note = NULL", "shape"],
       [
@@ -1111,6 +1117,90 @@ describe("follow-ups", () => {
       if (record === null) throw new Error("not held");
       return record;
     }
+
+    const heldAts = async () =>
+      (
+        await client.query<{ held_at: string | null }>(
+          "SELECT held_at::text AS held_at FROM conversation_follow_ups ORDER BY created_at, state",
+        )
+      ).rows.map((row) => row.held_at);
+
+    test("holding stamps the time it was held, and a pending one has none", async () => {
+      const { followUp } = await armed(await followUpTurn(db, world, topicId));
+      expect(followUp.heldAt).toBeNull();
+      expect(await heldAts()).toEqual([null]);
+      const before = Date.now();
+      const record = await store().holdAtomic({
+        id: followUp.id,
+        reason: "waits_for_person",
+      });
+      const after = Date.now();
+      expect(record?.heldAt).toBeGreaterThanOrEqual(before - 5);
+      expect(record?.heldAt).toBeLessThanOrEqual(after + 5);
+      expect(await heldAts()).toEqual([expect.stringMatching(/^20\d\d-/)]);
+    });
+
+    test("holding a held one again keeps the first time", async () => {
+      const record = await held("waits_for_person");
+      await client.query(
+        "UPDATE conversation_follow_ups SET held_at = '2026-12-14 00:00:00+00' WHERE id = $1",
+        [record.id],
+      );
+      expect(
+        await store().holdAtomic({ id: record.id, reason: "thread_quiet" }),
+      ).toBeNull();
+      expect(await heldAts()).toEqual(["2026-12-14 00:00:00+00"]);
+      expect(await rows()).toMatchObject([
+        { state: "held", end_reason: "waits_for_person" },
+      ]);
+    });
+
+    test("a set in the thread, a cancel by the agent or a person, and a drop each clear the time", async () => {
+      const first = await held("thread_quiet");
+      await armed(await followUpTurn(db, world, topicId), { note: "next" });
+      expect(await heldAts()).toEqual([null, null]);
+      expect(await rows()).toMatchObject([
+        { id: first.id, state: "replaced" },
+        { state: "pending" },
+      ]);
+
+      const second = await held("waits_for_person");
+      expect(second.heldAt).not.toBeNull();
+      const byAgent = await store().cancelAtomic({
+        workspaceId: world.workspaceId,
+        target: { id: second.id },
+        by: { kind: "agent" },
+      });
+      expect(byAgent?.followUp).toMatchObject({
+        state: "cancelled",
+        heldAt: null,
+      });
+
+      const third = await held("thread_quiet");
+      expect(third.heldAt).not.toBeNull();
+      const byPerson = await store().cancelAudited(
+        {
+          workspaceId: world.workspaceId,
+          id: third.id,
+          userId: await newUser(),
+        },
+        audit(),
+      );
+      expect(byPerson?.followUp).toMatchObject({
+        state: "cancelled",
+        heldAt: null,
+      });
+
+      const fourth = await held("waits_for_person");
+      expect(fourth.heldAt).not.toBeNull();
+      await dropFollowUpsOfAgent(db, {
+        workspaceId: world.workspaceId,
+        agentId: world.agentId,
+      });
+      expect(await heldAts()).toEqual([null, null, null, null, null]);
+      const dropped = await store().find(world.workspaceId, fourth.id);
+      expect(dropped).toMatchObject({ state: "dropped", heldAt: null });
+    });
 
     test("a pending one is held once, its note kept, with why and no end; one not pending is not", async () => {
       const record = await held("thread_quiet");

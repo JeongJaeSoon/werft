@@ -54,7 +54,7 @@ export const followUpSourceOfTurn = (turnId: SQL) => sql<string | null>`(
   WHERE woke.woken_turn_id = ${turnId})`;
 
 const dropped = (reason: FollowUpDropReason) =>
-  sql`state = 'dropped', note = NULL, ended_at = now(), end_reason = ${reason}`;
+  sql`state = 'dropped', note = NULL, ended_at = now(), held_at = NULL, end_reason = ${reason}`;
 
 /**
  * Drops the open follow-ups, pending or held, that rest on a post Slack
