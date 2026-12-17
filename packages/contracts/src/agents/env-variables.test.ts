@@ -17,7 +17,6 @@ import {
   type EnvNameProblem,
   envNameProblem,
   envValueProblem,
-  runtimeEnvSchema,
 } from "./env-variables.ts";
 
 const card = {
@@ -200,27 +199,10 @@ describe("runtime_config.env", () => {
     );
   });
 
-  test("it carries names and values, and an empty record is refused", () => {
+  test("a config that carries it is refused", () => {
     expect(
-      runtimeConfigSchema.parse({ ...config, env: { A: "1", B: "" } }).env,
-    ).toEqual({ A: "1", B: "" });
-    expect(runtimeConfigSchema.safeParse({ ...config, env: {} }).success).toBe(
-      false,
-    );
-  });
-
-  test("a reserved or lowercase name, or a bad value, is refused", () => {
-    for (const env of [
-      { PATH: "/x" },
-      { lower: "1" },
-      { A: "a\0b" },
-      { A: "a".repeat(ENV_VARIABLE_VALUE_MAX_BYTES + 1) },
-    ]) {
-      expect(runtimeConfigSchema.safeParse({ ...config, env }).success).toBe(
-        false,
-      );
-    }
-    expect(runtimeEnvSchema.safeParse({ A: 1 }).success).toBe(false);
+      runtimeConfigSchema.safeParse({ ...config, env: { A: "1" } }).success,
+    ).toBe(false);
   });
 
   test("a worker announces user_env as a literal true", () => {
@@ -232,8 +214,9 @@ describe("runtime_config.env", () => {
     ).toBe(false);
   });
 
-  // Both keys go the release after workers stop announcing user_env.
-  test("a claim that announces user_env still parses, so a server takes this release's workers", () => {
+  // Workers stop announcing user_env in v0.6.15; the key goes once the
+  // worker protocol baseline is a release that does not announce it.
+  test("a claim that announces user_env still parses, so a server takes an older release's workers", () => {
     expect(
       bootstrapClaimRequestSchema.parse({
         capabilities: { user_env: true },
