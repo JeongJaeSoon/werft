@@ -17,7 +17,7 @@ Model cost and token usage are controlled at two layers: **Execution settings** 
 
 ## Set a team monthly budget limit
 
-A team monthly budget limit applies only to autonomous work started by the team's agents without a person or API key request, cut on UTC calendar months. Autonomous work stops at 80% of the limit. When both cost and token limits are empty, autonomous work does not run, so set at least one limit before enabling it.
+A team monthly budget limit applies only to autonomous work started by the team's agents without a person or API key request, cut on calendar months in the **Budget month time zone** of **Execution settings** (UTC by default). Autonomous work stops at 80% of the limit. When both cost and token limits are empty, autonomous work does not run, so set at least one limit before enabling it.
 
 1. As an admin, open **Members > Teams**, select the team, and go to **Monthly budget limit**.
 2. Enter **Monthly cost limit (USD)** (0 to 99,999,999, up to six decimal places) and/or **Monthly token limit** (leave either blank for no cap on that dimension).
@@ -42,6 +42,7 @@ An agent's monthly budget is read with `GET /v1/agents/{id}/budget-limit` and up
 | Model request retries | Retries after a failed provider call before failing the turn |
 | Session cost | Model cost cap (USD) for one session |
 | Session tokens | Model token cap for one session (`0` disables the token cap) |
+| Budget month time zone | IANA time zone the budget ledger (team monthly budgets and others) starts months in (default UTC). A change takes effect on the 1st of next month; until then the screen shows when it applies and the zone still in force |
 | Kept input | Total input messages retained across the installation |
 | Checkpoint size | Maximum stored per checkpoint (`.gitignore` excluded, deduplicated content) |
 | Stopped sessions' workspaces | Retention time for Docker volumes or Kubernetes PVCs of stopped sessions |
@@ -106,8 +107,8 @@ API callers do not receive this `403` directly. The blocked turn fails, the sess
 | Cause | Session · API indicator | How it lifts |
 | --- | --- | --- |
 | Session cost or token limit | `attention.code: BUDGET_EXCEEDED`, `budget_exceeded: true`, `attention.session_limit` | Admin raises the reached limit in **Execution settings** (applies on next worker assignment) |
-| Team monthly budget | `attention.code: BUDGET_EXCEEDED`, `budget_owner: team` (plus Slack thread notice) | 1st of next month (UTC), or sooner if an admin raises **Monthly budget limit** |
-| Model with unknown price | `attention.session_limit: unknown_price_tokens` (billed public endpoints only) | Start a new session on a priced model (if team budget affected, lifts 1st of next month UTC) |
+| Team monthly budget | `attention.code: BUDGET_EXCEEDED`, `budget_owner: team` (plus Slack thread notice) | 1st of next month in the budget month time zone (UTC by default; notices name the day and the zone, and `attention.budget_lifts_on` gives the day), or sooner if an admin raises **Monthly budget limit** |
+| Model with unknown price | `attention.session_limit: unknown_price_tokens` (billed public endpoints only) | Start a new session on a priced model (if team budget affected, lifts 1st of next month in the budget month time zone) |
 
 On private-network connections, models without a known price are counted at 0 cost. `budget_owner` identifies the refusing account (`team`, `user`, or `agent` for an agent's monthly budget), and mention turns refused by a budget account post one notice line without retrying ([Slack](/integrations/slack)).
 

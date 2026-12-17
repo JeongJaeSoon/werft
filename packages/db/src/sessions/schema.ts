@@ -485,6 +485,10 @@ export const sessions = pgTable(
       .where(
         sql`${table.admissionState} = 'paused' AND ${table.pauseReason} = 'awaiting_input'`,
       ),
+    // A session detail's forks; almost every session was forked from none.
+    index("sessions_forked_from_idx")
+      .on(table.forkedFromSessionId)
+      .where(sql`${table.forkedFromSessionId} IS NOT NULL`),
     // The reconciler's sweep for waits that ended with no write.
     index("sessions_input_announced_idx")
       .on(table.id)

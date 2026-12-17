@@ -201,11 +201,13 @@ export function sessionsSearch(
 
 export interface SessionSearch {
   /** Absent for the chat, so a plain session link opens it. */
-  readonly tab?: "outputs";
+  readonly tab?: "outputs" | "info";
 }
 
 export function sessionSearch(search: Record<string, unknown>): SessionSearch {
-  return search.tab === "outputs" ? { tab: "outputs" } : {};
+  return search.tab === "outputs" || search.tab === "info"
+    ? { tab: search.tab }
+    : {};
 }
 
 export function SessionsScreen() {
@@ -676,7 +678,7 @@ export function SessionDetailScreen() {
   const [takenOver, setTakenOver] = useState<string | null>(null);
   const principal = useMe()?.principal;
   return (
-    // The screen fills the area under the top bar, so the chat reaches the bottom.
+    // The screen fills the shell's main area, so the chat reaches the bottom.
     <div className="flex flex-1 flex-col">
       <SessionDetail
         id={id}

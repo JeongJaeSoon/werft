@@ -37,7 +37,6 @@ import {
   NativeSelectOption,
   Page,
   PageBreadcrumb,
-  PageBreadcrumbCurrent,
   PageBreadcrumbLink,
   RelativeTime,
   SettingRow,
@@ -380,7 +379,6 @@ export function LoginProviderScreen() {
           {t("loginProviders.title")}
         </Link>
       </PageBreadcrumbLink>
-      <PageBreadcrumbCurrent>{title}</PageBreadcrumbCurrent>
     </PageBreadcrumb>
   );
 

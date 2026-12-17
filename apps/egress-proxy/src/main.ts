@@ -11,9 +11,15 @@ import {
   privateRefusal,
   startCredentialProxy,
 } from "./credential.ts";
-import { createDenialReporter, type EgressDenial } from "./denial-report.ts";
+import {
+  createDenialReporter,
+  createMcpServerRefusalReporter,
+  type EgressDenial,
+  type McpServerRefusal,
+} from "./denial-report.ts";
 import { createEgressWho, type EgressWho } from "./egress-identity.ts";
 import { createForwardAllow, type ForwardAllow } from "./forward-allow.ts";
+import { createLeafCerts } from "./leaf-certs.ts";
 import {
   createProxyLogger,
   PROXY_SERVICE,
@@ -131,8 +137,30 @@ export async function main(
     ...(who === undefined ? {} : { who }),
     ...(reportDenial === undefined ? {} : { reportDenial }),
     ...(holds === null ? {} : { reportPackageHold: holds }),
+    ...(config.credential === null
+      ? {}
+      : {
+          reportMcpServerRefusal: createMcpServerRefusalReporter({
+            authorizerUrl: config.credential.authorizerUrl,
+            token: config.credential.authorizerToken,
+            logger,
+          }),
+        }),
   });
-  const forward = await startEgressProxy(options.forward);
+  const forward = await startEgressProxy({
+    ...options.forward,
+    // The certificates a tunnel's TLS is ended with where an entry narrows
+    // its address, signed by the same authorizer for a key made here.
+    ...(config.credential === null
+      ? {}
+      : {
+          leaves: createLeafCerts({
+            authorizerUrl: config.credential.authorizerUrl,
+            token: config.credential.authorizerToken,
+            logger,
+          }),
+        }),
+  });
   if (
     config.credential === null ||
     options.credential === null ||
@@ -222,6 +250,7 @@ export function listenerOptions(
     who?: EgressWho;
     reportDenial?: (denial: EgressDenial) => void;
     reportPackageHold?: (hold: PackageHold) => void;
+    reportMcpServerRefusal?: (refusal: McpServerRefusal) => void;
   },
 ): { forward: EgressProxyOptions; credential: CredentialProxyOptions | null } {
   const { logger, rooms } = parts;
@@ -266,6 +295,9 @@ export function listenerOptions(
     ...(parts.reportPackageHold === undefined
       ? {}
       : { reportPackageHold: parts.reportPackageHold }),
+    ...(parts.reportMcpServerRefusal === undefined
+      ? {}
+      : { reportMcpServerRefusal: parts.reportMcpServerRefusal }),
     port: routes.port,
     waitRoom,
   };

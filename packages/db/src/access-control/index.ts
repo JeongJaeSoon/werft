@@ -8,10 +8,17 @@ export {
 } from "./action-notices.ts";
 export {
   adminByManagingRole,
+  administers,
   administersAsLiveMember,
+  agentsAdministeredBy,
+  agentUsable,
+  credentialsAllowed,
+  insideAgent,
+  liveMember,
+  ownerlessNow,
   reachesBeforePublishNow,
 } from "./administers.ts";
-export { lockedAdministers } from "./agent-admins.ts";
+export { lockedAdministers, managingTeamAllowed } from "./agent-admins.ts";
 export {
   builtinToolsDenyOf,
   callerRefusalNow,
@@ -24,10 +31,11 @@ export {
   callerHoldsRight,
   installStillLive,
   liveIdentityOfInstall,
+  revokeAgentIdentities,
   revokeInstallationIdentities,
   werftBotUserIds,
 } from "./agent-identities.ts";
-export { holdsRight, lockedRole } from "./api-keys.ts";
+export { holdsRight, lockAgentKeyIssue, lockedRole } from "./api-keys.ts";
 export {
   approvalWaitRecipientHolds,
   userLocale,

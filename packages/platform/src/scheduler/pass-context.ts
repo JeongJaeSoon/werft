@@ -52,6 +52,11 @@ export type PassContext = {
   /** The read failed: nothing without limits of its own is built. */
   workerLimitsUnread: boolean;
   /**
+   * The idle time a worker built this pass is started with, read once at
+   * its start; null when none is set or the read failed.
+   */
+  workerIdleSec: number | null;
+  /**
    * The worker idle time could not be read: no launch holds one of its own,
    * so nothing is built.
    */

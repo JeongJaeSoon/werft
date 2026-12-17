@@ -7,6 +7,7 @@ import {
   createPostgresJudgmentEgress,
   createPostgresWorkerUnitOfWork,
   createProviderExchangeLedger,
+  recordEgressAccess,
 } from "@werft-ai/db";
 import { createLogger, type LogRecord } from "@werft-ai/observability";
 import {
@@ -54,9 +55,11 @@ let db: PgliteDatabase<typeof schema>;
 let gateway: ReturnType<typeof createWorkerGateway>;
 let authorize: (request: Request) => Promise<Response>;
 let settingsCaughtUp: () => Promise<void>;
+let recordAccess: typeof recordEgressAccess;
 
 beforeEach(async () => {
   settingsCaughtUp = async () => {};
+  recordAccess = recordEgressAccess;
   client = await migratedPGlite();
   db = drizzle(client, { schema });
   gateway = createWorkerGateway({
@@ -81,6 +84,7 @@ beforeEach(async () => {
     }),
     checkpoints: acceptAllCheckpoints,
     settingsCaughtUp: () => settingsCaughtUp(),
+    recordEgressAccess: (access) => recordAccess(db, access),
     options: {
       sessionBudget: { costUsd: 1_000, tokens: null },
       leaseTtlMs: 60_000,
@@ -2427,6 +2431,115 @@ describe("egress authorizer: remote MCP", () => {
   });
 });
 
+describe("egress authorizer: an MCP server's own refusal", () => {
+  function withRecorder(
+    record?: (report: unknown) => Promise<unknown>,
+  ): (request: Request) => Promise<Response> {
+    const refuse = async () => {
+      throw new Error("not this route");
+    };
+    return createEgressAuthorizer({
+      gateway: {
+        authorizeEgress: refuse,
+        authorizeObjectAccess: refuse,
+        authorizeMeteredCallEgress: async () => null,
+        recordMeteredCallUsage: refuse,
+        authorizePackagesEgress: refuse,
+        recordProviderUsage: refuse,
+        authorizeJudgmentEgress: refuse,
+        recordJudgmentUsage: refuse,
+        authorizeMcpEgress: refuse,
+        ...(record === undefined
+          ? {}
+          : { recordMcpServerRefusal: record as never }),
+      },
+      logger: createLogger({ sinks: [] }),
+      token: proxyBearer,
+    });
+  }
+  const proxyBearer = `${crypto.randomUUID()}${crypto.randomUUID()}`;
+  const PATH = "/mcp-server-refusals";
+  const post = (body: unknown, bearer: string | null = proxyBearer) =>
+    ask(body, { path: PATH, bearer });
+  const report = (token: string) => ({
+    token,
+    server: "linear",
+    method: "tools/call",
+    tool: "create_issue",
+    status: 401,
+  });
+
+  test("hands the report to the gateway as sent and answers its outcome", async () => {
+    const token = `wet_${crypto.randomUUID()}`;
+    const seen: unknown[] = [];
+    authorize = withRecorder(async (asked) => {
+      seen.push(asked);
+      return "recorded";
+    });
+    const forbidden = { ...report(token), status: 403, tool: null };
+    for (const sent of [report(token), forbidden]) {
+      const response = await post(sent);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ outcome: "recorded" });
+    }
+    expect(seen).toEqual([report(token), forbidden]);
+  });
+
+  test("a report that is not one of a 401 or 403, or not the proxy's, never reaches the gateway", async () => {
+    const token = `wet_${crypto.randomUUID()}`;
+    const seen: unknown[] = [];
+    authorize = withRecorder(async (asked) => {
+      seen.push(asked);
+      return "recorded";
+    });
+    for (const bad of [
+      { ...report(token), status: 500 },
+      { ...report(token), status: 200 },
+      { ...report(token), server: "a__b" },
+      { ...report(token), session_id: crypto.randomUUID() },
+      { ...report(token), tool: undefined },
+      "not json",
+    ]) {
+      expect([bad, (await post(bad)).status]).toEqual([bad, 400]);
+    }
+    expect((await post(report(token), crypto.randomUUID())).status).toBe(401);
+    expect((await post(report(token), null)).status).toBe(401);
+    expect(seen).toEqual([]);
+  });
+
+  test("a token the gateway refuses is answered with its refusal", async () => {
+    authorize = withRecorder(async () => {
+      throw new WorkerGatewayError(
+        403,
+        "FORBIDDEN",
+        "The attempt this token belongs to no longer owns its session",
+      );
+    });
+    const response = await post(report(`wet_${crypto.randomUUID()}`));
+    expect(response.status).toBe(403);
+    expect((await errorOf(response)).code).toBe("FORBIDDEN");
+  });
+
+  test("an API without the recorder answers 404, as an older one does", async () => {
+    authorize = withRecorder();
+    const response = await post(report(`wet_${crypto.randomUUID()}`));
+    expect(response.status).toBe(404);
+  });
+
+  test("on the gateway, a token no attempt holds is refused and nothing is kept", async () => {
+    // The suite's own authorizer, over the real gateway and its bearer.
+    const response = await ask(report(`wet_${crypto.randomUUID()}`), {
+      path: PATH,
+    });
+    expect(response.status).toBe(401);
+    const [kept] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(schema.receipts)
+      .where(eq(schema.receipts.operation, "call_mcp"));
+    expect(kept?.n).toBe(0);
+  });
+});
+
 describe("the budget account an open holds its call on", () => {
   const reserve = {
     model: "claude-opus-5",
@@ -3413,5 +3526,86 @@ describe("throttleSecondsOf", () => {
     ] as const) {
       expect([name, seconds(headers)]).toEqual([name, null]);
     }
+  });
+});
+
+describe("egress authorizer: a public registry's access log row", () => {
+  const rows = () =>
+    db
+      .select({
+        attemptId: schema.egressAccesses.attemptId,
+        turnId: schema.egressAccesses.turnId,
+        route: schema.egressAccesses.route,
+        routeRef: schema.egressAccesses.routeRef,
+        host: schema.egressAccesses.host,
+        port: schema.egressAccesses.port,
+        network: schema.egressAccesses.network,
+      })
+      .from(schema.egressAccesses)
+      .orderBy(sql`${schema.egressAccesses.turnId} NULLS LAST`);
+
+  test("is in the database before the grant is answered: no turn's outside one, the running turn's in it, once for a regrant", async () => {
+    const claim = await claimed(db, gateway);
+    const token = claim.packages?.access.token ?? "";
+    const row = {
+      attemptId: claim.attempt_id,
+      route: "packages",
+      routeRef: "npm",
+      host: "registry.npmjs.org",
+      port: 443,
+      network: "public",
+    } as const;
+    expect(
+      (await ask({ token, purpose: "packages", registry: "npm" })).status,
+    ).toBe(200);
+    expect(await rows()).toEqual([{ ...row, turnId: null }]);
+    const [running] = await db
+      .execute<{ id: string }>(sql`
+      INSERT INTO turns (session_id, sequence, message, status, attempt_id)
+      VALUES (${claim.session_id}::uuid, 2, 'next', 'running',
+        ${claim.attempt_id})
+      RETURNING id::text AS id`)
+      .then((result) => result.rows);
+    const turnId = Number(running?.id);
+    const path = "/left-pad/-/left-pad-1.3.0.tgz?token=secret-query";
+    for (const regrant of [{}, { regrant: true }]) {
+      const response = await ask({
+        token,
+        purpose: "packages",
+        registry: "npm",
+        path,
+        ...regrant,
+      });
+      expect(response.status).toBe(200);
+    }
+    expect(await rows()).toEqual([
+      { ...row, turnId },
+      { ...row, turnId: null },
+    ]);
+    expect(
+      JSON.stringify(await db.select().from(schema.egressAccesses)),
+    ).not.toContain("left-pad");
+  });
+
+  test("a row that cannot be written is a 503 with no grant in it", async () => {
+    const claim = await claimed(db, gateway);
+    recordAccess = async () => {
+      throw new Error("the access log could not be written");
+    };
+    const response = await ask({
+      token: claim.packages?.access.token ?? "",
+      purpose: "packages",
+      registry: "npm",
+    });
+    expect(response.status).toBe(503);
+    const body = await response.text();
+    expect(JSON.parse(body)).toMatchObject({
+      error: {
+        code: "BACKEND_UNAVAILABLE",
+        message: "Authorization unavailable",
+      },
+    });
+    expect(body).not.toContain("registry.npmjs.org");
+    expect(await rows()).toEqual([]);
   });
 });

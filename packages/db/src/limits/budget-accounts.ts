@@ -33,7 +33,7 @@ import {
   conversationCalls,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { budgetDay, budgetMonthStart } from "./budget-month.ts";
+import { budgetDay, budgetMonthRow, budgetMonthStart } from "./budget-month.ts";
 
 /** What a budget limit row is for. */
 export type BudgetLimitTarget =
@@ -634,6 +634,8 @@ export type BudgetPartUsage = {
 /** An owner's account this month, as the reserve reads it. */
 export type BudgetUsage = {
   periodStart: string;
+  /** The budget time zone that cut this month. */
+  timeZone: string;
   agentStopPercent: number;
   /** Charged calls whose amount is still an estimate. */
   estimatedCallCount: number;
@@ -684,6 +686,7 @@ export async function budgetUsageOf(
   const [row] = await db
     .select({
       periodStart: sql<string>`now_month.start`,
+      timeZone: sql<string>`now_month.time_zone`,
       spentCostUsd: budgetAccounts.spentCostUsd,
       spentTokens: budgetAccounts.spentTokens,
       reservedCostUsd: budgetAccounts.reservedCostUsd,
@@ -693,7 +696,7 @@ export async function budgetUsageOf(
         WHERE ${budgetReservations.accountId} = ${budgetAccounts.id}
           AND ${chargedFromEstimate(usageEstimated)})`.mapWith(Number),
     })
-    .from(sql`(SELECT ${periodStartNow} AS start) AS now_month`)
+    .from(sql`${budgetMonthRow(DB_NOW)} AS now_month`)
     .leftJoin(
       budgetAccounts,
       and(
@@ -730,6 +733,7 @@ export async function budgetUsageOf(
   });
   return {
     periodStart: row.periodStart,
+    timeZone: row.timeZone,
     agentStopPercent: ROOT_NONE_LIMIT_PERCENT,
     estimatedCallCount: row.estimated ?? 0,
     costUsd: partOf(
