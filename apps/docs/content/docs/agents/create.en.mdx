@@ -17,7 +17,11 @@ The local stack web console runs at `http://127.0.0.1:3000/`. Both admins and me
 4. In **What it does**, select a model connection, model, and response language, then click **Save and test**. Saving creates the first settings without publishing them; try them in **Test**, then click **Publish** to turn it on ([Model connections](/run-server/self-hosting/model-connections)).
 5. In **Connect channels**, attach a Slack app or click **Do this later**. Leaving this step keeps the agent active.
 
-You can change the managing team or add and remove administrators later on the agent's **Admins** tab. The console's **Change history** shows what changed from the previous settings (allowed repositories, model, tools and MCP, prompt, and settings) along with author and timestamp; credentials show only whether they changed, never their values. The **Go back to these settings** button appears only on rows that are not the current settings, and only to people with the workspace-wide `agent.manage` permission or to that agent's administrators (users or teams named as administrators, and members of the managing team).
+You can change the managing team or add and remove administrators later on the agent's **Admins** tab. The console's **Change history** is where you find what changed, and when, and go back.
+
+- It lists only settings the agent has used as its current settings. Settings that were saved but never used get no row.
+- Each row shows **Saved at**, the author, and what changed from the row just before it (allowed repositories, model, tools and MCP, prompt, and settings). Credentials show only whether they changed, never their values.
+- A row that is not the current settings has one button, **Go back to these settings**. After you confirm, those settings become the current settings. The button shows only to people with the workspace-wide `agent.manage` permission or to that agent's administrators (users or teams named as administrators, and members of the managing team).
 
 ## Create and use settings via API [#create-and-deploy-via-api]
 
@@ -107,7 +111,7 @@ The ID of saved settings is the hash of the card, connection, and pinned runtime
 
 ### Use as the current settings [#activate]
 
-Use saved settings as the current settings with `POST /v1/agents/{id}/activate`. **Use these settings** and **Go back to these settings** in the console's **Change history** call the same API. Pass the agent's current `activation_revision` (`-1` initially) as `expected_revision`. Concurrent updates fail with `409 REVISION_CONFLICT`. Passing the ID of earlier settings goes back to them immediately using the same endpoint.
+Use saved settings as the current settings with `POST /v1/agents/{id}/activate`. **Go back to these settings** in the console's **Change history** calls the same API. Pass the agent's current `activation_revision` (`-1` initially) as `expected_revision`. Concurrent updates fail with `409 REVISION_CONFLICT`. Passing the ID of earlier settings goes back to them immediately using the same endpoint.
 
 ```bash
 curl -sS "$API/v1/agents/$AID/activate" "${WEB[@]}" \
@@ -222,7 +226,14 @@ Sending a key outside the workspace (such as `scripts/local.sh key quickstart â€
 
 ## Sessions under way follow new current settings from their next turn [#active-release-changes-at-turn-boundaries]
 
-When you save new settings in **Settings** (for an agent not yet published, **Save** only saves them and does not change the current settings), or change the current settings with **Use these settings** or **Go back to these settings** in **Change history**, new sessions use these settings at once, and sessions under way **from their next turn**. Any turn already in progress (including one resuming after waiting for human input) finishes on the settings it started with, and the following turn picks up the new settings (model, connection, built-in tools, response language, and card MCP policy).
+The console changes the current settings in two places:
+
+- **Save** in **Settings** of a published agent. The saved settings become the current settings at once. An agent that is not published yet only saves; use **Save and test** to try those settings.
+- **Go back to these settings** in **Change history**.
+
+When the current settings change, new sessions use them at once, and sessions under way **from their next turn**. Any turn already in progress (including one resuming after waiting for human input) finishes on the settings it started with, and the following turn picks up the new settings (model, connection, built-in tools, response language, and card MCP policy).
+
+To see which turn switched, look at the session chat. Before the first turn on the new settings it shows "The agent's settings changed. The session runs with the new settings from this turn on." If the model changed too, the line ends with `Model: {old model} â†’ {new model}`.
 
 When a session switches settings between turns, its worker restarts and restores conversation history and workspace files from the latest checkpoint (git-ignored files and background processes are not preserved). If the caller explicitly chose a model and the new connection still offers it, that model is preserved. Preview sessions stay pinned to their starting settings and do not follow updates.
 
