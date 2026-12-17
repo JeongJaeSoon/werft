@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, describe, expect, test } from "bun:test";
 import { useState } from "react";
 
 import { setupDom, setupUser, setViewport } from "../test-support/dom.ts";
@@ -8,20 +8,72 @@ const { render, waitFor, act } = await setupDom({ width: 800, height: 900 });
 const { DetailLayout, DetailPanel, DetailPanelRoot, DetailPanelTrigger } =
   await import("./detail-panel.tsx");
 
-function Panel({
-  beside,
+/*
+ * happy-dom lays nothing out, so a list's layout never has a width. The
+ * frames are measured by hand: every ResizeObserver here hears resizeFrames.
+ */
+type Observed = { callback: ResizeObserverCallback };
+const observers = new Set<Observed>();
+class FakeResizeObserver {
+  readonly observed: Observed;
+  constructor(callback: ResizeObserverCallback) {
+    this.observed = { callback };
+  }
+  observe() {
+    observers.add(this.observed);
+  }
+  unobserve() {}
+  disconnect() {
+    observers.delete(this.observed);
+  }
+}
+const realResizeObserver = globalThis.ResizeObserver;
+globalThis.ResizeObserver =
+  FakeResizeObserver as unknown as typeof ResizeObserver;
+afterAll(() => {
+  globalThis.ResizeObserver = realResizeObserver;
+});
+
+function resizeFrames(width: number) {
+  act(() => {
+    for (const { callback } of observers) {
+      callback(
+        [{ contentRect: { width } } as ResizeObserverEntry],
+        {} as ResizeObserver,
+      );
+    }
+  });
+}
+
+/** happy-dom tells media query listeners a tick after the viewport moves. */
+async function resizeViewport(width: number) {
+  await act(async () => {
+    setViewport({ width, height: 900 });
+    await new Promise((resolve) => setTimeout(resolve, 0));
+  });
+}
+
+async function atViewport(width: number, run: () => Promise<void>) {
+  await resizeViewport(width);
+  try {
+    await run();
+  } finally {
+    await resizeViewport(800);
+  }
+}
+
+function Chat({
   onOpenChange,
 }: {
-  beside?: "list" | "chat";
-  onOpenChange?: (open: boolean) => void;
+  onOpenChange?: ((open: boolean) => void) | undefined;
 }) {
   return (
     <DetailPanelRoot onOpenChange={onOpenChange}>
       <button type="button">바깥 버튼</button>
-      <DetailPanelTrigger>상세 보기</DetailPanelTrigger>
-      <DetailLayout beside={beside}>
-        <p>목록</p>
-        <DetailPanel label="세션 상세" closeLabel="닫기">
+      <DetailPanelTrigger>옆 칸 열기</DetailPanelTrigger>
+      <DetailLayout beside="chat">
+        <p>대화</p>
+        <DetailPanel label="세션 정보" closeLabel="닫기">
           <button type="button">이름 바꾸기</button>
           <button type="button">세션 끝내기</button>
         </DetailPanel>
@@ -30,11 +82,17 @@ function Panel({
   );
 }
 
-/** A screen that opens the sheet from a picked row, with no trigger. */
-function RowPicked() {
+/** A list screen: a picked row opens the sheet, there is no trigger. */
+function List({ changes = [] }: { changes?: boolean[] }) {
   const [open, setOpen] = useState(false);
   return (
-    <DetailPanelRoot open={open} onOpenChange={setOpen}>
+    <DetailPanelRoot
+      open={open}
+      onOpenChange={(next) => {
+        changes.push(next);
+        setOpen(next);
+      }}
+    >
       <DetailLayout>
         <button type="button" onClick={() => setOpen(true)}>
           결제 오류 재현
@@ -51,62 +109,82 @@ function sheetOf(base: HTMLElement): HTMLElement | null {
   return base.querySelector("[data-slot='sheet']");
 }
 
-async function openSheet(onOpenChange?: (open: boolean) => void) {
+async function openChatSheet(onOpenChange?: (open: boolean) => void) {
   const user = await setupUser();
-  const view = render(<Panel onOpenChange={onOpenChange} />);
-  await user.click(view.getByText("상세 보기"));
+  const view = render(<Chat onOpenChange={onOpenChange} />);
+  await user.click(view.getByText("옆 칸 열기"));
   await waitFor(() => {
     expect(sheetOf(view.baseElement)).not.toBeNull();
   });
   return { user, view, sheet: sheetOf(view.baseElement) as HTMLElement };
 }
 
+async function openListSheet(frameWidth: number, changes: boolean[] = []) {
+  const user = await setupUser();
+  const view = render(<List changes={changes} />);
+  resizeFrames(frameWidth);
+  const row = view.getByText("결제 오류 재현");
+  await user.click(row);
+  return { user, view, row };
+}
+
 describe("DetailLayout", () => {
-  test("목록 옆 패널 칸은 420 토큰, 대화 옆은 28% 토큰이다", () => {
-    const list = render(<Panel />).container.querySelector(
-      "[data-slot='detail-layout']",
+  test("목록 옆은 틀 폭 1120부터 420 칸, 대화 옆은 화면 1024부터 28% 칸이다", () => {
+    const list = render(<List />).container.querySelector(
+      "[data-beside='list']",
     );
-    const chat = render(<Panel beside="chat" />).container.querySelector(
+    const chat = render(<Chat />).container.querySelector(
       "[data-beside='chat']",
     );
-    expect(list?.getAttribute("data-beside")).toBe("list");
-    expect(list?.className).toContain(
-      "lg:grid-cols-[minmax(0,1fr)_var(--werft-layout-detail-panel-width)]",
+    expect(list?.className).toBe("@container");
+    expect(list?.firstElementChild?.className).toContain(
+      "@min-[70rem]:grid-cols-[minmax(0,1fr)_var(--werft-layout-detail-panel-width)]",
     );
-    expect(chat?.className).toContain(
+    expect(chat?.firstElementChild?.className).toContain(
       "lg:grid-cols-[minmax(0,1fr)_var(--werft-layout-chat-panel-width)]",
     );
+    const classes = (root: Element | null | undefined) =>
+      root?.querySelector("aside")?.className.split(" ") ?? [];
+    expect(classes(list)).toContain("@min-[70rem]:block");
+    expect(classes(chat)).toContain("lg:block");
+    expect(classes(list)).toContain("hidden");
+    expect(classes(chat)).toContain("hidden");
   });
 });
 
-describe("DetailPanel", () => {
-  test("1024 이상에서만 보이는 이름 붙은 패널이고, 여닫는 단추는 그 아래에서만 보인다", () => {
-    const { container, getByText } = render(<Panel />);
+describe("DetailPanel beside a conversation", () => {
+  test("이름 붙은 패널이고, 여닫는 단추는 1024 아래에서만 보인다", () => {
+    const { container, getByText } = render(<Chat />);
     const panel = container.querySelector("aside");
-    expect(panel?.getAttribute("aria-label")).toBe("세션 상세");
-    expect(panel?.className.split(" ")).toContain("hidden");
-    expect(panel?.className.split(" ")).toContain("lg:block");
-    expect(getByText("상세 보기").className.split(" ")).toContain("lg:hidden");
+    expect(panel?.getAttribute("aria-label")).toBe("세션 정보");
     expect(panel?.textContent).toBe("이름 바꾸기세션 끝내기");
+    expect(getByText("옆 칸 열기").className.split(" ")).toContain("lg:hidden");
   });
 
-  test("단추로 연 시트는 이름 붙은 modal이고, 내용은 한 벌만 있다", async () => {
-    const { view, sheet } = await openSheet();
+  test("768~1023에서는 오른쪽 서랍으로 열리는 이름 붙은 modal이고, 내용은 한 벌만 있다", async () => {
+    const { view, sheet } = await openChatSheet();
+    expect(sheet.getAttribute("data-side")).toBe("right");
     expect(sheet.getAttribute("role")).toBe("dialog");
     expect(sheet.getAttribute("aria-modal")).toBe("true");
-    const titleId = sheet.getAttribute("aria-labelledby");
-    expect(document.getElementById(titleId ?? "")?.textContent).toBe(
-      "세션 상세",
+    const title = document.getElementById(
+      sheet.getAttribute("aria-labelledby") ?? "",
     );
+    expect(title?.textContent).toBe("세션 정보");
+    // The panel's own tabs head it; the title only names the dialog.
+    expect(title?.className.split(" ")).toContain("sr-only");
     expect(view.getAllByText("이름 바꾸기")).toHaveLength(1);
     expect(sheet.contains(view.getByText("이름 바꾸기"))).toBe(true);
-    expect(
-      view.getByRole("button", { name: "닫기" }).closest("[data-slot='sheet']"),
-    ).toBe(sheet);
+  });
+
+  test("767 이하에서는 바닥 시트로 열린다", async () => {
+    await atViewport(390, async () => {
+      const { sheet } = await openChatSheet();
+      expect(sheet.getAttribute("data-side")).toBe("bottom");
+    });
   });
 
   test("초점이 시트 밖으로 새지 않는다", async () => {
-    const { user, view, sheet } = await openSheet();
+    const { user, view, sheet } = await openChatSheet();
     await waitFor(() => {
       expect(sheet.contains(document.activeElement)).toBe(true);
     });
@@ -124,19 +202,19 @@ describe("DetailPanel", () => {
   });
 
   test("Esc로 닫으면 연 단추로 초점이 돌아온다", async () => {
-    const { user, view } = await openSheet();
+    const { user, view } = await openChatSheet();
     await user.keyboard("{Escape}");
     await waitFor(() => {
       expect(sheetOf(view.baseElement)).toBeNull();
     });
-    expect(document.activeElement).toBe(view.getByText("상세 보기"));
-    expect(view.getByText("상세 보기").getAttribute("aria-expanded")).toBe(
+    expect(document.activeElement).toBe(view.getByText("옆 칸 열기"));
+    expect(view.getByText("옆 칸 열기").getAttribute("aria-expanded")).toBe(
       "false",
     );
   });
 
   test("열려 있는 동안 배경 스크롤을 잠그고, 닫으면 푼다", async () => {
-    const { user, view } = await openSheet();
+    const { user, view } = await openChatSheet();
     expect(document.body.hasAttribute("data-scroll-locked")).toBe(true);
     await user.click(view.getByRole("button", { name: "닫기" }));
     await waitFor(() => {
@@ -145,29 +223,11 @@ describe("DetailPanel", () => {
     expect(document.body.hasAttribute("data-scroll-locked")).toBe(false);
   });
 
-  test("단추 없이 줄에서 연 시트는 닫으면 그 줄로 초점을 돌려준다", async () => {
-    const user = await setupUser();
-    const view = render(<RowPicked />);
-    const row = view.getByText("결제 오류 재현");
-    await user.click(row);
-    await waitFor(() => {
-      expect(sheetOf(view.baseElement)).not.toBeNull();
-    });
-    await user.keyboard("{Escape}");
-    await waitFor(() => {
-      expect(sheetOf(view.baseElement)).toBeNull();
-    });
-    expect(document.activeElement).toBe(row);
-  });
-
   test("시트가 열린 채 1024 이상으로 넓어지면 닫히고 내용은 패널로 돌아간다", async () => {
     const changes: boolean[] = [];
-    const { view } = await openSheet((next) => changes.push(next));
+    const { view } = await openChatSheet((next) => changes.push(next));
     expect(view.container.querySelector("aside")?.textContent).toBe("");
-    try {
-      act(() => {
-        setViewport({ width: 1440, height: 900 });
-      });
+    await atViewport(1440, async () => {
       await waitFor(() => {
         expect(sheetOf(view.baseElement)).toBeNull();
       });
@@ -180,61 +240,69 @@ describe("DetailPanel", () => {
       await waitFor(() => {
         expect(changes).toEqual([true, false]);
       });
-    } finally {
-      setViewport({ width: 800, height: 900 });
-    }
+    });
   });
+});
 
-  test("1024 이상에서 줄을 고르면 시트 없이 패널만 바뀌고, 닫힘을 알리지 않는다", async () => {
-    const changes: boolean[] = [];
-    function WidePick() {
-      const [open, setOpen] = useState(false);
-      return (
-        <DetailPanelRoot
-          open={open}
-          onOpenChange={(next) => {
-            changes.push(next);
-            setOpen(next);
-          }}
-        >
-          <DetailLayout>
-            <button type="button" onClick={() => setOpen(true)}>
-              결제 오류 재현
-            </button>
-            <DetailPanel label="세션 상세" closeLabel="닫기">
-              <p>내용</p>
-            </DetailPanel>
-          </DetailLayout>
-        </DetailPanelRoot>
+describe("DetailPanel beside a list", () => {
+  test("틀이 1120보다 좁으면 줄이 바닥 시트를 열고, 닫으면 그 줄로 초점이 돌아온다", async () => {
+    // A 1440 screen whose frame the sidebar and margins leave under 1120.
+    await atViewport(1440, async () => {
+      const { user, view, row } = await openListSheet(1119);
+      await waitFor(() => {
+        expect(sheetOf(view.baseElement)).not.toBeNull();
+      });
+      const sheet = sheetOf(view.baseElement) as HTMLElement;
+      expect(sheet.getAttribute("data-side")).toBe("bottom");
+      const title = document.getElementById(
+        sheet.getAttribute("aria-labelledby") ?? "",
       );
-    }
-    setViewport({ width: 1440, height: 900 });
-    try {
-      const user = await setupUser();
-      const view = render(<WidePick />);
-      await user.click(view.getByText("결제 오류 재현"));
-      expect(sheetOf(view.baseElement)).toBeNull();
-      expect(document.body.hasAttribute("data-scroll-locked")).toBe(false);
-      expect(view.container.querySelector("aside")?.textContent).toBe("내용");
-      expect(changes).toEqual([]);
-    } finally {
-      setViewport({ width: 800, height: 900 });
-    }
+      expect(title?.textContent).toBe("세션 상세");
+      expect(title?.className).not.toContain("sr-only");
+      await user.keyboard("{Escape}");
+      await waitFor(() => {
+        expect(sheetOf(view.baseElement)).toBeNull();
+      });
+      expect(document.activeElement).toBe(row);
+    });
   });
 
-  test("DetailPanelRoot 없이 쓰면 바로 알린다", () => {
-    const quiet = console.error;
-    console.error = () => {};
-    try {
-      expect(() =>
-        render(
-          <DetailPanel label="세션 상세" closeLabel="닫기">
-            내용
-          </DetailPanel>,
-        ),
-      ).toThrow("DetailPanel needs a DetailPanelRoot around it");
-    } finally {
-      console.error = quiet;
-    }
+  test("틀이 1120 이상이면 줄을 골라도 시트 없이 패널만 바뀌고, 닫힘을 알리지 않는다", async () => {
+    const changes: boolean[] = [];
+    const { view } = await openListSheet(1120, changes);
+    expect(sheetOf(view.baseElement)).toBeNull();
+    expect(document.body.hasAttribute("data-scroll-locked")).toBe(false);
+    expect(view.container.querySelector("aside")?.textContent).toBe("내용");
+    expect(changes).toEqual([]);
   });
+
+  test("시트가 열린 채 틀이 1120 이상으로 넓어지면 닫힌다", async () => {
+    const changes: boolean[] = [];
+    const { view } = await openListSheet(900, changes);
+    await waitFor(() => {
+      expect(sheetOf(view.baseElement)).not.toBeNull();
+    });
+    resizeFrames(1200);
+    await waitFor(() => {
+      expect(sheetOf(view.baseElement)).toBeNull();
+    });
+    expect(changes).toEqual([false]);
+    expect(view.container.querySelector("aside")?.textContent).toBe("내용");
+  });
+});
+
+test("DetailPanelRoot 없이 쓰면 바로 알린다", () => {
+  const quiet = console.error;
+  console.error = () => {};
+  try {
+    expect(() =>
+      render(
+        <DetailPanel label="세션 상세" closeLabel="닫기">
+          내용
+        </DetailPanel>,
+      ),
+    ).toThrow("DetailPanel needs a DetailPanelRoot around it");
+  } finally {
+    console.error = quiet;
+  }
 });

@@ -7,7 +7,7 @@ import {
   Trash2,
   X,
 } from "lucide-react";
-import type { JSX } from "react";
+import { type JSX, useState } from "react";
 
 import { Combobox, type ComboboxOption } from "../patterns/combobox.tsx";
 import { ConfirmDialog } from "../patterns/confirm-dialog.tsx";
@@ -120,6 +120,39 @@ const PANEL_FACTS = [
   { label: "시작", value: "12월 16일 14:02" },
   { label: "비용", value: "$0.42" },
 ] as const;
+
+/** A list's panel opens from the picked row when the layout is under 1120px. */
+function PanelListDemo(): JSX.Element {
+  const [picked, setPicked] = useState<string>(PANEL_ROWS[0]);
+  const [open, setOpen] = useState(false);
+  return (
+    <DetailPanelRoot open={open} onOpenChange={setOpen}>
+      <DetailLayout>
+        <ul className="m-0 list-none p-0">
+          {PANEL_ROWS.map((row) => (
+            <li key={row} className="border-b">
+              <button
+                type="button"
+                className="w-full py-3 text-left"
+                aria-current={row === picked || undefined}
+                onClick={() => {
+                  setPicked(row);
+                  setOpen(true);
+                }}
+              >
+                {row}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <DetailPanel label="세션 상세" closeLabel="닫기">
+          <h3 className="m-0 font-medium text-body">{picked}</h3>
+          <KeyValueList className="mt-3" items={PANEL_FACTS} />
+        </DetailPanel>
+      </DetailLayout>
+    </DetailPanelRoot>
+  );
+}
 
 export interface GalleryProps {
   /** Rendered open so the snapshot covers dialog layout at every width. */
@@ -376,29 +409,8 @@ export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
       />
 
       <h2>DetailPanel · Sheet</h2>
-      {/* Below 1024px the panel is gone and its button opens it as a sheet. */}
-      <DetailPanelRoot>
-        <div className="gallery__row">
-          <DetailPanelTrigger asChild={true}>
-            <Button type="button" variant="outline" size="sm">
-              상세 보기
-            </Button>
-          </DetailPanelTrigger>
-        </div>
-        <DetailLayout>
-          <ul className="m-0 list-none p-0">
-            {PANEL_ROWS.map((row) => (
-              <li key={row} className="border-b py-3">
-                {row}
-              </li>
-            ))}
-          </ul>
-          <DetailPanel label="세션 상세" closeLabel="닫기">
-            <h3 className="m-0 font-medium text-body">{PANEL_ROWS[0]}</h3>
-            <KeyValueList className="mt-3" items={PANEL_FACTS} />
-          </DetailPanel>
-        </DetailLayout>
-      </DetailPanelRoot>
+      <PanelListDemo />
+      {/* Below 1024px the conversation's panel is gone and its button opens it. */}
       <DetailPanelRoot>
         <div className="gallery__row">
           <DetailPanelTrigger asChild={true}>
