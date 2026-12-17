@@ -1,6 +1,6 @@
 {
-  "id": "64a46b99-f929-445e-b35c-9618af617d9a",
-  "prevId": "e737dc5e-6531-4abc-b1a7-6e959b193a59",
+  "id": "82dcbf04-6f24-481c-b4ff-1673556a5e12",
+  "prevId": "c2be5864-b4b4-4282-88a9-de254ef7c106",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5744,6 +5744,12 @@
         },
         "objects_purged_at": {
           "name": "objects_purged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "context_retired_at": {
+          "name": "context_retired_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -12821,7 +12827,7 @@
       "checkConstraints": {
         "budget_accounts_owner_kind_check": {
           "name": "budget_accounts_owner_kind_check",
-          "value": "\"budget_accounts\".\"owner_kind\" IN ('user','team')"
+          "value": "\"budget_accounts\".\"owner_kind\" IN ('user','team','agent')"
         },
         "budget_accounts_period_check": {
           "name": "budget_accounts_period_check",
@@ -13011,7 +13017,7 @@
       "checkConstraints": {
         "budget_limits_subject_check": {
           "name": "budget_limits_subject_check",
-          "value": "\"budget_limits\".\"subject\" IN ('person_default','user','team')"
+          "value": "\"budget_limits\".\"subject\" IN ('person_default','user','team','agent')"
         },
         "budget_limits_subject_id_check": {
           "name": "budget_limits_subject_id_check",
@@ -21434,6 +21440,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "egress_ca_fingerprints": {
+          "name": "egress_ca_fingerprints",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
         "forward_allowed_at": {
           "name": "forward_allowed_at",
           "type": "timestamp with time zone",
@@ -24402,6 +24414,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "handover_requested_at": {
+          "name": "handover_requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "handover_told_at": {
+          "name": "handover_told_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "slot_reserved_at": {
           "name": "slot_reserved_at",
           "type": "timestamp with time zone",
@@ -24490,6 +24514,22 @@
           ],
           "isUnique": false,
           "where": "\"worker_launches\".\"slot_released_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "worker_launches_handover_told_idx": {
+          "name": "worker_launches_handover_told_idx",
+          "columns": [
+            {
+              "expression": "slot_released_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"worker_launches\".\"handover_told_at\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}

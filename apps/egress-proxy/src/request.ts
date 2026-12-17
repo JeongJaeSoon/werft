@@ -4,6 +4,7 @@
  * the only other head the proxy reads is the answer's (response.ts).
  */
 
+import { METHOD_OVERRIDE_HEADERS } from "./entry-rules.ts";
 import { normalizeHost } from "./policy.ts";
 
 export type ProxyRequest =
@@ -23,6 +24,12 @@ export type ProxyRequest =
        */
       keepAlive: boolean;
       kind: "forward";
+      /** The request line's method, then each a method override header names. */
+      methods: string[];
+      /** The path the upstream is sent, without its query. */
+      path: string;
+      /** The path as the client wrote it, without its query. */
+      rawPath: string;
       port: number;
       proxyAuthorization: ProxyAuthorization;
     }
@@ -112,9 +119,31 @@ export function parseRequestHead(head: string): ProxyRequest {
     host: normalizeHost(url.hostname),
     keepAlive: version === "HTTP/1.1" && keepAliveOf(headers),
     kind: "forward",
+    methods: [
+      method,
+      ...headers
+        .filter(([name]) => METHOD_OVERRIDE_HEADERS.includes(name))
+        .map(([, value]) => value),
+    ],
+    path: url.pathname || "/",
+    rawPath: rawPathOf(target),
     port,
     proxyAuthorization: proxyAuthorizationOf(headers),
   };
+}
+
+/**
+ * The path of an absolute-form target as written, before the URL parser
+ * resolves its dot segments and backslashes, without its query.
+ */
+function rawPathOf(target: string): string {
+  const rest = target.slice(target.indexOf("//") + 2);
+  const start = rest.search(/[/\\?#]/);
+  if (start < 0) return "/";
+  const tail = rest.slice(start);
+  const end = tail.search(/[?#]/);
+  const path = end < 0 ? tail : tail.slice(0, end);
+  return path === "" ? "/" : path;
 }
 
 /** One field or none: two are no one's credentials. */

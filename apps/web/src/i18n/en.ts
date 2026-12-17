@@ -19,6 +19,7 @@ import { agentSkillsEn } from "./agent-skills.ts";
 import { apiKeysEn } from "./api-keys.ts";
 import { auditLogEn } from "./audit-log.ts";
 import { authEn } from "./auth.ts";
+import { budgetTimeZoneEn } from "./budget-time-zone.ts";
 import { commonEn } from "./common.ts";
 import { dmEn } from "./dm.ts";
 import { errorsEn } from "./errors.ts";
@@ -487,6 +488,7 @@ export const en: Record<MessageKey, string> = {
   ...loginSessionsEn,
   ...dmEn,
   ...executionLimitsEn,
+  ...budgetTimeZoneEn,
   ...auditLogEn,
   ...outputsEn,
   ...sessionTaskEn,

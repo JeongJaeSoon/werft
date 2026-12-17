@@ -78,6 +78,11 @@ import { agentSkillsEn, agentSkillsJa, agentSkillsKo } from "./agent-skills.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
+import {
+  budgetTimeZoneEn,
+  budgetTimeZoneJa,
+  budgetTimeZoneKo,
+} from "./budget-time-zone.ts";
 import { commonEn, commonJa, commonKo } from "./common.ts";
 import { dmEn, dmJa, dmKo } from "./dm.ts";
 import { en, slackEn } from "./en.ts";
@@ -516,6 +521,7 @@ describe("i18n", () => {
         loginSessionsKo,
         dmKo,
         executionLimitsKo,
+        budgetTimeZoneKo,
         auditLogKo,
         outputsKo,
         sessionTaskKo,
@@ -577,6 +583,7 @@ describe("i18n", () => {
         loginSessionsJa,
         dmJa,
         executionLimitsJa,
+        budgetTimeZoneJa,
         auditLogJa,
         outputsJa,
         sessionTaskJa,
@@ -638,6 +645,7 @@ describe("i18n", () => {
         loginSessionsEn,
         dmEn,
         executionLimitsEn,
+        budgetTimeZoneEn,
         auditLogEn,
         outputsEn,
         sessionTaskEn,

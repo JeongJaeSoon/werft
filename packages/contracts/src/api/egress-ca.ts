@@ -29,7 +29,7 @@ export const egressCaStatusSchema = z
   .object({
     /** `current`, then `next`, then the retired; empty until the first is made. */
     items: z.array(egressCaSchema),
-    /** `next` waits on a run that started before it was made. */
+    /** `next` waits on an open run whose claim did not hand it. */
     waiting: z.boolean(),
   })
   .strict();
@@ -38,8 +38,9 @@ export type EgressCaStatus = z.infer<typeof egressCaStatusSchema>;
 export const rotateEgressCaRequestSchema = z
   .object({
     /**
-     * `staged`: make `next`, which takes over once no run from before it is
-     * left. `now`: a new authority signs from this call on, and sessions
+     * `staged`: make `next`, which takes over once no open run was handed
+     * the authorities without it. `now`: a new authority signs from this call
+     * on, and sessions
      * already running do not trust it.
      */
     mode: z.enum(["staged", "now"]),
