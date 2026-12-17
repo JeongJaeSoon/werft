@@ -418,6 +418,80 @@ describe("워크스페이스 설정", () => {
     );
   });
 
+  test("관리자가 개인 계정 MCP 결과 검토를 켜면 서버에 저장하고 다시 읽은 값으로 켜짐이다", async () => {
+    const REVIEW = `/v1/workspaces/${WORKSPACE_ID}/personal-mcp-review`;
+    let enabled = false;
+    const withReview = () => {
+      const body = adminMe();
+      return {
+        ...body,
+        workspace: body.workspace && {
+          ...body.workspace,
+          settings: {
+            ...body.workspace.settings,
+            personal_mcp_review_all: enabled,
+          },
+        },
+      };
+    };
+    const { api } = renderAt("/settings/workspace", {
+      "GET /v1/auth/me": () => json(200, withReview()),
+      [`POST ${REVIEW}`]: async (request: Request) => {
+        enabled = (
+          (await request.json()) as { personal_mcp_review_all: boolean }
+        ).personal_mcp_review_all;
+        return json(200, {
+          personal_mcp_review_all: enabled,
+          receipt_id: "019a0000-0000-7000-8000-00000000f002",
+        });
+      },
+    });
+    const region = await screen.findByRole("region", {
+      name: "개인 계정 MCP 결과 검토",
+    });
+    const toggle = within(region).getByRole("switch", {
+      name: "개인 계정으로 얻은 결과는 모두 검토 뒤 올리기",
+    });
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect(
+      document.getElementById(toggle.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe(
+      "켜면 채널에서 자기 계정으로 연결한 MCP 서버를 쓴 결과는 그 사람이 검토한 뒤에만 스레드에 올라가고, 물음 카드에 [허락]이 없습니다. DM과 나만 보기 세션은 바뀌지 않습니다. 어드민이 바꿀 수 있습니다.",
+    );
+    const user = await setupUser();
+    await user.click(toggle);
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "이제 개인 계정으로 얻은 결과는 모두 본인이 검토한 뒤 올라갑니다.",
+    );
+    expect(
+      api.calls.filter((c) => c.path === REVIEW).map((c) => c.body),
+    ).toEqual([{ personal_mcp_review_all: true }]);
+    await waitFor(() =>
+      expect(toggle.getAttribute("aria-checked")).toBe("true"),
+    );
+  });
+
+  test("멤버는 개인 계정 MCP 결과 검토를 읽기만 하고, 값이 없던 워크스페이스는 꺼짐으로 읽는다", async () => {
+    const body = memberMe();
+    const { personal_mcp_review_all: _, ...older } =
+      body.workspace?.settings ?? {};
+    renderAt("/settings/workspace", {
+      "GET /v1/auth/me": () =>
+        json(200, {
+          ...body,
+          workspace: body.workspace && { ...body.workspace, settings: older },
+        }),
+    });
+    const region = await screen.findByRole("region", {
+      name: "개인 계정 MCP 결과 검토",
+    });
+    expect(within(region).queryByRole("switch")).toBeNull();
+    expect(region.textContent).toContain(
+      "개인 계정으로 얻은 결과에 [허락]을 고를 수 있습니다.",
+    );
+  });
+
   test("키보드로 스위치에 가서 Space로 켜고 Enter로 끈다", async () => {
     let enabled = false;
     const { api } = renderAt("/settings/workspace/integrations/slack", {
