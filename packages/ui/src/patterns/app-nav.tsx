@@ -39,15 +39,14 @@ import {
 const MOVE = "duration-[var(--werft-motion-normal)]";
 const FADE =
   "transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0";
-// Folded, every icon and avatar, whatever its size, stands on the centre of
-// the rail's column: half the rail less its 1px border, less where the
-// thing's box starts (the rail's padding and the row's or the head's),
-// less half its own width. A fixed length rather than a share of the row,
-// so nothing slides across while the width moves.
-const CENTRE_ROW_ICON =
-  "[&>:first-child]:transition-[translate] [&>:first-child]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&>:first-child]:translate-x-[calc((var(--werft-layout-sidebar-rail-width)_-_1px)/2_-_var(--werft-space-4)_-_50%)]";
-const CENTRE_HEAD =
-  "group-data-[collapsed=true]/app-nav:translate-x-[calc((var(--werft-layout-sidebar-rail-width)_-_1px)/2_-_var(--werft-space-3)_-_50%)]";
+// Folded, the rail's 1px border takes one of its 48, so the right padding is
+// one less than the left: the column the rows stand in is centred on x24, and
+// the 16px icons, which start 8 into the row, are on it. The 24px avatar
+// starts at the same place, so it steps 4 left to be on it too.
+const RAIL_PADDING_END =
+  "data-[collapsed=true]:pr-[calc(var(--werft-space-2)_-_1px)]";
+const CENTRE_AVATAR =
+  "[&>[data-slot=avatar]]:transition-[margin] [&>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&>[data-slot=avatar]]:-ml-1";
 
 interface AppNavContextValue {
   readonly collapsed: boolean;
@@ -83,6 +82,7 @@ export function AppNav({
         data-collapsed={collapsed ? "true" : "false"}
         className={cn(
           "group/app-nav flex h-full w-[var(--werft-layout-sidebar-width)] min-w-0 flex-none flex-col overflow-hidden border-r bg-sidebar p-2 text-control text-foreground leading-5 transition-[width] data-[collapsed=true]:w-[var(--werft-layout-sidebar-rail-width)]",
+          RAIL_PADDING_END,
           MOVE,
           className,
         )}
@@ -131,9 +131,7 @@ export function AppNavHead({
         <span
           aria-hidden="true"
           className={cn(
-            "grid size-6 flex-none place-items-center rounded-[var(--werft-radius-sm)] bg-primary text-caption text-primary-foreground transition-[translate]",
-            MOVE,
-            CENTRE_HEAD,
+            "grid size-6 flex-none place-items-center rounded-[var(--werft-radius-sm)] bg-primary text-caption text-primary-foreground",
           )}
         >
           {mark}
@@ -148,8 +146,9 @@ export function AppNavHead({
           aria-expanded={!collapsed}
           aria-label={label}
           title={label}
-          // Folded, it wraps under the tile, to the head's start.
-          className={CENTRE_HEAD}
+          // Folded, it wraps under the tile; its 28px box starts 2 before the
+          // tile's so that its 16px icon is on the centre line too.
+          className="group-data-[collapsed=true]/app-nav:-ml-0.5"
           onClick={() => onCollapsedChange(!collapsed)}
         >
           <PanelLeft aria-hidden="true" strokeWidth={1.5} />
@@ -359,7 +358,7 @@ export function AppNavItem({
       ITEM,
       VARIANT[variant],
       only && ONLY[only],
-      icon === undefined || icon === null ? null : CENTRE_ROW_ICON,
+      CENTRE_AVATAR,
       className,
       child?.props.className,
     ),

@@ -196,36 +196,35 @@ describe("AppNav", () => {
     );
   });
 
-  // The centre x of each icon is measured in a browser; here, that each icon
-  // carries the rule and that the rule is a fixed length, not a share of the
-  // row, so nothing slides across while the width moves.
-  test("접으면 줄의 아이콘과 머리의 표지·접기 단추가 사이드바 칸 가운데로 간다", () => {
-    const centre = (start: string) =>
-      `translate-x-[calc((var(--werft-layout-sidebar-rail-width)_-_1px)/2_-_var(--werft-space-${start})_-_50%)]`;
+  // The centre x (24) is measured in a browser; here, the two rules that put
+  // it there. Folded, the rail's 1px border takes one of its 48, so the right
+  // padding is 7 (a row 32 wide, its centre x24) and the 16px icons are on the
+  // centre line as they are; the 24px avatar steps 4 left, and back at the
+  // same pace as the words fade. No row, tile or button is moved by a length
+  // worked out from the rail's width.
+  test("접으면 오른쪽 안쪽이 7이 되어 칸 가운데가 24이고, 아바타만 왼쪽 4로 그 선에 선다", () => {
     const { getByRole, container } = render(
       <Sidebar collapsed onCollapsedChange={() => {}} />,
     );
-    for (const name of [
-      "홈",
-      "세션 모두 보기 8",
-      "수신함 답변 대기 1,000건 이상",
-    ]) {
-      expect(getByRole("link", { name }).className.split(" ")).toContain(
-        `group-data-[collapsed=true]/app-nav:[&>:first-child]:${centre("4")}`,
-      );
-    }
-    // A row without an icon has nothing to move.
-    expect(getByRole("button", { name: "새 대화" }).className).not.toContain(
-      "translate",
+    const rail = slots(container, "app-sidebar")[0]?.className.split(" ");
+    expect(rail).toContain(
+      "data-[collapsed=true]:pr-[calc(var(--werft-space-2)_-_1px)]",
     );
-    const head = slots(container, "app-nav-head")[0];
-    const tile = head?.querySelector("span[aria-hidden=true]");
-    const fold = getByRole("button", { name: "사이드바 펼치기" });
-    for (const element of [tile, fold]) {
-      expect(element?.className.split(" ")).toContain(
-        `group-data-[collapsed=true]/app-nav:${centre("3")}`,
-      );
-    }
+    expect(rail).toContain("p-2");
+    expect(container.innerHTML).not.toContain("translate");
+    // The fold button's 28px box starts 2 before the tile's, so its 16px icon
+    // is on the line too.
+    expect(
+      getByRole("button", { name: "사이드바 펼치기" }).className.split(" "),
+    ).toContain("group-data-[collapsed=true]/app-nav:-ml-0.5");
+    const row = getByRole("link", { name: "홈" }).className.split(" ");
+    expect(row).toContain(
+      "group-data-[collapsed=true]/app-nav:[&>[data-slot=avatar]]:-ml-1",
+    );
+    expect(row).toContain("[&>[data-slot=avatar]]:transition-[margin]");
+    expect(row).toContain(
+      "[&>[data-slot=avatar]]:duration-[var(--werft-motion-normal)]",
+    );
   });
 
   // What the rules do in a browser (height 0, no focus) is measured there;
