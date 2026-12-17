@@ -3130,6 +3130,13 @@
       "when": 1797449737061,
       "tag": "0541_new_session_share_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 542,
+      "version": "7",
+      "when": 1797467162554,
+      "tag": "0542_budget_agent_account",
+      "breakpoints": true
     }
   ]
 }
