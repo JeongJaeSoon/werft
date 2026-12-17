@@ -176,20 +176,6 @@ function teamServer({
         team
           ? json(200, team)
           : apiError(404, "NOT_FOUND", "Resource not found"),
-      // The team page of a manager reads the budget limit too.
-      [`GET ${path}/budget-limit`]: () =>
-        json(200, {
-          team_id: TEAM_ID,
-          limit: { cost_usd: null, tokens: null },
-          revision: null,
-          usage: {
-            period_start: "2026-12-01",
-            agent_stop_percent: 80,
-            estimated_call_count: 0,
-            cost_usd: { spent: 0, reserved: 0, agent_stopped: null },
-            tokens: { spent: 0, reserved: 0, agent_stopped: null },
-          },
-        }),
       [`PATCH ${path}`]: async (request: Request) => {
         const { name } = (await request.json()) as { name: string };
         if (team) team = { ...team, name, revision: team.revision + 1 };
@@ -667,6 +653,13 @@ describe("팀 화면", () => {
     );
     expect(screen.queryByRole("button", { name: "팀 만들기" })).toBeNull();
     expect(screen.queryByRole("button", { name: "구성원 초대" })).toBeNull();
+  });
+
+  test("어드민의 팀 상세에도 월 예산 한도 구역이 없고 팀 예산을 묻지 않는다", async () => {
+    const { api } = renderAt(`/members/teams/${TEAM_ID}`, teamServer().routes);
+    await screen.findByRole("heading", { name: "위험 구역" });
+    expect(screen.queryByRole("heading", { name: "월 예산 한도" })).toBeNull();
+    expect(api.calls.some((c) => c.path.endsWith("/budget-limit"))).toBe(false);
   });
 
   test("팀 상세를 읽지 못하면 헤더에 구성원 추가 버튼도 없다", async () => {

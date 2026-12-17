@@ -43,16 +43,16 @@ Werft サーバーは API（Webコンソール含む）、scheduler、reconciler
 | 5 | Slack 接続・ホームチャンネル・ゲスト設定 | `/settings/workspace/integrations/slack`、`/agents/<agent-id>?tab=slack` | [Slack](/integrations/slack)、[初回設置](/run-server/self-hosting/first-install) |
 | 6 | GitHub App・リポジトリ・アカウント連携 | `/settings/workspace/integrations/github`、`/settings/linked-accounts/github` | [GitHub](/integrations/github) |
 | 7 | ワークスペース MCP サーバーとスキル | `/settings/workspace/mcp-servers`、`/settings/workspace/skills`、`/agents/<agent-id>?tab=access` | [ワークスペース MCP サーバー](/agents/permissions#workspace-mcp-servers)、[スキル](/agents/skills) |
-| 8 | チーム月間予算上限と実行上限 | `/members/teams/<team-id>`、`/settings/workspace/limits` | [使用量と上限](/usage-and-limits) |
+| 8 | エージェントの月間予算と実行上限 | `/agents/<agent-id>?tab=card`、`/settings/workspace/limits` | [使用量と上限](/usage-and-limits) |
 | 9 | 記憶（段階の選択を含む、既定は `off`）・使用量・監査ログ | `/agents/<agent-id>?tab=memory`、`/operations/usage`、`/settings/workspace/audit-log` | [記憶](/agents/memory)、[監査ログ](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간) |
 
 確認用のチーム・エージェント・接続には日付付きの名前（例：`setup-test-1205`）を使うと本番データと混ざりません。Slack 接続後は `/settings/linked-accounts/slack` で自分のアカウントを連携し、スレッド承認カードとチャンネル緊急停止の動作も確認します（[Slack での利用](/integrations/slack-use)）。
 
-### チーム月間予算上限 [#팀-월-예산-한도]
+### エージェントの月間予算 [#팀-월-예산-한도]
 
-チーム画面（`/members/teams/<team-id>`）の月間予算上限は UTC 基準の月単位で区切られ、エージェントが自律実行する作業に適用されます。上限が未設定の場合、自律作業は実行されず、設定されている場合は上限の 80% に達すると停止します。
+エージェントの詳細設定（`/agents/<agent-id>?tab=card`）の月間予算は UTC 基準の月単位で区切られ、そのエージェントのすべてのモデル呼び出しに適用されます。チームには予算がありません。予算が未設定の場合、エージェントが自ら行う作業は実行されず、設定されている場合は予算の 80% に達すると自ら行う作業が先に停止します。
 
-人が Web・連携済み Slack アカウント・個人 API key から開始した作業はその人の月間予算アカウントを使い、他ボットのメンションや個人以外の key によるリクエストはチームアカウントを使って上限の 100% まで実行されます。予算アカウントで拒否された場合、Slack に案内が 1 行残り自動再試行はしません。
+人が Web・連携済み Slack アカウント・API key から開始した作業や他ボットのメンションも同じエージェントの予算に数えられ、予算の 100% に達すると次のモデル呼び出しから止まります。予算で拒否された場合、Slack に案内が 1 行残り自動再試行はしません。
 
 ## 運用とリファレンス [#운영과-레퍼런스]
 

@@ -765,10 +765,9 @@ describe("seat-load company scenes", () => {
           slackUrl: "http://slack.test",
           owner: { cookie: "owner" },
           workspaceId: "w",
-          teamId: "t",
           tag: "abc",
           chat: { ...chat, slots },
-          makeAgent: async () => ({ agentId: "ag" }),
+          makeAgent: async (slug) => ({ agentId: slug }),
           person: () => ({ cookie: "member" }),
         });
       } finally {
@@ -790,6 +789,27 @@ describe("seat-load company scenes", () => {
         sent.filter((r) => r.path === "/v1/linked-accounts/slack/callback"),
       ).toHaveLength(3);
       expect(sent.filter((r) => r.path === "/consent")).toHaveLength(3);
+    });
+
+    test("each channel's agent gets a token budget of its own before its app, and no team budget is set", async () => {
+      const sent = await runSetUp(1);
+      const budgets = sent.filter((r) => r.path.endsWith("/budget-limit"));
+      expect(budgets).toEqual([
+        {
+          method: "PUT",
+          path: "/v1/agents/seat-abc-ch0/budget-limit",
+          body: { cost_usd: null, tokens: 1_000_000_000_000 },
+        },
+        {
+          method: "PUT",
+          path: "/v1/agents/seat-abc-ch1/budget-limit",
+          body: { cost_usd: null, tokens: 1_000_000_000_000 },
+        },
+      ]);
+      const paths = sent.map((r) => r.path);
+      expect(
+        paths.indexOf("/v1/agents/seat-abc-ch0/budget-limit"),
+      ).toBeLessThan(paths.indexOf("/v1/agents/seat-abc-ch0/slack/app"));
     });
 
     test("setUpChat patches conversation_cells to 2 for chat.slots 1 (s16) and to 3 for chat.slots 3", async () => {

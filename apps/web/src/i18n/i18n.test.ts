@@ -175,7 +175,6 @@ import {
   skillRepositoryWaitKo,
 } from "./skill-repository-wait.ts";
 import { skillReviewEn, skillReviewJa, skillReviewKo } from "./skill-review.ts";
-import { teamBudgetEn, teamBudgetJa, teamBudgetKo } from "./team-budget.ts";
 import { teamsEn, teamsJa, teamsKo } from "./teams.ts";
 import { usageEn, usageJa, usageKo } from "./usage.ts";
 import { workspaceEn, workspaceJa, workspaceKo } from "./workspace.ts";
@@ -494,7 +493,6 @@ describe("i18n", () => {
         homeTimelineKo,
         membersKo,
         teamsKo,
-        teamBudgetKo,
         agentListKo,
         agentNewKo,
         agentSettingsKo,
@@ -555,7 +553,6 @@ describe("i18n", () => {
         homeTimelineJa,
         membersJa,
         teamsJa,
-        teamBudgetJa,
         agentListJa,
         agentNewJa,
         agentSettingsJa,
@@ -616,7 +613,6 @@ describe("i18n", () => {
         homeTimelineEn,
         membersEn,
         teamsEn,
-        teamBudgetEn,
         agentListEn,
         agentNewEn,
         agentSettingsEn,
