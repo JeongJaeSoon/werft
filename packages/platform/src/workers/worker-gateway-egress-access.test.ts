@@ -14,11 +14,8 @@ import { testCatalog } from "../testing/catalog-fakes.ts";
 import { acceptAllCheckpoints } from "../testing/checkpoints.ts";
 import { PUBLIC_PACKAGE_REGISTRIES } from "./package-registries.ts";
 import type { WorkerUnitOfWork } from "./ports/worker-unit-of-work.ts";
-import {
-  createWorkerGateway,
-  type EgressAccess,
-  type PackagesSwitch,
-} from "./worker-gateway.ts";
+import { createWorkerGateway, type PackagesSwitch } from "./worker-gateway.ts";
+import type { EgressAccess } from "./worker-gateway-egress-record.ts";
 
 const SESSION = "6a0f2c1d-3e4f-4a5b-8c6d-7e8f9a0b1c2d";
 const ATTEMPT = "att-access";

@@ -264,6 +264,11 @@ import {
 import { sessionRuntimeConfig } from "./runtime-config-of-spec.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
 import {
+  type EgressAccessWriter,
+  type EgressGrant,
+  egressAccessRecorder,
+} from "./worker-gateway-egress-record.ts";
+import {
   fenceOf,
   heartbeatCall,
   rejected,
@@ -417,43 +422,6 @@ export function generateLaunchNonce(): string {
 
 function generateSessionToken(): string {
   return `wsc_${randomBytes(32).toString("base64url")}`;
-}
-
-/** What the egress proxy is told to do with one authorized request. */
-export type EgressGrant = {
-  session_id: string;
-  attempt_id: string;
-  upstream: EgressUpstream;
-  /**
-   * A public registry's grant: the proxy holds back releases younger than
-   * this many days. A proxy from before ignores it.
-   */
-  min_release_age_days?: number;
-  /**
-   * The one request the grant covers, which the proxy holds the body to: a
-   * title call's path, model and output cap. A proxy from before ignores it.
-   */
-  request_limits?: { path: string; model: string; max_tokens: number };
-};
-
-/** The access log's key for a credential route's grant: no more than this. */
-export type EgressAccess = {
-  attemptId: string;
-  route: "repository" | "packages";
-  /** The repository's catalog id, or the registry's name. */
-  routeRef: string;
-  host: string;
-  port: number;
-  network: "public" | "private";
-};
-
-/** The upstream's host and port, as the egress allowlists write them. */
-function upstreamAddressOf(upstream: EgressUpstream) {
-  const url = new URL(upstream.url);
-  return {
-    host: url.hostname.replace(/^\[|\]$/g, "").replace(/\.$/, ""),
-    port: Number(url.port) || (url.protocol === "https:" ? 443 : 80),
-  };
 }
 
 /**
@@ -744,11 +712,8 @@ export function createWorkerGateway(deps: {
   // every request so a switch turned off holds at the next one. Absent,
   // every session reaches them.
   packagesSwitch?: (sessionId: string) => Promise<PackagesSwitch>;
-  // The access log's first row for a repository's or a public registry's
-  // grant, awaited before the grant is answered: a throw answers none. One
-  // there already is read, not written again. Only the address reaches it,
-  // never a path, query, header or body. Absent, no row is written.
-  recordEgressAccess?: (access: EgressAccess) => Promise<unknown>;
+  // Absent, no access log row is written.
+  recordEgressAccess?: EgressAccessWriter;
   // Absent, the GitHub Packages registries refuse every request and a
   // claim names no GitHub owners.
   githubPackages?: {
@@ -1504,23 +1469,7 @@ export function createWorkerGateway(deps: {
     );
   }
 
-  // Last, once nothing refuses: a row that cannot be written throws, and
-  // the grant, which carries the credential, is never answered.
-  async function accessed(
-    granted: EgressGrant,
-    route: EgressAccess["route"],
-    routeRef: string,
-    network: EgressAccess["network"],
-  ): Promise<EgressGrant> {
-    await deps.recordEgressAccess?.({
-      attemptId: granted.attempt_id,
-      route,
-      routeRef,
-      ...upstreamAddressOf(granted.upstream),
-      network,
-    });
-    return granted;
-  }
+  const accessed = egressAccessRecorder(deps.recordEgressAccess);
 
   // Another repository is reached only with the gate's own token: the gate
   // decides whether the session's release still lets it, so a
@@ -2528,17 +2477,12 @@ export function createWorkerGateway(deps: {
         });
       }
       const days = (await deps.packagesMinReleaseAgeDays?.()) ?? 0;
-      return accessed(
-        {
-          session_id: result.sessionId,
-          attempt_id: result.attemptId,
-          upstream,
-          ...(days > 0 ? { min_release_age_days: days } : {}),
-        },
-        "packages",
-        request.registry,
-        "public",
-      );
+      return accessed("packages", request.registry, "public", {
+        session_id: result.sessionId,
+        attempt_id: result.attemptId,
+        upstream,
+        ...(days > 0 ? { min_release_age_days: days } : {}),
+      });
     },
 
     async authorizeEgress(
@@ -2623,14 +2567,14 @@ export function createWorkerGateway(deps: {
           attemptId: result.attemptId,
         };
         return accessed(
+          "repository",
+          repositoryId,
+          network === "private" ? "private" : "public",
           grant(
             proxy.routes
               ? await marked(upstream, network, proxy, session)
               : upstream,
           ),
-          "repository",
-          repositoryId,
-          network === "private" ? "private" : "public",
         );
       };
       const other = request.repository_id;
