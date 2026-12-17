@@ -128,9 +128,9 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // `!help`, to its writer alone: only the commands there are now. The stop
   // line is for an agent whose rollout is on, the only one that hears a stop.
   commandHelp:
-    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• `!status` 지금 무엇을 하는지 보기(나에게만 보여요)\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기",
+    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• `!status` 지금 무엇을 하는지 보기(나에게만 보여요)\n• `!mute` / `!unmute` 이 스레드에서 조용히 있기 / 다시 답하기\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기",
   commandHelpStop:
-    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• `!status` 지금 무엇을 하는지 보기(나에게만 보여요)\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기\n• 멈추기: 작업을 맡긴 사람이 작업 스레드에 `그만`, `멈춰`, `stop` 가운데 하나만 쓰기",
+    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• `!status` 지금 무엇을 하는지 보기(나에게만 보여요)\n• `!mute` / `!unmute` 이 스레드에서 조용히 있기 / 다시 답하기\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기\n• 멈추기: 작업을 맡긴 사람이 작업 스레드에 `그만`, `멈춰`, `stop` 가운데 하나만 쓰기",
   // A `!` word alone that names no command: no turn is made of it.
   commandUnknown:
     "모르는 명령이에요. `!help`로 쓸 수 있는 명령을 볼 수 있어요.",
@@ -150,6 +150,16 @@ const SLACK_NOTICE_MESSAGES_KO = {
   statusWaitingTurn: "차례를 기다리고 있어요({count}초째).",
   statusMuted: "이 스레드는 음소거돼 있어요.",
   statusNoRead: "이 작업의 상태를 볼 수 없어요.",
+  // `!mute` / `!unmute`: the first two said in the thread, the rest to the
+  // writer alone.
+  muteOn:
+    "이 스레드에는 글을 올리지 않을게요. 글은 계속 읽고 일도 계속하며, 결과는 웹에 남겨요. 다시 올리게 하려면 저를 멘션해서 요청하거나 `!unmute`라고 써 주세요.",
+  muteOff: "다시 답할게요.",
+  muteAlready: "이미 조용히 있어요.",
+  unmuteAlready: "지금도 답하고 있어요.",
+  muteNotPermitted: "이 스레드를 음소거할 수 없어요.",
+  // A DM thread with no work and no conversation yet.
+  muteNothing: "이 스레드에는 아직 조용히 할 글이 없어요.",
   // A bot's mention in a thread where bot talk repeated itself or made no
   // progress with no person in it: no turn until a person writes there.
   botTalkWaitsForPerson:
@@ -470,9 +480,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "ご依頼どおり、作業を始める前に止めて閉じました。待っていた{count}件のメッセージも処理していません。もう一度行うには、新しく依頼してください。",
     nothingToStop: "今止める作業はありません。",
     commandHelp:
-      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする",
+      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• `!mute` / `!unmute` このスレッドで静かにする / また答える\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする",
     commandHelpStop:
-      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする\n• 止める: 作業を依頼した人が、作業スレッドに `止めて`、`やめて`、`stop` のどれかだけを書く",
+      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• `!mute` / `!unmute` このスレッドで静かにする / また答える\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする\n• 止める: 作業を依頼した人が、作業スレッドに `止めて`、`やめて`、`stop` のどれかだけを書く",
     commandUnknown:
       "知らないコマンドです。`!help`で使えるコマンドを見られます。",
     statusRunning: "作業中です。このターンは{count}分目です。",
@@ -490,6 +500,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     statusWaitingTurn: "順番を待っています（{count}秒目）。",
     statusMuted: "このスレッドはミュートされています。",
     statusNoRead: "この作業の状態は見られません。",
+    muteOn:
+      "このスレッドには投稿しません。メッセージは引き続き読み、作業も続け、結果はWebに残します。また投稿させるには、私をメンションして依頼するか、`!unmute`と書いてください。",
+    muteOff: "また答えます。",
+    muteAlready: "すでに静かにしています。",
+    unmuteAlready: "今も答えています。",
+    muteNotPermitted: "このスレッドをミュートすることはできません。",
+    muteNothing: "このスレッドには、まだ静かにするメッセージがありません。",
     botTalkWaitsForPerson:
       "人を挟まずにボットと同じやり取りを繰り返しているか、進展のないやり取りが続いているため、ここで待ちます。人がこのスレッドに書き込むと続けます",
     stopNotPermitted: "作業を依頼した人だけが止められます",
@@ -727,9 +744,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Stopped and closed the task before it started, as you asked. {count} waiting messages were not processed either. To do it again, ask for it as a new task.",
     nothingToStop: "There's nothing to stop right now.",
     commandHelp:
-      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else",
+      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• `!mute` / `!unmute` Keep quiet in this thread / answer again\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else",
     commandHelpStop:
-      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else\n• Stop: the person who asked for a task writes only `stop` in its thread",
+      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• `!mute` / `!unmute` Keep quiet in this thread / answer again\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else\n• Stop: the person who asked for a task writes only `stop` in its thread",
     commandUnknown:
       "I don't know that command. Write `!help` to see the commands you can use.",
     statusRunning: "Working on it. This turn has run {count} min.",
@@ -746,6 +763,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     statusWaitingTurn: "Waiting for my turn ({count}s so far).",
     statusMuted: "This thread is muted.",
     statusNoRead: "You can't see the status of this task.",
+    muteOn:
+      "I won't post in this thread. I'll keep reading and working, and results stay on the web. To have me post here again, mention me with a request or write `!unmute`.",
+    muteOff: "I'll answer here again.",
+    muteAlready: "I'm already quiet here.",
+    unmuteAlready: "I'm already answering here.",
+    muteNotPermitted: "You can't mute this thread.",
+    muteNothing: "There's nothing to keep quiet in this thread yet.",
     botTalkWaitsForPerson:
       "A bot and I have been repeating ourselves or talking with no progress and no person in between, so I'll wait here. I'll carry on once a person writes in this thread",
     stopNotPermitted: "Only the person who asked for this task can stop it",

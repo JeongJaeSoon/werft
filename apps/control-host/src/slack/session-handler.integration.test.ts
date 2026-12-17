@@ -17166,3 +17166,219 @@ describe.each(ENGINES)("`!status` on %s", (engine) => {
     });
   });
 });
+
+// `!mute` / `!unmute` (Refs 94S-2988, C3): the agent stops posting in the
+// thread, its reading and its work going on; a person's request unmutes it.
+describe.each(ENGINES)("`!mute` and `!unmute` on %s", (engine) => {
+  useDatabase(engine);
+  const ROOT = "100.000100";
+  const say = (text: string, extra: Record<string, unknown> = {}) => ({
+    text: `<@${BOT_USER}> ${text}`,
+    thread_ts: ROOT,
+    ...extra,
+  });
+  const linkState = async () => {
+    const [link] = await db
+      .select({
+        muted: schema.sessionLinks.muted,
+        revision: schema.sessionLinks.revision,
+      })
+      .from(schema.sessionLinks);
+    return link;
+  };
+  const topicMuted = async () =>
+    (
+      await db
+        .select({ mutedAt: schema.conversationTopics.mutedAt })
+        .from(schema.conversationTopics)
+        .where(eq(schema.conversationTopics.slackThreadTs, ROOT))
+    ).map(({ mutedAt }) => mutedAt !== null);
+  const inThread = (view: ReturnType<typeof handler>) =>
+    view.threadNotices.map(({ notice, sessionLinkId, threadTs }) => ({
+      message: notice.message,
+      sessionLinkId,
+      threadTs,
+    }));
+  const alone = (view: ReturnType<typeof handler>) =>
+    view.notices.map(({ slackUserId, reason, notice }) => ({
+      slackUserId,
+      reason,
+      message: notice.message,
+    }));
+  const MUTED_LINE = {
+    message: "muteOn" as const,
+    sessionLinkId: null,
+    threadTs: ROOT,
+  };
+  const UNMUTED_LINE = { ...MUTED_LINE, message: "muteOff" as const };
+
+  type At = { fixture: Fixture; view: ReturnType<typeof handler> };
+  async function post(at: At, ...events: Record<string, unknown>[]) {
+    for (const event of events) await deliver(at.fixture, event);
+    expect(await drain(at.view.handle)).toMatchObject({ failed: 0 });
+  }
+
+  /** Work in ROOT's thread, its first turn done, muted by `!mute`. */
+  async function mutedWork() {
+    const fixture = await agentInSlack();
+    const at = { fixture, view: handler() };
+    await post(at, mention(ROOT));
+    const [session] = await sessionsOf(fixture);
+    if (session === undefined) throw new Error("none");
+    await db
+      .update(turns)
+      .set({
+        status: "completed",
+        attemptId: `att-${randomUUID()}`,
+        endedAt: new Date(),
+      })
+      .where(eq(turns.sessionId, session.id));
+    await post(
+      at,
+      mention("100.000200", say("!mute")),
+      message("100.000200", say("!mute")),
+    );
+    return { ...at, sessionId: session.id };
+  }
+
+  test("`!mute` in work's thread mutes it: one line there for everyone, once for the post's two events, and no turn", async () => {
+    const at = await mutedWork();
+    expect(await linkState()).toEqual({ muted: true, revision: 2 });
+    expect(inThread(at.view)).toEqual([MUTED_LINE]);
+    expect(at.view.notices).toEqual([]);
+    expect(await turnsOf(at.sessionId)).toHaveLength(1);
+  });
+
+  test("`!mute` again tells its writer alone it is muted already, and changes nothing", async () => {
+    const at = await mutedWork();
+    await post(at, mention("100.000300", say("!mute")));
+    expect(await linkState()).toEqual({ muted: true, revision: 2 });
+    expect(inThread(at.view)).toEqual([MUTED_LINE]);
+    expect(alone(at.view)).toEqual([
+      { slackUserId: PERSON, reason: "command_mute", message: "muteAlready" },
+    ]);
+  });
+
+  test("`!unmute` unmutes it with a line for everyone; `!unmute` again tells its writer alone", async () => {
+    const at = await mutedWork();
+    await post(at, mention("100.000300", say("!unmute")));
+    expect(await linkState()).toEqual({ muted: false, revision: 3 });
+    expect(inThread(at.view)).toEqual([MUTED_LINE, UNMUTED_LINE]);
+    await post(at, mention("100.000400", say("!unmute")));
+    expect(alone(at.view)).toEqual([
+      {
+        slackUserId: PERSON,
+        reason: "command_unmute",
+        message: "unmuteAlready",
+      },
+    ]);
+    expect(await turnsOf(at.sessionId)).toHaveLength(1);
+  });
+
+  test("an unmentioned reply in the muted thread still goes to the work, and leaves it muted", async () => {
+    const at = await mutedWork();
+    await post(
+      at,
+      message("100.000300", { text: "one more thing", thread_ts: ROOT }),
+    );
+    expect(await turnsOf(at.sessionId)).toMatchObject([
+      { sequence: 1 },
+      { sequence: 2, message: "one more thing" },
+    ]);
+    expect(await linkState()).toMatchObject({ muted: true });
+    expect(inThread(at.view)).toEqual([MUTED_LINE]);
+  });
+
+  test("a person's mention asking something unmutes it, the thread told once, and goes to the work", async () => {
+    const at = await mutedWork();
+    await post(
+      at,
+      mention("100.000300", say("and the tests?")),
+      message("100.000300", say("and the tests?")),
+    );
+    expect(await linkState()).toEqual({ muted: false, revision: 3 });
+    expect(inThread(at.view)).toEqual([MUTED_LINE, UNMUTED_LINE]);
+    expect(await turnsOf(at.sessionId)).toMatchObject([
+      { sequence: 1 },
+      { sequence: 2, message: "and the tests?" },
+    ]);
+  });
+
+  test("an allowed bot's mention does not unmute it", async () => {
+    const at = await mutedWork();
+    await allowBots(at.fixture, [REVIEW_BOT]);
+    slack.users.set(REVIEW_BOT, { isBot: true, name: "code-review" });
+    try {
+      await post(at, botMention("100.000300", { thread_ts: ROOT }));
+    } finally {
+      slack.users.delete(REVIEW_BOT);
+    }
+    expect(await linkState()).toMatchObject({ muted: true });
+    expect(inThread(at.view)).toEqual([MUTED_LINE]);
+  });
+
+  test("a mention the decision refuses does not unmute it: its writer alone is told why", async () => {
+    const at = await mutedWork();
+    await post(
+      at,
+      mention("100.000300", say("and the tests?", { user: "U0STRANGER" })),
+    );
+    expect(await linkState()).toMatchObject({ muted: true });
+    expect(inThread(at.view)).toEqual([MUTED_LINE]);
+    expect(alone(at.view)).toEqual([
+      { slackUserId: "U0STRANGER", reason: "unlinked", message: "connect" },
+    ]);
+    expect(await turnsOf(at.sessionId)).toHaveLength(1);
+  });
+
+  test("someone the decision refuses cannot mute work's thread: they alone are told why", async () => {
+    const fixture = await agentInSlack();
+    const at = { fixture, view: handler() };
+    await post(at, mention(ROOT));
+    await post(at, mention("100.000200", say("!mute", { user: "U0STRANGER" })));
+    expect(await linkState()).toEqual({ muted: false, revision: 1 });
+    expect(inThread(at.view)).toEqual([]);
+    expect(alone(at.view)).toEqual([
+      { slackUserId: "U0STRANGER", reason: "command_mute", message: "connect" },
+    ]);
+  });
+
+  test("`!mute` in a channel thread with no work makes its topic, muted: its status says so, and a person's mention there unmutes it", async () => {
+    const fixture = await agentInSlack("main", { rollout: "on" });
+    const at = { fixture, view: handler() };
+    await post(at, mention("100.000200", say("!mute")));
+    expect(await sessionsOf(fixture)).toEqual([]);
+    expect(await topicMuted()).toEqual([true]);
+    expect(inThread(at.view)).toEqual([MUTED_LINE]);
+    await post(at, mention("100.000300", say("!status")));
+    expect(alone(at.view)).toEqual([
+      {
+        slackUserId: PERSON,
+        reason: "command_status",
+        message: "statusNothing",
+      },
+    ]);
+    expect(at.view.notices[0]?.more).toEqual([{ message: "statusMuted" }]);
+    await post(at, mention("100.000400", say("what changed?")));
+    expect(await topicMuted()).toEqual([false]);
+    expect(inThread(at.view)).toEqual([MUTED_LINE, UNMUTED_LINE]);
+  });
+
+  test("`!mute` in a DM thread with no conversation yet writes nothing: its writer alone is told", async () => {
+    const fixture = await agentInSlack();
+    const at = { fixture, view: handler() };
+    await post(at, {
+      type: "message",
+      channel: "D0OWNER",
+      channel_type: "im",
+      user: PERSON,
+      ts: "100.000100",
+      text: "!mute",
+    });
+    expect(await topicMuted()).toEqual([]);
+    expect(inThread(at.view)).toEqual([]);
+    expect(alone(at.view)).toEqual([
+      { slackUserId: PERSON, reason: "command_mute", message: "muteNothing" },
+    ]);
+  });
+});

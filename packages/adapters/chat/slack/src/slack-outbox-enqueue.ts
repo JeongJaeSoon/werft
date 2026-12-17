@@ -329,7 +329,9 @@ export function createOutboxSlackNoticeSink(
           ...link,
           ...(notice.threadIfRefused ? { thread_if_refused: true } : {}),
         },
-        dedupeKey: `notice:${notice.onceKey}`,
+        dedupeKey: notice.unlessThreadLine
+          ? slackThreadNoticeDedupeKey(notice.onceKey)
+          : `notice:${notice.onceKey}`,
       });
     },
     async recordInThread(notice) {

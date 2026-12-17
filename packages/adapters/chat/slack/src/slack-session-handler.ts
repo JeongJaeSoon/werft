@@ -36,6 +36,7 @@ import type {
   SurfaceInboundFollower,
   SurfaceOutboxCards,
   TaskReplyRoute,
+  ThreadConversationMutable,
   ThreadConversationReadable,
   ThreadSessionRouter,
 } from "@werft-ai/platform";
@@ -115,6 +116,7 @@ import {
   continueOnMention,
   runThreadCommand,
   slackThreadCommand,
+  unmuteOnRequest,
 } from "./slack-thread-commands.ts";
 import {
   dmOffHandling,
@@ -181,10 +183,10 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
    */
   sessionLinks: Pick<
     SessionLinkStore,
-    "closedSessions" | "slackTurn" | "cutOffTurn" | "statusOf"
+    "closedSessions" | "slackTurn" | "cutOffTurn" | "statusOf" | "setMuted"
   >;
-  /** Where a thread with no work stands, for its status. */
-  threadConversations: ThreadConversationReadable;
+  /** Where a thread with no work stands, for its status, and its mute. */
+  threadConversations: ThreadConversationReadable & ThreadConversationMutable;
   /** The AI line of a cut-off turn's notice a bare mention redraws. */
   outbox: Pick<SurfaceOutboxCards, "aiLabelFor">;
   /**
@@ -2657,6 +2659,9 @@ export function createSlackSessionHandler(
         { ...ids, ...(went === null ? {} : { outcome: went }) },
       );
       return;
+    }
+    if ((mentioned || dm) && !fromBot && !isStopRequest(message)) {
+      await unmuteOnRequest(deps, asked);
     }
     if (mentionHandling === "m2") {
       // Only where the thread's work closed: the mentions its close let go

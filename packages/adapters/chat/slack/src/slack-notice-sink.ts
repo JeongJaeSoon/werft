@@ -26,12 +26,17 @@ export type SlackNoticeRecord = {
   locale?: UserLocale;
   /** Said in the thread instead when Slack will not show it to them alone. */
   threadIfRefused?: true;
+  /**
+   * Keyed as the thread line of the same `onceKey`: not said where that
+   * line was, nor that line after it.
+   */
+  unlessThreadLine?: true;
 };
 
 /** A line everyone in the thread sees, once per `onceKey`. */
 export type SlackThreadNoticeRecord = Omit<
   SlackNoticeRecord,
-  "slackUserId" | "reason" | "more"
+  "slackUserId" | "reason" | "more" | "unlessThreadLine"
 > & {
   /** The thread's session when the agent has one there; null for none. */
   sessionId: string | null;

@@ -252,6 +252,8 @@ export const conversationTopics = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    /** Since when `!mute` keeps the agent's answers out of its thread; null: they go. */
+    mutedAt: timestamp("muted_at", { withTimezone: true }),
   },
   (table) => [
     foreignKey({
