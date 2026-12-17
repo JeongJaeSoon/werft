@@ -228,6 +228,32 @@ When a session switches settings between turns, its worker restarts and restores
 
 If a session cannot apply the new current settings, it keeps running on its previous settings without stopping, sets `agent.release_is_active` to `false`, and records the cause in `agent.release_unapplied_reason` (posting one notice per settings change in Slack threads). Once the blocker is fixed, the session switches to the current settings at the next turn boundary. Common blockers are a different engine, a disabled or missing connection, a model removed from the connection, a runtime version missing from the worker image, an unbound credential, or a queued message whose sender's caller limit conflicts with the new settings.
 
+## Emergency-stop an agent [#emergency-stop]
+
+When an agent misbehaves, stop all of its work at once: channel, DM, web, and API sessions alike. To stop one channel only, use the channel **Emergency stop** on the Slack tab ([Session lifecycle](/sessions/lifecycle)).
+
+This agent's admins and workspace admins can press it. An API key cannot.
+
+1. On the agent's **Settings** tab, under **Danger zone**, press **Emergency stop** on the **Emergency-stop the agent** row.
+2. Enter a reason and stop. The reason is kept in the audit log and shown to people who use this agent (up to 500 characters).
+
+When the agent stops:
+
+- Running turns stop where they are, and sessions take no new input.
+- A session with a checkpoint is paused. A session that needs recovery or has stopped already is left as it is.
+- Pending approvals and questions are cancelled. A later answer to one of them is refused with `409 REQUEST_EXPIRED`.
+- Until it is turned on again, the agent takes no new session or conversation, from Slack channels and routines included.
+- A band under the agent's header shows who stopped it, when, and why.
+- Work already done outside (a push, for example) is not undone.
+
+To turn it on again, press **Turn on** in the band or under **Danger zone**, and enter a reason. The agent takes new sessions and conversations again. A paused session does not go on by itself; someone who can control the session presses **Resume** on the session screen. A session with no checkpoint takes new messages straight away.
+
+Call the API with a web login session:
+
+- Stop: `POST /v1/agents/{id}/emergency-stop` (`{"reason": "…"}`). An agent that is already stopped returns `409 REVISION_CONFLICT`.
+- Turn on: `POST /v1/agents/{id}/reenable` (`{"reason": "…"}`). If the agent is not stopped, nothing changes and `receipt_id` is `null`.
+- While stopped, a new session gets `409 AGENT_NOT_RUNNABLE`, and input or resume on the agent's sessions gets `403`.
+
 ## Archive an agent
 
 Archive (delete) an agent when it is no longer needed to stop new sessions and disconnect integrations.
