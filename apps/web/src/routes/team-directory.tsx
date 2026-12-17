@@ -159,7 +159,7 @@ function TeamTable({
               <TableRow
                 key={row.id}
                 aria-current={row.id === pickedId ? "true" : undefined}
-                className="aria-[current]:[&>td]:bg-active"
+                className="aria-[current]:[&>td]:bg-hover"
               >
                 <TableCell
                   summary={[
