@@ -222,6 +222,35 @@ describe("Table 맞추기", () => {
     ]);
   });
 
+  test("머리글 글 폭을 재어 열 하한으로 넘긴다", () => {
+    stubLayout(true);
+    const widths: Record<string, number> = { 제목: 400, 상태: 200, 비용: 100 };
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      if (this.tagName === "TABLE") return { width: 400 } as DOMRect;
+      return { width: widths[this.textContent ?? ""] ?? 0 } as DOMRect;
+    };
+    const realRange = Range.prototype.getBoundingClientRect;
+    Range.prototype.getBoundingClientRect = function (this: Range) {
+      const heading = this.startContainer.textContent;
+      return { width: heading === "상태" ? 190 : 30 } as DOMRect;
+    };
+    try {
+      const { container } = render(<SessionsTable />);
+      const table = container.querySelector("table") as HTMLTableElement;
+      const cols = [
+        ...table.querySelectorAll(":scope > colgroup[data-fit] > col"),
+      ];
+      // headings [30, 190, 30]: 상태 stops at 192.68, not 163.48.
+      expect(cols.map((col) => (col as HTMLElement).style.width)).toEqual([
+        "26.829%",
+        "48.171%",
+        "25.000%",
+      ]);
+    } finally {
+      Range.prototype.getBoundingClientRect = realRange;
+    }
+  });
+
   test("768 미만에서는 열을 정하지 않는다", () => {
     stubLayout(false);
     const { container } = render(<SessionsTable />);
