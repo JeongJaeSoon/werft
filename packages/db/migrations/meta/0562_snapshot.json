@@ -1,6 +1,6 @@
 {
-  "id": "03be33ef-0328-4391-a54f-85b8b3018155",
-  "prevId": "d87f5ae2-25c2-4c4d-aaec-8e1ebbf470ee",
+  "id": "132fd1ed-79c6-4d56-9da2-698479d69a29",
+  "prevId": "8c7a43e1-1716-441d-853a-b0e5beb6e5a6",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -18436,6 +18436,22 @@
           "method": "btree",
           "with": {}
         },
+        "sessions_forked_from_idx": {
+          "name": "sessions_forked_from_idx",
+          "columns": [
+            {
+              "expression": "forked_from_session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"sessions\".\"forked_from_session_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "sessions_input_announced_idx": {
           "name": "sessions_input_announced_idx",
           "columns": [
@@ -21096,215 +21112,6 @@
           "value": "(\"session_achievements\".\"reviewed_by\" IS NULL) = (\"session_achievements\".\"reviewed_at\" IS NULL)"
         }
       },
-      "isRLSEnabled": false
-    },
-    "public.audit_export_backfills": {
-      "name": "audit_export_backfills",
-      "schema": "",
-      "columns": {
-        "table_name": {
-          "name": "table_name",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "through_at": {
-          "name": "through_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "after_id": {
-          "name": "after_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "done_at": {
-          "name": "done_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.audit_export_bundles": {
-      "name": "audit_export_bundles",
-      "schema": "",
-      "columns": {
-        "object_key": {
-          "name": "object_key",
-          "type": "text",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "version_id": {
-          "name": "version_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "sha256": {
-          "name": "sha256",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "table_name": {
-          "name": "table_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "row_count": {
-          "name": "row_count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "first_at": {
-          "name": "first_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "last_at": {
-          "name": "last_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "audit_export_bundles_table_idx": {
-          "name": "audit_export_bundles_table_idx",
-          "columns": [
-            {
-              "expression": "table_name",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "workspace_id",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "first_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {
-        "audit_export_bundles_rows_check": {
-          "name": "audit_export_bundles_rows_check",
-          "value": "\"audit_export_bundles\".\"row_count\" > 0 AND \"audit_export_bundles\".\"first_at\" <= \"audit_export_bundles\".\"last_at\""
-        }
-      },
-      "isRLSEnabled": false
-    },
-    "public.audit_export_marks": {
-      "name": "audit_export_marks",
-      "schema": "",
-      "columns": {
-        "table_name": {
-          "name": "table_name",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "row_id": {
-          "name": "row_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "workspace_id": {
-          "name": "workspace_id",
-          "type": "uuid",
-          "primaryKey": false,
-          "notNull": false
-        },
-        "version": {
-          "name": "version",
-          "type": "bigint",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "marked_at": {
-          "name": "marked_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {
-        "audit_export_marks_oldest_idx": {
-          "name": "audit_export_marks_oldest_idx",
-          "columns": [
-            {
-              "expression": "table_name",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            },
-            {
-              "expression": "marked_at",
-              "isExpression": false,
-              "asc": true,
-              "nulls": "last"
-            }
-          ],
-          "isUnique": false,
-          "concurrently": false,
-          "method": "btree",
-          "with": {}
-        }
-      },
-      "foreignKeys": {},
-      "compositePrimaryKeys": {
-        "audit_export_marks_table_name_row_id_pk": {
-          "name": "audit_export_marks_table_name_row_id_pk",
-          "columns": ["table_name", "row_id"]
-        }
-      },
-      "uniqueConstraints": {},
-      "policies": {},
-      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.session_cleanup_sweep": {
@@ -28752,6 +28559,145 @@
       },
       "isRLSEnabled": false
     },
+    "public.thread_personal_sessions": {
+      "name": "thread_personal_sessions",
+      "schema": "",
+      "columns": {
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "thread_ts": {
+          "name": "thread_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requester_user_id": {
+          "name": "requester_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "post_mode": {
+          "name": "post_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "thread_personal_sessions_thread_requester_uniq": {
+          "name": "thread_personal_sessions_thread_requester_uniq",
+          "columns": [
+            {
+              "expression": "installation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "channel_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "thread_ts",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "requester_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "thread_personal_sessions_session_id_sessions_id_fk": {
+          "name": "thread_personal_sessions_session_id_sessions_id_fk",
+          "tableFrom": "thread_personal_sessions",
+          "tableTo": "sessions",
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "thread_personal_sessions_agent_fk": {
+          "name": "thread_personal_sessions_agent_fk",
+          "tableFrom": "thread_personal_sessions",
+          "tableTo": "agents",
+          "columnsFrom": ["workspace_id", "agent_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "thread_personal_sessions_installation_fk": {
+          "name": "thread_personal_sessions_installation_fk",
+          "tableFrom": "thread_personal_sessions",
+          "tableTo": "slack_installations",
+          "columnsFrom": ["workspace_id", "installation_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "thread_personal_sessions_post_mode_check": {
+          "name": "thread_personal_sessions_post_mode_check",
+          "value": "\"thread_personal_sessions\".\"post_mode\" IN ('allow', 'review')"
+        },
+        "thread_personal_sessions_slack_check": {
+          "name": "thread_personal_sessions_slack_check",
+          "value": "\"thread_personal_sessions\".\"channel_id\" ~ '^[A-Za-z0-9]{1,64}$' AND \"thread_personal_sessions\".\"thread_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.agent_usage_targets": {
       "name": "agent_usage_targets",
       "schema": "",
@@ -29216,16 +29162,6 @@
     },
     "public.setup_link_epoch": {
       "name": "setup_link_epoch",
-      "schema": "public",
-      "increment": "1",
-      "startWith": "1",
-      "minValue": "1",
-      "maxValue": "9223372036854775807",
-      "cache": "1",
-      "cycle": false
-    },
-    "public.audit_export_version_seq": {
-      "name": "audit_export_version_seq",
       "schema": "public",
       "increment": "1",
       "startWith": "1",
