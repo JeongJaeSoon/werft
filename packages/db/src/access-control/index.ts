@@ -80,3 +80,10 @@ export {
   writeStartShare,
 } from "./session-shares.ts";
 export { userDisplayName } from "./user-names.ts";
+export {
+  recordEgressStopRefusal,
+  recordWorkspaceStopRefusal,
+  workspaceStopHolds,
+  workspaceStopped,
+  workspaceStoppedOf,
+} from "./workspace-stop.ts";

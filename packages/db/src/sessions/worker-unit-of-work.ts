@@ -109,6 +109,11 @@ import {
   enqueueCheckpointUnrestoredNotices,
   writeModelCut,
 } from "../access-control/model-cut-notices.ts";
+import {
+  recordEgressStopRefusal,
+  workspaceStopHolds,
+  workspaceStoppedOf,
+} from "../access-control/workspace-stop.ts";
 import { queuePushFollowUps } from "../action/push-follow-ups.ts";
 import { settleTurnPushIntents } from "../action/push-intents.ts";
 import {
@@ -2051,12 +2056,45 @@ function turnStoppedRefusal(
   };
 }
 
+// Fenced in, but the session's whole workspace is emergency-stopped: the
+// one answer both egress checks give for it, on record once per attempt.
+async function workspaceStoppedRefusal(
+  db: Database,
+  purpose: EgressPurpose,
+  owner: { session: SessionRow; attempt: AttemptRow },
+): Promise<EgressAuthorization> {
+  await recordEgressStopRefusal(db, {
+    ownerId: owner.session.ownerId,
+    sessionId: owner.session.id,
+    attemptId: owner.attempt.id,
+    purpose,
+  });
+  return {
+    outcome: "workspace_stopped",
+    sessionId: owner.session.id,
+    attemptId: owner.attempt.id,
+  };
+}
+
 // The egress check under the session row lock, for the call that moves an
 // attempt out of `allocated`.
-function authorizeEgressLocked(
+async function authorizeEgressLocked(
   db: Database,
   input: { tokenHash: Uint8Array; purpose: EgressPurpose },
 ): Promise<EgressAuthorization> {
+  const judged = await authorizeEgressFenced(db, input);
+  return "stopped" in judged
+    ? workspaceStoppedRefusal(db, input.purpose, judged.stopped)
+    : judged;
+}
+
+function authorizeEgressFenced(
+  db: Database,
+  input: { tokenHash: Uint8Array; purpose: EgressPurpose },
+): Promise<
+  | EgressAuthorization
+  | { stopped: { session: SessionRow; attempt: AttemptRow } }
+> {
   return db.transaction(async (tx) => {
     const [token] = await tx
       .select({ binding: workerCredentials.binding, attempt: attempts })
@@ -2074,6 +2112,9 @@ function authorizeEgressLocked(
     if (!token || token.binding === null) return { outcome: "invalid_token" };
     const fenced = await acquireFence(tx, attemptFence(token.attempt));
     if (fenced.outcome !== "ok") return fenced;
+    if (await workspaceStopHolds(tx, fenced.session.workspaceId)) {
+      return { stopped: fenced };
+    }
     const [handed] = await tx
       .select({
         lastTurn: lastHandedTurn(fenced.session.id, fenced.attempt.id),
@@ -2509,6 +2550,7 @@ export function createPostgresWorkerUnitOfWork(
           attempt: attempts,
           leaseHeld: sql<boolean>`${attempts.leaseExpiresAt} > clock_timestamp()`,
           lastTurn: lastHandedTurn(sessions.id, attempts.id),
+          workspaceStopped: workspaceStoppedOf(sql`${sessions.workspaceId}`),
         })
         .from(workerCredentials)
         .innerJoin(attempts, eq(attempts.id, workerCredentials.attemptId))
@@ -2535,6 +2577,11 @@ export function createPostgresWorkerUnitOfWork(
         return authorizeEgressLocked(db, input);
       }
       if (rejected) return rejected;
+      // Before the claim replay is closed: a refused call writes nothing of
+      // the attempt.
+      if (row.workspaceStopped) {
+        return workspaceStoppedRefusal(db, input.purpose, row);
+      }
       // The first accepted call closes the claim replay, a write: that one
       // takes the row lock and judges again under it, the turn too.
       if (attempt.state === "allocated")

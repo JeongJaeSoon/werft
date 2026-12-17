@@ -116,7 +116,9 @@ import {
   lockSessionReach,
   NO_REQUESTER,
   type Requester,
+  recordWorkspaceStopRefusal,
   sessionVisibilityBranches,
+  workspaceStopHolds,
   writeStartShare,
 } from "../access-control/index.ts";
 import {
@@ -561,6 +563,20 @@ export function createPostgresSessionUnitOfWork(
           }
         } else if (input.preview) {
           return { outcome: "preview_refused" };
+        }
+        // The workspace's row, shared: an emergency stop of the workspace
+        // writes it, so one that commits later waits for this start and
+        // stops the session it made, and one before it is read here.
+        if (workspaceId && (await workspaceStopHolds(tx, workspaceId, "share"))) {
+          await recordWorkspaceStopRefusal(tx, {
+            ownerId: scope.principal,
+            actor: scope.actor,
+            requestId: scope.requestId,
+            operation: CREATE_SESSION,
+            target: { workspaceId },
+            code: "AGENT_NOT_RUNNABLE",
+          });
+          return { outcome: "not_runnable", reason: "workspace_stopped" };
         }
         if (input.notRunnableReason !== undefined) {
           return {
@@ -1027,6 +1043,23 @@ export function createPostgresSessionUnitOfWork(
         // why, whether it is pausing, paused or stopped by now.
         if (session.sourceDeletedAt !== null) {
           return { outcome: "source_deleted", sessionStopped: true };
+        }
+        // Its workspace is emergency-stopped: nothing goes in, whatever
+        // surface the session has, and the refusal is on record.
+        if (await workspaceStopHolds(tx, session.workspaceId)) {
+          const receiptId = await recordWorkspaceStopRefusal(tx, {
+            ownerId: scope.principal,
+            actor: scope.actor,
+            requestId: scope.requestId,
+            operation: APPEND_MESSAGE,
+            target: { sessionId },
+            code: "FORBIDDEN",
+          });
+          return {
+            outcome: "emergency_stopped",
+            workspaceStopped: true,
+            receiptId,
+          };
         }
         // The session's surface holds it stopped: nothing goes in, a
         // continuation included, until it lets go.

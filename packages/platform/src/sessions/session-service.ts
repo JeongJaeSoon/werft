@@ -40,6 +40,8 @@ import {
   type TerminateSessionResponse,
   type TurnDetail,
   type UpdateSessionRequest,
+  WORKSPACE_STOPPED_MESSAGE,
+  WORKSPACE_STOPPED_REASON,
 } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
@@ -228,6 +230,7 @@ const CLOSE_REJECTIONS: Record<
 };
 
 const NOT_RUNNABLE_MESSAGES = {
+  workspace_stopped: WORKSPACE_STOPPED_MESSAGE,
   agent_inactive: "This agent is paused or archived and starts no new session",
   release_unapproved:
     "This release was never approved; activate it before starting a session on it",
@@ -413,8 +416,24 @@ export function createSessionService(deps: {
     );
   }
 
-  // 403 as for a revocation: only turning the channel on again changes it.
-  function sessionEmergencyStopped(): never {
+  // 403 as for a revocation: only turning the channel on again changes it,
+  // or, for a stop of the whole workspace, turning the workspace on.
+  function sessionEmergencyStopped(
+    result: { workspaceStopped?: true; receiptId?: string } = {},
+  ): never {
+    if (result.workspaceStopped) {
+      throw new SessionServiceError(
+        "FORBIDDEN",
+        WORKSPACE_STOPPED_MESSAGE,
+        undefined,
+        {
+          reason_code: WORKSPACE_STOPPED_REASON,
+          ...(result.receiptId === undefined
+            ? {}
+            : { receipt_id: result.receiptId }),
+        },
+      );
+    }
     throw new SessionServiceError(
       "FORBIDDEN",
       originWords("emergency_stopped"),
@@ -524,7 +543,7 @@ export function createSessionService(deps: {
   }
 
   function notRunnable(
-    reason: "agent_inactive" | "release_unapproved",
+    reason: "agent_inactive" | "release_unapproved" | "workspace_stopped",
     release: { id: string; agent_id: string },
   ) {
     return new SessionServiceError(

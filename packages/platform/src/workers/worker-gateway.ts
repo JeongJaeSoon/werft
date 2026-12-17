@@ -70,6 +70,8 @@ import {
   type RuntimeKind,
   repositoryInstructionsOn,
   sanitizeToolDecision,
+  WORKSPACE_STOPPED_MESSAGE,
+  WORKSPACE_STOPPED_REASON,
 } from "@werft-ai/contracts";
 import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
 import {
@@ -1716,6 +1718,16 @@ export function createWorkerGateway(deps: {
         false,
         undefined,
         EGRESS_TURN_STOPPED_REASON,
+      );
+    }
+    if (result.outcome === "workspace_stopped") {
+      throw new WorkerGatewayError(
+        403,
+        "FORBIDDEN",
+        WORKSPACE_STOPPED_MESSAGE,
+        false,
+        undefined,
+        WORKSPACE_STOPPED_REASON,
       );
     }
     if (result.outcome !== "ok") {

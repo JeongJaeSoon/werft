@@ -287,7 +287,10 @@ export type EgressAuthorization =
   // The attempt still owns its session, but the turn it was handed last was
   // stopped (interrupted, cancelled, emergency stopped) or a stop of it was
   // accepted. Its next turn, on the same attempt, goes out again.
-  | { outcome: "turn_stopped"; sessionId: string; attemptId: string };
+  | { outcome: "turn_stopped"; sessionId: string; attemptId: string }
+  // The attempt still owns its session, but an admin emergency-stopped the
+  // session's whole workspace: nothing goes out until it is turned on again.
+  | { outcome: "workspace_stopped"; sessionId: string; attemptId: string };
 
 // One Messages call the egress proxy metered. The ids are the ones the
 // proxy's grant carried, so the attempt may have ended since. `priceFor` is

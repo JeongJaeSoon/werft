@@ -1,3 +1,4 @@
+import type { WorkspaceRole } from "@werft-ai/contracts";
 import type {
   SlackGuestSetting,
   SlackGuestSettingStore,
@@ -16,6 +17,7 @@ export async function lockManager(
   tx: Database,
   workspaceId: string,
   actorUserId: string,
+  roles: readonly WorkspaceRole[] = MANAGEMENT_ROLES["workspace.manage"] ?? [],
 ): Promise<boolean> {
   await lockActorAccount(tx, actorUserId);
   const manager = await tx
@@ -26,7 +28,7 @@ export async function lockManager(
       and(
         eq(memberships.workspaceId, workspaceId),
         eq(memberships.userId, actorUserId),
-        inArray(memberships.role, MANAGEMENT_ROLES["workspace.manage"] ?? []),
+        inArray(memberships.role, [...roles]),
         isNull(memberships.disabledAt),
         isNull(users.disabledAt),
       ),

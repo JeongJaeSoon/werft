@@ -1,4 +1,43 @@
+import type { WorkspaceRole } from "@werft-ai/contracts";
+import type { EmergencyStopCounts } from "../../surface/ports/surface-binding-store.ts";
 import type { Principal } from "../policy.ts";
+
+type WorkspaceStopInput = {
+  workspaceId: string;
+  actorUserId: string;
+  reason: string;
+  principal: Principal;
+  managerRoles: readonly WorkspaceRole[];
+};
+
+export type EmergencyStopWorkspaceResult =
+  | { outcome: "stopped"; receiptId: string; stopped: EmergencyStopCounts }
+  | { outcome: "already_stopped" }
+  /** No such workspace, or the actor no longer manages it at the write. */
+  | { outcome: "not_found" };
+
+export type ReenableWorkspaceResult =
+  /** receiptId is null when the workspace was not stopped: nothing was written. */
+  { outcome: "reenabled"; receiptId: string | null } | { outcome: "not_found" };
+
+export interface WorkspaceEmergencyStopStore {
+  /**
+   * In one transaction, with the acting person's role read again: the
+   * workspace's `kill_switch` setting goes on, each of its open sessions is
+   * stopped as an agent's emergency stop stops its own, the approvals and
+   * questions they wait on are cancelled for good, its conversation turns
+   * end, its unsent posts are cancelled, and an `emergency_stop_workspace`
+   * receipt is written. While it is on the workspace starts no session,
+   * takes no input and gets no answer from the egress authorizer.
+   */
+  stop(input: WorkspaceStopInput): Promise<EmergencyStopWorkspaceResult>;
+  /**
+   * The setting goes off, with a `reenable_workspace` receipt naming the
+   * receipt of the stop it ended. Sessions the stop paused stay paused until
+   * a person resumes them.
+   */
+  reenable(input: WorkspaceStopInput): Promise<ReenableWorkspaceResult>;
+}
 
 export interface WebFetchPreflightSettingStore {
   /**
