@@ -522,6 +522,8 @@ integration("starting an agent's session from the console", () => {
     };
     expect(await pinnedOf(await byAgent())).toBe(releaseId);
 
+    // A rule changes what the agent runs; a save of the instructions alone
+    // answers `unchanged` and makes no release.
     const saved = await send(
       "PATCH",
       `/v1/agents/${agentId}`,
@@ -529,7 +531,7 @@ integration("starting an agent's session from the console", () => {
       {
         card: {
           ...card,
-          instructions: "변경을 읽고 위험과 시험 빈틈을 요약한다.",
+          rules: [{ id: "r1", text: "시험 빈틈도 요약한다.", source: "user" }],
         },
       },
     );
