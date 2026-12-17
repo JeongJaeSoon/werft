@@ -162,7 +162,12 @@ const teamBudgetPartUsageSchema = <T extends z.ZodNumber>(amount: T) =>
 export const teamBudgetUsageSchema = z
   .object({
     period_start: z.iso.date().meta({
-      description: "This month's first day, UTC.",
+      description:
+        "This month's first day in `time_zone`, UTC when that is absent.",
+    }),
+    time_zone: z.string().min(1).optional().meta({
+      description:
+        "The installation's budget time zone that cut this month: it starts at 00:00 on the 1st there. Absent from an API older than this field.",
     }),
     agent_stop_percent: z.number().int().min(1).max(100).meta({
       description: "Where the agents' own work stops, in percent of a limit.",

@@ -8645,6 +8645,7 @@ export interface components {
                 /** @enum {string} */
                 budget_owner?: "user" | "team";
                 budget_reserve_cost_usd?: string;
+                budget_time_zone?: string;
                 /** @enum {string} */
                 session_limit?: "spend" | "unknown_price_tokens";
             } | {
@@ -14853,9 +14854,11 @@ export interface components {
             usage: {
                 /**
                  * Format: date
-                 * @description This month's first day, UTC.
+                 * @description This month's first day in `time_zone`, UTC when that is absent.
                  */
                 period_start: string;
+                /** @description The installation's budget time zone that cut this month: it starts at 00:00 on the 1st there. Absent from an API older than this field. */
+                time_zone?: string;
                 /** @description Where the agents' own work stops, in percent of a limit. */
                 agent_stop_percent: number;
                 /** @description Calls in `spent` charged from an estimate. */
