@@ -7737,6 +7737,11 @@ export interface components {
             action?: string;
             /** @description Keeps one outcome: a decision's (`allow`, `deny`, `redact`, `require_approval`) or a receipt's status. */
             outcome?: string;
+            /**
+             * @description Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.
+             * @constant
+             */
+            include_ordinary_allows?: "true";
             cursor?: string;
             /** @default 50 */
             limit: number;
@@ -7771,6 +7776,11 @@ export interface components {
             action?: string;
             /** @description Keeps one outcome: a decision's (`allow`, `deny`, `redact`, `require_approval`) or a receipt's status. */
             outcome?: string;
+            /**
+             * @description Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.
+             * @constant
+             */
+            include_ordinary_allows?: "true";
         };
         SlackGuestRequest: {
             slack_guest_enabled: boolean;
@@ -20662,6 +20672,7 @@ export interface operations {
                 agent_id?: string;
                 action?: string;
                 outcome?: string;
+                include_ordinary_allows?: "true";
                 /** @description The `next_cursor` of the page before; omit it for the first page. */
                 cursor?: string;
                 /** @description How many items a page holds at most. */
@@ -20787,6 +20798,7 @@ export interface operations {
                 agent_id?: string;
                 action?: string;
                 outcome?: string;
+                include_ordinary_allows?: "true";
             };
             header?: never;
             path?: never;

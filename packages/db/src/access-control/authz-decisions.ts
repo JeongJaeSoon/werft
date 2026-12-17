@@ -33,7 +33,7 @@ import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 import { lockActorAccount } from "./people-locks.ts";
 
-function decisionRow({ request, decision }: DecisionEntry) {
+function decisionRow({ request, decision, ordinary }: DecisionEntry) {
   const { subject, resource, access } = request;
   const rule = decision.access?.rule;
   const policyRule = rule?.mode === "policy" ? rule : undefined;
@@ -65,13 +65,117 @@ function decisionRow({ request, decision }: DecisionEntry) {
     justification: subject.justification ?? null,
     policyVersion: decision.policy_version,
     requestId: request.request_id,
+    ordinaryAllow: ordinary === true,
   };
 }
 
+/**
+ * One decision kept in the caller's transaction, with what else it writes:
+ * it commits or fails with that transaction, and nothing here writes twice.
+ */
+export async function recordDecisionIn(
+  tx: Database,
+  entry: DecisionEntry,
+): Promise<void> {
+  await tx.insert(authzDecisions).values(decisionRow(entry));
+}
+
+/**
+ * The most rows one statement carries: a row is 28 values, and a statement
+ * holds 65,535 of them, or 32,767 where the count is read as signed (PGlite
+ * reads it so). Rows past it go in the next statement; none is dropped.
+ */
+export const DECISION_ROWS_PER_STATEMENT = 1000;
+
+// The SQLSTATE the failure carries; drizzle wraps the driver's error. A
+// socket code such as EPIPE is five letters too, but has no digit.
+function sqlstateOf(error: unknown): string | undefined {
+  // Bounded: a cause may name the error that names it.
+  let e = error;
+  for (let depth = 0; depth < 5 && typeof e === "object" && e !== null; ) {
+    const { code, cause } = e as { code?: unknown; cause?: unknown };
+    if (typeof code === "string" && /^(?=.*\d)[0-9A-Z]{5}$/.test(code)) {
+      return code;
+    }
+    e = cause;
+    depth += 1;
+  }
+  return undefined;
+}
+
+// Lost to a concurrent transaction (serialization, deadlock, lock timeout):
+// nothing of the statement landed, so the same rows are written again.
+const LOST_TO_ANOTHER = new Set(["40001", "40P01", "55P03"]);
+
+/**
+ * Keeps decisions as they are made, those made while a write is under way
+ * together in the next: one statement, so one transaction, for all of them,
+ * and no timer, so a decision made alone waits for nobody. `record` settles
+ * only once its row is committed. A statement lost to a concurrent
+ * transaction is sent once more, each row under the id it was decided with,
+ * so a first write that landed after all leaves no second row. A statement
+ * refused for one row's own values (a data or constraint error) is written
+ * again row by row, and only that row's decision fails. Any other failure
+ * (the connection, the disk, a right) fails every decision of the statement
+ * without another try.
+ */
 export function createPostgresDecisionLog(db: Database): DecisionLog {
+  type Row = ReturnType<typeof decisionRow>;
+  type Waiting = { row: Row; kept: () => void; failed: (e: unknown) => void };
+  let waiting: Waiting[] = [];
+  let writing = false;
+
+  const insert = (rows: Row[]) =>
+    db
+      .insert(authzDecisions)
+      .values(rows)
+      .onConflictDoNothing({ target: authzDecisions.id });
+
+  async function keep(rows: Row[]): Promise<void> {
+    try {
+      await insert(rows);
+    } catch (error) {
+      if (!LOST_TO_ANOTHER.has(sqlstateOf(error) ?? "")) throw error;
+      await insert(rows);
+    }
+  }
+
+  async function write(batch: Waiting[]): Promise<void> {
+    try {
+      await keep(batch.map(({ row }) => row));
+    } catch (error) {
+      const ownValues = /^2[23]/.test(sqlstateOf(error) ?? "");
+      if (batch.length === 1 || !ownValues) {
+        for (const { failed } of batch) failed(error);
+        return;
+      }
+      for (const { row, kept, failed } of batch) {
+        await keep([row]).then(kept, failed);
+      }
+      return;
+    }
+    for (const { kept } of batch) kept();
+  }
+
+  async function drain(): Promise<void> {
+    writing = true;
+    try {
+      while (waiting.length > 0) {
+        const batch = waiting.slice(0, DECISION_ROWS_PER_STATEMENT);
+        waiting = waiting.slice(DECISION_ROWS_PER_STATEMENT);
+        await write(batch);
+      }
+    } finally {
+      writing = false;
+    }
+  }
+
   return {
-    async record(entry) {
-      await db.insert(authzDecisions).values(decisionRow(entry));
+    record(entry) {
+      return new Promise<void>((kept, failed) => {
+        waiting.push({ row: decisionRow(entry), kept, failed });
+        if (!writing) void drain();
+      });
     },
   };
 }

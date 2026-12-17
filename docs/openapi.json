@@ -3183,6 +3183,11 @@
             "minLength": 1,
             "maxLength": 64
           },
+          "include_ordinary_allows": {
+            "description": "Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.",
+            "type": "string",
+            "const": "true"
+          },
           "cursor": {
             "type": "string",
             "minLength": 1
@@ -3242,6 +3247,11 @@
             "type": "string",
             "minLength": 1,
             "maxLength": 64
+          },
+          "include_ordinary_allows": {
+            "description": "Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.",
+            "type": "string",
+            "const": "true"
           }
         },
         "additionalProperties": false
@@ -62623,6 +62633,16 @@
             }
           },
           {
+            "name": "include_ordinary_allows",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.",
+              "type": "string",
+              "const": "true"
+            }
+          },
+          {
             "name": "cursor",
             "in": "query",
             "required": false,
@@ -62941,6 +62961,16 @@
               "type": "string",
               "minLength": 1,
               "maxLength": 64
+            }
+          },
+          {
+            "name": "include_ordinary_allows",
+            "in": "query",
+            "required": false,
+            "schema": {
+              "description": "Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.",
+              "type": "string",
+              "const": "true"
             }
           }
         ],

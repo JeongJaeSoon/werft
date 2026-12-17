@@ -217,4 +217,47 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
       [decided]: null,
     });
   });
+
+  test("an ordinary allow is left out of the list and the count, whatever else is filtered, unless include_ordinary_allows asks for it", async () => {
+    const ownerId = await workspace();
+    const listed = await decision(ownerId, null);
+    const ordinary = randomUUID();
+    await db.insert(authzDecisions).values({
+      id: ordinary,
+      ownerId,
+      principalKind: "user",
+      principalId: randomUUID(),
+      surface: { kind: "api" },
+      action: "session.read",
+      resourceKind: "session",
+      resourceId: randomUUID(),
+      outcome: "allow",
+      reasonCode: "ok",
+      policyVersion: "m17",
+      requestId: `req-${ordinary}`,
+      ordinaryAllow: true,
+    });
+    const ids = async (
+      filter: Parameters<ReturnType<typeof reader>["page"]>[1],
+    ) =>
+      (await reader().page(ownerId, filter, undefined, 50)).items
+        .map((row) => row.id)
+        .sort();
+    const both = { include_ordinary_allows: "true" } as const;
+
+    expect(await ids({})).toEqual([listed]);
+    expect(await ids({ kind: "decision", outcome: "allow" })).toEqual([listed]);
+    expect(await ids({ action: "session.read" })).toEqual([]);
+    expect(await reader().count(ownerId, {}, 50)).toEqual({
+      decision: 1,
+      receipt: 0,
+    });
+
+    expect(await ids(both)).toEqual([listed, ordinary].sort());
+    expect(await ids({ ...both, action: "session.read" })).toEqual([ordinary]);
+    expect(await reader().count(ownerId, both, 50)).toEqual({
+      decision: 2,
+      receipt: 0,
+    });
+  });
 });

@@ -44,6 +44,10 @@ export const listAuditEventsQuerySchema = z
       description:
         "Keeps one outcome: a decision's (`allow`, `deny`, `redact`, `require_approval`) or a receipt's status.",
     }),
+    include_ordinary_allows: z.literal("true").optional().meta({
+      description:
+        "Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.",
+    }),
     cursor: opaqueCursorSchema.optional(),
     limit: z.coerce
       .number()
