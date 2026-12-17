@@ -156,6 +156,24 @@ describe("에이전트 상세의 제안 탭", () => {
     ).toEqual([`?agent_id=${AGENT_ID}`, `?agent_id=${AGENT_ID}&cursor=page-2`]);
   });
 
+  test("[더 보기] that fails says so above the rows it keeps", async () => {
+    serve({
+      [`GET ${LIST}`]: (request) =>
+        new URL(request.url).searchParams.get("cursor") === "page-2"
+          ? apiError(500, "INTERNAL", "boom", true)
+          : json(200, {
+              items: [proposal({ title: "첫 제안" })],
+              next_cursor: "page-2",
+            }),
+    });
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "더 보기" }));
+
+    const alert = await screen.findByRole("alert");
+    expect(within(alert).getByText("불러오지 못했습니다")).toBeTruthy();
+    within(await table()).getByRole("button", { name: "첫 제안" });
+  });
+
   test("a picked proposal shows what it proposes, why, what it read and its thread", async () => {
     serve({
       [`GET ${LIST}`]: () =>

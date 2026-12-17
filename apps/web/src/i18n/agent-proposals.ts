@@ -57,14 +57,14 @@ export const agentProposalsJa: Record<keyof typeof agentProposalsKo, string> = {
   "agent.tabs.proposals": "提案",
   "agent.proposals.title": "未対応のセッションの提案",
   "agent.proposals.hint":
-    "エージェントが Slack のスレッドで自分から出したセッションの提案のうち、まだ誰も開始していないものです。締め切りを過ぎると一覧から外れます。",
+    "エージェントが Slack のスレッドで自分から出したセッションの提案のうち、まだ誰も開始していないものです。期限を過ぎると一覧から外れます。",
   "agent.proposals.loading": "提案を読み込み中",
   "agent.proposals.empty": "未対応の提案はありません",
   "agent.proposals.emptyHint":
     "エージェントが Slack のスレッドで引き受けられそうな仕事を見つけると、ここに提案が表示されます。",
   "agent.proposals.column.proposal": "提案",
   "agent.proposals.column.openedAt": "提案日時",
-  "agent.proposals.column.expiresAt": "締め切り",
+  "agent.proposals.column.expiresAt": "期限",
   "agent.proposals.withheld": "この会話を見る権限がありません",
   "agent.proposals.withheldHint":
     "提案の内容と開始は、その会話を見られる人だけに開かれています。非公開チャンネルなら、そのチャンネルのメンバーである必要があります。",

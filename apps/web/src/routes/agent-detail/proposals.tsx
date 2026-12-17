@@ -131,6 +131,7 @@ export function ProposalsTab({
                           ? "block w-full truncate text-left text-subtle-foreground hover:underline"
                           : "block w-full truncate text-left hover:underline"
                       }
+                      title={item.withheld ? undefined : item.title}
                       onClick={() => pick(item)}
                     >
                       {item.withheld
@@ -162,6 +163,13 @@ export function ProposalsTab({
           >
             {t("agent.proposals.more")}
           </Button>
+        ) : null}
+        {pages.isFetchNextPageError ? (
+          <LoadFailure
+            kept={true}
+            error={pages.error}
+            onRetry={() => void pages.fetchNextPage()}
+          />
         ) : null}
       </div>
     );
