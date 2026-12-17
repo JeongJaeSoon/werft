@@ -18,6 +18,7 @@ import { agentSkillsJa } from "./agent-skills.ts";
 import { apiKeysJa } from "./api-keys.ts";
 import { auditLogJa } from "./audit-log.ts";
 import { authJa } from "./auth.ts";
+import { budgetTimeZoneJa } from "./budget-time-zone.ts";
 import { commonJa } from "./common.ts";
 import { dmJa } from "./dm.ts";
 import { errorsJa } from "./errors.ts";
@@ -487,6 +488,7 @@ export const ja: Record<MessageKey, string> = {
   ...loginSessionsJa,
   ...dmJa,
   ...executionLimitsJa,
+  ...budgetTimeZoneJa,
   ...auditLogJa,
   ...outputsJa,
   ...sessionTaskJa,

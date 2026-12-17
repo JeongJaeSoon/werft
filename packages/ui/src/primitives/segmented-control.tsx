@@ -30,11 +30,19 @@ const segmentTrackClassName =
   // the last item to the column's edge. 2px padding around 28px items makes
   // the 32px control height.
   "inline-flex w-fit max-w-full flex-wrap items-center gap-0.5 rounded-control bg-segment-track p-0.5";
-const segmentItemHeightClassName = "h-[var(--werft-control-height-sm)]";
+// Item height, side padding and text size per track size. `sm` is a 28px
+// track around 24px items: 12px text, 8px sides.
+const segmentItemSizeClassNames = {
+  default: "h-[var(--werft-control-height-sm)] px-3 text-control",
+  sm: "h-6 px-2 text-caption",
+} as const;
+
+export type SegmentedControlSize = keyof typeof segmentItemSizeClassNames;
 
 type SegmentedControlContextValue = {
   readonly value: string;
   readonly onValueChange: (value: string) => void;
+  readonly size: SegmentedControlSize;
 };
 
 const SegmentedControlContext =
@@ -51,6 +59,8 @@ export type SegmentedControlProps = Omit<
   readonly onValueChange: (value: string) => void;
   /** One line that scrolls sideways when it does not fit, instead of wrapping. */
   readonly scroll?: boolean | undefined;
+  /** `sm` is the compact bar of a dense toolbar; default is a full control. */
+  readonly size?: SegmentedControlSize | undefined;
 };
 
 export function SegmentedControl({
@@ -58,6 +68,7 @@ export function SegmentedControl({
   value,
   onValueChange,
   scroll = false,
+  size = "default",
   ...props
 }: SegmentedControlProps): JSX.Element {
   const box = useRef<HTMLDivElement>(null);
@@ -103,7 +114,7 @@ export function SegmentedControl({
     />
   );
   return (
-    <SegmentedControlContext.Provider value={{ value, onValueChange }}>
+    <SegmentedControlContext.Provider value={{ value, onValueChange, size }}>
       {scroll ? (
         // 4px around the track holds an item's 2px outline at 2px offset;
         // the negative margin keeps the track where it would be.
@@ -164,8 +175,8 @@ export function SegmentedControlItem({
         if (!event.defaultPrevented) group.onValueChange(value);
       }}
       className={cn(
-        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[var(--werft-radius-sm)] border-0 bg-transparent px-3 font-normal text-control text-muted-foreground transition-[color,background-color,box-shadow] hover:text-foreground motion-reduce:transition-none",
-        segmentItemHeightClassName,
+        "inline-flex items-center gap-1.5 whitespace-nowrap rounded-[var(--werft-radius-sm)] border-0 bg-transparent font-normal text-muted-foreground transition-[color,background-color,box-shadow] hover:text-foreground motion-reduce:transition-none",
+        segmentItemSizeClassNames[group.size],
         // Only the picked item is medium, so an item sized by its words is a
         // little wider while picked.
         "aria-pressed:bg-segment-thumb aria-pressed:font-medium aria-pressed:text-foreground aria-pressed:shadow-segment-thumb",

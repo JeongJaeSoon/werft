@@ -48,27 +48,35 @@ const DEFAULT_TIMEOUT_MS = 5_000;
 /** Reports past this many in flight are dropped, not queued. */
 const DEFAULT_MAX_IN_FLIGHT = 16;
 
-/**
- * Sends each refusal to the authorizer's denial path and forgets it. The
- * refusal is answered before and whatever happens here: a report that
- * fails, times out or finds too many ahead of it is logged and dropped.
- */
-export function createDenialReporter(options: {
+type ReporterOptions = {
   authorizerUrl: string;
   token: string;
   logger: ProxyLogger;
   timeoutMs?: number;
   maxInFlight?: number;
-}): (denial: EgressDenial) => void {
-  const url = new URL("/egress-denials", options.authorizerUrl);
+};
+
+/**
+ * Sends each report to `path` on the authorizer and forgets it. What it
+ * reports is answered before and whatever happens here: a report that
+ * fails, times out or finds too many ahead of it is logged and dropped.
+ */
+function createReporter<T>(
+  path: string,
+  name: string,
+  // What the log names a report by; never its token.
+  fieldsOf: (report: T) => Record<string, unknown>,
+  options: ReporterOptions,
+): (report: T) => void {
+  const url = new URL(path, options.authorizerUrl);
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxInFlight = options.maxInFlight ?? DEFAULT_MAX_IN_FLIGHT;
   let inFlight = 0;
-  return (denial) => {
-    const destination = { host: denial.host, port: denial.port };
+  return (report) => {
+    const fields = fieldsOf(report);
     if (inFlight >= maxInFlight) {
-      options.logger.warn("Egress denial report dropped", {
-        ...destination,
+      options.logger.warn(`${name} report dropped`, {
+        ...fields,
         reason: "too many in flight",
       });
       return;
@@ -80,22 +88,22 @@ export function createDenialReporter(options: {
         authorization: `Bearer ${options.token}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify(denial),
+      body: JSON.stringify(report),
       redirect: "error",
       signal: AbortSignal.timeout(timeoutMs),
     })
       .then(async (response) => {
         await response.body?.cancel();
         if (!response.ok) {
-          options.logger.warn("Egress denial report refused", {
-            ...destination,
+          options.logger.warn(`${name} report refused`, {
+            ...fields,
             status: response.status,
           });
         }
       })
       .catch((error: unknown) => {
-        options.logger.warn("Egress denial report failed", {
-          ...destination,
+        options.logger.warn(`${name} report failed`, {
+          ...fields,
           error: messageOf(error),
         });
       })
@@ -103,4 +111,52 @@ export function createDenialReporter(options: {
         inFlight -= 1;
       });
   };
+}
+
+/** Each refusal goes to the authorizer's denial path. */
+export function createDenialReporter(
+  options: ReporterOptions,
+): (denial: EgressDenial) => void {
+  return createReporter<EgressDenial>(
+    "/egress-denials",
+    "Egress denial",
+    (denial) => ({ host: denial.host, port: denial.port }),
+    options,
+  );
+}
+
+/**
+ * A workspace MCP server's own 401 or 403 to a call it was sent, with the
+ * egress token of the attempt that made it.
+ */
+export type McpServerRefusal = {
+  token: string;
+  server: string;
+  /** Null for a GET or DELETE, which carries no JSON-RPC message. */
+  method: string | null;
+  /** Null for any method but tools/call. */
+  tool: string | null;
+  status: 401 | 403;
+};
+
+export const MCP_SERVER_REFUSALS_PATH = "/mcp-server-refusals";
+
+/**
+ * Each refusal goes to the authorizer, which keeps it on the turn. An older
+ * one answers 404, and the report is dropped as any refused one.
+ */
+export function createMcpServerRefusalReporter(
+  options: ReporterOptions,
+): (refusal: McpServerRefusal) => void {
+  return createReporter<McpServerRefusal>(
+    MCP_SERVER_REFUSALS_PATH,
+    "MCP server refusal",
+    (refusal) => ({
+      server: refusal.server,
+      method: refusal.method,
+      tool: refusal.tool,
+      status: refusal.status,
+    }),
+    options,
+  );
 }

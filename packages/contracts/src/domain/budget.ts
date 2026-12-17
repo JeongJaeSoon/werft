@@ -28,18 +28,26 @@ export const INITIATOR_ROOT_KINDS = {
   agent: ["none", "slack_bot"],
 } as const satisfies Record<Initiator, readonly BudgetRootKind[]>;
 
-/** A person's account, or an agent team's. */
+/** A person's account, or an agent team's: the owner a refusal names. */
 export const BUDGET_OWNER_KIND_VALUES = ["user", "team"] as const;
 export type BudgetOwnerKind = (typeof BUDGET_OWNER_KIND_VALUES)[number];
 
 /**
+ * The owners the ledger keeps accounts for: an owner above, or an agent.
+ * Apart from BUDGET_OWNER_KIND_VALUES so the ledger widens without the API.
+ */
+export const BUDGET_ACCOUNT_KIND_VALUES = ["user", "team", "agent"] as const;
+export type BudgetAccountKind = (typeof BUDGET_ACCOUNT_KIND_VALUES)[number];
+
+/**
  * What a budget limit row sets: the workspace's limit for every person, one
- * person's own limit in its place, or one team's.
+ * person's own limit in its place, one team's, or one agent's.
  */
 export const BUDGET_LIMIT_SUBJECT_VALUES = [
   "person_default",
   "user",
   "team",
+  "agent",
 ] as const;
 export type BudgetLimitSubject = (typeof BUDGET_LIMIT_SUBJECT_VALUES)[number];
 
