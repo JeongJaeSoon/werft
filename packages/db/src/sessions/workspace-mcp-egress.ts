@@ -19,6 +19,7 @@ import {
   type WorkspaceMcpCallRecord,
   type WorkspaceMcpEgressStore,
   type WorkspaceMcpRefusalRecord,
+  type WorkspaceMcpServerRefusalRecord,
   type WorkspaceMcpSessionState,
 } from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
@@ -419,7 +420,10 @@ export function createPostgresWorkspaceMcpEgressStore(
     },
 
     recordRefusal: (
-      record: WorkspaceMcpRefusalRecord | McpCallRefusalRecord,
+      record:
+        | WorkspaceMcpRefusalRecord
+        | McpCallRefusalRecord
+        | WorkspaceMcpServerRefusalRecord,
       cap?: McpRefusalCap,
     ) => recordMcpRefusal(db, record, cap),
 

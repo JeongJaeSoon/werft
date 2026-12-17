@@ -155,6 +155,8 @@ describe("database schema", () => {
       "credential_bindings",
       "deleted_sources",
       "edited_sources",
+      "egress_access_reporters",
+      "egress_accesses",
       "egress_allow_request_agents",
       "egress_allow_requests",
       "egress_bundle_entries",

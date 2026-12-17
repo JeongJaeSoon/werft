@@ -109,7 +109,7 @@ import {
   newSessionGitHubReaders,
   openLostCheckpointNotices,
   readSettingsGeneration,
-  recordInstallationHostsHeld,
+  recordEgressAccess,
   recordPackageHold,
   reportComponentAddresses,
   reportedComponentAddresses,
@@ -319,6 +319,11 @@ import {
   routePackageHolds,
 } from "./egress/package-holds.ts";
 import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
+import {
+  egressTrustSource,
+  installationHostsHeldRecorder,
+  toolAuditLogger,
+} from "./gateway-wiring.ts";
 import {
   githubApiEnvWarnings,
   githubAppApiBaseFrom,
@@ -888,7 +893,7 @@ const conversationConsole = conversationConsoleRoutes({
   postTexts: createThreadPostTexts({ threads: slackThreads, logger }),
 });
 const agentSettings = agentSettingRoutes(
-  { db, authorization, agents: agentStore },
+  { db, authorization, agents: agentStore, routineThreads: slackThreads },
   logger,
 );
 const slackInstructionsHead = createInstructionsHeadService({
@@ -1932,6 +1937,7 @@ const workers = createWorkerGateway({
   ...installedGatewayRuntimes,
   wakeup: notifier,
   telemetry: createTelemetryPolicy(tracingSettings, installationConfig),
+  egressTrust: egressTrustSource(db, logger),
   authorization,
   catalog,
   restorableRuntimes: restorableRuntimesFromEnv(process.env),
@@ -1985,29 +1991,12 @@ const workers = createWorkerGateway({
         : null;
     },
   },
-  onInstallationHostsHeld: (held) =>
-    recordInstallationHostsHeld(db, held).catch((error: unknown) =>
-      logger.warn("A held model call was not recorded on its session", {
-        session_id: held.sessionId,
-        attempt_id: held.attemptId,
-        error: error instanceof Error ? error.name : "error",
-      }),
-    ),
+  onInstallationHostsHeld: installationHostsHeldRecorder(db, logger),
   onMcpReceiptError: (error) =>
     logger.error("MCP refusal receipt not recorded", {
       error: error instanceof Error ? error.name : "error",
     }),
-  onToolAudit: ({ dropped, conflicts, unverified, sessionId, attemptId }) => {
-    // Counts only: what the worker sent is never put in a log.
-    const fields = { session_id: sessionId, attempt_id: attemptId };
-    if (dropped > 0) logger.warn("tool_audit.dropped", { ...fields, dropped });
-    if (conflicts > 0) {
-      logger.warn("tool_audit.conflict", { ...fields, conflicts });
-    }
-    if (unverified > 0) {
-      logger.warn("tool_audit.unverified", { ...fields, unverified });
-    }
-  },
+  onToolAudit: toolAuditLogger(logger),
   onTurnStopped: (refused) =>
     logger.info("Egress refused: turn stopped", {
       session_id: refused.sessionId,
@@ -2034,6 +2023,7 @@ const workers = createWorkerGateway({
       }),
   packagesMinReleaseAgeDays: packagesMinReleaseAgeDaysOf(installationConfig),
   packagesSwitch: (sessionId) => sessionPackagesSwitch(db, sessionId),
+  recordEgressAccess: (access) => recordEgressAccess(db, access),
   githubPackages: {
     store: githubPackagesStore,
     upstreams: githubPackagesConfig.upstreams,

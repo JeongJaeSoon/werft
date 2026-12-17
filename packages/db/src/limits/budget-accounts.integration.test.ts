@@ -442,14 +442,10 @@ integration("budget accounts on PostgreSQL", () => {
     async function usedTo(choice: BudgetChoice, percent: number) {
       const owner = choice.owner;
       if (owner === null) throw new Error("no owner");
-      await saveBudgetLimit(
-        db,
-        workspaceId,
-        owner.kind === "user"
-          ? { kind: "user", userId: owner.userId }
-          : { kind: "team", teamId: owner.teamId },
-        { costUsd: 100, tokens: null },
-      );
+      await saveBudgetLimit(db, workspaceId, owner, {
+        costUsd: 100,
+        tokens: null,
+      });
       // A key's reserve of 10 makes the month's row and stays held.
       const warm = await reserveFor({ ...choice, rootKind: "key" }, 10);
       if (warm.outcome !== "reserved") throw new Error(warm.outcome);
