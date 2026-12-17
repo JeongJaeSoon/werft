@@ -1,4 +1,4 @@
-import { useMediaQuery } from "@werft-ai/ui";
+import { APP_NAV_BESIDE, APP_NAV_ROOMY, useMediaQuery } from "@werft-ai/ui";
 import { useSyncExternalStore } from "react";
 
 export const SIDEBAR_FOLD_STORAGE_KEY = "ap.sidebar";
@@ -36,17 +36,18 @@ function choose(folded: boolean) {
 }
 
 /**
- * Whether the sidebar is folded to its icons. From 1280px it is the person's
- * choice, kept in this browser. Narrower, beside the page, it is folded with
- * no way to open it (`onCollapsedChange` left out draws no fold button). Below
- * 768px the sidebar is the menu under its button and never folds.
+ * Whether the sidebar is folded to its icons. Where the open sidebar fits it
+ * is the person's choice, kept in this browser. Narrower, beside the page, it
+ * is folded with no way to open it (`onCollapsedChange` left out draws no fold
+ * button). Where it is not beside the page it is the menu under its button
+ * and never folds.
  */
 export function useSidebarFold(): {
   readonly collapsed: boolean;
   readonly onCollapsedChange: ((collapsed: boolean) => void) | undefined;
 } {
-  const beside = useMediaQuery("(min-width: 768px)", true);
-  const roomy = useMediaQuery("(min-width: 1280px)", true);
+  const beside = useMediaQuery(APP_NAV_BESIDE, true);
+  const roomy = useMediaQuery(APP_NAV_ROOMY, true);
   const folded = useSyncExternalStore(subscribe, chosen, () => false);
   return {
     collapsed: beside && (!roomy || folded),

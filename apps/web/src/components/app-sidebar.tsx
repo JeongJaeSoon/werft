@@ -801,10 +801,11 @@ function UserMenu({
           // with one row leaves no room above the person's row. From md it
           // hangs from the sidebar's box: 4 above the person's row (the
           // box's 8 and the row's 32 from its bottom), 8 in from its left,
-          // as wide as the open sidebar's rows, also over the folded one.
+          // as wide as the open sidebar less its two 8s, also over the
+          // folded one.
           className={cn(
             MENU_CARD,
-            "inset-x-0 top-full mt-1 md:top-auto md:right-auto md:bottom-11 md:left-2 md:mt-0 md:w-[calc(var(--werft-layout-sidebar-width)-1rem)]",
+            "inset-x-0 top-full mt-1 md:top-auto md:right-auto md:bottom-11 md:left-2 md:mt-0 md:w-[calc(var(--werft-layout-sidebar-width)-2*var(--werft-space-2))]",
           )}
           onKeyDown={onAccountKey}
         >
