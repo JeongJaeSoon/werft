@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import type { BudgetChoice } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq, sql } from "drizzle-orm";
+import { eq, type SQL, sql } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
@@ -412,6 +412,329 @@ describe("a change saved by the database's clock, not the process's", () => {
         applies_from: "2026-06-30T15:00:00.000Z",
       });
     });
+  });
+});
+
+const historyRow = async () =>
+  (
+    await db
+      .select({ value: installationConfig.value })
+      .from(installationConfig)
+      .where(eq(installationConfig.key, "budget_time_zone_changes"))
+  )[0]?.value ?? null;
+
+const utc = (at: SQL) =>
+  sql<string>`to_char((${at}) AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`;
+
+type GridRow = {
+  at: string;
+  key: string;
+  start: string;
+  startKey: string;
+  keyBeforeStart: string;
+};
+
+/**
+ * Every 15 minutes from `from` to `to`, and each saved change's instant and
+ * 1 ms either side: the month each falls in, where that month begins, the
+ * month named there and 1 ms before it.
+ */
+async function grid(from: string, to: string): Promise<GridRow[]> {
+  const start = budgetMonthStartInstant(sql`g.at`);
+  return db
+    .select({
+      at: utc(sql`g.at`),
+      key: budgetMonthStart(sql`g.at`),
+      start: utc(start),
+      startKey: budgetMonthStart(start),
+      keyBeforeStart: budgetMonthStart(
+        sql`(${start}) - interval '1 millisecond'`,
+      ),
+    })
+    .from(
+      sql`(SELECT generate_series(${from}::timestamptz, ${to}::timestamptz, interval '15 minutes') AS at
+        UNION SELECT (entry ->> 'applies_from')::timestamptz + steps.step
+        FROM ${installationConfig} AS history
+        CROSS JOIN LATERAL jsonb_array_elements(history.value) AS entry
+        CROSS JOIN (VALUES (interval '-1 millisecond'), (interval '0'),
+          (interval '1 millisecond')) AS steps(step)
+        WHERE history.key = 'budget_time_zone_changes') AS g`,
+    )
+    .orderBy(sql`g.at`);
+}
+
+const nextMonth = (key: string) => {
+  const day = new Date(`${key}T00:00:00Z`);
+  day.setUTCMonth(day.getUTCMonth() + 1);
+  return day.toISOString().slice(0, 10);
+};
+
+/**
+ * What breaks "a month begins at the earliest instant named it, and every
+ * instant from there to its end is named it": months never go back or skip
+ * one, and each has one beginning.
+ */
+function monthFaults(rows: GridRow[]): string[] {
+  const faults: string[] = [];
+  const startOf = new Map<string, string>();
+  let last: string | undefined;
+  for (const row of rows) {
+    const { at: iso, key, start } = row;
+    if (start > iso) faults.push(`${iso} ${key}: begins later, ${start}`);
+    if (row.startKey !== key) {
+      faults.push(`${iso} ${key}: its start ${start} is ${row.startKey}`);
+    }
+    if (row.keyBeforeStart === key) {
+      faults.push(`${iso} ${key}: also before its start ${start}`);
+    }
+    if (last !== undefined && key !== last && key !== nextMonth(last)) {
+      faults.push(`${iso} ${key}: follows ${last}`);
+    }
+    if ((startOf.get(key) ?? start) !== start) {
+      faults.push(`${iso} ${key}: begins at ${start} and ${startOf.get(key)}`);
+    }
+    startOf.set(key, start);
+    last = key;
+  }
+  return faults;
+}
+
+/**
+ * Saves each zone at its instant, then reads the grid. `moved` lists the
+ * instants before a save whose month that save, or a later one, changed:
+ * an account row already keyed by it.
+ */
+async function savedInTurn(
+  saves: ReadonlyArray<readonly [string, string]>,
+  from: string,
+  to: string,
+) {
+  const before = new Map<string, string>();
+  for (const [iso, zone] of saves) {
+    for (const row of await grid(from, iso)) {
+      if (row.at < iso && !before.has(row.at)) before.set(row.at, row.key);
+    }
+    await at(iso, () => saveZone(zone));
+  }
+  const rows = await grid(from, to);
+  const moved = rows
+    .filter((row) => (before.get(row.at) ?? row.key) !== row.key)
+    .map((row) => `${row.at}: ${before.get(row.at)} → ${row.key}`);
+  expect(rows.length).toBeGreaterThan(5_000);
+  return { faults: monthFaults(rows).slice(0, 5), moved: moved.slice(0, 5) };
+}
+
+describe("changes saved in turn, each once the one before is in force", () => {
+  test("two in two months: the second does not move December's last hours, cut in UTC, into January", async () => {
+    expect(
+      await savedInTurn(
+        [
+          ["2026-12-17T03:00:00.000Z", "Asia/Seoul"],
+          ["2027-01-10T03:00:00.000Z", "America/New_York"],
+        ],
+        "2026-11-01T00:00:00.000Z",
+        "2027-03-15T00:00:00.000Z",
+      ),
+    ).toEqual({ faults: [], moved: [] });
+    expect(await historyRow()).toEqual([
+      { previous: "UTC", applies_from: "2027-01-01T00:00:00.000Z" },
+      { previous: "Asia/Seoul", applies_from: "2027-01-31T15:00:00.000Z" },
+    ]);
+    expect(await changeRow()).toEqual({
+      previous: "Asia/Seoul",
+      applies_from: "2027-01-31T15:00:00.000Z",
+    });
+    // 05:00 on January 1st in Seoul, December's last hours in UTC.
+    expect(await monthOf("2026-12-31T20:00:00.000Z")).toBe("2026-12-01");
+    expect(await monthStartOf("2027-01-20T00:00:00.000Z")).toBe(
+      "2027-01-01 00:00:00+00",
+    );
+    // Past 00:00 on February 1st in Seoul, still January 31st in New York.
+    expect(await monthOf("2027-02-01T04:59:59.999Z")).toBe("2027-01-01");
+    expect(await monthOf("2027-02-01T05:00:00.000Z")).toBe("2027-02-01");
+  });
+
+  test("three, east then west then east: UTC, Asia/Seoul, America/New_York, Pacific/Kiritimati", async () => {
+    expect(
+      await savedInTurn(
+        [
+          ["2026-12-17T03:00:00.000Z", "Asia/Seoul"],
+          ["2027-01-10T03:00:00.000Z", "America/New_York"],
+          ["2027-02-10T03:00:00.000Z", "Pacific/Kiritimati"],
+        ],
+        "2026-11-01T00:00:00.000Z",
+        "2027-04-15T00:00:00.000Z",
+      ),
+    ).toEqual({ faults: [], moved: [] });
+    expect(await historyRow()).toEqual([
+      { previous: "UTC", applies_from: "2027-01-01T00:00:00.000Z" },
+      { previous: "Asia/Seoul", applies_from: "2027-01-31T15:00:00.000Z" },
+      {
+        previous: "America/New_York",
+        applies_from: "2027-03-01T05:00:00.000Z",
+      },
+    ]);
+    expect(await monthOf("2026-12-31T20:00:00.000Z")).toBe("2026-12-01");
+    expect(await monthOf("2027-02-01T04:00:00.000Z")).toBe("2027-01-01");
+    // 00:00 on March 1st in New York is 19:00 on March 1st in Kiritimati.
+    expect(await monthOf("2027-03-01T04:59:59.999Z")).toBe("2027-02-01");
+    expect(await monthStartOf("2027-03-10T00:00:00.000Z")).toBe(
+      "2027-03-01 05:00:00+00",
+    );
+    expect(await monthStartOf("2027-04-10T00:00:00.000Z")).toBe(
+      "2027-03-31 10:00:00+00",
+    );
+  });
+
+  test("a save in the hours a westward change adds to December cuts from that zone's 1st", async () => {
+    await zoneInForce("Asia/Seoul");
+    expect(
+      await savedInTurn(
+        [
+          ["2026-12-10T00:00:00.000Z", "Etc/GMT+12"],
+          // 08:00 on December 31st at UTC-12, 05:00 on January 1st in Seoul.
+          ["2026-12-31T20:00:00.000Z", "Pacific/Kiritimati"],
+          ["2027-01-15T00:00:00.000Z", "UTC"],
+        ],
+        "2026-11-01T00:00:00.000Z",
+        "2027-03-15T00:00:00.000Z",
+      ),
+    ).toEqual({ faults: [], moved: [] });
+    expect(await historyRow()).toEqual([
+      { previous: "Asia/Seoul", applies_from: "2026-12-31T15:00:00.000Z" },
+      { previous: "Etc/GMT+12", applies_from: "2027-01-01T12:00:00.000Z" },
+      {
+        previous: "Pacific/Kiritimati",
+        applies_from: "2027-01-31T10:00:00.000Z",
+      },
+    ]);
+    expect(await monthStartOf("2027-01-01T11:59:59.999Z")).toBe(
+      "2026-11-30 15:00:00+00",
+    );
+    expect(await monthStartOf("2027-01-01T12:00:00.000Z")).toBe(
+      "2027-01-01 12:00:00+00",
+    );
+    expect(await monthStartOf("2027-01-31T20:00:00.000Z")).toBe(
+      "2027-01-01 12:00:00+00",
+    );
+  });
+
+  test("March's clock changes: America/New_York to Europe/Berlin and back", async () => {
+    await zoneInForce("America/New_York");
+    expect(
+      await savedInTurn(
+        [
+          ["2027-02-10T00:00:00.000Z", "Europe/Berlin"],
+          ["2027-03-15T00:00:00.000Z", "America/New_York"],
+        ],
+        "2027-02-01T00:00:00.000Z",
+        "2027-05-15T00:00:00.000Z",
+      ),
+    ).toEqual({ faults: [], moved: [] });
+    expect(await historyRow()).toEqual([
+      {
+        previous: "America/New_York",
+        applies_from: "2027-03-01T05:00:00.000Z",
+      },
+      // Daylight time in Berlin from March 28th.
+      { previous: "Europe/Berlin", applies_from: "2027-03-31T22:00:00.000Z" },
+    ]);
+    // Daylight time in New York from March 14th.
+    expect(await monthStartOf("2027-04-01T03:59:59.999Z")).toBe(
+      "2027-03-01 05:00:00+00",
+    );
+    expect(await monthOf("2027-04-01T04:00:00.000Z")).toBe("2027-04-01");
+  });
+
+  test("November's clock changes: America/New_York to Europe/Berlin and back", async () => {
+    await zoneInForce("America/New_York");
+    expect(
+      await savedInTurn(
+        [
+          ["2027-10-10T00:00:00.000Z", "Europe/Berlin"],
+          ["2027-11-10T00:00:00.000Z", "America/New_York"],
+        ],
+        "2027-10-01T00:00:00.000Z",
+        "2028-01-15T00:00:00.000Z",
+      ),
+    ).toEqual({ faults: [], moved: [] });
+    expect(await historyRow()).toEqual([
+      // New York keeps daylight time until November 7th.
+      {
+        previous: "America/New_York",
+        applies_from: "2027-11-01T04:00:00.000Z",
+      },
+      { previous: "Europe/Berlin", applies_from: "2027-11-30T23:00:00.000Z" },
+    ]);
+    expect(await monthStartOf("2027-11-10T00:00:00.000Z")).toBe(
+      "2027-11-01 04:00:00+00",
+    );
+    expect(await monthOf("2027-12-01T04:59:59.999Z")).toBe("2027-11-01");
+    expect(await monthStartOf("2027-12-10T00:00:00.000Z")).toBe(
+      "2027-12-01 05:00:00+00",
+    );
+  });
+
+  test("a second save in the month a change waits replaces it in the history too", async () => {
+    await at("2026-12-17T03:00:00.000Z", () => saveZone("Asia/Seoul"));
+    await at("2026-12-20T03:00:00.000Z", () => saveZone("America/New_York"));
+    expect(await historyRow()).toEqual([
+      { previous: "UTC", applies_from: "2027-01-01T00:00:00.000Z" },
+    ]);
+  });
+});
+
+describe("the change an API older than the history wrote", () => {
+  test("is read as the history's first, and the next save keeps it there", async () => {
+    // What the save of Asia/Seoul on December 17th wrote.
+    await db.insert(installationConfig).values([
+      { key: "budget_time_zone", value: "Asia/Seoul" },
+      {
+        key: "budget_time_zone_change",
+        value: { previous: "UTC", applies_from: "2027-01-01T00:00:00.000Z" },
+      },
+    ]);
+    expect(await monthOf("2026-12-31T20:00:00.000Z")).toBe("2026-12-01");
+    await at("2027-01-10T03:00:00.000Z", () => saveZone("America/New_York"));
+    expect(await historyRow()).toEqual([
+      { previous: "UTC", applies_from: "2027-01-01T00:00:00.000Z" },
+      { previous: "Asia/Seoul", applies_from: "2027-01-31T15:00:00.000Z" },
+    ]);
+    expect(await monthOf("2026-12-31T20:00:00.000Z")).toBe("2026-12-01");
+  });
+
+  test("over the latest change alone still leaves the history's earlier ones cutting their months", async () => {
+    await at("2026-12-17T03:00:00.000Z", () => saveZone("Asia/Seoul"));
+    // An older API's save of America/New_York on January 10th.
+    await db
+      .update(installationConfig)
+      .set({
+        value: {
+          previous: "Asia/Seoul",
+          applies_from: "2027-01-31T15:00:00.000Z",
+        },
+      })
+      .where(eq(installationConfig.key, "budget_time_zone_change"));
+    await db
+      .update(installationConfig)
+      .set({ value: "America/New_York" })
+      .where(eq(installationConfig.key, "budget_time_zone"));
+    expect(await monthOf("2026-12-31T20:00:00.000Z")).toBe("2026-12-01");
+    expect(await monthOf("2027-02-01T04:00:00.000Z")).toBe("2027-01-01");
+    expect(
+      monthFaults(
+        await grid("2026-11-01T00:00:00.000Z", "2027-03-15T00:00:00.000Z"),
+      ),
+    ).toEqual([]);
+    await at("2027-02-10T03:00:00.000Z", () => saveZone("Pacific/Kiritimati"));
+    expect(await historyRow()).toEqual([
+      { previous: "UTC", applies_from: "2027-01-01T00:00:00.000Z" },
+      { previous: "Asia/Seoul", applies_from: "2027-01-31T15:00:00.000Z" },
+      {
+        previous: "America/New_York",
+        applies_from: "2027-03-01T05:00:00.000Z",
+      },
+    ]);
   });
 });
 

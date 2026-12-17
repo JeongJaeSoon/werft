@@ -538,6 +538,31 @@ describe("the refused turns' Slack answers (unansweredTurns)", () => {
     );
     expect(await firsts(who.sessionId)).toEqual([true, true]);
   });
+
+  test("a refusal in December's last hours does not hold January's once America/New_York follows Asia/Seoul", async () => {
+    // What saves of Asia/Seoul on December 17th and America/New_York on
+    // January 10th write.
+    const toNewYork = {
+      previous: "Asia/Seoul",
+      applies_from: "2027-01-31T15:00:00.000Z",
+    };
+    await db.insert(installationConfig).values([
+      { key: "budget_time_zone", value: "America/New_York" },
+      { key: "budget_time_zone_change", value: toNewYork },
+      {
+        key: "budget_time_zone_changes",
+        value: [
+          { previous: "UTC", applies_from: "2027-01-01T00:00:00.000Z" },
+          toNewYork,
+        ],
+      },
+    ]);
+    const who = await twoRefusalsAt(
+      "2026-12-31T20:00:00Z",
+      "2027-01-10T00:00:00Z",
+    );
+    expect(await firsts(who.sessionId)).toEqual([true, true]);
+  });
 });
 
 /** A session whose two turns failed on refusals recorded at `one` and `two`. */
