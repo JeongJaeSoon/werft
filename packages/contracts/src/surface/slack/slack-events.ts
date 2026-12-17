@@ -1,6 +1,7 @@
 import { z } from "zod";
 
 import { SLACK_EVENT_DROP_REASON_VALUES } from "../../access-control/agent-identities.ts";
+import { slackUserSchema } from "../../access-control/authorization.ts";
 import { agentIdSchema } from "../../shared/index.ts";
 
 /**
@@ -102,9 +103,18 @@ export const SLACK_INBOUND_EVENT_TYPES = [
   "group_deleted",
   "channel_shared",
   "channel_unshared",
+  "user_change",
+  "team_join",
   "app_uninstalled",
   "tokens_revoked",
 ] as const;
+
+/**
+ * The events that say a person of the team changed or joined. Their `user`
+ * is the whole profile; it is handled where it arrives, never stored, and
+ * only the flags `slackUserKindOf` reads are taken from it.
+ */
+export const SLACK_PEOPLE_EVENT_TYPES = ["user_change", "team_join"] as const;
 
 /** The events that say another organization shares a channel or no longer does. */
 export const SLACK_CHANNEL_SHARING_EVENT_TYPES = [
@@ -153,6 +163,23 @@ export const slackEventCallbackSchema = z.looseObject({
   }),
 });
 
+/**
+ * A `user_change` or `team_join` callback, whose `event.user` is an object
+ * the general schema refuses. Parsing keeps the ids and the kind flags alone:
+ * the name, the email and the rest of the profile are dropped here.
+ */
+export const slackPeopleEventCallbackSchema = z.object({
+  type: z.literal("event_callback"),
+  team_id: slackRequestIdSchema,
+  api_app_id: slackRequestIdSchema,
+  event_id: slackRequestIdSchema,
+  event_time: z.number().int().nonnegative().optional(),
+  event: z.object({
+    type: z.enum(SLACK_PEOPLE_EVENT_TYPES),
+    user: slackUserSchema,
+  }),
+});
+
 /** Any other envelope type (e.g. `app_rate_limited`) is acknowledged and ignored. */
 export const slackEventEnvelopeSchema = z.union([
   slackUrlVerificationSchema,
@@ -174,6 +201,9 @@ export type SlackInboundEventStatus =
 export type SlackInboundDropReason =
   (typeof SLACK_INBOUND_DROP_REASON_VALUES)[number];
 export type SlackEventCallback = z.infer<typeof slackEventCallbackSchema>;
+export type SlackPeopleEventCallback = z.infer<
+  typeof slackPeopleEventCallbackSchema
+>;
 
 /**
  * Who posted a dropped event and what kind it was, so a drop can be told
