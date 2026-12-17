@@ -1,5 +1,41 @@
+import type { AgentId, UserId } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 import type { InstallationHostsCause } from "./installation-hosts.ts";
+
+/** Whose connection to a server: the workspace's, one agent's or one person's. */
+export type WorkspaceMcpSubject =
+  | { kind: "workspace" }
+  | { kind: "agent"; agentId: AgentId }
+  | { kind: "user"; userId: UserId };
+
+export const WORKSPACE_MCP_WORKSPACE: WorkspaceMcpSubject = {
+  kind: "workspace",
+};
+
+/** The workspace's own subject, as `workspaceMcpSubjectRef` writes it. */
+export const WORKSPACE_MCP_WORKSPACE_REF = "workspace";
+
+/**
+ * The subject as `workspace_mcp_connections.subject` and secret owners hold
+ * it. A kind this release does not know throws: it names no one's connection,
+ * least of all the workspace's.
+ */
+export function workspaceMcpSubjectRef(subject: WorkspaceMcpSubject): string {
+  switch (subject.kind) {
+    case "workspace":
+      return WORKSPACE_MCP_WORKSPACE_REF;
+    case "agent":
+      return `agent:${subject.agentId.toLowerCase()}`;
+    case "user":
+      return `user:${subject.userId.toLowerCase()}`;
+    default: {
+      const unknown: never = subject;
+      throw new Error(
+        `not a workspace MCP subject kind: ${String((unknown as { kind?: unknown }).kind)}`,
+      );
+    }
+  }
+}
 
 export type WorkspaceMcpAuthKind = "oauth" | "bearer" | "none";
 export type WorkspaceMcpNetwork = "public" | "private";
@@ -367,9 +403,11 @@ export interface WorkspaceMcpOAuthStore {
 }
 
 export interface WorkspaceMcpCredentialStore {
+  /** Only `subject`'s connection: another subject's is never read for it. */
   credentialOf(
     workspaceId: string,
     serverId: string,
+    subject: WorkspaceMcpSubject,
   ): Promise<WorkspaceMcpCredential | null>;
   /**
    * Runs `decide` under the connection's row lock, with what is stored now,
@@ -379,6 +417,7 @@ export interface WorkspaceMcpCredentialStore {
   refresh(
     workspaceId: string,
     serverId: string,
+    subject: WorkspaceMcpSubject,
     decide: (
       input: WorkspaceMcpRefreshInput,
     ) => Promise<WorkspaceMcpRefreshDecision>,

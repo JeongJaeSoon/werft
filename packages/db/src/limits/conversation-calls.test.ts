@@ -1685,4 +1685,23 @@ describe("a grant whose upstream is refused before its token is used", () => {
       }),
     ).toBeNull();
   });
+
+  test("reads none for a call of an emergency-stopped workspace, and reads it again once the workspace is on", async () => {
+    const { agentId } = await agentOf();
+    const call = await issued(agentId, person(crypto.randomUUID()));
+    const tokenHash = hashConversationCallToken(call.token);
+    // The fixture's agents name a workspace it writes no row for.
+    const stopped = (on: boolean) =>
+      db.execute(sql`
+        INSERT INTO workspaces (id, slug, name, settings)
+        VALUES (${WORKSPACE}::uuid, 'calls', 'calls',
+          jsonb_build_object('kill_switch', ${on}::boolean))
+        ON CONFLICT (id) DO UPDATE SET settings = excluded.settings`);
+    await stopped(true);
+    expect(await store().peekAuthorize({ tokenHash })).toBeNull();
+    await stopped(false);
+    expect(await store().peekAuthorize({ tokenHash })).toEqual({
+      connectionId: CONNECTION,
+    });
+  });
 });

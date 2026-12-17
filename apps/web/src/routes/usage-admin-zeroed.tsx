@@ -1,11 +1,9 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { UsageSummaryScope } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
+import { OPERATIONS_MESSAGES, UsageCard } from "@werft-ai/react/components";
 import {
-  Card,
   Code,
-  Section,
   Table,
   TableBody,
   TableCell,
@@ -44,20 +42,24 @@ export function UsageAdminZeroed({
   const title = t("usage.adminZeroed.title");
   if (summary.isError)
     return (
-      <Section title={title}>
-        <Card className="py-0">
+      <UsageCard card="adminZeroed" title={title}>
+        <div className="px-4">
           <LoadFailure
             error={summary.error}
             onRetry={() => void summary.refetch()}
           />
-        </Card>
-      </Section>
+        </div>
+      </UsageCard>
     );
   const zeroed = summary.data?.admin_zeroed;
   if (zeroed === undefined || zeroed.call_count === 0) return null;
   return (
-    <Section title={title} description={t("usage.adminZeroed.note")}>
-      <TableContainer label={title}>
+    <UsageCard
+      card="adminZeroed"
+      title={title}
+      description={t("usage.adminZeroed.note")}
+    >
+      <TableContainer label={title} className="rounded-none border-0">
         <Table>
           <TableHeader>
             <TableRow>
@@ -96,6 +98,6 @@ export function UsageAdminZeroed({
           </TableBody>
         </Table>
       </TableContainer>
-    </Section>
+    </UsageCard>
   );
 }
