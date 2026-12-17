@@ -226,7 +226,11 @@ export type RoutinePassDeps = {
    * it for misses in a row: it stopped itself, and who should know. A run
    * whose thread could not be reached leaves it at the top of the channel.
    */
-  pausedMissed(routine: RoutineRecord, run: RoutineRunRecord): Promise<void>;
+  pausedMissed(
+    routine: RoutineRecord,
+    run: RoutineRunRecord,
+    threadGone?: boolean,
+  ): Promise<void>;
   /** The run's turns in its thread's line. */
   turns: RoutineRunTurns;
   threads: Pick<
@@ -326,6 +330,7 @@ export async function runRoutinePass(
   const paused = async (
     routine: RoutineRecord | null,
     run: RoutineRunRecord,
+    threadGone = false,
   ) => {
     if (routine === null) return;
     deps.logger.info("Routine paused for misses in a row", {
@@ -333,7 +338,7 @@ export async function runRoutinePass(
       run_id: run.id,
       misses: routine.consecutiveMisses,
     });
-    await deps.pausedMissed(routine, run);
+    await deps.pausedMissed(routine, run, threadGone);
   };
   // `why` is logged; the run keeps `reason`, a value its API answers with.
   const fail = async (
@@ -368,10 +373,8 @@ export async function runRoutinePass(
     if (now() >= options.deadline) return result;
     try {
       const read = await deps.placeOf(routine);
-      const block =
-        read.block === null && (await threadGone(routine))
-          ? "place_unreachable"
-          : read.block;
+      const gone = read.block === null && (await threadGone(routine));
+      const block = gone ? "place_unreachable" : read.block;
       const claim = await deps.store.claim(
         (claimed) => routineRunDecision(claimed, block),
         { routineId: routine.id },
@@ -384,7 +387,7 @@ export async function runRoutinePass(
           run_id: claim.run.id,
           reason: claim.run.reason,
         });
-        await paused(claim.stopped ? claim.routine : null, claim.run);
+        await paused(claim.stopped ? claim.routine : null, claim.run, gone);
       } else {
         result.opened += 1;
       }

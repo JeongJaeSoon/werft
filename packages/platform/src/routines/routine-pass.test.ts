@@ -534,6 +534,8 @@ function stage(
     pausedLines: [] as string[],
     /** The reason of each run handed to the pause line, in order. */
     pausedReasons: [] as (RoutineSkipReason | null)[],
+    /** Whether each pause line was told the thread was gone, in order. */
+    pausedThreadGone: [] as (boolean | undefined)[],
     /** What Slack says of the thread a routine was made in. */
     thread: "found" as Awaited<ReturnType<RoutineThreadFinder["find"]>>,
     /** Each thread asked of Slack, in order. */
@@ -666,7 +668,8 @@ function stage(
       const line = `${run.id} under ${ts}`;
       if (!world.downLines.includes(line)) world.downLines.push(line);
     },
-    pausedMissed: async (paused, run) => {
+    pausedMissed: async (paused, run, threadGone) => {
+      world.pausedThreadGone.push(threadGone);
       const line = `${paused.id} paused after ${paused.consecutiveMisses} at ${run.id}`;
       if (!world.pausedLines.includes(line)) world.pausedLines.push(line);
       world.pausedReasons.push(run.reason);
@@ -1800,6 +1803,7 @@ describe("runRoutinePass for a routine made in a thread", () => {
       `${world.routine.id} paused after 3 at ${world.runs[2]?.id}`,
     ]);
     expect(world.pausedReasons).toEqual(["place_unreachable"]);
+    expect(world.pausedThreadGone).toEqual([true]);
     expect(world.threadsAsked).toEqual([THREAD, THREAD, THREAD]);
   });
 
@@ -1853,6 +1857,7 @@ describe("runRoutinePass for a routine made in a thread", () => {
     expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
     expect(world.routine.state).toBe("paused");
     expect(world.pausedReasons).toEqual(["place_unreachable"]);
+    expect(world.pausedThreadGone).toEqual([false]);
   });
 
   test("the thread holds a session: the run adds one turn to it, keyed by the run and asked as the routine, and opens no session and no thread, however often the pass runs", async () => {

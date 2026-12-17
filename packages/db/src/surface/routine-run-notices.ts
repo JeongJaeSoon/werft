@@ -96,7 +96,7 @@ export function createPostgresRoutinePausedLines(
   db: Database,
   outbox: Pick<SurfaceOutboxWriter, "enqueue">,
 ): RoutinePassDeps["pausedMissed"] {
-  return async (routine, run) => {
+  return async (routine, run, threadGone = false) => {
     const [where] = rowsOf<{ app_id: string; locale: UserLocale | null }>(
       await db.execute(sql`
         SELECT sa.id AS app_id, ${noticeLocale(
@@ -131,7 +131,7 @@ export function createPostgresRoutinePausedLines(
         text: routineNoticeText(locale, {
           kind: "paused_itself",
           name: routine.name,
-          cause: "missed",
+          cause: threadGone ? "thread_gone" : "missed",
           count: routine.consecutiveMisses,
           mentionUserIds,
         }),
