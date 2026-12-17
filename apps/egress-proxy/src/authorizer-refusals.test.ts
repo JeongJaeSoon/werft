@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { EXCHANGE_REFUSED_BY } from "@werft-ai/platform";
-import { budgetRefuserOf } from "./authorizer-refusals.ts";
+import { budgetRefusalLog, budgetRefuserOf } from "./authorizer-refusals.ts";
 import { refusalOf } from "./provider-line-hold.ts";
 
 // The ledger open's 403 as the API's problem body carries it.
@@ -51,5 +51,30 @@ describe("budgetRefuserOf", () => {
         }),
       ),
     ).toEqual({ refusedBy: "account", budgetOwner: null });
+  });
+});
+
+describe("budgetRefusalLog", () => {
+  test("words the line by its refuser and carries the session and owner", () => {
+    const sessionId = crypto.randomUUID();
+    expect(
+      budgetRefusalLog(
+        refusal({
+          reason_code: EXCHANGE_REFUSED_BY.account,
+          budget_owner: "team",
+        }),
+        sessionId,
+      ),
+    ).toEqual([
+      "Provider call refused: account budget",
+      {
+        session_id: sessionId,
+        refused_by: "account",
+        budget_owner: "team",
+      },
+    ]);
+    expect(budgetRefusalLog(refusal(null), null)[0]).toBe(
+      "Provider call refused: unknown budget",
+    );
   });
 });

@@ -54,7 +54,19 @@ export function budgetRefuserOf(body: unknown): {
   };
 }
 
-export function isBudgetRefusal(body: unknown): boolean {
+/** The proxy's log line for a budget refusal: its message and fields. */
+export function budgetRefusalLog(
+  body: unknown,
+  sessionId: string | null,
+): [string, Record<string, unknown>] {
+  const { refusedBy, budgetOwner } = budgetRefuserOf(body);
+  return [
+    `Provider call refused: ${refusedBy} budget`,
+    { session_id: sessionId, refused_by: refusedBy, budget_owner: budgetOwner },
+  ];
+}
+
+export function isBudgetRefusal(body: unknown): body is object {
   return (
     typeof body === "object" &&
     body !== null &&
