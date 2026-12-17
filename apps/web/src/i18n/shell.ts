@@ -38,6 +38,7 @@ export const shellKo = {
   "shell.start.send": "보내기",
   "shell.start.sending": "보내는 중…",
   "shell.breadcrumb": "위치",
+  "shell.mySessions": "내 세션",
   "shell.lostCheckpoints":
     "시험 설치: 다시 켜서 세션 {count}개의 맥락을 잃었습니다",
   "shell.lostCheckpoints.close": "닫기",
@@ -89,6 +90,7 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.start.send": "Send",
   "shell.start.sending": "Sending…",
   "shell.breadcrumb": "Breadcrumb",
+  "shell.mySessions": "My sessions",
   "shell.lostCheckpoints":
     "Test installation: a restart lost the context of {count} sessions",
   "shell.lostCheckpoints.close": "Close",
@@ -140,6 +142,7 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.start.send": "送信",
   "shell.start.sending": "送信しています…",
   "shell.breadcrumb": "現在地",
+  "shell.mySessions": "自分のセッション",
   "shell.lostCheckpoints":
     "試験インストール: 再起動でセッション{count}件のコンテキストを失いました",
   "shell.lostCheckpoints.close": "閉じる",

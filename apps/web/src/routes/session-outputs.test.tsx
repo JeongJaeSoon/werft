@@ -46,9 +46,9 @@ function reported(
 
 async function openOutputs() {
   await (await setupUser()).click(
-    await screen.findByRole("tab", { name: /^성과물/ }),
+    await screen.findByRole("tab", { name: /^결과물/ }),
   );
-  return screen.findByRole("tabpanel", { name: /^성과물/ });
+  return screen.findByRole("tabpanel", { name: /^결과물/ });
 }
 
 const SESSION_ID = "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01";
