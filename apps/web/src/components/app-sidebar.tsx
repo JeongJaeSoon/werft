@@ -153,16 +153,6 @@ const WORKSPACE_SETTINGS_ITEM: NavItem = {
   icon: SettingsIcon,
 };
 
-/**
- * The items only the workspace managers see in the sidebar. The top bar
- * still names their pages for anyone who opens one by address, such as a
- * member on the teams they are in.
- */
-export const MANAGER_NAV_GROUP: NavGroup = {
-  label: "shell.group.workspace",
-  items: [MEMBERS_ITEM, WORKSPACE_SETTINGS_ITEM],
-};
-
 export function useNavGroups(): readonly NavGroup[] {
   const workspaceManage = useHasPermission("workspace.manage");
   const retentionManage = useHasPermission("audit_retention.manage");
@@ -431,9 +421,9 @@ export function AppSidebar({
       // Only the nav scrolls, so the user block stays in view at any height;
       // below md the open menu is capped to the screen under the header.
       // z-10: the language submenu opens past the sidebar, over the page.
-      className="hidden max-h-[calc(100dvh-var(--werft-topbar-h))] flex-col gap-2 border-b bg-sidebar px-2 py-3 text-foreground data-[open=true]:flex md:sticky md:top-0 md:z-10 md:col-start-1 md:row-span-2 md:row-start-1 md:flex md:h-dvh md:max-h-none md:border-r md:border-b-0 md:pt-0"
+      className="hidden max-h-[calc(100dvh-var(--werft-topbar-h))] flex-col gap-2 border-b bg-sidebar px-2 py-3 text-foreground data-[open=true]:flex md:sticky md:top-0 md:z-10 md:col-start-1 md:row-start-1 md:flex md:h-dvh md:max-h-none md:border-r md:border-b-0 md:pt-0"
     >
-      {/* The top bar's height and lower line, so one rule runs across the shell. */}
+      {/* The workspace this console is signed in to. */}
       <div className="-mx-2 hidden h-[var(--werft-topbar-h)] shrink-0 items-center gap-2 border-b px-4 md:flex">
         {me?.workspace ? (
           <>

@@ -172,70 +172,149 @@ describe("app shell", () => {
     ]);
   });
 
-  test("the top bar names the page with the sidebar's words", async () => {
-    renderAt("/settings/api-keys", signedIn);
-    // The page head is a <header> too; the top bar comes first.
-    const [header] = await screen.findAllByRole("banner");
-    await waitFor(() =>
-      expect(header?.textContent).toBe("메뉴 열기개인 설정/API 키"),
-    );
+  // The line above a page's title: the way up from it, read by its name.
+  const trails = () => screen.queryAllByRole("navigation", { name: "위치" });
+
+  test("the menu line holds only its button: no trail, nothing to make", async () => {
+    renderAt("/sessions", signedIn);
+    await screen.findByRole("heading", { level: 1, name: "세션" });
+    // The page head is a <header> too; the menu line comes first.
+    const [line] = screen.getAllByRole("banner");
+    expect(line?.textContent).toBe("메뉴 열기");
+    expect(within(line as HTMLElement).queryByRole("link")).toBeNull();
+    expect(within(line as HTMLElement).queryByRole("navigation")).toBeNull();
+    // From md the line is gone and the page starts at the top.
+    expect(line?.className.split(" ")).toContain("md:hidden");
   });
 
-  test("a member on their teams still reads 구성원 in the top bar", async () => {
+  for (const [path, title] of [
+    ["/", "홈"],
+    ["/sessions", "세션"],
+    ["/agents", "에이전트"],
+    ["/operations", "사용량·한도"],
+    ["/operations/limits", "사용량·한도"],
+    ["/achievements", "성과"],
+  ] as const) {
+    test(`${path} is a sidebar item's own page: ${title} is the first line, with no trail above it`, async () => {
+      renderAt(path, signedIn);
+      const heading = await screen.findByRole("heading", {
+        level: 1,
+        name: title,
+      });
+      expect(trails()).toHaveLength(0);
+      expect(heading.parentElement?.firstElementChild === heading).toBe(true);
+    });
+  }
+
+  test("a member on the teams they are in reads no trail: the title says where they are", async () => {
     renderAt("/members/teams", {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     await within(nav).findByRole("link", { name: "에이전트" });
     expect(within(nav).queryByRole("link", { name: "구성원" })).toBeNull();
-    const [header] = screen.getAllByRole("banner");
-    await waitFor(() => expect(header?.textContent).toBe("메뉴 열기구성원"));
+    await screen.findByRole("heading", { level: 1, name: "구성원" });
+    expect(trails()).toHaveLength(0);
   });
 
-  // An address with no screen under the settings root must not read as the
-  // "일반" page it only shares a prefix with.
+  // A settings page the member's list leaves out but lets them read by
+  // address: nothing in the sidebar or the list says where they are, so the
+  // trail has to.
+  test("a member on a settings page outside their list still reads its area", async () => {
+    renderAt("/settings/workspace/runtime/packages", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+    });
+    const heading = await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(trails()).toHaveLength(1));
+    expect(trails()[0]?.textContent).toBe("워크스페이스 설정");
+    expect(trails()[0]?.nextElementSibling === heading).toBe(true);
+  });
+
+  // An address with no screen under the settings root is not one of the
+  // area's pages: it must not read as the "일반" page it shares a prefix with.
   for (const path of [
     "/settings/workspace/connections",
     "/settings/workspace/nothing/here",
   ]) {
-    test(`${path} has no screen and the top bar reads only the area, not 일반`, async () => {
+    test(`${path} has no screen and reads no trail`, async () => {
       renderAt(path, signedIn);
-      const [header] = await screen.findAllByRole("banner");
+      await screen.findByRole("navigation", { name: "주요 메뉴" });
       await waitFor(() =>
-        expect(header?.textContent).toBe("메뉴 열기워크스페이스 설정"),
+        expect(document.getElementById("main")?.textContent).not.toBe(""),
       );
+      expect(trails()).toHaveLength(0);
+      expect(
+        screen.queryByRole("heading", { level: 1, name: "일반" }),
+      ).toBeNull();
     });
   }
 
-  for (const [path, title] of [
-    ["/settings/workspace", "일반"],
-    ["/settings/workspace/", "일반"],
-    ["/settings/workspace/achievement-rules", "성과 규칙"],
-    ["/settings/workspace/integrations/slack", "연동"],
-    ["/settings/workspace/integrations/github/new-app", "연동"],
-    ["/settings/workspace/api-keys", "조직 관리 키"],
+  for (const [path, area] of [
+    ["/settings/workspace", "워크스페이스 설정"],
+    ["/settings/workspace/", "워크스페이스 설정"],
+    ["/settings/workspace/achievement-rules", "워크스페이스 설정"],
+    ["/settings/workspace/integrations/slack", "워크스페이스 설정"],
+    ["/settings/workspace/api-keys", "워크스페이스 설정"],
+    ["/settings/api-keys", "개인 설정"],
+    ["/settings/preferences", "개인 설정"],
   ] as const) {
-    test(`${path} still reads ${title} in the top bar`, async () => {
+    test(`${path} reads its area, ${area}, once above its title`, async () => {
       renderAt(path, signedIn);
-      const [header] = await screen.findAllByRole("banner");
-      await waitFor(() =>
-        expect(header?.textContent).toBe(`메뉴 열기워크스페이스 설정/${title}`),
-      );
+      const heading = await screen.findByRole("heading", { level: 1 });
+      await waitFor(() => expect(trails()).toHaveLength(1));
+      const [trail] = trails();
+      expect(trail?.textContent).toBe(area);
+      // Words, not a link: the area is no page of its own.
+      expect(within(trail as HTMLElement).queryByRole("link")).toBeNull();
+      expect(trail?.nextElementSibling === heading).toBe(true);
     });
   }
 
-  for (const [path, title] of [
-    ["/operations", "사용량·한도"],
-    ["/operations/limits", "사용량·한도"],
-    ["/achievements", "성과"],
+  // These screens name their own way up; the shell's trail does not stack a
+  // second line over it.
+  for (const [path, links] of [
+    ["/settings/api-keys/new", [["개인 키", "/settings/api-keys"]]],
+    [
+      "/settings/api-keys/agents/new",
+      [["에이전트 키", "/settings/api-keys/agents"]],
+    ],
+    [
+      "/settings/workspace/login/sso",
+      [["로그인", "/settings/workspace/login"]],
+    ],
+    [
+      "/settings/workspace/skills/deploy-check",
+      [["스킬 라이브러리", "/settings/workspace/skills"]],
+    ],
+    [
+      "/settings/workspace/skills/repositories/repo-1",
+      [
+        ["스킬 라이브러리", "/settings/workspace/skills"],
+        ["저장소", "/settings/workspace/skills?tab=repositories"],
+      ],
+    ],
+    [
+      "/settings/workspace/skills/deploy-check/versions/v-1",
+      [
+        ["스킬 라이브러리", "/settings/workspace/skills"],
+        ["deploy-check", "/settings/workspace/skills/deploy-check"],
+      ],
+    ],
   ] as const) {
-    test(`${path} is named ${title} in the top bar and the page head`, async () => {
+    test(`${path} keeps one trail, its own, and no crumb repeats its title`, async () => {
       renderAt(path, signedIn);
-      await screen.findByRole("heading", { level: 1, name: title });
-      const [header] = screen.getAllByRole("banner");
-      await waitFor(() =>
-        expect(header?.textContent).toBe(`메뉴 열기${title}`),
-      );
+      const heading = await screen.findByRole("heading", { level: 1 });
+      await waitFor(() => expect(trails()).toHaveLength(1));
+      const [trail] = trails();
+      expect(
+        within(trail as HTMLElement)
+          .getAllByRole("link")
+          .map((link) => [link.textContent, link.getAttribute("href")]),
+      ).toEqual(links as unknown as string[][]);
+      // Links only: no crumb for the page itself trails them.
+      expect(trail?.textContent).toBe(links.map(([text]) => text).join(""));
+      expect(trail?.querySelector("[aria-current]")).toBeNull();
+      expect(trail?.textContent).not.toContain(heading.textContent ?? "");
     });
   }
 
@@ -259,7 +338,7 @@ describe("app shell", () => {
       await screen.findByRole("heading", { level: 1, name: title });
       const frame = contentColumn();
       expect(frame?.dataset.slot).toBe("page-frame");
-      expect(frame?.className).toContain("md:px-6");
+      expect(frame?.className).toContain("md:px-[var(--werft-gutter)]");
       expect(
         frame?.querySelector('[data-slot="page-frame-body"]')?.className,
       ).toContain("max-w-[var(--werft-w-page)]");
@@ -300,30 +379,26 @@ describe("app shell", () => {
     });
   }
 
-  test("the top bar's trail is a named nav: a list, the item a link back, the page current", async () => {
+  test("a screen under a sidebar item has the way back above its title: the item a link, the page only in the title", async () => {
     renderAt("/agents/new", signedIn);
-    const [header] = await screen.findAllByRole("banner");
-    const trail = await within(header as HTMLElement).findByRole("navigation", {
-      name: "메뉴 위치",
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: "새 에이전트",
     });
-    // The item and the page; the separator between them is hidden.
-    await waitFor(() =>
-      expect(within(trail).getAllByRole("listitem")).toHaveLength(2),
+    await waitFor(() => expect(trails()).toHaveLength(1));
+    const [trail] = trails();
+    // Inside the page, not in the menu line.
+    expect(document.getElementById("main")?.contains(trail ?? null)).toBe(true);
+    expect(trail?.nextElementSibling === heading).toBe(true);
+    expect(within(trail as HTMLElement).getAllByRole("listitem")).toHaveLength(
+      1,
     );
-    const back = within(trail).getByRole("link", { name: "에이전트" });
+    const back = within(trail as HTMLElement).getByRole("link", {
+      name: "에이전트",
+    });
     expect(back.getAttribute("href")).toBe("/agents");
-    expect(
-      [...trail.querySelectorAll("[aria-current=page]")].map(
-        (item) => item.textContent,
-      ),
-    ).toEqual(["새 에이전트"]);
-    // The separator is drawn, not read.
-    expect(
-      within(trail)
-        .getAllByRole("listitem", { hidden: true })
-        .filter((item) => item.getAttribute("aria-hidden") === "true")
-        .map((item) => item.textContent),
-    ).toEqual(["/"]);
+    expect(trail?.querySelector("[aria-current]")).toBeNull();
+    expect(trail?.textContent).toBe("에이전트");
   });
 
   test("only the current page's sidebar row is marked, and its icon inherits the text colour", async () => {
@@ -358,14 +433,6 @@ describe("app shell", () => {
     const main = document.getElementById("main");
     expect(main?.className).not.toContain("p-4");
     expect(contentColumn()?.className).not.toContain("max-w-");
-  });
-
-  test("the top bar makes nothing; each list offers its own", async () => {
-    renderAt("/sessions", signedIn);
-    const [header] = await screen.findAllByRole("banner");
-    await within(header as HTMLElement).findByText("세션");
-    expect(within(header as HTMLElement).queryByRole("link")).toBeNull();
-    expect(within(header as HTMLElement).queryByText("새로 만들기")).toBeNull();
   });
 
   test("the sessions item counts the sessions waiting for an answer", async () => {
