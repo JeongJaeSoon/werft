@@ -402,19 +402,38 @@ export type UsageSeriesUnit = (typeof USAGE_SERIES_UNIT_VALUES)[number];
 /** An hour bucket reads periods up to 31 days: 744 buckets. */
 export const USAGE_SERIES_HOUR_MAX_DAYS = 31;
 
+export const USAGE_BREAKDOWN_BY_VALUES = [
+  "model",
+  "agent",
+  "user",
+  "team",
+] as const;
+export const USAGE_BREAKDOWN_LIMIT_MAX = 1000;
+export const USAGE_SERIES_TOP_DEFAULT = 4;
+export const USAGE_SERIES_TOP_MAX = 10;
+
 /**
  * GET /v1/usage/series: the summary's sessions, one bucket per UTC hour, day
  * or week; `auto` picks by the period: hour up to a day, day up to 31 days,
  * week past that. `agent_id` and `team_id` narrow the sessions and the
- * conversation calls.
+ * conversation calls. `by` splits each bucket's cost into the `top` keys of
+ * the whole period and the rest; `top` without `by` is refused.
  */
 export const usageSeriesQuerySchema = usagePeriodQuerySchema
   .extend(usageNarrowQuerySchema.shape)
   .extend({
     bucket: z.enum([...USAGE_SERIES_UNIT_VALUES, "auto"]).default("day"),
+    by: z.enum(USAGE_BREAKDOWN_BY_VALUES).optional(),
+    top: z.coerce.number().int().min(1).max(USAGE_SERIES_TOP_MAX).optional(),
   })
   .superRefine((query, ctx) => {
     checkBoundedPeriod(query, ctx);
+    if (query.top !== undefined && query.by === undefined)
+      ctx.addIssue({
+        code: "custom",
+        message: "top needs by",
+        path: ["top"],
+      });
     const until = query.until ?? new Date();
     if (
       query.bucket === "hour" &&
@@ -427,14 +446,6 @@ export const usageSeriesQuerySchema = usagePeriodQuerySchema
         path: ["bucket"],
       });
   });
-
-export const USAGE_BREAKDOWN_BY_VALUES = [
-  "model",
-  "agent",
-  "user",
-  "team",
-] as const;
-export const USAGE_BREAKDOWN_LIMIT_MAX = 1000;
 
 /**
  * GET /v1/usage/breakdown: the summary's sessions grouped by model, agent,
@@ -963,6 +974,23 @@ export const usageSeriesResponseSchema = z
     refreshed_at: timestampSchema,
     // The unit read; an older API leaves it out and reads days.
     bucket: z.enum(USAGE_SERIES_UNIT_VALUES).optional(),
+    // Only with `by`: the keys of largest sessions' plus conversation cost
+    // over the whole period, largest first, as the breakdown names them
+    // (the null key too). Each bucket's `top` holds the same keys in this
+    // order, so a key keeps its place from the first bucket to the last.
+    by: z.enum(USAGE_BREAKDOWN_BY_VALUES).optional(),
+    top: z
+      .array(
+        z
+          .object({
+            key: z.string().nullable(),
+            label: z.string().nullable(),
+            cost_usd: costUsdSchema,
+          })
+          .strict(),
+      )
+      .max(USAGE_SERIES_TOP_MAX)
+      .optional(),
     // Of the whole period, not of a bucket: the calls on a model nothing
     // prices, which the buckets' cost leaves out.
     unknown_price: unknownPriceFiguresSchema,
@@ -989,6 +1017,20 @@ export const usageSeriesResponseSchema = z
           // or resolved without a report; a report that came after its call
           // was resolved is added as its adjustment.
           conversation_cost_complete: z.boolean(),
+          // Only with `by`: the period's top keys' share of `cost_usd` plus
+          // `conversation_cost_usd`, and the rest of the two, so the top
+          // and the rest add up to them. By model the sessions' share comes
+          // from the per-model rollup; were it ever above the sessions' own
+          // cost, the rest stays 0.
+          top: z
+            .array(
+              z
+                .object({ key: z.string().nullable(), cost_usd: costUsdSchema })
+                .strict(),
+            )
+            .max(USAGE_SERIES_TOP_MAX)
+            .optional(),
+          rest_cost_usd: costUsdSchema.optional(),
         })
         .strict(),
     ),

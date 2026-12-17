@@ -15,17 +15,7 @@ import {
   type UsageSummaryFilter,
   type UsageTotalsFilter,
 } from "@werft-ai/platform";
-import {
-  type AnyColumn,
-  and,
-  eq,
-  inArray,
-  isNull,
-  not,
-  or,
-  type SQL,
-  sql,
-} from "drizzle-orm";
+import { and, eq, inArray, isNull, not, or, type SQL, sql } from "drizzle-orm";
 import { sessionVisibleTo } from "../access-control/index.ts";
 import { servedTitle, turnsOpening } from "../conversations/index.ts";
 import { lateReportJoin } from "../limits/index.ts";
@@ -86,6 +76,12 @@ import {
   unknownPriceByKey,
 } from "./usage-breakdown.ts";
 import { callNarrowed, startedBy, talkedBy } from "./usage-filter.ts";
+import {
+  rollupOfPeriod,
+  type SeriesTopRow,
+  seriesPart,
+  seriesTop,
+} from "./usage-series-top.ts";
 
 // An open period ends at the read, and never before it starts.
 const untilOf = (period: { since: Date; until?: Date }) =>
@@ -1125,11 +1121,12 @@ export function createPostgresUsageReader(db: Database): UsageReader {
       };
     },
 
-    async usageSeries(filter, period, unit) {
+    async usageSeries(filter, period, unit, split) {
       const { since, until } = periodBounds(period);
+      const started = startedBy(filter);
       const inPeriod = sql`${sessions.createdAt} >= ${since}
             AND ${sessions.createdAt} < ${until}
-            AND ${startedBy(filter) ?? sql`TRUE`}`;
+            AND ${started ?? sql`TRUE`}`;
       const span = seriesBuckets(unit, since, until);
       const day = span.key(sessions.createdAt);
       // The summary's figures per bucket of created_at. Sessions and their
@@ -1194,7 +1191,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         WINDOW running AS (ORDER BY day ROWS UNBOUNDED PRECEDING)
         ORDER BY day`;
       type At = Date | string;
-      const rows = await executeWithoutJit<{
+      type Row = {
         read_at: At;
         until: At;
         date: string;
@@ -1208,13 +1205,54 @@ export function createPostgresUsageReader(db: Database): UsageReader {
         run_seconds: number | string;
         talk_cost_usd: string;
         talk_incomplete: number;
-      }>(db, query);
+      };
+      // A split reads the same snapshot and now(), so its top and rest add
+      // up to the buckets beside them.
+      const { rows, split: parts } = await db.transaction(
+        async (tx) => {
+          await tx.execute(sql`SET LOCAL jit = off`);
+          const rows = rowsOf<Row>(await tx.execute(query));
+          if (split === undefined) return { rows, split: undefined };
+          const topQuery = seriesTop({
+            split,
+            key: split.by === "model" ? undefined : breakdownKeys(split.by),
+            bucketOf: span.key,
+            slots: span.slots,
+            inPeriod,
+            rollup: rollupOfPeriod({ since, until, started }, inPeriod),
+            talk: {
+              from: talkFrom,
+              cost: talkCost,
+              where: talkInPeriod(filter, since, until),
+            },
+          });
+          return {
+            rows,
+            split: rowsOf<SeriesTopRow>(await tx.execute(topQuery)),
+          };
+        },
+        split === undefined
+          ? undefined
+          : { isolationLevel: "repeatable read", accessMode: "read only" },
+      );
       const [first] = rows;
       if (!first) throw new Error("usage series read returned no bucket");
+      if (parts !== undefined && parts.length !== rows.length)
+        throw new Error("usage series split read another bucket count");
       return {
         readAt: new Date(first.read_at),
         until: new Date(first.until),
-        buckets: rows.map((row) => ({
+        ...(parts === undefined
+          ? {}
+          : {
+              top: (parts[0]?.keys ?? []).map((key) => ({
+                key: key.key,
+                label: key.label,
+                costUsd: key.cost_usd,
+              })),
+            }),
+        buckets: rows.map((row, index) => ({
+          ...seriesPart(parts, index),
           date: row.date,
           since: new Date(row.since),
           until: new Date(row.bucket_until),
@@ -1236,14 +1274,7 @@ export function createPostgresUsageReader(db: Database): UsageReader {
       const inPeriod = sql`${sessions.createdAt} >= ${since}
         AND ${sessions.createdAt} < ${until}
         AND ${started ?? sql`TRUE`}`;
-      // The installation's rollup rows are the period's alone; anyone
-      // else's go through their sessions.
-      const ofPeriod = (createdAt: AnyColumn, sessionId: AnyColumn) =>
-        sql`${createdAt} >= ${since} AND ${createdAt} < ${until} AND ${
-          started
-            ? sql`${sessionId} IN (SELECT ${sessions.id} FROM ${sessions} WHERE ${inPeriod})`
-            : sql`TRUE`
-        }`;
+      const ofPeriod = rollupOfPeriod({ since, until, started }, inPeriod);
       const pairs = ofPeriod(
         sessionModelUsage.sessionCreatedAt,
         sessionModelUsage.sessionId,

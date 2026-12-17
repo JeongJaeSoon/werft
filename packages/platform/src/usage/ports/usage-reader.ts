@@ -128,7 +128,16 @@ export type UsageSeriesBucketRecord = {
   /** The conversation calls created in the bucket. */
   conversationCostUsd: string;
   conversationIncompleteCallCount: number;
+  /**
+   * With a split: the period's top keys' share of the sessions' and the
+   * calls' cost, in the order of `UsageSeriesRecord.top`, and the rest.
+   */
+  top?: { key: string | null; costUsd: string }[];
+  restCostUsd?: string;
 };
+
+/** Split each bucket's cost by `by` into the period's `top` keys and the rest. */
+export type UsageSeriesSplit = { by: UsageBreakdownBy; top: number };
 
 /**
  * Every UTC hour, day or week [since, until) touches, read in one statement.
@@ -138,6 +147,8 @@ export type UsageSeriesRecord = {
   readAt: Date;
   until: Date;
   buckets: UsageSeriesBucketRecord[];
+  /** With a split: its keys over the whole period, largest cost first. */
+  top?: { key: string | null; label: string | null; costUsd: string }[];
 };
 
 /** The summary's sessions with the pull requests they opened. */
@@ -457,6 +468,7 @@ export interface UsageReader extends LimitsReader {
     filter: UsageSummaryFilter,
     period: { since: Date; until?: Date },
     unit: UsageSeriesUnit,
+    split?: UsageSeriesSplit,
   ): Promise<UsageSeriesRecord>;
   usageBreakdown(
     filter: UsageSummaryFilter,
