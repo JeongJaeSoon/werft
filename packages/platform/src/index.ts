@@ -386,6 +386,7 @@ export {
   type WorkspaceMcpRemoteDeps,
   WorkspaceMcpRemoteError,
 } from "./extensions/mcp/remote.ts";
+export * from "./extensions/mcp/post-mode.ts";
 export * from "./extensions/mcp/server-view.ts";
 export * from "./extensions/mcp/session-extension-order.ts";
 export * from "./extensions/mcp/service.ts";

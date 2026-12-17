@@ -113,6 +113,12 @@ const workspaceSettingsFields = (
    * allowlist still decides what a session may reach.
    */
   web_fetch_preflight: z.boolean().default(true),
+  /**
+   * Whether every result a personal MCP connection produced in a channel
+   * waits for its owner's review before it is posted: [Allow] is no longer
+   * offered.
+   */
+  personal_mcp_review_all: z.boolean().default(false),
   achievement_judge: judge.prefault({}),
 });
 
@@ -208,6 +214,13 @@ export const reenableWorkspaceResponseSchema = z
     workspace_id: workspaceIdSchema,
     receipt_id: receiptIdSchema.nullable(),
   })
+  .strict();
+
+export const personalMcpReviewRequestSchema = z
+  .object({ personal_mcp_review_all: z.boolean() })
+  .strict();
+export const personalMcpReviewResponseSchema = z
+  .object({ personal_mcp_review_all: z.boolean(), receipt_id: receiptIdSchema })
   .strict();
 
 export const workspaceSchema = z
@@ -462,6 +475,9 @@ export type WebFetchPreflightRequest = z.infer<
 >;
 export type WebFetchPreflightResponse = z.infer<
   typeof webFetchPreflightResponseSchema
+>;
+export type PersonalMcpReviewResponse = z.infer<
+  typeof personalMcpReviewResponseSchema
 >;
 export type AchievementJudgeSettings = z.infer<
   typeof achievementJudgeSettingsSchema

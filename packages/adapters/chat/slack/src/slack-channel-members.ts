@@ -1,14 +1,13 @@
 import { SLACK_MEMBER_CACHE_TTL_MS } from "@werft-ai/contracts";
-import {
-  type AgentIdentityStore,
-  type AnswerMembership,
-  agentForSlackEvent,
-  type ChannelMemberCheckable,
-  type ChannelMemberQuestion,
-  type ChannelMemberRead,
-  type ChannelMemberStore,
-  type ChannelMembership,
-  type SurfaceCardSettleStore,
+import type {
+  AgentIdentityStore,
+  AnswerMembership,
+  ChannelMemberCheckable,
+  ChannelMemberQuestion,
+  ChannelMemberRead,
+  ChannelMemberStore,
+  ChannelMembership,
+  SurfaceCardSettleStore,
 } from "@werft-ai/platform";
 import { z } from "zod";
 import { SLACK_CARD_SETTLE_TIMING } from "./slack-card-settle.ts";
@@ -18,6 +17,7 @@ import {
   type SlackChannelMemberApi,
   SlackRateLimitedError,
 } from "./slack-config-api.ts";
+import { agentForSlackEvent } from "./slack-decision.ts";
 import type { SlackInboundHandler, SlackInboxLogger } from "./slack-inbox.ts";
 
 /**
@@ -100,6 +100,11 @@ export type SlackChannelMembers = ChannelMemberCheckable & {
   slackMembership(input: SlackMemberQuestion): Promise<ChannelMembership>;
   /** Reads the channel's list again in the background: a member event. */
   refill(ref: SlackChannelRef): void;
+  /**
+   * Reads the channel's list in the background, unless it is being read or
+   * a failed read is still held.
+   */
+  fill(ref: SlackChannelRef): void;
   /** Settles once no background read is waiting or running. */
   idle(): Promise<void>;
 };
@@ -436,6 +441,9 @@ export function createSlackChannelMembers(deps: {
     refill(ref) {
       failedUntil.delete(keyOf(ref));
       fill(ref);
+    },
+    fill(ref) {
+      if (!holding(keyOf(ref))) fill(ref);
     },
     async idle() {
       while (fills.size > 0) await Promise.all([...fills.values()]);

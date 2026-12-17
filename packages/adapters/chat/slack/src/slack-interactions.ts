@@ -42,7 +42,6 @@ import type {
 } from "@werft-ai/platform";
 import {
   type AuthorizationPolicy,
-  agentForSlackEvent,
   type Caller,
   messageOf,
   type SessionService,
@@ -54,6 +53,7 @@ import {
 } from "./slack-card-settle.ts";
 import type { SlackBotApi, SlackBotSender } from "./slack-config-api.ts";
 import {
+  agentForSlackEvent,
   authorizeSlackInput,
   type SlackDecision,
   slackCallerOf,
