@@ -751,7 +751,8 @@ describe("설정 › 감사 기록", () => {
         .getAllByRole("cell")
         .slice(4, 6)
         .map(
-          (cell) => cell.querySelector("[aria-hidden=true]")?.textContent ?? null,
+          (cell) =>
+            cell.querySelector("[aria-hidden=true]")?.textContent ?? null,
         );
     expect(cardLabels(call)).toEqual(["MCP 서버", "도구"]);
     expect(cardLabels(other)).toEqual([null, null]);
