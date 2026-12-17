@@ -233,7 +233,8 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // tokens, so no further turn is
   // dispatched; input is still queued. With budget_owner, the session's own
   // limit was not reached: the monthly budget account its calls are charged
-  // to refused one (the requester's, `user`, or the agent team's, `team`).
+  // to refused one (the requester's, `user`, the agent team's, `team`, or
+  // the agent's own, `agent`).
   // With session_limit, what is stored is still under the session's limits:
   // a call's expected usage would have passed one (`spend`, its cost or
   // token limit), or the call named a model of unknown price, or an earlier
@@ -241,12 +242,15 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // refused at its open. Either is told until a turn of the session
   // completes after it. With budget_reserve_cost_usd beside budget_owner,
   // what the account spent was under its line: only that call's reserved
-  // cost took it over.
+  // cost took it over. budget_time_zone, beside budget_owner, is the
+  // installation's budget time zone whose next 1st lifts the refusal;
+  // absent for a refusal kept before it was recorded, which lifts in UTC.
   z.object({
     code: z.literal("BUDGET_EXCEEDED"),
     reason: z.string().min(1),
     budget_owner: z.enum(BUDGET_OWNER_KIND_VALUES).optional(),
     budget_reserve_cost_usd: costUsdSchema.optional(),
+    budget_time_zone: z.string().min(1).optional(),
     session_limit: z.enum(SESSION_REFUSED_LIMIT_VALUES).optional(),
   }),
   // A turn ran that no trusted checkpoint covers, so the next worker could
@@ -648,6 +652,15 @@ export const sessionSummarySchema = z.object({
     description:
       "True when the session's last turn was cut off partway: its worker lost the session (`terminal_reason: worker_ownership_lost`), went away with no stop asked of it (`worker_gone`) or could not reach the object store (`storage_unavailable`), or an admin emergency-stopped the agent in its Slack channel (`emergency_stopped`). No turn follows it yet, the platform's own run of it again included. The session goes on from its last checkpoint with its next input or `POST /v1/sessions/{id}/turns/{turn_id}/continue`. The console shows an `idle` session with this set as cut off. False otherwise, and from a server older than the field.",
   }),
+  admin_termination: z
+    .object({ at: timestampSchema, reason: z.string().min(1) })
+    .strict()
+    .nullable()
+    .optional()
+    .meta({
+      description:
+        "When an admin stopped the session through `POST /v1/admin/sessions/{id}/terminate`, and the `justification` they gave (the stop's reason, which its `status` event already carries); not who. Such a session is not resumed and takes no `start_fresh` (403 FORBIDDEN, `details.reason_code` `admin_terminated`): its requester goes on in a new session. Null otherwise, and for a session an admin stopped before the field. Absent from a server older than the field.",
+    }),
   parent_conversation_id: conversationIdSchema.nullable().optional().meta({
     description:
       "The conversation whose turn opened the session as a task, or null. Absent from a server older than the field.",
@@ -754,6 +767,10 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
     description:
       "The Slack binding whose emergency stop holds the session's channel, for POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable. Null when none does.",
   }),
+  emergency_stopped: z.boolean().optional().meta({
+    description:
+      "True while an emergency stop holds the session, of its agent or of its agent in a Slack channel it works in, whatever its `admission_state`: it then takes no message, resume, `start_fresh` or `retry_restore` (403), and `start_fresh_available` is false. Absent from a server older than the field.",
+  }),
   wait_position: sessionWaitPositionSchema.nullable().optional().meta({
     description:
       "Its place in line while `wait_reason` is `waiting_for_slot` or `waiting_after_slot_return`; null otherwise, and for long work passed over. Absent from a server older than the field.",
@@ -804,6 +821,13 @@ export const messageInputSchema = messageTextSchema
     description: `At most ${MESSAGE_MAX_BYTES} bytes of UTF-8, not whitespace alone`,
   });
 
+/** Who sees a session as it opens: its creator alone, or the workspace. */
+export const NEW_SESSION_SHARE_SCOPE_VALUES = ["private", "workspace"] as const;
+export const newSessionShareScopeSchema = z.enum(
+  NEW_SESSION_SHARE_SCOPE_VALUES,
+);
+export type NewSessionShareScope = z.infer<typeof newSessionShareScopeSchema>;
+
 export const createSessionRequestSchema = z
   .object({
     title: sessionTitleSchema.optional().meta({
@@ -852,6 +876,14 @@ export const createSessionRequestSchema = z
     preview: z.boolean().optional().meta({
       description:
         "Starts a preview: the agent's admin tries `agent_release_id` before publishing it, including a release never activated. Only a person signed in to the console may send it (400 for an API key or Slack), and only one who manages the release's agent (403 `FORBIDDEN` with `reason_code: role`; someone who cannot see the agent gets 404 as for a release that is not there). The session is shared with its creator alone and cannot be widened (409), every later message and answer needs the sender to still manage the agent, and it counts toward no achievement. Omitted, false.",
+    }),
+    share_scope: newSessionShareScopeSchema.optional().meta({
+      description:
+        "Who sees the session: `private`, its creator alone, or `workspace`. Omitted, `workspace`; the server never fills in the sender's remembered choice. Sent by a person signed in to the console, it also becomes their choice for this workspace, `session_defaults.share_scope` of `GET /v1/auth/me`, in the same write as the session, unless `remember_share_scope` is false; an API key's choice is not remembered. A preview is always `private`.",
+    }),
+    remember_share_scope: z.boolean().optional().meta({
+      description:
+        "False: `share_scope` opens this session alone and the sender's remembered choice stays as it was, as when the console continues a private session in a team one. Omitted, true.",
     }),
     permission_wait: permissionWaitRequestSchema.optional().meta({
       description:

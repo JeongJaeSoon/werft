@@ -598,6 +598,15 @@ function useErrorHandlers(
       if (!(error instanceof ApiHttpError)) {
         const storage = storageFailureFields(error, pressure);
         if (storage !== null) logStorageFailure(context, storage);
+      } else if (error.cause instanceof Error) {
+        // An answer that leaves its cause out (a worker call's 503) keeps it
+        // here, masked as every logged error is.
+        logger.warn("API request answered without its cause", {
+          error: error.cause,
+          code: error.code,
+          method: context.req.method,
+          path: context.req.path,
+        });
       }
       if (answer.retryAfterSeconds !== undefined) {
         context.header("Retry-After", String(answer.retryAfterSeconds));

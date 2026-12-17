@@ -1,5 +1,9 @@
 import { randomUUID } from "node:crypto";
-import type { EgressDestinationId, WorkspaceRole } from "@werft-ai/contracts";
+import type {
+  EgressDestinationId,
+  EgressEntryMethod,
+  WorkspaceRole,
+} from "@werft-ai/contracts";
 import {
   type EgressDestinationRecord,
   type EgressDestinationStore,
@@ -12,6 +16,7 @@ import { lockedRole, userDisplayName } from "../access-control/index.ts";
 import { unarchivedAgents } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import {
+  catalogRepositories,
   egressBundleEntries,
   egressBundlePlaces,
   egressBundles,
@@ -53,19 +58,21 @@ export const bundleNameOf = (agentId: string | null): string =>
 type EntryInsert = typeof egressBundleEntries.$inferInsert;
 
 /**
- * Every entry is written through here. Until the proxy reads inside HTTPS
- * it can hold to no method or path, so an entry naming one is refused: an
- * allow would read as wider than it is, a block as narrower.
+ * Every entry is written through here. An allow may name methods and paths,
+ * which the proxy holds each request to. No API takes a block yet, and the
+ * console lists none, so a block naming one is refused: nobody could see or
+ * remove it.
  */
 export async function insertEgressBundleEntries(
   tx: Database,
   entries: readonly EntryInsert[],
 ) {
   for (const entry of entries) {
-    if (entry.methods != null || (entry.pathPatterns?.length ?? 0) > 0) {
-      throw new Error(
-        "an egress entry names no method or path until the proxy reads them",
-      );
+    if (
+      entry.kind === "block" &&
+      (entry.methods != null || (entry.pathPatterns?.length ?? 0) > 0)
+    ) {
+      throw new Error("a block entry names no method or path yet");
     }
   }
   return tx
@@ -120,10 +127,21 @@ const rowColumns = {
   // Every row read here is an allow, which the check gives a network.
   network: sql<"public" | "private">`${egressBundleEntries.network}`,
   source: egressBundleEntries.source,
+  methods: egressBundleEntries.methods,
+  pathPatterns: egressBundleEntries.pathPatterns,
   createdByUserId: egressBundleEntries.createdByUserId,
   createdByName: userDisplayName(sql`${egressBundleEntries.createdByUserId}`),
   createdAt: egressBundleEntries.createdAt,
 };
+
+/**
+ * Every allow, narrowed to methods or paths or not: what the console lists
+ * and removes, and what a check that shuts more the more it counts reads.
+ */
+const anyAllow = eq(egressBundleEntries.kind, "allow");
+
+const isPlain = (row: Pick<Row, "methods" | "pathPatterns">): boolean =>
+  row.methods === null && row.pathPatterns.length === 0;
 
 /** The entries with their places, as the console's rows. */
 const placedRows = (db: Database) =>
@@ -139,6 +157,9 @@ const rowOrder = [
   sql`${egressBundlePlaces.agentId} NULLS FIRST`,
   asc(egressBundleEntries.host),
   asc(egressBundleEntries.port),
+  // The rows of one host:port, the earliest first.
+  asc(egressBundleEntries.createdAt),
+  asc(egressBundleEntries.id),
 ];
 
 type Row = {
@@ -149,6 +170,8 @@ type Row = {
   port: number;
   network: "public" | "private";
   source: "console" | "env_import";
+  methods: EgressEntryMethod[] | null;
+  pathPatterns: string[];
   createdByUserId: string | null;
   createdByName: string | null;
   createdAt: Date;
@@ -162,6 +185,8 @@ const recordOf = (row: Row): EgressDestinationRecord => ({
   port: row.port,
   network: row.network,
   source: row.source,
+  methods: row.methods,
+  pathPatterns: row.pathPatterns,
   createdBy:
     row.createdByUserId === null || row.createdByName === null
       ? null
@@ -204,7 +229,10 @@ export type EgressCarryJudge = (
 
 /** What both receipts say of the row: never more than its own columns. */
 const receiptResult = (
-  row: Pick<Row, "id" | "host" | "port" | "agentId" | "network">,
+  row: Pick<
+    Row,
+    "id" | "host" | "port" | "agentId" | "network" | "methods" | "pathPatterns"
+  >,
 ) => ({
   destination_id: row.id,
   host: row.host,
@@ -213,6 +241,8 @@ const receiptResult = (
   agent_id: row.agentId,
   network: row.network,
   private_acknowledged: row.network === "private",
+  methods: row.methods,
+  path_patterns: row.pathPatterns,
 });
 
 /** Whether the person is still an owner or admin, read under lock. */
@@ -252,6 +282,7 @@ export const PACKAGES_REDIRECT_HOSTS_KEY = "packages_redirect_hosts";
 /**
  * Every workspace's allowed addresses, the whole workspace's and each
  * agent's, once each: what the package download hosts are held apart from.
+ * One allowed for some methods or paths only is an allowed address too.
  */
 export function allowedEgressAddresses(
   db: Database,
@@ -266,7 +297,7 @@ export function allowedEgressAddresses(
       egressBundlePlaces,
       eq(egressBundlePlaces.bundleId, egressBundleEntries.bundleId),
     )
-    .where(plainAllow);
+    .where(anyAllow);
 }
 
 /**
@@ -288,7 +319,7 @@ export function allowedEgressAddressesByWorkspace(
       egressBundlePlaces,
       eq(egressBundlePlaces.bundleId, egressBundleEntries.bundleId),
     )
-    .where(plainAllow);
+    .where(anyAllow);
 }
 
 /** The saved package download hosts; none while nothing is saved. */
@@ -334,6 +365,8 @@ export async function addEgressDestination(
         return { outcome: "packages_redirect_host" as const };
       }
       const bundleId = await placedBundle(tx, ws, agentId);
+      const methods = input.methods ?? null;
+      const pathPatterns = input.pathPatterns ?? [];
       const [inserted] = await insertEgressBundleEntries(tx, [
         {
           id: input.id,
@@ -342,15 +375,22 @@ export async function addEgressDestination(
           host: input.host,
           port: input.port,
           network: input.network,
+          methods,
+          pathPatterns,
           createdByUserId: input.actorUserId,
         },
       ]);
+      // The row of the same methods and patterns, as the unique key reads it.
       const [row] = await placedRows(tx).where(
         and(
           eq(egressBundleEntries.bundleId, bundleId),
-          plainAllow,
+          anyAllow,
           eq(egressBundleEntries.host, input.host),
           eq(egressBundleEntries.port, input.port),
+          methods === null
+            ? isNull(egressBundleEntries.methods)
+            : eq(egressBundleEntries.methods, methods),
+          eq(egressBundleEntries.pathPatterns, pathPatterns),
         ),
       );
       if (row === undefined) throw new Error("the destination is not readable");
@@ -375,7 +415,7 @@ export function createPostgresEgressDestinationStore(db: Database) {
         .where(
           and(
             eq(egressBundleEntries.workspaceId, workspaceId.toLowerCase()),
-            plainAllow,
+            anyAllow,
           ),
         )
         // The whole workspace's first, then by agent, host and port.
@@ -391,7 +431,7 @@ export function createPostgresEgressDestinationStore(db: Database) {
         .where(
           and(
             eq(egressBundleEntries.workspaceId, ws),
-            plainAllow,
+            anyAllow,
             placedFor(agent),
           ),
         )
@@ -412,7 +452,7 @@ export function createPostgresEgressDestinationStore(db: Database) {
             and(
               eq(egressBundleEntries.workspaceId, ws),
               eq(egressBundleEntries.id, input.id),
-              plainAllow,
+              anyAllow,
             ),
           )
           .for("update", { of: egressBundleEntries });
@@ -422,22 +462,26 @@ export function createPostgresEgressDestinationStore(db: Database) {
           .where(eq(egressBundleEntries.id, row.id));
         // An older image still running reads the old table: its row of the
         // same place goes too. Named as this store's, so the old table's
-        // trigger leaves the other bundles' entries for the address.
-        await tx.execute(
-          sql`SELECT set_config(${EGRESS_DELETE_SOURCE.setting}, ${EGRESS_DELETE_SOURCE.bundleApi}, true)`,
-        );
-        await tx
-          .delete(workspaceEgressDestinations)
-          .where(
-            and(
-              eq(workspaceEgressDestinations.workspaceId, ws),
-              row.agentId === null
-                ? isNull(workspaceEgressDestinations.agentId)
-                : eq(workspaceEgressDestinations.agentId, row.agentId),
-              eq(workspaceEgressDestinations.host, row.host),
-              eq(workspaceEgressDestinations.port, row.port),
-            ),
+        // trigger leaves the other bundles' entries for the address. The
+        // old table holds whole addresses alone, so a row narrowed to
+        // methods or paths has none there, and the whole address's stays.
+        if (isPlain(row)) {
+          await tx.execute(
+            sql`SELECT set_config(${EGRESS_DELETE_SOURCE.setting}, ${EGRESS_DELETE_SOURCE.bundleApi}, true)`,
           );
+          await tx
+            .delete(workspaceEgressDestinations)
+            .where(
+              and(
+                eq(workspaceEgressDestinations.workspaceId, ws),
+                row.agentId === null
+                  ? isNull(workspaceEgressDestinations.agentId)
+                  : eq(workspaceEgressDestinations.agentId, row.agentId),
+                eq(workspaceEgressDestinations.host, row.host),
+                eq(workspaceEgressDestinations.port, row.port),
+              ),
+            );
+        }
         await writeReceipt(
           tx,
           input.principal,
@@ -457,6 +501,14 @@ export function createPostgresEgressDestinationStore(db: Database) {
       return rows.flatMap(({ endpoint }) =>
         typeof endpoint === "string" ? [endpoint] : [],
       );
+    },
+
+    async repositoryUrls() {
+      const rows = await db
+        .select({ url: catalogRepositories.url })
+        .from(catalogRepositories)
+        .where(isNull(catalogRepositories.removedAt));
+      return rows.map(({ url }) => url);
     },
   };
   return {
@@ -555,6 +607,8 @@ export function createPostgresEgressDestinationStore(db: Database) {
             ...one,
             agentId: null,
             network,
+            methods: null,
+            pathPatterns: [],
           }))) {
             await insertReceipt(
               tx,

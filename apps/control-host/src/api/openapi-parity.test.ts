@@ -10,6 +10,7 @@ import type {
 import type {
   AchievementRuleService,
   AgentAdminService,
+  AgentBudgetService,
   AgentCallerLimitsService,
   AgentEmergencyStopService,
   AgentGitHubService,
@@ -33,6 +34,7 @@ import type {
   EgressDenialReadService,
   EgressDestinationService,
   EnvVariableService,
+  ExecutionRevocationAdminService,
   GitHubAppService,
   GitHubRepositoryService,
   GitHubSettingsService,
@@ -110,6 +112,7 @@ import {
 import { registerAgentPullRequestRoutes } from "./routes/action/agent-pull-request.ts";
 import { registerPullRequestRoutes } from "./routes/action/pull-requests.ts";
 import { registerPushRequestRoutes } from "./routes/action/push-requests.ts";
+import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerAgentRoutes } from "./routes/agents/agents.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
@@ -143,6 +146,7 @@ import { registerCloseRoutes } from "./routes/sessions/close.ts";
 import { registerConsoleRoutes } from "./routes/sessions/console-stream.ts";
 import { registerSessionEgressDenialRoutes } from "./routes/sessions/egress-denials.ts";
 import { registerEventRoutes } from "./routes/sessions/events.ts";
+import { registerExecutionRevocationRoutes } from "./routes/sessions/execution-revocations.ts";
 import {
   registerInstallationSettingsRoutes,
   registerSettingsConsoleRoutes,
@@ -226,6 +230,10 @@ function apiApp() {
         {} as SessionService,
       );
       registerSessionCleanupRoutes(router, {} as SessionCleanupAdminService);
+      registerExecutionRevocationRoutes(
+        router,
+        {} as ExecutionRevocationAdminService,
+      );
       registerReceiptRoutes(router, {} as SessionService);
       registerPendingRoutes(router, {} as PendingRequestService);
       registerPushRequestRoutes(router, {} as PushRequestService);
@@ -265,6 +273,7 @@ function apiApp() {
       registerAgentEmergencyStopRoutes(router, {
         service: {} as AgentEmergencyStopService,
       });
+      registerAgentBudgetRoutes(router, {} as AgentBudgetService);
       registerSlackInstructionsHeadRoutes(
         router,
         {} as InstructionsHeadService,

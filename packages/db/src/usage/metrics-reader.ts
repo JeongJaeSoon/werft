@@ -6,10 +6,15 @@ import {
   TOOL_AUDIT_BASIS_VERDICT,
   type ToolAuditBasis,
 } from "@werft-ai/contracts";
+import type {
+  ConversationRepositoryReadTool,
+  RepositoryReadOutcome,
+} from "@werft-ai/contracts/repository-reads";
 import {
   PROVIDER_LINE_OUTS_KEPT_MS,
   type PricedBy,
   type ProviderCallGrade,
+  SEAT_RULES,
   type SessionBudget,
 } from "@werft-ai/platform";
 import {
@@ -34,6 +39,7 @@ import {
   agents,
   attempts,
   conversationInputs,
+  conversationRepositoryReadTallies,
   conversationTurnQueue,
   egressDenials,
   executions,
@@ -69,6 +75,20 @@ async function readOverheardUnlistenedDropped(db: Database) {
     })
     .from(judgmentChannelTallies);
   return row?.count ?? 0;
+}
+
+function readRepositoryReads(db: Database) {
+  return db
+    .select({
+      tool: conversationRepositoryReadTallies.tool,
+      outcome: conversationRepositoryReadTallies.outcome,
+      count: conversationRepositoryReadTallies.count,
+    })
+    .from(conversationRepositoryReadTallies)
+    .orderBy(
+      conversationRepositoryReadTallies.tool,
+      conversationRepositoryReadTallies.outcome,
+    );
 }
 
 const withinRecentRefusals = (column: AnyColumn) =>
@@ -222,6 +242,12 @@ export type PlatformMetricsSnapshot = {
    * agent stopped listening to the channel, every channel's tally summed.
    */
   overheardUnlistenedDropped: number;
+  /** Agents' own turns' repository reads, by tool and what each came to. */
+  repositoryReads: {
+    tool: ConversationRepositoryReadTool;
+    outcome: RepositoryReadOutcome;
+    count: number;
+  }[];
   /**
    * Sessions not stopping, stopped, closing or closed, by the image their
    * newest launch was pinned to; a session never launched is not counted.
@@ -239,6 +265,21 @@ export type PlatformMetricsSnapshot = {
   inputStorage: { usedBytes: number; limitBytes: number | null };
   /** Each connection and model a provider answered 429 with a retry-after. */
   providerThrottles: ProviderThrottleRow[];
+  /**
+   * Launches a poll told to stop their background work for a waiting
+   * person, each once. `handed` of them gave their slot back while the ask
+   * stood, in `seconds` from the ask in all, `le[i]` of them within
+   * `SEAT_HANDOVER_BUCKETS[i]`. The rest stayed, or are still at it. `late`
+   * of those handed gave it back later than `SEAT_RULES.handoverUntoldMs`
+   * after they were told: past when the next worker is asked.
+   */
+  seatHandovers: {
+    told: number;
+    handed: number;
+    seconds: number;
+    le: number[];
+    late: number;
+  };
   /** Only agents with a call in a line; none at all while no line stands. */
   providerLineWaits: ProviderLineWaitRow[];
   /** Only agents a standing line let a call out for in the last minute. */
@@ -246,6 +287,13 @@ export type PlatformMetricsSnapshot = {
   /** Null before any scheduler pass added itself, as under an older scheduler. */
   schedulerPasses: SchedulerPassTotals | null;
 };
+
+/**
+ * Upper bounds of the seat-handover histogram, in seconds: a worker stops
+ * its background work, waits its engine out, captures and goes within about
+ * two minutes at the longest.
+ */
+export const SEAT_HANDOVER_BUCKETS = [5, 15, 30, 60, 120, 300] as const;
 
 export type PlatformMetricsOptions = {
   /**
@@ -280,9 +328,11 @@ export async function readPlatformMetrics(
     inputQueueOldestAgeSeconds,
     conversationTurns,
     overheardUnlistenedDropped,
+    repositoryReads,
     sessionWorkerImages,
     storageUsedBytes,
     providerThrottles,
+    seatHandovers,
     providerLineWaits,
     providerLineOuts,
     schedulerPasses,
@@ -300,9 +350,11 @@ export async function readPlatformMetrics(
     readInputQueueOldestAge(db),
     readConversationTurns(db),
     readOverheardUnlistenedDropped(db),
+    readRepositoryReads(db),
     readSessionWorkerImages(db),
     readStorageUsed(db),
     readProviderThrottles(db),
+    readSeatHandovers(db),
     readProviderLineWaits(db),
     readProviderLineOuts(db),
     readSchedulerPassTotals(db),
@@ -323,15 +375,56 @@ export async function readPlatformMetrics(
     inputQueueOldestAgeSeconds,
     conversationTurns,
     overheardUnlistenedDropped,
+    repositoryReads,
     sessionWorkerImages,
     inputStorage: {
       usedBytes: storageUsedBytes,
       limitBytes: options.storageLimitBytes,
     },
     providerThrottles,
+    seatHandovers,
     providerLineWaits,
     providerLineOuts,
     schedulerPasses,
+  };
+}
+
+// Only the launches a handover was told to, which their own index holds. A
+// launch's row goes when its session is purged, as its turns do.
+async function readSeatHandovers(db: Database) {
+  const handed = sql`${workerLaunches.slotReleasedAt} IS NOT NULL
+    AND ${workerLaunches.handoverRequestedAt} IS NOT NULL
+    AND ${workerLaunches.handoverToldAt} >= ${workerLaunches.handoverRequestedAt}`;
+  const seconds = sql`greatest(extract(epoch FROM ${workerLaunches.slotReleasedAt} - ${workerLaunches.handoverRequestedAt}), 0)`;
+  const le = SEAT_HANDOVER_BUCKETS.map(
+    (bound) =>
+      sql`count(*) FILTER (WHERE ${handed} AND ${seconds} <= ${bound})::int`,
+  );
+  const counted = sql.raw(`${SEAT_RULES.handoverUntoldMs} * interval '1 ms'`);
+  const late = sql`${handed} AND ${workerLaunches.slotReleasedAt} - ${workerLaunches.handoverToldAt} > ${counted}`;
+  const [row] = rowsOf<{
+    told: number;
+    handed: number;
+    seconds: number;
+    le: (number | null)[];
+    late: number;
+  }>(
+    await db.execute(sql`
+    SELECT count(*)::int AS told,
+      count(*) FILTER (WHERE ${handed})::int AS handed,
+      coalesce(sum(${seconds}) FILTER (WHERE ${handed}), 0)::float8 AS seconds,
+      ARRAY[${sql.join(le, sql`, `)}] AS le,
+      count(*) FILTER (WHERE ${late})::int AS late
+    FROM ${workerLaunches}
+    WHERE ${workerLaunches.handoverToldAt} IS NOT NULL
+  `),
+  );
+  return {
+    told: Number(row?.told ?? 0),
+    handed: Number(row?.handed ?? 0),
+    seconds: Number(row?.seconds ?? 0),
+    le: SEAT_HANDOVER_BUCKETS.map((_, i) => Number(row?.le[i] ?? 0)),
+    late: Number(row?.late ?? 0),
   };
 }
 

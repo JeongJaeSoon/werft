@@ -14,7 +14,7 @@ There are two key types: **Personal keys** (`personal`) and **Agent keys** (`age
 | Kind | Issued by | Access scope |
 | --- | --- | --- |
 | Personal key (`personal`) | Any member (own keys only) | Intersection of key scopes and issuer's current role |
-| Agent key (`agent`) | Workspace admin, agent admin | That agent's releases and sessions only |
+| Agent key (`agent`) | Workspace admin, agent admin | That agent's settings and sessions only |
 
 A personal key acts as its issuer and stops with `401` if that user is deactivated. An agent key acts as itself and keeps working after its issuer leaves.
 

@@ -407,7 +407,33 @@ export const agentSchema = z
     managing_team_id: z.uuid(),
     /** The managing team's name, for whoever reads the row, team member or not. */
     managing_team_name: z.string().min(1),
+    /**
+     * True when a `workspace` session of the agent reaches only those inside
+     * it: its managing team is not the holding team that took agents which
+     * had none. Absent from a server before the field.
+     */
+    audience_limited: z.boolean().optional(),
     status: agentStatusSchema,
+    emergency_stop: z
+      .object({
+        stopped_at: timestampSchema,
+        /**
+         * Null when no person is recorded, and to an agent key. A person who
+         * leaves the workspace keeps their user row, so it still names them.
+         */
+        stopped_by: z
+          .object({ user_id: userIdSchema, name: z.string() })
+          .strict()
+          .nullable(),
+        reason: z.string(),
+      })
+      .strict()
+      .nullable()
+      .optional()
+      .meta({
+        description:
+          "Set while the agent is emergency-stopped (POST /v1/agents/{id}/emergency-stop): who stopped it, when and why; its `status` is then `paused`. An agent key reading its own agent (`GET /v1/agents`) gets `stopped_by` null: when and why, not who. Turning it on again (POST /v1/agents/{id}/reenable) clears it. A deleted agent keeps the stop it was deleted under. Null otherwise; absent from a server older than the field.",
+      }),
     active_release_id: agentReleaseIdSchema.nullable(),
     activation_revision: activationRevisionSchema,
     /**

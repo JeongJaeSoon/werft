@@ -121,6 +121,37 @@ describe("forwardAnswerOf", () => {
     ).toEqual({ kind: "deny", reason: "not_listed" });
   });
 
+  test("reads the rules an allow carries for an address entries narrow", () => {
+    expect(
+      forwardAnswerOf(
+        {
+          ...ALLOW,
+          rules: [
+            { kind: "allow", methods: ["GET"], path_patterns: ["^/v1/"] },
+            { kind: "block", methods: null, path_patterns: ["^/v1/admin"] },
+          ],
+        },
+        denyOf,
+      ),
+    ).toEqual({
+      kind: "allow",
+      grant: {
+        network: "public",
+        deny: ["db.internal", "10.9.9.9"],
+        credentialHosts: [],
+        recheck: false,
+        rules: [
+          { kind: "allow", methods: ["GET"], pathPatterns: ["^/v1/"] },
+          { kind: "block", methods: null, pathPatterns: ["^/v1/admin"] },
+        ],
+      },
+    });
+    // Rules not as told open nothing: the whole answer is unread.
+    for (const rules of [[], null, [{ kind: "allow" }]]) {
+      expect(forwardAnswerOf({ ...ALLOW, rules }, denyOf)).toBeNull();
+    }
+  });
+
   test("an answer not as told is no answer", () => {
     for (const body of [
       null,
@@ -158,6 +189,15 @@ describe("asking the authorizer", () => {
     const asked = question();
     expect((await allow.ask(asked)).kind).toBe("allow");
     expect(seen).toBe("Bearer proxy-bearer");
+  });
+
+  test("tells the authorizer it keeps to entry rules", async () => {
+    const authorizer = fakeAuthorizer(() => ({ status: 200, body: ALLOW }));
+    servers.push(authorizer.server);
+    const { allow } = forwardAllowAt(authorizer.url);
+    const asked = question();
+    await allow.ask(asked);
+    expect(authorizer.asked).toEqual([{ ...asked, features: ["entry-rules"] }]);
   });
 
   test("a refusal is remembered for its seconds and an allowed answer is not", async () => {
@@ -415,6 +455,25 @@ describe("judging an allowed address", () => {
     );
     expect(nat64.judge("64:ff9b::a00:514")).toBe(
       "64:ff9b::a00:514 is a credential route's address",
+    );
+  });
+
+  test("a credential host answering in NAT64 form holds off the IPv4 address it carries", async () => {
+    const { judge } = await judged(
+      { host: "alias.corp", port: 8443 },
+      { network: "private", credentialHosts: ["llm.corp"] },
+      { "llm.corp": ["64:ff9b::a00:514"] },
+    );
+    expect(judge("10.0.5.20")).toBe(
+      "10.0.5.20 is a credential route's address",
+    );
+    expect(judge("10.0.5.21")).toBeNull();
+    const literal = await judged(
+      { host: "10.0.5.20", port: 8443 },
+      { network: "private", credentialHosts: ["64:ff9b::a00:514"] },
+    );
+    expect(literal.judge("10.0.5.20")).toBe(
+      "10.0.5.20 is a credential route's address",
     );
   });
 

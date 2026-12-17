@@ -213,7 +213,7 @@ async function releasedTwice(server: ReturnType<typeof agentServer>) {
   await save({ ...first.card, instructions: "환불도 맡는다." });
 }
 
-const FIRST = `릴리스 2026-10-11_10:00:00 · ${CONNECTION}의 설정으로 되돌리기`;
+const FIRST = `2026-10-11_10:00:00 · ${CONNECTION}의 설정으로 되돌리기`;
 
 async function rollBackToFirst(user: Awaited<ReturnType<typeof setupUser>>) {
   await user.click(await screen.findByRole("button", { name: FIRST }));
@@ -300,7 +300,7 @@ describe("CREDENTIAL_UNBOUND 안내", () => {
     await rollBackToFirst(user);
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(
-      "이 릴리스가 쓰는 자격 증명 github/app이(가)",
+      "이 설정이 쓰는 자격 증명 github/app이(가)",
     );
     await user.click(
       within(alert).getByRole("button", { name: "자격 증명 연결로 가기" }),
@@ -331,7 +331,7 @@ describe("CREDENTIAL_UNBOUND 안내", () => {
     await rollBackToFirst(user);
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(
-      "이 릴리스가 쓰는 자격 증명 중 연결되지 않은 것이 있습니다",
+      "이 설정이 쓰는 자격 증명 중 연결되지 않은 것이 있습니다",
     );
     expect(
       within(alert).getByRole("button", { name: "자격 증명 연결로 가기" }),
@@ -340,7 +340,7 @@ describe("CREDENTIAL_UNBOUND 안내", () => {
 });
 
 describe("켜기까지", () => {
-  test("자격 연결을 읽지 못하면 그 단계는 확인할 수 없다고 하고, 릴리스 단계가 릴리스 탭으로 잇는다", async () => {
+  test("자격 연결을 읽지 못하면 그 단계는 확인할 수 없다고 하고, 게시 전이면 비어 있는 변경 이력으로 잇지 않는다", async () => {
     const server = serverNaming("github/app");
     renderAt(`/agents/${AGENT_ID}`, {
       ...meOk,
@@ -364,10 +364,10 @@ describe("켜기까지", () => {
       "자격 증명 연결, 연결 상태를 불러오지 못했습니다.",
     );
     expect(
-      within(release as HTMLElement).getByRole("button", {
+      within(release as HTMLElement).queryByRole("button", {
         name: "변경 이력 탭으로",
       }),
-    ).toBeDefined();
+    ).toBeNull();
     expect(within(section).getByText("할 일 있음")).toBeDefined();
   });
 });

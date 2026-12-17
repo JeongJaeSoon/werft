@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import {
   listConversationTurnsResponseSchema,
   readConversationTurnResponseSchema,
@@ -218,6 +219,35 @@ describe("GET /v1/agents/{id}/conversation-turns/{turn_id}", () => {
       answer: { body: "이 오류를 고치는 작업을 열까요?", body_state: null },
       proposal: { effect: "proposed", state: "started", result: "failed" },
     });
+  });
+
+  test("answers the places a turn read in repositories, none, or null when withheld, as given", async () => {
+    const places = [
+      {
+        kind: "file",
+        repository: "web",
+        path: "src/retry.ts",
+        number: null,
+        commit: randomBytes(20).toString("hex"),
+        read_at: "2026-11-24T00:00:04.000Z",
+      },
+      {
+        kind: "pull_request",
+        repository: "web",
+        path: null,
+        number: 42,
+        commit: null,
+        read_at: "2026-11-24T00:00:05.000Z",
+      },
+    ];
+    for (const repository_reads of [places, [], null]) {
+      const response = await app(unusedList, async () => ({
+        ...READ,
+        repository_reads,
+      })).request(`${path}/${TURN}`, { headers: owner });
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ ...READ, repository_reads });
+    }
   });
 
   test("refuses a turn id that is no UUID before the service, and keeps its refusals", async () => {

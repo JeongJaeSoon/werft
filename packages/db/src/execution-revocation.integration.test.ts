@@ -576,7 +576,11 @@ integration("execution Grant revocation on PostgreSQL", () => {
     // claim refuses it on the column alone.
     await db
       .update(sessions)
-      .set({ executionRevokedAt: null, executionRevokedReason: null })
+      .set({
+        executionRevokedAt: null,
+        executionRevokedReason: null,
+        executionRevokedBy: null,
+      })
       .where(eq(sessions.id, session.session_id));
     const l = await launch(session.session_id);
     await db
@@ -584,6 +588,7 @@ integration("execution Grant revocation on PostgreSQL", () => {
       .set({
         executionRevokedAt: stopped.executionRevokedAt,
         executionRevokedReason: stopped.executionRevokedReason,
+        executionRevokedBy: stopped.executionRevokedBy,
       })
       .where(eq(sessions.id, session.session_id));
     expect(await failure(claim(l))).toEqual({

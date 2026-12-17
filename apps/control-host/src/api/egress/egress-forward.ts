@@ -23,7 +23,6 @@ import {
 } from "@werft-ai/platform";
 import { z } from "zod";
 import { listenerProblem } from "../listener-problem.ts";
-import type { WorkspaceMcpHosts } from "../routes/extensions/mcp/workspace-mcp.ts";
 import { egressCaStoreOf } from "./egress-ca.ts";
 import { egressCredentialRoutesOf } from "./egress-credential-route.ts";
 import {
@@ -354,7 +353,8 @@ export function routeEgressReports(
     logger: StructuredLogger;
     token: string;
     installationHosts: () => Promise<readonly string[] | null>;
-    listed: WorkspaceMcpHosts | null;
+    /** Where the object store route sends; null with checkpoints off. */
+    objectStoreUrl: string | null;
     /** Left out, this process's master key (`egressCaStoreOf`). */
     secretKey?: SecretKey | undefined;
   },
@@ -363,7 +363,7 @@ export function routeEgressReports(
   const { db, logger, token } = deps;
   const record = (report: Parameters<typeof recordEgressDenial>[1]) =>
     recordEgressDenial(db, report);
-  const credential = egressCredentialRoutesOf(db, deps.listed);
+  const credential = egressCredentialRoutesOf(db, deps.objectStoreUrl);
   const forward = createEgressForwardHandler({
     service: createEgressForwardService({
       read: createPostgresEgressForwardRead(db),

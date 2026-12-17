@@ -17,7 +17,6 @@ import {
 } from "@werft-ai/platform";
 import { carryListed } from "../installation/connection-network.ts";
 import { freshLookup } from "../installation/installation-hosts.ts";
-import type { WorkspaceMcpHosts } from "../routes/extensions/mcp/workspace-mcp.ts";
 import { egressCredentialRoutesOf } from "./egress-credential-route.ts";
 
 /**
@@ -86,18 +85,33 @@ export const entryHostPort = (entry: EgressAllowlistEntry): string =>
  */
 const OLD_GATEWAY_DEFAULTS = ["api:3200", "host.docker.internal:3200"];
 
-/**
- * The console's judgment of an address before what it resolves to, as a
- * carry's judge: each workspace's credential routes, and the package
- * download hosts as saved under the carry's lock.
- */
-export function consoleCarryJudge(rules: {
-  listed: WorkspaceMcpHosts | null;
+type ConsoleRules = {
+  objectStoreUrl: string | null;
   resolve: (host: string) => Promise<string[]>;
   collectorHost: string | null;
-}): EgressCarryJudge {
+};
+
+/**
+ * The console's judgment of an address before the network it resolves to,
+ * as a carry's judge: each workspace's credential routes, and the package
+ * download hosts as saved under the carry's lock. A name that resolves to a
+ * private address is carried all the same: the operator opened it before,
+ * and the settings warn of it as of a saved row.
+ */
+export function consoleCarryJudge(rules: ConsoleRules): EgressCarryJudge {
+  const judge = consoleJudge(rules);
   return (tx) => {
-    const credential = egressCredentialRoutesOf(tx, rules.listed);
+    const one = judge(tx);
+    return async (workspaceId, entry) => {
+      const reason = await one(workspaceId, entry);
+      return reason === "resolves_to_private" ? null : reason;
+    };
+  };
+}
+
+function consoleJudge(rules: ConsoleRules): EgressCarryJudge {
+  return (tx) => {
+    const credential = egressCredentialRoutesOf(tx, rules.objectStoreUrl);
     let redirect: Promise<string[]> | undefined;
     const judged = {
       credentialRoute: credential.route,
@@ -119,23 +133,34 @@ export function consoleCarryJudge(rules: {
 /** A saved allowed address the console would refuse now, and why. */
 export type SavedAddressRefusal = {
   host: string;
-  reason: "credential_route_host" | "packages_redirect_host";
+  reason: (typeof SAVED_REFUSALS)[number];
 };
+
+const SAVED_REFUSALS = [
+  "credential_route_host",
+  "packages_redirect_host",
+  "resolves_to_private",
+] as const;
+
+const savedRefusal = (
+  reason: string | null,
+): reason is SavedAddressRefusal["reason"] =>
+  (SAVED_REFUSALS as readonly (string | null)[]).includes(reason);
 
 /**
  * The saved allowed addresses, public and private, of every workspace that
- * the console would refuse there now as a credential route's host or a
- * package download host: kept from before, by a carry of an old list or an
- * add before the address became one. Each `host:port` once; the rows stay
- * for an admin to remove. Every row is judged at once, and each name is
- * resolved once.
+ * the console would refuse there now as a credential route's host, a
+ * package download host or a name that resolves to a private address: kept
+ * from before, by a carry of an old list or an add before the address
+ * became one. Each `host:port` once; the rows stay for an admin to remove.
+ * Every row is judged at once, and each name is resolved once.
  */
 export async function savedAddressRefusals(
   db: Database,
-  rules: Parameters<typeof consoleCarryJudge>[0],
+  rules: ConsoleRules,
 ): Promise<SavedAddressRefusal[]> {
   const answers = new Map<string, Promise<string[]>>();
-  const judge = consoleCarryJudge({
+  const judge = consoleJudge({
     ...rules,
     resolve: (host) => {
       let answer = answers.get(host);
@@ -151,10 +176,7 @@ export async function savedAddressRefusals(
   await Promise.all(
     rows.map(async ({ workspaceId, host, port }) => {
       const reason = await judge(workspaceId, { host, port });
-      if (
-        reason === "credential_route_host" ||
-        reason === "packages_redirect_host"
-      ) {
+      if (savedRefusal(reason)) {
         const at = `${host.includes(":") ? `[${host}]` : host}:${port}`;
         found.set(`${at} ${reason}`, { host: at, reason });
       }
@@ -295,7 +317,7 @@ export async function carryPrivateAllowlist(deps: {
  */
 export function carryAllowlist(
   db: Database,
-  listed: WorkspaceMcpHosts | null,
+  objectStoreUrl: string | null,
   network: (endpoint: string) => Promise<EndpointNetwork>,
   deps: { logger: Pick<StructuredLogger, "warn">; stop: AbortSignal },
 ): void {
@@ -309,7 +331,7 @@ export function carryAllowlist(
     collectorHost,
     network,
     judge: consoleCarryJudge({
-      listed,
+      objectStoreUrl,
       resolve: async (host) =>
         (await freshLookup(host)).map((answer) => answer.address),
       collectorHost,

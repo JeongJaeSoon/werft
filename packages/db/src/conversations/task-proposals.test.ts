@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type ConversationId,
@@ -862,6 +862,7 @@ describe("task proposals", () => {
         sourceTs: SOURCE,
         sources,
         sourcesOverflow: false,
+        repositoryReads: [],
         releaseId: release,
         thread: {
           installationId: INSTALL,
@@ -881,6 +882,72 @@ describe("task proposals", () => {
         startedByUserId: starter,
         startReplyTs: null,
       });
+    });
+
+    test("startable reads the places its turn read of repositories, the first read first, as places only", async () => {
+      const turnId = await turn();
+      await slackPlace(turnId, "public_channel");
+      const id = await opened({ turnId });
+      const [tree, file] = [
+        randomBytes(20).toString("hex"),
+        randomBytes(20).toString("hex"),
+      ];
+      const read = (
+        at: string,
+        kind: string,
+        path: string | null,
+        number: number | null,
+        commit: string | null,
+      ) =>
+        client.query(
+          `INSERT INTO conversation_turn_repository_reads
+             (turn_id, repository, kind, path, number, commit_sha, read_at)
+           VALUES ($1, 'acme-api', $2, $3, $4, $5, $6)`,
+          [turnId, kind, path, number, commit, at],
+        );
+      await read("2026-12-16T00:00:03Z", "ci_log", null, 9001, null);
+      await read("2026-12-16T00:00:01Z", "tree", "", null, tree);
+      await read("2026-12-16T00:00:02Z", "file", "src/a.ts", null, file);
+      await read("2026-12-16T00:00:02Z", "pull_request", null, 412, null);
+      const other = await turn();
+      await client.query(
+        `INSERT INTO conversation_turn_repository_reads
+           (turn_id, repository, kind, path, number, commit_sha)
+         VALUES ($1, 'acme-web', 'ci_log', NULL, 7, NULL)`,
+        [other],
+      );
+      expect(
+        (await store().startable({ proposalId: id, agentId }))?.repositoryReads,
+      ).toEqual([
+        {
+          kind: "tree",
+          repository: "acme-api",
+          path: "",
+          number: null,
+          commit: tree,
+        },
+        {
+          kind: "file",
+          repository: "acme-api",
+          path: "src/a.ts",
+          number: null,
+          commit: file,
+        },
+        {
+          kind: "pull_request",
+          repository: "acme-api",
+          path: null,
+          number: 412,
+          commit: null,
+        },
+        {
+          kind: "ci_log",
+          repository: "acme-api",
+          path: null,
+          number: 9001,
+          commit: null,
+        },
+      ]);
     });
 
     test("a start by a reply keeps the reply's place alone, no text; the table refuses a place on a proposal not started", async () => {

@@ -49,7 +49,7 @@ import {
   distinctFromEach,
   ranAfter,
 } from "./context-gap.ts";
-import { CONTEXT_RESTART_CLEARED, retiredContext } from "./context-restart.ts";
+import { CONTEXT_RESTART_CLEARED, retireContext } from "./context-restart.ts";
 import {
   controlClock,
   earliestUnknownTurn,
@@ -475,6 +475,7 @@ export function decideRecoveryAtomic(
       resumable:
         after.admissionState === "stopped" &&
         after.sourceDeletedAt === null &&
+        after.adminStop === null &&
         (await resumableFromStopped(tx, after)),
     };
     // Every control decision leaves its audit record on the session's event
@@ -634,6 +635,9 @@ async function startFreshPlan(
   if (session.sourceDeletedAt !== null) {
     return { refused: { outcome: "source_deleted" } };
   }
+  if (session.adminStop !== null) {
+    return { refused: { outcome: "admin_terminated" } };
+  }
   const unknown = await earliestUnknownTurn(tx, session.id);
   if (targetTurnId !== null && unknown !== targetTurnId) {
     const turn = await turnBySequence(tx, session.id, targetTurnId);
@@ -686,7 +690,7 @@ export async function startFreshAvailable(
  * takes no decision. The plan refuses more than this reads (a workspace
  * being reclaimed, a live execution, pins, the session's admission).
  */
-export const startFreshOffered = sql<boolean>`COALESCE(${turns.status} = 'outcome_unknown' AND ${sessions.admissionState} <> 'closed' AND ${sessions.executionRevokedAt} IS NULL AND ${sessions.sourceDeletedAt} IS NULL AND (${sessions.checkpointRevision} IS NULL OR (${sessions.checkpointRevision} <= ${sessions.contextResetCheckpointRevision} AND NOT EXISTS (SELECT 1 FROM turns ran WHERE ran.session_id = ${sessions.id} AND ran.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0) AND ran.status IN (${sqlLiterals(RAN_TURN_STATUSES)}) AND ran.delivery_started_at IS NOT NULL AND ${distinctFromEach(sql`ran.terminal_reason`, CUT_OFF_TURN_REASONS)}) AND NOT EXISTS (SELECT 1 FROM checkpoints cp JOIN turns covered ON covered.id = cp.turn_id WHERE cp.session_id = ${sessions.id} AND cp.revision = ${sessions.checkpointRevision} AND covered.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0)))), false)`;
+export const startFreshOffered = sql<boolean>`COALESCE(${turns.status} = 'outcome_unknown' AND ${sessions.admissionState} <> 'closed' AND ${sessions.executionRevokedAt} IS NULL AND ${sessions.sourceDeletedAt} IS NULL AND ${sessions.adminStop} IS NULL AND (${sessions.checkpointRevision} IS NULL OR (${sessions.checkpointRevision} <= ${sessions.contextResetCheckpointRevision} AND NOT EXISTS (SELECT 1 FROM turns ran WHERE ran.session_id = ${sessions.id} AND ran.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0) AND ran.status IN (${sqlLiterals(RAN_TURN_STATUSES)}) AND ran.delivery_started_at IS NOT NULL AND ${distinctFromEach(sql`ran.terminal_reason`, CUT_OFF_TURN_REASONS)}) AND NOT EXISTS (SELECT 1 FROM checkpoints cp JOIN turns covered ON covered.id = cp.turn_id WHERE cp.session_id = ${sessions.id} AND cp.revision = ${sessions.checkpointRevision} AND covered.sequence > COALESCE(${sessions.contextResetTurnSequence}, 0)))), false)`;
 
 /**
  * An unknown turn start_fresh runs again: it ends cancelled and its input
@@ -814,6 +818,7 @@ async function startFresh(
     clearedPendingReason: session.checkpointPendingReason,
   };
   const queued = await queuedTurnCount(tx, session.id);
+  const retired = await retireContext(tx, session, reset.turnSequence, now);
   await tx
     .update(sessions)
     .set({
@@ -821,7 +826,7 @@ async function startFresh(
       leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
       admissionState: "active",
       status: queued > 0 ? "queued" : "idle",
-      ...retiredContext(session, reset.turnSequence),
+      ...retired,
       // The operator's decision restores nothing, not a workspace either,
       // and stands in for a restart still asked for.
       ...CONTEXT_RESTART_CLEARED,
@@ -885,6 +890,7 @@ async function retryRestore(
     return { outcome: "execution_revoked" };
   }
   if (session.sourceDeletedAt !== null) return { outcome: "source_deleted" };
+  if (session.adminStop !== null) return { outcome: "admin_terminated" };
   const unknown = await earliestUnknownTurn(tx, session.id);
   if (unknown !== null) {
     return { outcome: "unknown_turn_left", turnId: unknown };
@@ -1183,6 +1189,8 @@ export function resumeAtomic(
     if (await hold.sessionHeld(tx, sessionId)) {
       return { outcome: "emergency_stopped" };
     }
+    // An admin stopped it: its requester goes on in a new session instead.
+    if (session.adminStop !== null) return { outcome: "admin_terminated" };
     // stopping: the kill is not yet observed. recovery_required: a turn is
     // unknown. Both are RECOVERY_REQUIRED to the caller.
     if (

@@ -32,6 +32,7 @@ import { claimed } from "../../testing/claims.ts";
 import { authorizerError } from "../../testing/listener-refusal.ts";
 import { TEST_OWNER } from "../../testing/releases.ts";
 import { createApiApp } from "../app.ts";
+import { hostPortOf } from "../oidc/provider-http.ts";
 import { registerWorkerRoutes } from "../routes/workers/worker.ts";
 import {
   createEgressAuthorizer,
@@ -1783,8 +1784,10 @@ describe("the object store route's answers", () => {
     const OWN = ["postgres", "172.20.0.2", "api"];
     const marking = (
       endpoint: string,
-      network: "public" | "private" | null,
+      network: "public" | "private" | "refused" | null,
       deny: readonly string[] | null = OWN,
+      // The host:port the judgment is of: the signer's own, as wired.
+      hostPort = hostPortOf(new URL(endpoint)),
     ) =>
       createEgressAuthorizer({
         gateway,
@@ -1796,7 +1799,11 @@ describe("the object store route's answers", () => {
           endpoint,
           region: "ap-northeast-1",
         }),
-        objectStoreAt: { network: () => network, deny: async () => deny },
+        objectStoreAt: {
+          hostPort,
+          network: () => network,
+          deny: async () => deny,
+        },
         // Every other private grant is asked again after it connects; the
         // object store's is not, as that list names the object store.
         privateDeny: async () => [...OWN, "seaweedfs"],
@@ -1845,7 +1852,47 @@ describe("the object store route's answers", () => {
       });
     });
 
-    test("a public https store is marked public_https; public plain http and an unjudged store are not marked", async () => {
+    // The store's own address is left off its deny list, so the mark opens
+    // whatever container the store's name answers with: at the store's
+    // host:port, and nowhere else on it.
+    test("the mark is for the store's one host:port, and a URL signed for another port or another host of it gets none, private or public", async () => {
+      for (const [endpoint, network, judged] of [
+        ["http://seaweedfs:8333", "private", "seaweedfs:9000"],
+        ["http://seaweedfs:8333", "private", "localstack:8333"],
+        ["http://seaweedfs", "private", "seaweedfs:8333"],
+        ["https://s3.ap-northeast-1.amazonaws.com", "public", "s3:443"],
+        ["https://s3.ap-northeast-1.amazonaws.com:8443", "public", "s3:443"],
+      ] as const) {
+        expect([
+          endpoint,
+          judged,
+          await upstreamOf(marking(endpoint, network, OWN, judged), ROUTES),
+        ]).toEqual([
+          endpoint,
+          judged,
+          {
+            url: endpoint,
+            allow: undefined,
+            deny: undefined,
+            recheck: undefined,
+          },
+        ]);
+      }
+      // The same store judged at the host:port it is signed for is marked,
+      // a default port written or not.
+      for (const [endpoint, judged] of [
+        ["http://seaweedfs:8333", "seaweedfs:8333"],
+        ["http://seaweedfs", "seaweedfs:80"],
+        ["http://SeaweedFS.:8333", "seaweedfs:8333"],
+      ] as const) {
+        expect([
+          endpoint,
+          await upstreamOf(marking(endpoint, "private", OWN, judged), ROUTES),
+        ]).toMatchObject([endpoint, { allow: "private", deny: OWN }]);
+      }
+    });
+
+    test("a public https store is marked public_https; public plain http and a store judged as never reached are not marked", async () => {
       expect(
         await upstreamOf(
           marking("https://s3.ap-northeast-1.amazonaws.com", "public"),
@@ -1854,7 +1901,8 @@ describe("the object store route's answers", () => {
       ).toMatchObject({ allow: "public_https", deny: OWN });
       for (const [endpoint, network] of [
         ["http://storage.example.com", "public"],
-        ["http://seaweedfs:8333", null],
+        ["http://seaweedfs:8333", "refused"],
+        ["https://s3.ap-northeast-1.amazonaws.com", "refused"],
       ] as const) {
         expect([
           endpoint,
@@ -1871,18 +1919,42 @@ describe("the object store route's answers", () => {
       }
     });
 
-    test("a proxy that does not keep to the marks on every route is sent none", async () => {
-      expect(
-        await upstreamOf(
-          marking("http://seaweedfs:8333", "private"),
-          "registered-upstream,registered-private-upstream,registered-public-deny",
-        ),
-      ).toEqual({
-        url: "http://seaweedfs:8333",
-        allow: undefined,
-        deny: undefined,
-        recheck: undefined,
-      });
+    // No mark to refuse yet: the proxy is told to ask again, not handed a
+    // grant it would refuse for good.
+    test("a store with no judgment yet is 503, never a grant without a mark, and the proxy may ask again", async () => {
+      for (const endpoint of [
+        "http://seaweedfs:8333",
+        "https://s3.ap-northeast-1.amazonaws.com",
+      ]) {
+        expect(await upstreamOf(marking(endpoint, null), ROUTES)).toMatchObject(
+          {
+            status: 503,
+            body: {
+              error: {
+                code: "BACKEND_UNAVAILABLE",
+                retryable: true,
+                details: { reason_code: "object_store_unjudged" },
+              },
+            },
+          },
+        );
+      }
+    });
+
+    test("a proxy that does not keep to the marks on every route is sent none, judged or not", async () => {
+      for (const network of ["private", null] as const) {
+        expect(
+          await upstreamOf(
+            marking("http://seaweedfs:8333", network),
+            "registered-upstream,registered-private-upstream,registered-public-deny",
+          ),
+        ).toEqual({
+          url: "http://seaweedfs:8333",
+          allow: undefined,
+          deny: undefined,
+          recheck: undefined,
+        });
+      }
     });
 
     test("own hosts it cannot tell are 503, never a grant without them, and the proxy may ask again", async () => {
@@ -2352,6 +2424,115 @@ describe("egress authorizer: remote MCP", () => {
     ]) {
       expect((await ask(bad)).status).toBe(400);
     }
+  });
+});
+
+describe("egress authorizer: an MCP server's own refusal", () => {
+  function withRecorder(
+    record?: (report: unknown) => Promise<unknown>,
+  ): (request: Request) => Promise<Response> {
+    const refuse = async () => {
+      throw new Error("not this route");
+    };
+    return createEgressAuthorizer({
+      gateway: {
+        authorizeEgress: refuse,
+        authorizeObjectAccess: refuse,
+        authorizeMeteredCallEgress: async () => null,
+        recordMeteredCallUsage: refuse,
+        authorizePackagesEgress: refuse,
+        recordProviderUsage: refuse,
+        authorizeJudgmentEgress: refuse,
+        recordJudgmentUsage: refuse,
+        authorizeMcpEgress: refuse,
+        ...(record === undefined
+          ? {}
+          : { recordMcpServerRefusal: record as never }),
+      },
+      logger: createLogger({ sinks: [] }),
+      token: proxyBearer,
+    });
+  }
+  const proxyBearer = `${crypto.randomUUID()}${crypto.randomUUID()}`;
+  const PATH = "/mcp-server-refusals";
+  const post = (body: unknown, bearer: string | null = proxyBearer) =>
+    ask(body, { path: PATH, bearer });
+  const report = (token: string) => ({
+    token,
+    server: "linear",
+    method: "tools/call",
+    tool: "create_issue",
+    status: 401,
+  });
+
+  test("hands the report to the gateway as sent and answers its outcome", async () => {
+    const token = `wet_${crypto.randomUUID()}`;
+    const seen: unknown[] = [];
+    authorize = withRecorder(async (asked) => {
+      seen.push(asked);
+      return "recorded";
+    });
+    const forbidden = { ...report(token), status: 403, tool: null };
+    for (const sent of [report(token), forbidden]) {
+      const response = await post(sent);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ outcome: "recorded" });
+    }
+    expect(seen).toEqual([report(token), forbidden]);
+  });
+
+  test("a report that is not one of a 401 or 403, or not the proxy's, never reaches the gateway", async () => {
+    const token = `wet_${crypto.randomUUID()}`;
+    const seen: unknown[] = [];
+    authorize = withRecorder(async (asked) => {
+      seen.push(asked);
+      return "recorded";
+    });
+    for (const bad of [
+      { ...report(token), status: 500 },
+      { ...report(token), status: 200 },
+      { ...report(token), server: "a__b" },
+      { ...report(token), session_id: crypto.randomUUID() },
+      { ...report(token), tool: undefined },
+      "not json",
+    ]) {
+      expect([bad, (await post(bad)).status]).toEqual([bad, 400]);
+    }
+    expect((await post(report(token), crypto.randomUUID())).status).toBe(401);
+    expect((await post(report(token), null)).status).toBe(401);
+    expect(seen).toEqual([]);
+  });
+
+  test("a token the gateway refuses is answered with its refusal", async () => {
+    authorize = withRecorder(async () => {
+      throw new WorkerGatewayError(
+        403,
+        "FORBIDDEN",
+        "The attempt this token belongs to no longer owns its session",
+      );
+    });
+    const response = await post(report(`wet_${crypto.randomUUID()}`));
+    expect(response.status).toBe(403);
+    expect((await errorOf(response)).code).toBe("FORBIDDEN");
+  });
+
+  test("an API without the recorder answers 404, as an older one does", async () => {
+    authorize = withRecorder();
+    const response = await post(report(`wet_${crypto.randomUUID()}`));
+    expect(response.status).toBe(404);
+  });
+
+  test("on the gateway, a token no attempt holds is refused and nothing is kept", async () => {
+    // The suite's own authorizer, over the real gateway and its bearer.
+    const response = await ask(report(`wet_${crypto.randomUUID()}`), {
+      path: PATH,
+    });
+    expect(response.status).toBe(401);
+    const [kept] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(schema.receipts)
+      .where(eq(schema.receipts.operation, "call_mcp"));
+    expect(kept?.n).toBe(0);
   });
 });
 

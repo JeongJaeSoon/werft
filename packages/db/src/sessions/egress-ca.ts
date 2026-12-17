@@ -15,11 +15,12 @@ import {
   egressCaCertificate,
   egressLeafCertificate,
   openWithKey,
+  type SealedSecret,
   SecretDecryptError,
   type SecretKey,
   sealWithKey,
 } from "@werft-ai/platform";
-import { and, eq, inArray, lt, sql } from "drizzle-orm";
+import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { attempts, egressCas } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
@@ -86,6 +87,20 @@ const recordsOf = (rows: readonly Row[]): EgressCaRecord[] =>
 // does not open there.
 const aadOf = (row: Brief) => Buffer.from(`${row.id}|${row.fingerprint}`);
 
+const sealKey = (key: SecretKey, row: Brief, pkcs8: string) =>
+  sealWithKey(derivedSecretKey(key, EGRESS_CA_KEY_USE), aadOf(row), pkcs8);
+
+const openSealedKey = (
+  key: SecretKey,
+  row: Brief,
+  nonce: Uint8Array,
+  ciphertext: Uint8Array,
+) =>
+  openWithKey(derivedSecretKey(key, EGRESS_CA_KEY_USE), aadOf(row), {
+    nonce: Buffer.from(nonce),
+    ciphertext: Buffer.from(ciphertext),
+  });
+
 function newAuthority(key: SecretKey, state: "current" | "next", at: Date) {
   const id = randomUUID();
   const pair = generateKeyPairSync("ec", { namedCurve: "P-256" });
@@ -98,9 +113,9 @@ function newAuthority(key: SecretKey, state: "current" | "next", at: Date) {
     notAfter,
   });
   const fingerprint = createHash("sha256").update(certificate).digest("hex");
-  const sealed = sealWithKey(
-    derivedSecretKey(key, EGRESS_CA_KEY_USE),
-    aadOf({ id, fingerprint }),
+  const sealed = sealKey(
+    key,
+    { id, fingerprint },
     pair.privateKey.export({ format: "der", type: "pkcs8" }).toString("base64"),
   );
   return {
@@ -123,14 +138,7 @@ function openKey(key: SecretKey, row: Row): KeyObject {
   ) {
     throw new SecretDecryptError();
   }
-  const pkcs8 = openWithKey(
-    derivedSecretKey(key, EGRESS_CA_KEY_USE),
-    aadOf(row),
-    {
-      nonce: Buffer.from(row.keyNonce),
-      ciphertext: Buffer.from(row.keyCiphertext),
-    },
-  );
+  const pkcs8 = openSealedKey(key, row, row.keyNonce, row.keyCiphertext);
   return createPrivateKey({
     key: Buffer.from(pkcs8, "base64"),
     format: "der",
@@ -139,17 +147,20 @@ function openKey(key: SecretKey, row: Row): KeyObject {
 }
 
 /**
- * Whether a run that started before `at` is still open. Until workers say
- * which authorities they hold, a run's age stands in for that: one started
- * after `next` was made was handed it.
+ * Whether an open run was handed authorities without `next`: by what its
+ * claim handed, never by when it started, since a claim that read the trusted
+ * list just before `next` committed starts after `next` was made. A run
+ * handed none trusts none, so which authority signs changes nothing for it.
+ * Conversation turns are handed none (their engines have no direct route).
  */
-async function olderRunOpen(db: Database, at: Date): Promise<boolean> {
+async function runWithoutNextOpen(db: Database, next: Brief): Promise<boolean> {
   const [open] = await db
     .select({ id: attempts.id })
     .from(attempts)
     .where(
       and(
-        lt(attempts.startedAt, at),
+        isNotNull(attempts.egressCaFingerprints),
+        sql`NOT (${next.fingerprint} = ANY (${attempts.egressCaFingerprints}))`,
         sql`${attempts.state} NOT IN (${sqlLiterals(ENDED_ATTEMPT_STATES)})`,
       ),
     )
@@ -200,6 +211,55 @@ async function sweep(tx: Database, rows: Row[], at: Date): Promise<Row[]> {
   return rows.filter((row) => !ids.includes(row.id));
 }
 
+/**
+ * The authorities' keys, sealed again under a new master key while nothing
+ * else that holds a key runs. Only sealed bytes go out: the key is opened
+ * and sealed here.
+ */
+export const egressCaKeyRewrap = {
+  ids: async (db: Database): Promise<string[]> =>
+    (
+      await db
+        .select({ id: egressCas.id })
+        .from(egressCas)
+        .where(isNotNull(egressCas.keyCiphertext))
+        .orderBy(asc(egressCas.id))
+    ).map((row) => row.id),
+  /** The row, held for this transaction when `lock`; null once it holds no key. */
+  async read(tx: Database, id: string, lock: boolean) {
+    // The authorities' one-writer lock, as every change to them takes.
+    if (lock) {
+      await tx.execute(
+        sql`SELECT pg_advisory_xact_lock(hashtext('egress_cas'))`,
+      );
+    }
+    const query = tx.select().from(egressCas).where(eq(egressCas.id, id));
+    const [row] = lock ? await query.for("update") : await query;
+    if (row?.keyNonce == null || row.keyCiphertext == null) return null;
+    const { keyNonce, keyCiphertext } = row;
+    const open = (key: SecretKey): string | null => {
+      try {
+        return openSealedKey(key, row, keyNonce, keyCiphertext);
+      } catch {
+        return null;
+      }
+    };
+    return {
+      opens: (key: SecretKey) => open(key) !== null,
+      reseal(from: SecretKey, to: SecretKey): SealedSecret | null {
+        const pkcs8 = open(from);
+        return pkcs8 === null ? null : sealKey(to, row, pkcs8);
+      },
+    };
+  },
+  async write(tx: Database, id: string, sealed: SealedSecret): Promise<void> {
+    await tx
+      .update(egressCas)
+      .set({ keyNonce: sealed.nonce, keyCiphertext: sealed.ciphertext })
+      .where(eq(egressCas.id, id));
+  },
+};
+
 /** A change no person made, in the first workspace's audit record. */
 async function systemReceipt(
   tx: Database,
@@ -243,7 +303,8 @@ export function createPostgresEgressCaStore(
 
   /**
    * Makes the first authority (when `make`), and puts `next` in place once
-   * no run from before it is open: the judgment, the old key's end and the
+   * no open run was handed authorities without it: the judgment, the old
+   * key's end and the
    * two states change in this one transaction, so two askers move it on
    * once.
    */
@@ -267,10 +328,7 @@ export function createPostgresEgressCaStore(
             current: briefOf(made),
           });
         }
-      } else if (
-        next !== undefined &&
-        !(await olderRunOpen(tx, next.createdAt))
-      ) {
+      } else if (next !== undefined && !(await runWithoutNextOpen(tx, next))) {
         await retire(tx, current, at);
         await promote(tx, next);
         await systemReceipt(tx, "rotate_egress_ca", {
@@ -292,7 +350,7 @@ export function createPostgresEgressCaStore(
       const rows = await settled(false);
       return {
         records: recordsOf(rows),
-        // Settled just now, so a `next` still here is one an older run holds.
+        // Settled just now, so a `next` still here is one an open run lacks.
         waiting: rows.some((row) => row.state === "next"),
       };
     },
@@ -383,8 +441,7 @@ export function createPostgresEgressCaStore(
         const waits = after.find((row) => row.state === "next");
         const view: EgressCaView = {
           records: recordsOf(after),
-          waiting:
-            waits !== undefined && (await olderRunOpen(tx, waits.createdAt)),
+          waiting: waits !== undefined && (await runWithoutNextOpen(tx, waits)),
         };
         return { outcome: "rotated" as const, view, receiptId };
       });
