@@ -222,22 +222,15 @@ describe("a line of a session attached to a thread", () => {
   test("never goes to an admin or anyone else, and is closed", async () => {
     const mine = await attachedSession();
     const outbox = createPostgresSlackOutboxStore(db);
-    await outbox.enqueue(
-      ownerNotice(mine, {
-        surfaceUserId: "U0ADMIN",
-        dedupeKey: `owner_prompt:${mine}:req-mine:admin`,
-      }),
-    );
-    await outbox.enqueue(
-      ownerNotice(mine, {
-        surfaceUserId: "U0OTHER",
-        dedupeKey: `owner_prompt:${mine}:req-mine:other`,
-      }),
-    );
-    expect(await claimed()).toEqual([]);
-    expect(
-      (await outbox.closeUnaddressed()).map((row) => row.kind).sort(),
-    ).toEqual(["notice", "notice"]);
+    // The card itself, its request still waiting, to someone else.
+    for (const reader of ["U0ADMIN", "U0OTHER"]) {
+      await client.exec("DELETE FROM slack_outbox");
+      await outbox.enqueue(ownerNotice(mine, { surfaceUserId: reader }));
+      expect(await claimed()).toEqual([]);
+      expect((await outbox.closeUnaddressed()).map((row) => row.kind)).toEqual([
+        "notice",
+      ]);
+    }
   });
 
   test("never goes as a post the thread sees", async () => {
