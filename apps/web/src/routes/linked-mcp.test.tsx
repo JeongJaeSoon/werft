@@ -20,6 +20,9 @@ const MARK = "werft.mcp-sign-in";
 const CONSENT = [
   "내 계정은 DM과 나만 보기 세션, 그리고 내가 고를 때만 씁니다.",
   "채널에서 [허락]하면 결과를 스레드에 올리되, 민감해 보이는 결과는 먼저 내게 보여 승인을 받습니다. [검토 뒤 올리기]는 모든 결과를 승인받고 올립니다.",
+  "민감한지 보는 검사는 거름망이지 보장이 아니고, 채널 사람들이 나와 같은 권한을 가졌는지는 따지지 않습니다. 민감한 일은 [검토 뒤 올리기]를 고르세요.",
+  "결과를 검토해도 이미 한 일(예: 티켓 만들기)은 되돌리지 않습니다.",
+  "스레드에 올라간 결과는 그 채널 사람 모두가 봅니다.",
   "관리자는 사유를 적고 세션 제목과 시킨 글을 볼 수 있습니다.",
   "내가 워크스페이스에서 나가면 관리자가 세션을 넘겨받아 볼 수 있고, 내 연결은 지워집니다.",
 ];
@@ -84,7 +87,7 @@ describe("연동 계정 — 내 MCP 연결", () => {
       expect(personalMcpConnectionSchema.safeParse(fixture).success).toBe(true);
   });
 
-  test("OAuth 서버는 동의 네 줄을 먼저 보이고, 동의하면 내 연결의 로그인을 시작한다", async () => {
+  test("OAuth 서버는 동의 일곱 줄을 먼저 보이고, 동의하면 내 연결의 로그인을 시작한다", async () => {
     const { api, left } = renderAt(PAGE, {
       ...routes([wiki()]),
       [`POST ${LIST}/${WIKI}/oauth/start`]: () =>
@@ -155,7 +158,9 @@ describe("연동 계정 — 내 MCP 연결", () => {
     const dialog = await screen.findByRole("dialog", {
       name: "tracker에 내 계정 연결",
     });
-    expect(within(dialog).getAllByRole("listitem")).toHaveLength(4);
+    expect(within(dialog).getAllByRole("listitem")).toHaveLength(
+      CONSENT.length,
+    );
     await user.type(
       dialog.querySelector('input[name="token"]') as HTMLInputElement,
       token,

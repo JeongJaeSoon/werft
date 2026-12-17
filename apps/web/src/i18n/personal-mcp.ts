@@ -21,6 +21,12 @@ export const personalMcpKo = {
     "내 계정은 DM과 나만 보기 세션, 그리고 내가 고를 때만 씁니다.",
   "personalMcp.consent.share":
     "채널에서 [허락]하면 결과를 스레드에 올리되, 민감해 보이는 결과는 먼저 내게 보여 승인을 받습니다. [검토 뒤 올리기]는 모든 결과를 승인받고 올립니다.",
+  "personalMcp.consent.screen":
+    "민감한지 보는 검사는 거름망이지 보장이 아니고, 채널 사람들이 나와 같은 권한을 가졌는지는 따지지 않습니다. 민감한 일은 [검토 뒤 올리기]를 고르세요.",
+  "personalMcp.consent.undo":
+    "결과를 검토해도 이미 한 일(예: 티켓 만들기)은 되돌리지 않습니다.",
+  "personalMcp.consent.visible":
+    "스레드에 올라간 결과는 그 채널 사람 모두가 봅니다.",
   "personalMcp.consent.admin":
     "관리자는 사유를 적고 세션 제목과 시킨 글을 볼 수 있습니다.",
   "personalMcp.consent.leave":
@@ -59,6 +65,12 @@ export const personalMcpEn: Record<keyof typeof personalMcpKo, string> = {
     "Your account is used only in DMs, in sessions only you can see, and when you choose it.",
   "personalMcp.consent.share":
     "If you choose [Allow] in a channel, results are posted to the thread, but results that look sensitive are shown to you first for approval. [Review before posting] asks for your approval on every result before it is posted.",
+  "personalMcp.consent.screen":
+    "The check for sensitive content is a screen, not a guarantee, and it does not consider whether people in the channel have the same access you do. For sensitive work, choose [Review before posting].",
+  "personalMcp.consent.undo":
+    "Reviewing a result does not undo what was already done, such as creating a ticket.",
+  "personalMcp.consent.visible":
+    "A result posted to a thread can be read by everyone in that channel.",
   "personalMcp.consent.admin":
     "Admins can see session titles and what you asked, after writing down a reason.",
   "personalMcp.consent.leave":
@@ -97,6 +109,12 @@ export const personalMcpJa: Record<keyof typeof personalMcpKo, string> = {
     "自分のアカウントは DM と自分だけが見られるセッション、そして自分が選んだときにだけ使われます。",
   "personalMcp.consent.share":
     "チャンネルで[許可]すると結果をスレッドに投稿しますが、機密に見える結果は先に自分に見せて承認を受けます。[確認してから投稿]は、すべての結果を承認してから投稿します。",
+  "personalMcp.consent.screen":
+    "機密かどうかのチェックはふるいであって保証ではなく、チャンネルの人が自分と同じ権限を持っているかは考慮しません。機密性の高い作業では[確認してから投稿]を選んでください。",
+  "personalMcp.consent.undo":
+    "結果を確認しても、すでに行った操作(例: チケットの作成)は取り消されません。",
+  "personalMcp.consent.visible":
+    "スレッドに投稿された結果は、そのチャンネルの全員が見られます。",
   "personalMcp.consent.admin":
     "管理者は理由を記録したうえで、セッションのタイトルと依頼した文面を見られます。",
   "personalMcp.consent.leave":

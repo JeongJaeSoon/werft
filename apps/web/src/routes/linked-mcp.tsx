@@ -53,6 +53,9 @@ declare module "@tanstack/react-router" {
 const CONSENT = [
   "personalMcp.consent.use",
   "personalMcp.consent.share",
+  "personalMcp.consent.screen",
+  "personalMcp.consent.undo",
+  "personalMcp.consent.visible",
   "personalMcp.consent.admin",
   "personalMcp.consent.leave",
 ] as const satisfies readonly MessageKey[];
