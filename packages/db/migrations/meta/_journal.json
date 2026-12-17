@@ -3141,8 +3141,15 @@
     {
       "idx": 543,
       "version": "7",
+      "when": 1797498338806,
+      "tag": "0543_launch_seat_handover",
+      "breakpoints": true
+    },
+    {
+      "idx": 544,
+      "version": "7",
       "when": 1797498384145,
-      "tag": "0543_attempt_egress_ca_fingerprints",
+      "tag": "0544_attempt_egress_ca_fingerprints",
       "breakpoints": true
     }
   ]

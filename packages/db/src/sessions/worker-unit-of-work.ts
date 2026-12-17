@@ -274,6 +274,7 @@ import {
   streamClock,
 } from "./session-events.ts";
 import { sessionRepositoryOf } from "./session-repository.ts";
+import { launchAsks, launchAskUnread, seatHandoverPolls } from "./slot-room.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
 import { pauseForTokensIfDue } from "./token-pause.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
@@ -1555,23 +1556,6 @@ async function giveUpOnCatalogMismatch(
   return "catalog_mismatch";
 }
 
-async function drainRequested(
-  tx: Database,
-  attempt: Pick<AttemptRow, "executionId" | "executionGeneration">,
-): Promise<boolean> {
-  const [launch] = await tx
-    .select({ drainRequestedAt: workerLaunches.drainRequestedAt })
-    .from(workerLaunches)
-    .where(
-      and(
-        eq(workerLaunches.executionId, attempt.executionId),
-        eq(workerLaunches.generation, attempt.executionGeneration),
-      ),
-    )
-    .limit(1);
-  return launch?.drainRequestedAt != null;
-}
-
 /**
  * Records the refusal and gives the launch's slot back the way a kill does:
  * the bootstrap door shut and the execution asked to go. Its failure count
@@ -2124,6 +2108,7 @@ export function createPostgresWorkerUnitOfWork(
   const writeBeat = (options.beats ?? heartbeatLane(db, options)).beat;
   // First: it refuses the factory without its sources, before any statement.
   const confirmGone = confirmExecutionGone(db, sources, options);
+  const handoverAtPoll = seatHandoverPolls(options.logger);
   return {
     claimAtomic(input: ClaimInput): Promise<ClaimResult> {
       return db.transaction(async (tx) => {
@@ -2631,9 +2616,8 @@ export function createPostgresWorkerUnitOfWork(
         // session lock `requestDrain` and `requestIdleStop` take before they
         // judge it: told so on a poll that hands it nothing, an idle worker
         // stops the way an idle timeout stops it, its room free for another.
-        const draining =
-          fenced.attempt.state === "draining" ||
-          (await drainRequested(tx, fenced.attempt));
+        const asks = await launchAsks(tx, fenced.attempt);
+        const draining = fenced.attempt.state === "draining" || asks.drain;
         // The session's model left its connection's list after this attempt
         // claimed it: it finishes what it holds and goes, and the session's
         // next claim stops it with the reason, its queue kept.
@@ -2686,6 +2670,13 @@ export function createPostgresWorkerUnitOfWork(
           return { ...none, draining: true as const };
         }
         if (await pauseForTokensIfDue(tx, fenced, input, now)) return none;
+        // A seat handover asked of this launch: told on a poll that hands
+        // out nothing, taken back for a turn. A worker already going goes.
+        const handover =
+          asks.handover && !draining && !modelGone && !overBudget
+            ? await handoverAtPoll(tx, fenced.attempt)
+            : null;
+        if (handover !== null) return { ...none, ...handover };
         if (!head) return none;
         const { message, turn } = head;
 
@@ -2855,7 +2846,7 @@ export function createPostgresWorkerUnitOfWork(
             SELECT 1 FROM ${workerLaunches}
             WHERE ${workerLaunches.executionId} = ${attempts.executionId}
               AND ${workerLaunches.generation} = ${attempts.executionGeneration}
-              AND ${workerLaunches.drainRequestedAt} IS NOT NULL
+              AND ${launchAskUnread()}
           )`,
           // The head nextInputAtomic reads: still queued, or a turn this
           // attempt already holds.

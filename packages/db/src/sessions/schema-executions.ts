@@ -520,6 +520,16 @@ export const workerLaunches = pgTable(
     // From then on the worker is handed no new turn; the replacement waits
     // for the one it runs, up to a deadline counted from here.
     drainRequestedAt: timestamp("drain_requested_at", { withTimezone: true }),
+    // A seat handover: when the scheduler asked this launch's idle worker to
+    // stop its background work for a waiting person, and when a poll last
+    // told the worker so. The ask stands while the first is set, and was
+    // delivered once the second is not before it. The first is cleared when
+    // the ask is taken back; the second is kept, so a worker that stayed is
+    // not asked again until its session ran another turn.
+    handoverRequestedAt: timestamp("handover_requested_at", {
+      withTimezone: true,
+    }),
+    handoverToldAt: timestamp("handover_told_at", { withTimezone: true }),
     slotReservedAt: timestamp("slot_reserved_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -545,6 +555,11 @@ export const workerLaunches = pgTable(
     index("worker_launches_open_slot_idx")
       .on(table.partition)
       .where(sql`${table.slotReleasedAt} IS NULL`),
+    // The launches a seat handover was told to: the few whose slot came back
+    // by one just now, and what the metrics count of them.
+    index("worker_launches_handover_told_idx")
+      .on(table.slotReleasedAt)
+      .where(sql`${table.handoverToldAt} IS NOT NULL`),
     // Every reservation asks whether this session already holds a launch.
     index("worker_launches_open_session_idx")
       .on(table.sessionId)
