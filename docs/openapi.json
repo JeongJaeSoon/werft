@@ -7160,6 +7160,10 @@
                         "type": "string",
                         "pattern": "^\\d+(\\.\\d+)?$"
                       },
+                      "budget_time_zone": {
+                        "type": "string",
+                        "minLength": 1
+                      },
                       "session_limit": {
                         "type": "string",
                         "enum": [
@@ -38604,7 +38608,12 @@
                 "type": "string",
                 "format": "date",
                 "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$",
-                "description": "This month's first day, UTC."
+                "description": "This month's first day in `time_zone`, UTC when that is absent."
+              },
+              "time_zone": {
+                "description": "The installation's budget time zone that cut this month: it starts at 00:00 on the 1st there. Absent from an API older than this field.",
+                "type": "string",
+                "minLength": 1
               },
               "agent_stop_percent": {
                 "type": "integer",

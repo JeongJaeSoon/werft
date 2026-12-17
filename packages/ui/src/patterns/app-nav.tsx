@@ -53,6 +53,17 @@ const RAIL_PADDING_END =
 const CENTRE_AVATAR =
   "[&>[data-slot=avatar]]:transition-[margin] [&>[data-slot=avatar]]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&>[data-slot=avatar]]:-ml-1";
 
+/*
+ * The two widths the sidebar changes at, as media queries for
+ * `useMediaQuery`. They are Tailwind's `md` and `xl`, so what the caller
+ * decides in script flips at the same width as its `md:` and `xl:` classes.
+ */
+
+/** From here the sidebar stands beside the page; narrower, the caller draws it another way (a menu). */
+export const APP_NAV_BESIDE = "(min-width: 48rem)";
+/** From here the open sidebar fits; narrower, the caller folds it and leaves `onCollapsedChange` out. */
+export const APP_NAV_ROOMY = "(min-width: 80rem)";
+
 interface AppNavContextValue {
   readonly collapsed: boolean;
   readonly onCollapsedChange: ((collapsed: boolean) => void) | undefined;
