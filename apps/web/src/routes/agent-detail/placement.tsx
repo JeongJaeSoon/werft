@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef } from "react";
+import { type ReactNode, type Ref, useEffect, useRef } from "react";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
 
 export type Place =
@@ -29,6 +29,31 @@ export function PlacedOutcome({
     <TakesFocus on={outcome}>
       <OutcomeLine outcome={outcome} />
     </TakesFocus>
+  );
+}
+
+/**
+ * A part of a tab that an address or a button lands on; with `ref` it takes
+ * focus. `anchor` is its id, fixed because addresses name it.
+ */
+export function TabSection({
+  anchor,
+  ref,
+  children,
+}: {
+  readonly anchor: string;
+  readonly ref?: Ref<HTMLDivElement>;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div
+      id={anchor}
+      ref={ref}
+      tabIndex={ref ? -1 : undefined}
+      className="flex flex-col gap-8"
+    >
+      {children}
+    </div>
   );
 }
 

@@ -15,6 +15,7 @@ import { AchievementsScreen } from "./routes/achievements.tsx";
 import {
   type AgentSearch,
   agentSearch,
+  movedTab,
 } from "./routes/agent-detail/navigation.ts";
 import { slackInstallSearch } from "./routes/agent-detail/slack-install-search.ts";
 import { AgentDetailScreen } from "./routes/agent-detail.tsx";
@@ -560,6 +561,18 @@ const agent = createRoute({
   path: "/agents/$id",
   validateSearch: (search: Record<string, unknown>): AgentSearch =>
     agentSearch(search),
+  // `location.search` is the address as written; validation drops old tabs.
+  beforeLoad: ({ location, params, search }) => {
+    const moved = movedTab((location.search as { tab?: unknown }).tab);
+    if (moved)
+      throw redirect({
+        to: "/agents/$id",
+        params,
+        search: { ...search, tab: moved.tab },
+        hash: moved.section,
+        replace: true,
+      });
+  },
   component: AgentDetailScreen,
 });
 

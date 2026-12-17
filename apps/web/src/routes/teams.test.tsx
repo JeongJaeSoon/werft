@@ -2765,7 +2765,9 @@ describe("에이전트 관리자", () => {
       [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
         apiError(503, "BACKEND_UNAVAILABLE", "Backend unavailable"),
     });
-    const alert = await screen.findByRole("alert");
+    await screen.findByRole("tabpanel");
+    const people = document.getElementById("acc-people") as HTMLElement;
+    const alert = await within(people).findByRole("alert");
     expect(alert.textContent).toContain(
       "서버가 응답하지 않습니다 — 잠시 뒤 다시 시도하세요.",
     );
