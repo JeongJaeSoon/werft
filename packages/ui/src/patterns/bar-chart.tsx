@@ -31,11 +31,14 @@ export interface BarChartDatum {
   /** The bar's key, such as a UTC date "2026-10-24"; formatX draws it. */
   readonly x: string;
   readonly y: number;
-  /** A bar whose value is not final yet, drawn hatched instead of solid. */
+  /**
+   * A bar whose value is not final yet, drawn hatched instead of solid; a
+   * stacked bar keeps its hues and takes one hatch layer over the whole bar.
+   */
   readonly partial?: boolean | undefined;
   /**
-   * The bar stacked from the bottom up, each part its share of `y`; then
-   * the bar is never hatched, and its tooltip must say it is partial.
+   * The bar stacked from the bottom up, each part its share of `y`. The
+   * hatching alone is not read out, so its tooltip must say it is partial.
    */
   readonly segments?: readonly BarChartSegment[] | undefined;
 }
@@ -329,10 +332,18 @@ function FullChart({
                 // The hues name the parts, so the bar pointed at only fades.
                 <span
                   data-slot="bar-chart-stack"
-                  className="flex w-full flex-col-reverse overflow-hidden rounded-t-[4px] group-data-active:opacity-80"
+                  className="relative flex w-full flex-col-reverse overflow-hidden rounded-t-[4px] group-data-active:opacity-80"
                   style={{ height: height(datum.y) }}
                 >
                   {datum.y > 0 ? stack(datum.segments, datum.y) : null}
+                  {datum.partial && datum.y > 0 ? (
+                    // One layer over the whole bar, so the parts keep their hues.
+                    <span
+                      aria-hidden="true"
+                      data-slot="bar-chart-hatch"
+                      className="pointer-events-none absolute inset-0 bg-[repeating-linear-gradient(135deg,var(--werft-chart-hatch)_0_2px,transparent_2px_6px)]"
+                    />
+                  ) : null}
                 </span>
               ) : (
                 <span

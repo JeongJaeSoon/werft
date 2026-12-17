@@ -168,7 +168,82 @@ describe("비용 추이 카드", () => {
     ).toEqual(["1", "2", "3", "rest"]);
   });
 
-  test("필터로 하나만 남으면 쌓지 않고 한 색 막대에 범례 한 줄이다", () => {
+  test("보고 안 된 날은 조각 수와 무관하게 그 날 막대 전체에 빗금 한 겹을 덮고 조각 색은 그대로다", () => {
+    withPlatform(
+      <UsageCostTrend
+        series={response(FOUR, [
+          bucket("2026-10-23", ["10", "5", "3", "2"], "20"),
+          bucket("2026-10-24", ["10", "5", "3", "2"], "20", {
+            cost_complete: false,
+          }),
+          bucket("2026-10-25", ["20", "0", "0", "0"], "0", {
+            conversation_cost_complete: false,
+          }),
+        ])}
+        split="agent"
+        restCount={3}
+        days={7}
+      />,
+    );
+    const hatches = [
+      ...document.querySelectorAll('[data-slot="bar-chart-stack"]'),
+    ].map((stack) => stack.querySelectorAll('[data-slot="bar-chart-hatch"]'));
+    expect(hatches.map((layer) => layer.length)).toEqual([0, 1, 1]);
+    const [, second] = document.querySelectorAll(
+      '[data-slot="bar-chart-stack"]',
+    );
+    // The layer sits over the bar, after the five parts, and the parts keep their hues.
+    expect(
+      [...(second?.children ?? [])].map((part) =>
+        part.getAttribute("data-series"),
+      ),
+    ).toEqual(["1", "2", "3", "4", "rest", null]);
+    expect(second?.lastElementChild?.className).toContain(
+      "var(--werft-chart-hatch)",
+    );
+    const bars = document.querySelectorAll(
+      '[data-slot="bar-chart-plot"] button',
+    );
+    expect(bars[1]?.getAttribute("aria-label")?.split("\n")[0]).toBe(
+      "10/24 · 합계 $40.00 · 보고 안 된 비용 있음",
+    );
+  });
+
+  test("표 보기에서 보고 안 된 날 줄의 날짜 칸에 '보고 안 됨'이 적힌다(세 언어)", async () => {
+    const user = await setupUser();
+    const expected = { ko: "보고 안 됨", en: "not reported", ja: "未報告" };
+    for (const locale of ["ko", "en", "ja"] as const) {
+      const { getByRole, unmount } = withPlatform(
+        <UsageCostTrend
+          series={response(
+            [name("k0", "triage-bot")],
+            [
+              bucket("2026-10-23", ["4"], "0"),
+              bucket("2026-10-24", ["2"], "0", { cost_complete: false }),
+            ],
+          )}
+          split="agent"
+          restCount={0}
+          days={7}
+        />,
+        locale,
+      );
+      await user.click(
+        getByRole("button", {
+          name: { ko: "표", en: "Table", ja: "表" }[locale],
+        }),
+      );
+      const rows = within(getByRole("table")).getAllByRole("row");
+      const when = (row: HTMLElement | undefined) =>
+        row?.querySelector('[role="cell"] span')?.textContent;
+      // Newest first: the partial day is the first row after the head.
+      expect(when(rows[1])).toBe(`10/24 · ${expected[locale]}`);
+      expect(when(rows[2])).toBe("10/23");
+      unmount();
+    }
+  });
+
+  test("필터로 하나만 남으면 그 이름이 계열 1 색 막대이고 범례 한 줄도 같은 색이다", () => {
     withPlatform(
       <UsageCostTrend
         series={response(
@@ -183,17 +258,35 @@ describe("비용 추이 카드", () => {
         days={7}
       />,
     );
-    expect(stacks()).toEqual([]);
+    expect(stacks()).toEqual(["100.0%", "50.0%"]);
+    const parts = [
+      ...document.querySelectorAll('[data-slot="bar-chart-stack"]'),
+    ].map((stack) =>
+      [...stack.children].map((part) => part.getAttribute("data-series")),
+    );
+    // The hatch layer of the partial day carries no series.
+    expect(parts).toEqual([["1"], ["1", null]]);
     const bars = document.querySelectorAll(
       '[data-slot="bar-chart-plot"] button',
     );
     expect(bars[1]?.getAttribute("data-partial")).toBe("true");
+    // One name: no part lines under the total.
     expect(bars[1]?.getAttribute("aria-label")).toBe(
       "10/24 · 합계 $2.00 · 보고 안 된 비용 있음",
     );
     const legend = document.querySelector('[data-slot="bar-chart-legend"]');
     expect(legend?.children.length).toBe(1);
     expect(legend?.textContent).toBe("triage-bot");
+    const swatch = legend?.querySelector("span > span");
+    expect(swatch?.className.split(" ")).toContain("bg-series-1");
+    expect(
+      document
+        .querySelector('[data-slot="bar-chart-stack"] [data-series="1"]')
+        ?.className.split(" "),
+    ).toContain("bg-series-1");
+    expect(
+      document.querySelector('[data-slot="bar-chart-plot"] .bg-chart-mark'),
+    ).toBeNull();
   });
 
   test("24시간은 시간 묶음이고, 그래프 이름이 기간을 24시간이라 적는다", () => {

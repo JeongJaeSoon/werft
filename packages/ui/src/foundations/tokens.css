@@ -368,6 +368,12 @@
     --werft-chart-mark-active: var(--werft-color-foreground);
     --werft-chart-track: var(--werft-color-sidebar-accent);
     --werft-chart-grid: var(--werft-color-border);
+    /* Hatch lines over a stacked bar: visible on every series hue. */
+    --werft-chart-hatch: color-mix(
+      in srgb,
+      var(--werft-color-foreground) 55%,
+      transparent
+    );
   }
 
   /*

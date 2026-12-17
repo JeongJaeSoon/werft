@@ -17,6 +17,8 @@ export interface UsageCostTrendMessages {
   readonly noName: string;
   readonly deletedAgent: string;
   readonly partial: string;
+  /** A table row's day with cost not reported. */
+  readonly notReported: string;
   readonly dayCount: (days: number) => string;
   readonly weekNote: string;
   readonly note: string;
@@ -38,6 +40,7 @@ export const USAGE_COST_TREND_MESSAGES: Readonly<
     noName: "이름 없음",
     deletedAgent: "지워진 에이전트",
     partial: "보고 안 된 비용 있음",
+    notReported: "보고 안 됨",
     dayCount: (days) => `${days}일`,
     weekNote:
       "7일씩 묶었습니다. 마지막 묶음이 오늘까지이고, 첫 묶음은 더 짧을 수 있습니다(표에 날 수).",
@@ -57,6 +60,7 @@ export const USAGE_COST_TREND_MESSAGES: Readonly<
     noName: "No name",
     deletedAgent: "Deleted agent",
     partial: "some cost not reported",
+    notReported: "not reported",
     dayCount: (days) => (days === 1 ? "1 day" : `${days} days`),
     weekNote:
       "Grouped by 7 days; the last group ends today and the first may be shorter (days in the table).",
@@ -75,6 +79,7 @@ export const USAGE_COST_TREND_MESSAGES: Readonly<
     noName: "名前なし",
     deletedAgent: "削除されたエージェント",
     partial: "未報告のコストあり",
+    notReported: "未報告",
     dayCount: (days) => `${days} 日`,
     weekNote:
       "7 日ずつまとめています。最後のまとまりは今日までで、最初のまとまりは短いことがあります(日数は表に)。",

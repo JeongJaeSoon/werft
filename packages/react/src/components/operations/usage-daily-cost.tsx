@@ -143,8 +143,8 @@ export function UsageCostTrend({
   const rows = series ? costTrendRows(series) : [];
   const tops = series?.top ?? [];
   const restSum = rows.reduce((sum, row) => sum + row.rest, 0);
-  // One name and nothing past it (a filter left one): the single series'
-  // colour, its name still in the legend.
+  // One name and nothing past it (a filter left one): series 1 like any
+  // other name, but the tooltip lists no part under the total.
   const single = tops.length === 1 && restSum === 0;
   const withRest = restSum > 0 || tops.length === 0;
   const columns: CostColumn[] = [
@@ -270,9 +270,8 @@ export function UsageCostTrend({
               data={rows.map((row) => ({
                 x: row.key,
                 y: row.total,
-                ...(single
-                  ? { partial: row.partial }
-                  : { segments: segments(row) }),
+                partial: row.partial,
+                segments: segments(row),
               }))}
               {...(yMax === undefined ? {} : { yMax })}
               formatX={(x) => byKey.get(x)?.label ?? x}
@@ -291,14 +290,10 @@ export function UsageCostTrend({
           )}
           {series === undefined || columns.length === 0 ? null : (
             <BarChartLegend
-              items={
-                single
-                  ? columns.map((column) => ({ label: column.name }))
-                  : columns.map((column) => ({
-                      label: column.name,
-                      series: column.series,
-                    }))
-              }
+              items={columns.map((column) => ({
+                label: column.name,
+                series: column.series,
+              }))}
             />
           )}
         </div>
@@ -411,6 +406,11 @@ function CostRow({
   const when = (
     <>
       {row.label}
+      {row.partial ? (
+        <span className="text-subtle-foreground">
+          {` · ${messages.notReported}`}
+        </span>
+      ) : null}
       {week ? (
         <span className="text-subtle-foreground">
           {` · ${messages.dayCount(row.days)}`}
