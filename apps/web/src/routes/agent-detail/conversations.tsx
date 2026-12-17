@@ -78,6 +78,7 @@ const DECISION_LABEL = {
   spawn_task: "agent.conversations.decision.spawn_task",
   no_reply: "agent.conversations.decision.no_reply",
   propose_task: "agent.conversations.decision.propose_task",
+  propose_routine: "agent.conversations.decision.propose_routine",
 } as const satisfies Record<NonNullable<Turn["decision"]>, MessageKey>;
 
 const STATE_LABEL = {

@@ -18,6 +18,7 @@ import type {
   ConversationRepositoryReadRefusal,
 } from "@werft-ai/contracts/repository-reads";
 import type { ConversationRuntimeTokenCaller } from "../ports/conversation-turn-queue.ts";
+import { nextRunAt, readRoutineSchedule } from "../routines/index.ts";
 import type { SessionViewer } from "../sessions/ports/session-share-store.ts";
 import type { SessionReader } from "../sessions/ports/session-unit-of-work.ts";
 import type {
@@ -564,6 +565,17 @@ export function createConversationReadTools(deps: {
         const tasks = await openTasks(turn, member);
         if (!tasks.some((task) => task.sessionId === decision.task_id)) {
           return { outcome: "refused", reason: "unknown_task" };
+        }
+      }
+      // A draft that could never run, or whose zone is not known here, goes
+      // back to the model to ask the person again rather than onto a card.
+      if (decision.tool === "propose_routine") {
+        const read = readRoutineSchedule(decision.schedule, decision.time_zone);
+        if (
+          "problem" in read ||
+          nextRunAt(read.schedule, read.timeZone, now().getTime()) === null
+        ) {
+          return { outcome: "refused", reason: "bad_schedule" };
         }
       }
       const recorded = await deps.store.recordDecision({

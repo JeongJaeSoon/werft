@@ -230,6 +230,7 @@ describe("database schema", () => {
       "receipts",
       "retired_catalog_mcp",
       "retired_catalog_mcp_notices",
+      "routine_proposals",
       "routine_runs",
       "routines",
       "scheduler_pass_totals",

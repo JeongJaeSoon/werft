@@ -1265,12 +1265,12 @@ export const slackOutbox = pgTable(
       "slack_outbox_kind_check",
       sql`${table.kind} IN (${sqlLiterals(SURFACE_OUTBOX_KIND_VALUES)})`,
     ),
-    // A conversation's answer, and a task the agent proposes in one, has a
+    // A conversation's answer, and a task or routine proposed in one, has a
     // turn and no session, and always goes in a thread: never at the top of
     // a channel.
     check(
       "slack_outbox_conversation_reply_check",
-      sql`(${table.kind} IN ('conversation_reply', 'task_proposal')) = (${table.conversationTurnId} IS NOT NULL) AND (${table.kind} NOT IN ('conversation_reply', 'task_proposal') OR (${table.sessionId} IS NULL AND ${table.sessionLinkId} IS NULL AND ${table.threadTs} <> ''))`,
+      sql`(${table.kind} IN ('conversation_reply', 'task_proposal', 'routine_proposal')) = (${table.conversationTurnId} IS NOT NULL) AND (${table.kind} NOT IN ('conversation_reply', 'task_proposal', 'routine_proposal') OR (${table.sessionId} IS NULL AND ${table.sessionLinkId} IS NULL AND ${table.threadTs} <> ''))`,
     ),
     check(
       "slack_outbox_progress_check",

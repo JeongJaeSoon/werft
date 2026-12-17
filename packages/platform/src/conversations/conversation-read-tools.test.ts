@@ -1169,3 +1169,67 @@ describe("the decision tools as the control host answers them", () => {
     }
   });
 });
+
+describe("a routine drafted from a person's turn", () => {
+  const ROUTINE: Extract<ConversationDecision, { tool: "propose_routine" }> = {
+    tool: "propose_routine",
+    body: "Here is the routine you asked for.",
+    name: "Nightly report",
+    instructions: "Sum up the day's failed builds.",
+    schedule: { kind: "daily", time: "09:00" },
+    time_zone: "Asia/Seoul",
+    reason: "the person asked for a report every morning",
+  };
+
+  test("a person's turn in a Slack channel may draft one, written as the turn's record", async () => {
+    for (const kind of ["user", "slack_user"]) {
+      const s = setup(turnOf({ requester: { kind, id: "U1" } }));
+      expect(await s.decide(ROUTINE)).toEqual({ outcome: "accepted" });
+      expect(s.seen.decisions).toMatchObject([
+        { turnId: s.turn.turnId, decision: ROUTINE },
+      ]);
+    }
+  });
+
+  test("a DM's turn, a web input's, the operator's test turn, another agent's and the agent's own are refused it", async () => {
+    for (const turn of [
+      turnOf({ place: { kind: "dm", personUserId: crypto.randomUUID() } }),
+      turnOf({ installationId: null }),
+      turnOf({ requester: { kind: "operator", id: "ops@host" } }),
+      turnOf({ requester: { kind: "slack_bot", id: "B1" } }),
+      turnOf({ requester: { kind: "agent", id: "agent-1" } }),
+    ]) {
+      const s = setup(turn);
+      expect(await s.decide(ROUTINE)).toEqual({
+        outcome: "refused",
+        reason: "tool_not_allowed",
+      });
+      expect(s.seen.decisions).toEqual([]);
+    }
+  });
+
+  test("one whose zone is not known here, whose day is not on the calendar, that can never run, or whose one run is past goes back to be asked again, unwritten", async () => {
+    for (const bad of [
+      { time_zone: "Mars/Olympus" },
+      { time_zone: "KST" },
+      { schedule: { kind: "once", date: "2026-02-30", time: "09:00" } },
+      { schedule: { kind: "monthly", day: 32, time: "09:00" } },
+      { schedule: { kind: "once", date: "2026-11-24", time: "09:00" } },
+    ] as const) {
+      const s = setup();
+      expect(await s.decide({ ...ROUTINE, ...bad })).toEqual({
+        outcome: "refused",
+        reason: "bad_schedule",
+      });
+      expect(s.seen.decisions).toEqual([]);
+    }
+    // The same once, still ahead, is a draft.
+    const ahead = setup();
+    expect(
+      await ahead.decide({
+        ...ROUTINE,
+        schedule: { kind: "once", date: "2026-11-26", time: "09:00" },
+      }),
+    ).toEqual({ outcome: "accepted" });
+  });
+});

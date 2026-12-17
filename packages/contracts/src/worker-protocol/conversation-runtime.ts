@@ -1,4 +1,6 @@
 import { z } from "zod";
+import { routineScheduleSchema } from "../api/routines.ts";
+import { SESSION_TITLE_MAX_GRAPHEMES } from "../api/session.ts";
 import {
   CONVERSATION_TURN_DECISION_VALUES,
   CONVERSATION_TURN_LIMIT_VALUES,
@@ -117,41 +119,52 @@ const AGENT_DECISIONS = [
   ...ANSWER_ONLY,
   "propose_task",
 ] as const satisfies readonly ConversationTurnDecision[];
+// A person in a Slack channel may also ask for a routine there.
+const SLACK_PERSON_DECISIONS = [
+  ...PERSON_DECISIONS,
+  "propose_routine",
+] as const satisfies readonly ConversationTurnDecision[];
 /**
  * The decision tools each kind of turn requester is given: a person, and the
  * operator's own test turn, the four that answer, make a task or hand one on;
  * another agent (a Slack bot) only to answer or stay quiet; the agent's own
  * unasked turn (`agent`) those and to propose a task, which starts nothing
  * until a person starts it: an unasked message never makes a task or hands
- * one on. One table, for what the runtime loads and what the server checks
- * again.
+ * one on. A person in a Slack channel may also draft a routine, which runs
+ * nothing until someone starts it; the operator's test turn has no thread
+ * to post its card in. One table, for what the runtime loads and what the
+ * server checks again.
  */
 const DECISION_TOOLS_BY_REQUESTER: Record<
   string,
   readonly ConversationTurnDecision[]
 > = {
-  user: PERSON_DECISIONS,
-  slack_user: PERSON_DECISIONS,
+  user: SLACK_PERSON_DECISIONS,
+  slack_user: SLACK_PERSON_DECISIONS,
   operator: PERSON_DECISIONS,
   slack_bot: ANSWER_ONLY,
   agent: AGENT_DECISIONS,
 };
 /**
  * The decision tools of a turn whose requester is of `kind`; a kind not
- * known gets the fewest. A DM's turn gets the same as a channel's: its task
- * is bound to the DM thread. `runtimeKnows` is what the runtime that takes
- * the turn said it knows (`known_decision_tools`): one that said nothing is
- * given none past the first four, which it would not parse.
+ * known gets the fewest. A DM's turn gets the same as a channel's, its task
+ * bound to the DM thread, but no routine: a routine posts in a channel.
+ * `runtimeKnows` is what the runtime that takes the turn said it knows
+ * (`known_decision_tools`): one that said nothing is given none past the
+ * first four, which it would not parse.
  */
 export function conversationDecisionTools(
   kind: string,
-  _place: ConversationKind = "channel",
+  place: ConversationKind = "channel",
   runtimeKnows: readonly string[] = [],
 ): readonly ConversationTurnDecision[] {
   const tools = Object.hasOwn(DECISION_TOOLS_BY_REQUESTER, kind)
     ? (DECISION_TOOLS_BY_REQUESTER[kind] ?? ANSWER_ONLY)
     : ANSWER_ONLY;
-  return conversationDecisionToolsKnown(tools, runtimeKnows);
+  return conversationDecisionToolsKnown(
+    place === "dm" ? tools.filter((tool) => tool !== "propose_routine") : tools,
+    runtimeKnows,
+  );
 }
 
 /**
@@ -229,6 +242,22 @@ export const conversationDecisionSchema = z.discriminatedUnion("tool", [
         .array(slackTsSchema)
         .max(CONVERSATION_PROPOSAL_EVIDENCE_MAX)
         .optional(),
+      reason: decisionReasonSchema,
+    })
+    .strict(),
+  z
+    .object({
+      tool: z.literal("propose_routine"),
+      // What the thread is told, above the draft's card and its [Start].
+      body: z.string().trim().min(1).max(CONVERSATION_PROPOSAL_TEXT_MAX),
+      // The routine as the person asked for it, in the model's reading.
+      name: z.string().trim().min(1).max(SESSION_TITLE_MAX_GRAPHEMES),
+      instructions: z.string().trim().min(1).max(TASK_INTERPRETATION_TEXT_MAX),
+      schedule: routineScheduleSchema,
+      // An IANA name; the server checks it is one it knows.
+      time_zone: z.string().min(1).max(128),
+      // Only when the person named a most each run may use.
+      run_token_max: z.int().positive().optional(),
       reason: decisionReasonSchema,
     })
     .strict(),
@@ -624,6 +653,9 @@ export const CONVERSATION_DECISION_TOOL_REFUSAL_VALUES = [
   // route_to_task named no open task of the conversation the requester sees.
   "unknown_task",
   "not_channel_member",
+  // propose_routine named a time zone not known here, or a schedule that
+  // never runs from now: the person is asked again, and nothing is posted.
+  "bad_schedule",
 ] as const;
 export type ConversationDecisionToolRefusal =
   (typeof CONVERSATION_DECISION_TOOL_REFUSAL_VALUES)[number];

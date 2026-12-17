@@ -1,9 +1,13 @@
 import type {
+  ConversationId,
+  ConversationTopicId,
+  ConversationTurnId,
   RoutineSchedule,
   RoutineSkipReason,
   RoutineTimeZone,
 } from "@werft-ai/contracts";
 import type {
+  ConversationRoutineDraft,
   RoutinePausedReason,
   RoutineRunState,
   RoutineState,
@@ -23,8 +27,18 @@ import {
   uniqueIndex,
   uuid,
 } from "drizzle-orm/pg-core";
-import { agents, sessions, slackInstallations, workspaces } from "../schema.ts";
+import {
+  agents,
+  conversations,
+  conversationTopics,
+  conversationTurns,
+  sessions,
+  slackInstallations,
+  workspaces,
+} from "../schema.ts";
 import { sqlList } from "../schema-shared.ts";
+
+type RoutineProposalState = "open" | "started" | "expired";
 
 export const ROUTINE_STATE_VALUES = [
   "on",
@@ -122,6 +136,89 @@ export const routines = pgTable(
     check(
       "routines_state_check",
       sql`${table.state} IN (${sql.raw(sqlList(ROUTINE_STATE_VALUES))}) AND (${table.state} = 'paused') = (${table.pausedReason} IS NOT NULL) AND (${table.pausedReason} IS NULL OR ${table.pausedReason} IN (${sql.raw(sqlList(ROUTINE_PAUSED_REASON_VALUES))})) AND (${table.state} = 'deleted') = (${table.deletedAt} IS NOT NULL)`,
+    ),
+  ],
+);
+
+/**
+ * A routine a person asked for in a Slack channel, posted as a draft card by
+ * the turn that read it. Leaves `open` once: `started` by someone, which made
+ * its routine, or `expired`. `thread_ts`: the thread its runs go on in, else
+ * each run goes under a new notice. Goes with its turn.
+ */
+export const routineProposals = pgTable(
+  "routine_proposals",
+  {
+    id: uuid().primaryKey(),
+    workspaceId: uuid("workspace_id").notNull(),
+    agentId: uuid("agent_id").notNull(),
+    conversationId: uuid("conversation_id").$type<ConversationId>().notNull(),
+    topicId: uuid("topic_id").$type<ConversationTopicId>().notNull(),
+    turnId: uuid("turn_id").$type<ConversationTurnId>().notNull(),
+    installationId: uuid("installation_id").notNull(),
+    channelId: text("channel_id").notNull(),
+    threadTs: text("thread_ts"),
+    // The model's reading of the routine, its schedule as the server read it.
+    draft: jsonb().$type<ConversationRoutineDraft>().notNull(),
+    state: text().$type<RoutineProposalState>().notNull(),
+    openedAt: timestamp("opened_at", { withTimezone: true })
+      .notNull()
+      .defaultNow(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    // No foreign key: the record outlives the account.
+    startedByUserId: uuid("started_by_user_id"),
+    startedAt: timestamp("started_at", { withTimezone: true }),
+    routineId: uuid("routine_id"),
+  },
+  (table) => [
+    foreignKey({
+      name: "routine_proposals_agent_fk",
+      columns: [table.workspaceId, table.agentId],
+      foreignColumns: [agents.workspaceId, agents.id],
+    }),
+    foreignKey({
+      name: "routine_proposals_conversation_fk",
+      columns: [table.conversationId],
+      foreignColumns: [conversations.id],
+    }),
+    foreignKey({
+      name: "routine_proposals_topic_fk",
+      columns: [table.topicId],
+      foreignColumns: [conversationTopics.id],
+    }),
+    // A delete of the conversation's records takes its turns, and these.
+    foreignKey({
+      name: "routine_proposals_turn_fk",
+      columns: [table.turnId],
+      foreignColumns: [conversationTurns.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "routine_proposals_installation_fk",
+      columns: [table.workspaceId, table.installationId],
+      foreignColumns: [slackInstallations.workspaceId, slackInstallations.id],
+    }),
+    foreignKey({
+      name: "routine_proposals_routine_fk",
+      columns: [table.routineId],
+      foreignColumns: [routines.id],
+    }),
+    unique("routine_proposals_turn_uniq").on(table.turnId),
+    index("routine_proposals_topic_idx").on(table.topicId),
+    index("routine_proposals_open_expiry_idx")
+      .on(table.expiresAt)
+      .where(sql`${table.state} = 'open'`),
+    check(
+      "routine_proposals_value_check",
+      sql`${table.channelId} ~ ${sql.raw(SLACK_ID)} AND (${table.threadTs} IS NULL OR ${table.threadTs} ~ ${sql.raw(SLACK_TS)}) AND ${table.expiresAt} > ${table.openedAt}`,
+    ),
+    check(
+      "routine_proposals_state_check",
+      sql`CASE ${table.state}
+        WHEN 'started' THEN ${table.startedByUserId} IS NOT NULL AND ${table.startedAt} IS NOT NULL AND ${table.routineId} IS NOT NULL
+        WHEN 'open' THEN ${table.startedByUserId} IS NULL AND ${table.startedAt} IS NULL AND ${table.routineId} IS NULL
+        WHEN 'expired' THEN ${table.startedByUserId} IS NULL AND ${table.startedAt} IS NULL AND ${table.routineId} IS NULL
+        ELSE false
+      END`,
     ),
   ],
 );

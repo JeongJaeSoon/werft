@@ -3,6 +3,7 @@ import type {
   ConversationProposalStore,
   ConversationReplyEffect,
   ConversationReplyStore,
+  ConversationRoutineProposalStore,
   StoredSourceSet,
   SurfaceOutboxWriter,
 } from "@werft-ai/platform";
@@ -28,12 +29,13 @@ export const conversationReplyDedupeKey = (turnId: ConversationTurnId) =>
  * (checked for deletes at send), and the requester the turn was written with.
  * Its closing AI line reads the language the thread's notices do (`noticeLocale`).
  * An agent's own turn's "propose_task" decision is said here too, by
- * `proposals`, its effect.
+ * `proposals`, its effect, and a person's "propose_routine" by `routines`.
  */
 export function createPostgresConversationReplies(
   db: Database,
   outbox: Pick<SurfaceOutboxWriter, "enqueue">,
   proposals: ConversationProposalStore,
+  routines: ConversationRoutineProposalStore,
 ): ConversationReplyStore {
   return {
     async post(turnId): Promise<ConversationReplyEffect> {
@@ -98,6 +100,10 @@ export function createPostgresConversationReplies(
       // A proposal is said with its [Start], under the thread's rule.
       if (turn?.state === "decided" && turn.decision === "propose_task") {
         const effect = await proposals.propose(turnId);
+        return effect === "proposed" ? "enqueued" : "none";
+      }
+      if (turn?.state === "decided" && turn.decision === "propose_routine") {
+        const effect = await routines.propose(turnId);
         return effect === "proposed" ? "enqueued" : "none";
       }
       // Only a recorded reply posts; a turn a delete voided holds none.

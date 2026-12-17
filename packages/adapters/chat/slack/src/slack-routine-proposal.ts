@@ -1,10 +1,12 @@
 import {
+  DEFAULT_USER_LOCALE,
   type RoutineSchedule,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
   type SlackProposalValue,
   type UserLocale,
 } from "@werft-ai/contracts";
+import type { SurfaceOutboxClaim } from "@werft-ai/platform";
 import { button, escapeMrkdwn, mention, plain } from "./slack-prompts.ts";
 
 /**
@@ -25,6 +27,32 @@ export type SlackRoutineDraft = {
   counts: { on: number; runsWithinDay: number };
   runTokenMax: number | null;
 };
+
+/**
+ * A `routine_proposal` outbox row's draft card with its [Start]; null for
+ * any other row, and for one that holds no draft.
+ */
+export function slackRoutineProposalRowBlocks(
+  claim: Pick<SurfaceOutboxClaim, "kind" | "body">,
+): unknown[] | null {
+  const card = claim.body.routine_proposal;
+  if (claim.kind !== "routine_proposal" || card === undefined) return null;
+  return slackRoutineProposalMessage({
+    locale: claim.body.locale ?? DEFAULT_USER_LOCALE,
+    proposalId: card.id,
+    text: claim.body.text,
+    draft: {
+      name: card.name,
+      instructions: card.instructions,
+      schedule: card.schedule,
+      timeZone: card.time_zone,
+      nextRunAt: Date.parse(card.next_run_at),
+      threadTs: card.thread_ts,
+      counts: { on: card.on_count, runsWithinDay: card.runs_within_day },
+      runTokenMax: card.run_token_max,
+    },
+  }).blocks;
+}
 
 // Product copy of the draft card.
 const COPY: Readonly<

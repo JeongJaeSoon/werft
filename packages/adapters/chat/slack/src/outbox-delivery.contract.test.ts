@@ -1,5 +1,5 @@
 import { afterAll, beforeAll, describe } from "bun:test";
-import type { TaskProposalId } from "@werft-ai/contracts";
+import type { RoutineLocalTime, TaskProposalId } from "@werft-ai/contracts";
 import type { SurfaceOutboxClaim, SurfaceOutboxKind } from "@werft-ai/platform";
 import { describeApprovableContract } from "@werft-ai/platform/testing/approvable";
 import type {
@@ -54,6 +54,22 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
     text: "Scheduled run · Nightly report · Ada",
     locale: "en",
     routine_id: crypto.randomUUID(),
+  },
+  routine_proposal: {
+    text: "Here is the routine you asked for.",
+    requested_by: "Ada",
+    routine_proposal: {
+      id: crypto.randomUUID(),
+      name: "Nightly report",
+      instructions: "Sum up the day's failed builds.",
+      schedule: { kind: "daily", time: "09:00" as RoutineLocalTime },
+      time_zone: "Asia/Seoul",
+      next_run_at: "2026-12-18T00:00:00.000Z",
+      thread_ts: null,
+      on_count: 1,
+      runs_within_day: 1,
+      run_token_max: null,
+    },
   },
 };
 

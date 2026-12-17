@@ -2,6 +2,7 @@ import type {
   RoutineLocalDate,
   RoutineLocalTime,
   RoutineSchedule,
+  RoutineScheduleInput,
   RoutineTimeZone,
 } from "@werft-ai/contracts";
 import {
@@ -42,6 +43,30 @@ export function parseRoutineLocalTime(value: string): RoutineLocalTime | null {
 }
 
 export type RoutineScheduleProblem = "no_days" | "bad_day" | "bad_hours";
+
+/**
+ * A schedule as written, read: its zone known here, its date a day of the
+ * calendar, and able to run; else why not.
+ */
+export function readRoutineSchedule(
+  input: RoutineScheduleInput,
+  rawTimeZone: string,
+):
+  | { schedule: RoutineSchedule; timeZone: RoutineTimeZone }
+  | { problem: "bad_time_zone" | "bad_date" | RoutineScheduleProblem } {
+  const timeZone = parseRoutineTimeZone(rawTimeZone);
+  if (timeZone === null) return { problem: "bad_time_zone" };
+  const time = parseRoutineLocalTime(input.time);
+  const date = "date" in input ? parseRoutineLocalDate(input.date) : undefined;
+  if (time === null || date === null) return { problem: "bad_date" };
+  const schedule = {
+    ...input,
+    time,
+    ...(date === undefined ? {} : { date }),
+  } as RoutineSchedule;
+  const problem = routineScheduleProblem(schedule);
+  return problem === null ? { schedule, timeZone } : { problem };
+}
 
 /** Why the schedule can never run as written, or null. */
 export function routineScheduleProblem(

@@ -4524,8 +4524,13 @@ describe.each(ENGINES)(
       );
       await drain(handle);
       const second = await leased();
+      // A channel's turn may draft a routine too, once its runtime says so.
       expect(second.decision_tools).toEqual([
-        ...conversationDecisionTools("user"),
+        "reply",
+        "route_to_task",
+        "spawn_task",
+        "no_reply",
+        "propose_routine",
       ]);
       // What a session that goes on is sent: the message alone.
       expect(second.input.text).toBe("and now the risks");
@@ -4620,6 +4625,7 @@ describe.each(ENGINES)(
             schema.createPostgresConversationProposals(db, {
               openForMs: async () => TASK_PROPOSAL_OPEN_FOR_MS,
             }),
+            schema.createPostgresConversationRoutineProposals(db),
           )
           .post(turn.turn_id),
       ).toBe("duplicate");

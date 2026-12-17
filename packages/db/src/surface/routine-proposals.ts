@@ -1,0 +1,187 @@
+import { randomUUID } from "node:crypto";
+import {
+  type ConversationId,
+  type ConversationRoutineProposalEffect,
+  type ConversationTopicId,
+  type ConversationTurnId,
+  type RoutineSchedule,
+  type RoutineTimeZone,
+  TASK_PROPOSAL_OPEN_FOR_MS,
+  type UserLocale,
+} from "@werft-ai/contracts";
+import {
+  type ConversationRoutineDraft,
+  type ConversationRoutineProposalStore,
+  routineProposalCard,
+  type StoredSourceSet,
+} from "@werft-ai/platform";
+import { sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { rowsOf } from "../statement-rows.ts";
+import { turnNoticeLocale } from "./notice-locale.ts";
+import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
+
+/** One turn's draft card: the same turn twice enqueues once. */
+export const routineProposalDedupeKey = (turnId: ConversationTurnId) =>
+  `routine_proposal:${turnId}`;
+
+/**
+ * The effect of a person's turn's "propose_routine" decision: the proposal,
+ * open, and its draft card with the [Start], written together with what
+ * became of the decision, or that alone. Everything is the server's: the
+ * words and draft the decision recorded, read again here, the topic's channel
+ * and thread, the message the person asked in, and the turn's sources
+ * (checked for deletes at send). Asked inside a thread, the routine's runs go
+ * on in that thread; asked at the top of the channel, each run goes under a
+ * new notice. Open as long as a task proposal is.
+ */
+export function createPostgresConversationRoutineProposals(
+  db: Database,
+  options: { now?: () => number } = {},
+): ConversationRoutineProposalStore {
+  const now = options.now ?? Date.now;
+  return {
+    propose: (turnId) =>
+      db.transaction(async (tx) => {
+        const [turn] = rowsOf<{
+          workspace_id: string;
+          agent_id: string;
+          conversation_id: ConversationId;
+          topic_id: ConversationTopicId;
+          routine_draft: ConversationRoutineDraft | null;
+          answer_text: string | null;
+          sources: StoredSourceSet | null;
+          installation_id: string | null;
+          slack_app_id: string | null;
+          channel_id: string | null;
+          thread_ts: string | null;
+          asked_ts: string | null;
+          requester_name: string | null;
+          locale: UserLocale | null;
+        }>(
+          // Locked: a pass beside this one finds the effect written.
+          await tx.execute(sql`
+            SELECT t.workspace_id, t.agent_id, t.conversation_id, t.topic_id,
+              t.routine_draft, t.answer_text, t.sources,
+              t.slack_installation_id AS installation_id,
+              (SELECT sa.id FROM slack_installations i
+                JOIN slack_apps sa ON sa.app_id = i.app_id
+                WHERE i.id = t.slack_installation_id
+                  AND sa.agent_id = t.agent_id) AS slack_app_id,
+              tp.slack_channel_id AS channel_id,
+              tp.slack_thread_ts AS thread_ts,
+              (SELECT min(e.ts) FROM conversation_engagements e
+                WHERE e.conversation_turn_id = t.id
+                  AND e.kind = 'mention') AS asked_ts,
+              u.display_name AS requester_name,
+              ${turnNoticeLocale(sql`t`, sql`u.locale`)} AS locale
+            FROM conversation_turns t
+            JOIN conversation_topics tp ON tp.id = t.topic_id
+            LEFT JOIN users u
+              ON t.requester_kind = 'user' AND u.id::text = t.requester_id
+            WHERE t.id = ${turnId}::uuid AND t.origin = 'm2'
+              AND t.state = 'decided' AND t.decision = 'propose_routine'
+              AND t.task_effect IS NULL
+            FOR UPDATE OF t`),
+        );
+        if (
+          turn === undefined ||
+          turn.routine_draft === null ||
+          turn.answer_text === null
+        ) {
+          return "none";
+        }
+        const settle = async (effect: ConversationRoutineProposalEffect) => {
+          await tx.execute(sql`
+            UPDATE conversation_turns SET task_effect = ${effect}
+            WHERE id = ${turnId}::uuid`);
+          return effect;
+        };
+        if (
+          turn.installation_id === null ||
+          turn.slack_app_id === null ||
+          turn.channel_id === null ||
+          !turn.thread_ts ||
+          turn.asked_ts === null
+        ) {
+          return settle("no_thread");
+        }
+        const nowMs = now();
+        const routines = rowsOf<{
+          state: string;
+          schedule: RoutineSchedule;
+          time_zone: RoutineTimeZone;
+        }>(
+          await tx.execute(sql`
+            SELECT state, schedule, time_zone FROM routines
+            WHERE workspace_id = ${turn.workspace_id}::uuid
+              AND agent_id = ${turn.agent_id}::uuid AND state = 'on'`),
+        );
+        const card = routineProposalCard({
+          draft: turn.routine_draft,
+          routines: routines.map((routine) => ({
+            state: routine.state,
+            schedule: routine.schedule,
+            timeZone: routine.time_zone,
+          })),
+          nowMs,
+        });
+        if (card === null) return settle("no_run_left");
+        // The topic's thread is the mention's own when it was asked at the
+        // top of the channel.
+        const runThreadTs =
+          turn.asked_ts === turn.thread_ts ? null : turn.thread_ts;
+        // The zone by the name it is known by here.
+        const draft: ConversationRoutineDraft = {
+          ...turn.routine_draft,
+          timeZone: card.timeZone,
+        };
+        const name = turn.requester_name?.replace(/\s+/g, " ").trim();
+        const proposalId = randomUUID();
+        await tx.execute(sql`
+          INSERT INTO routine_proposals (id, workspace_id, agent_id,
+            conversation_id, topic_id, turn_id, installation_id, channel_id,
+            thread_ts, draft, state, opened_at, expires_at)
+          VALUES (${proposalId}::uuid, ${turn.workspace_id}::uuid,
+            ${turn.agent_id}::uuid, ${turn.conversation_id}::uuid,
+            ${turn.topic_id}::uuid, ${turnId}::uuid,
+            ${turn.installation_id}::uuid, ${turn.channel_id},
+            ${runThreadTs}, ${JSON.stringify(draft)}::jsonb, 'open',
+            ${new Date(nowMs).toISOString()}::timestamptz,
+            ${new Date(nowMs + TASK_PROPOSAL_OPEN_FOR_MS).toISOString()}::timestamptz)`);
+        await createPostgresSlackOutboxStore(tx).enqueue({
+          workspaceId: turn.workspace_id,
+          agentId: turn.agent_id,
+          appId: turn.slack_app_id,
+          installationId: turn.installation_id,
+          kind: "routine_proposal",
+          channelId: turn.channel_id,
+          threadTs: turn.thread_ts,
+          surfaceUserId: null,
+          sessionLinkId: null,
+          sessionId: null,
+          body: {
+            text: turn.answer_text,
+            routine_proposal: {
+              id: proposalId,
+              name: draft.name,
+              instructions: draft.instructions,
+              schedule: card.schedule,
+              time_zone: card.timeZone,
+              next_run_at: new Date(card.nextRunAt).toISOString(),
+              thread_ts: runThreadTs,
+              on_count: card.counts.on,
+              runs_within_day: card.counts.runsWithinDay,
+              run_token_max: draft.runTokenMax,
+            },
+            ...(turn.locale === null ? {} : { locale: turn.locale }),
+            ...(name ? { requested_by: name } : {}),
+          },
+          dedupeKey: routineProposalDedupeKey(turnId),
+          sources: turn.sources,
+          conversationTurnId: turnId,
+        });
+        return settle("proposed");
+      }),
+  };
+}

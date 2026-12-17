@@ -104,7 +104,24 @@ describe("ConversationTools", () => {
       "no_reply",
       "propose_task",
     ]);
+    // A person's turn in a channel, from a control host that hands it the
+    // routine draft: the same reads, the draft last.
+    const drafting = t.server("key-4", [
+      "reply",
+      "route_to_task",
+      "spawn_task",
+      "no_reply",
+      "propose_routine",
+    ]);
+    expect(drafting.tools.map((tool) => tool.name).slice(5)).toEqual([
+      "reply",
+      "route_to_task",
+      "spawn_task",
+      "no_reply",
+      "propose_routine",
+    ]);
     // Sessions given other tools are not the same server.
+    expect(drafting.binding).not.toBe(server.binding);
     expect(agent.binding).not.toBe(server.binding);
     expect(proposing.binding).not.toBe(agent.binding);
     // The read tools take nothing; each decision tool its own input.
@@ -120,12 +137,17 @@ describe("ConversationTools", () => {
       goal: "write the report",
       done_when: "the report is in the thread",
       reason: "asked",
+      name: "Nightly report",
+      instructions: "Sum up the day's failed builds.",
+      schedule: { kind: "daily", time: "09:00" },
+      time_zone: "Asia/Seoul",
     };
     // Fields a decision may leave out, each tool's own, and those the runtime
     // folds into a proposal's body before the contract reads it.
     const OPTIONAL: Partial<Record<string, string[]>> = {
       spawn_task: ["repository"],
       propose_task: ["repository", "evidence", ...PROPOSAL_FOLDED_FIELDS],
+      propose_routine: ["run_token_max"],
     };
     for (const field of PROPOSAL_FOLDED_FIELDS) {
       expect(

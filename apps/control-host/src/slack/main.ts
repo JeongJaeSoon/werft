@@ -20,6 +20,7 @@ import {
   createPostgresConversationReactions,
   createPostgresConversationReplies,
   createPostgresConversationRoutes,
+  createPostgresConversationRoutineProposals,
   createPostgresConversationStore,
   createPostgresConversationTasks,
   createPostgresConversationTurnQueue,
@@ -810,6 +811,7 @@ export function slackMentionTurnEndings(deps: {
       createPostgresConversationProposals(db, {
         openForMs: taskProposalOpenForMs(db, deps.logger),
       }),
+      createPostgresConversationRoutineProposals(db),
     ),
     tasks: deps.tasks,
     calls,

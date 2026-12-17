@@ -10,6 +10,7 @@ import {
   type ConversationRuntimeTurn,
   type ConversationTurnDecision,
   conversationDecisionSchema,
+  SESSION_TITLE_MAX_GRAPHEMES,
   SLACK_TS_PATTERN,
   TASK_INTERPRETATION_TEXT_MAX,
 } from "@werft-ai/contracts";
@@ -72,6 +73,7 @@ export const DECISION_TOOL_DESCRIPTIONS: Record<
   spawn_task: `Starts a new task for this conversation: its \`goal\`, what \`done_when\` it is finished, and, when it is not the agent's usual one, the \`repository\` it works in. The person's message goes with it as they wrote it. Write no answer: the server tells the thread whether the task started. Says why in \`reason\`. ${ENDS_TURN}`,
   no_reply: `Stays quiet: nothing is said, and \`reason\` says why. ${ENDS_TURN}`,
   propose_task: `Proposes a task nobody asked for, in this thread. Read first, then propose once: the thread, the channel summary, earlier turns and open tasks. \`body\` is what the thread is told, \`goal\` and \`done_when\` draft the task, and, when it is not the agent's usual one, \`repository\` is where it would work. \`grounds\` says what you read that the task rests on, and \`plan\` the steps it would take. Slack shows the post as plain text, so write each one's heading as a line of its own words in the thread's language, and use no **, ## or code fence. Both are posted below \`body\`, in the same one message of at most ${CONVERSATION_PROPOSAL_TEXT_MAX} characters, and only when this turn read something: with nothing read, the proposal is posted alone, with no plan. It starts nothing: the task starts only if a person presses Start on the proposal. \`evidence\` lists the \`ts\` of the messages it rests on, as read_thread gave them. The server posts nothing when this thread already has an open proposal or open work. Says why in \`reason\`. ${ENDS_TURN}`,
+  propose_routine: `Drafts the routine the person asked for: a task the agent does again on a schedule. Use it only when they asked for something to happen at set times. \`name\` is a short title, \`instructions\` what each run does, written so a run with no one watching can do it, \`schedule\` when it runs (\`kind\` is once, daily, weekdays, weekly, monthly or every_hours; \`time\` is HH:MM on the 24-hour clock; once and every_hours take \`date\` YYYY-MM-DD, weekly takes \`days\` 0 for Sunday to 6, monthly takes \`day\`, every_hours takes \`hours\`, at least 1), \`time_zone\` the IANA name (such as Asia/Seoul) their times are in, and \`run_token_max\` only when they named a most tokens each run may use. Never guess the time zone: if the thread does not say it, reply to ask instead. \`body\` is what the thread is told above the draft. It starts nothing: the routine runs only once someone presses Start on the draft. Refused with bad_schedule, the zone is not known or the schedule never runs from now: reply to ask the person again. Says why in \`reason\`. ${ENDS_TURN}`,
 };
 
 /**
@@ -167,6 +169,44 @@ export const DECISION_INPUT_SCHEMAS: Record<
         maxItems: CONVERSATION_PROPOSAL_EVIDENCE_MAX,
       },
     },
+  ),
+  // One object for every kind of schedule: the contract judges which fields
+  // each kind takes.
+  propose_routine: takes(
+    {
+      body: text(CONVERSATION_PROPOSAL_TEXT_MAX),
+      name: text(SESSION_TITLE_MAX_GRAPHEMES),
+      instructions: text(TASK_INTERPRETATION_TEXT_MAX),
+      schedule: {
+        type: "object",
+        properties: {
+          kind: {
+            type: "string",
+            enum: [
+              "once",
+              "daily",
+              "weekdays",
+              "weekly",
+              "monthly",
+              "every_hours",
+            ],
+          },
+          time: { type: "string", pattern: "^([01]\\d|2[0-3]):[0-5]\\d$" },
+          date: { type: "string", pattern: "^\\d{4}-\\d{2}-\\d{2}$" },
+          days: {
+            type: "array",
+            items: { type: "integer", minimum: 0, maximum: 6 },
+            minItems: 1,
+          },
+          day: { type: "integer", minimum: 1, maximum: 31 },
+          hours: { type: "integer", minimum: 1 },
+        },
+        required: ["kind", "time"],
+        additionalProperties: false,
+      },
+      time_zone: text(128),
+    },
+    { run_token_max: { type: "integer", minimum: 1 } },
   ),
 };
 

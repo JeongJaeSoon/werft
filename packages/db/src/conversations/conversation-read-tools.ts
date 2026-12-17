@@ -8,9 +8,11 @@ import {
   type ConversationTurnDecision,
   type ConversationTurnId,
   ENDED_SESSION_STATUSES,
+  normalizeSessionTitle,
 } from "@werft-ai/contracts";
 import {
   type ConversationReadToolStore,
+  type ConversationRoutineDraft,
   type ConversationTaskDraft,
   type ConversationToolTurn,
   holdsLease,
@@ -53,6 +55,16 @@ const taskDraftOf = (
   goal: decision.goal,
   doneWhen: decision.done_when,
   repository: decision.repository ?? null,
+});
+
+const routineDraftOf = (
+  decision: Extract<ConversationDecision, { tool: "propose_routine" }>,
+): ConversationRoutineDraft => ({
+  name: normalizeSessionTitle(decision.name),
+  instructions: decision.instructions,
+  schedule: decision.schedule,
+  timeZone: decision.time_zone,
+  runTokenMax: decision.run_token_max ?? null,
 });
 
 type AdmitRow = {
@@ -270,10 +282,16 @@ export function createPostgresConversationReadToolStore(
                   answer_text = ${
                     // A reply's answer, or the words a proposal is posted with.
                     decision.tool === "reply" ||
-                    decision.tool === "propose_task"
+                    decision.tool === "propose_task" ||
+                    decision.tool === "propose_routine"
                       ? decision.body
                       : null
                   },
+                  routine_draft = ${
+                    decision.tool === "propose_routine"
+                      ? JSON.stringify(routineDraftOf(decision))
+                      : null
+                  }::jsonb,
                   task_draft = ${
                     decision.tool === "spawn_task" ||
                     decision.tool === "propose_task"

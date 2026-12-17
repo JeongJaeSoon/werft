@@ -43,13 +43,45 @@ describe("conversation decision tools by requester (G2)", () => {
     for (const kind of ["user", "slack_user", "operator"]) {
       for (const place of ["channel", "dm"] as const) {
         for (const knows of [undefined, [], KNOWN]) {
-          expect([...conversationDecisionTools(kind, place, knows)]).toEqual([
-            "reply",
-            "route_to_task",
-            "spawn_task",
-            "no_reply",
-          ]);
+          expect(
+            conversationDecisionTools(kind, place, knows).slice(0, 4),
+          ).toEqual(["reply", "route_to_task", "spawn_task", "no_reply"]);
         }
+      }
+    }
+  });
+
+  test("a person in a Slack channel may also draft a routine, once its runtime says it knows how", () => {
+    for (const kind of ["user", "slack_user"]) {
+      expect([...conversationDecisionTools(kind, "channel", KNOWN)]).toEqual([
+        "reply",
+        "route_to_task",
+        "spawn_task",
+        "no_reply",
+        "propose_routine",
+      ]);
+      expect([
+        ...conversationDecisionTools(kind, "channel", ["propose_routine"]),
+      ]).toContain("propose_routine");
+      for (const knows of [undefined, [], ["propose_task"], ["routine"]]) {
+        expect(conversationDecisionTools(kind, "channel", knows)).not.toContain(
+          "propose_routine",
+        );
+      }
+    }
+  });
+
+  test("a routine is never drafted in a DM, by the operator's test turn, or by an agent", () => {
+    for (const kind of ["user", "slack_user"]) {
+      expect(conversationDecisionTools(kind, "dm", KNOWN)).not.toContain(
+        "propose_routine",
+      );
+    }
+    for (const kind of ["operator", "agent", ...NOT_AGENT.slice(3)]) {
+      for (const place of ["channel", "dm"] as const) {
+        expect(conversationDecisionTools(kind, place, KNOWN)).not.toContain(
+          "propose_routine",
+        );
       }
     }
   });
@@ -102,7 +134,61 @@ describe("conversation decision tools by requester (G2)", () => {
       "mcp__conversation__spawn_task",
       "mcp__conversation__no_reply",
       "mcp__conversation__propose_task",
+      "mcp__conversation__propose_routine",
     ]);
+  });
+});
+
+describe("a propose_routine decision", () => {
+  const draft = {
+    tool: "propose_routine",
+    body: "Here is the routine you asked for.",
+    name: "Nightly report",
+    instructions: "Sum up the day's failed builds.",
+    schedule: { kind: "weekly", days: [1, 3] as number[], time: "09:00" },
+    time_zone: "Asia/Seoul",
+    reason: "the person asked for a report every Monday and Wednesday",
+  } as const;
+
+  test("takes its words, the routine's name, task, schedule and zone, and a per-run token maximum when one was given", () => {
+    expect(conversationDecisionSchema.parse(draft)).toEqual(draft);
+    expect(
+      conversationDecisionSchema.parse({ ...draft, run_token_max: 50_000 }),
+    ).toEqual({ ...draft, run_token_max: 50_000 });
+  });
+
+  test("without its words, name, task, schedule or zone it is no decision", () => {
+    for (const field of [
+      "body",
+      "name",
+      "instructions",
+      "schedule",
+      "time_zone",
+    ] as const) {
+      const { [field]: _left, ...rest } = draft;
+      expect(conversationDecisionSchema.safeParse(rest).success).toBe(false);
+    }
+    for (const field of ["body", "name", "instructions"] as const) {
+      expect(
+        conversationDecisionSchema.safeParse({ ...draft, [field]: " " })
+          .success,
+      ).toBe(false);
+    }
+  });
+
+  test("a schedule not of the routine's shapes, a token maximum under one, or a key of its own is refused", () => {
+    for (const bad of [
+      { schedule: { kind: "weekly", days: [], time: "09:00" } },
+      { schedule: { kind: "daily", time: "25:00" } },
+      { schedule: { kind: "every_minute", time: "09:00" } },
+      { run_token_max: 0 },
+      { run_token_max: 1.5 },
+      { channel_id: "C0OPS" },
+    ]) {
+      expect(
+        conversationDecisionSchema.safeParse({ ...draft, ...bad }).success,
+      ).toBe(false);
+    }
   });
 });
 

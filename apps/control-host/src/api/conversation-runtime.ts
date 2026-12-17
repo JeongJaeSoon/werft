@@ -525,7 +525,15 @@ export function createMentionConversationTurns(deps: {
             text: request.text,
           },
           fresh_input: { id: crypto.randomUUID(), text: request.text },
-          decision_tools: [...conversationDecisionTools("user", issued.place)],
+          // Every tool a person's mention may use; the runtime that takes
+          // it is given those it said it knows.
+          decision_tools: [
+            ...conversationDecisionTools(
+              "user",
+              issued.place,
+              CONVERSATION_TURN_DECISION_VALUES,
+            ),
+          ],
         },
         {
           inputId,

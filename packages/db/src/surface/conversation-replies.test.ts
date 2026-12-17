@@ -21,6 +21,7 @@ import {
   conversationReplyDedupeKey,
   createPostgresConversationReplies,
 } from "./conversation-replies.ts";
+import { createPostgresConversationRoutineProposals } from "./routine-proposals.ts";
 import { mirrorPosted } from "./slack-input-holds.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
 
@@ -123,6 +124,7 @@ async function turnOf(input: {
 }
 
 const outbox = () => createPostgresSlackOutboxStore(db);
+const routineProposals = () => createPostgresConversationRoutineProposals(db);
 const replies = () =>
   createPostgresConversationReplies(
     db,
@@ -130,6 +132,7 @@ const replies = () =>
     createPostgresConversationProposals(db, {
       openForMs: async () => TASK_PROPOSAL_OPEN_FOR_MS,
     }),
+    routineProposals(),
   );
 
 const rowsOfTurn = async (turnId: string) =>
@@ -309,6 +312,43 @@ describe("a conversation turn's reply decision", () => {
         channel_id: ROOM,
         thread_ts: threadTs,
         body: { text: "I can look into the build.", proposal_id: proposal?.id },
+      },
+    ]);
+  });
+
+  test("a person's routine draft is said by its effect, as its card, whatever the agent's rollout", async () => {
+    const threadTs = nextTs();
+    const turnId = await turnOf({ threadTs, source: threadTs });
+    await client.query(
+      `UPDATE conversation_turns SET decision = 'propose_routine',
+         answer_text = 'Here is the routine.', routine_draft = $2::jsonb
+       WHERE id = $1`,
+      [
+        turnId,
+        JSON.stringify({
+          name: "Nightly report",
+          instructions: "Sum up the day's failed builds.",
+          schedule: { kind: "daily", time: "09:00" },
+          timeZone: "Asia/Seoul",
+          runTokenMax: null,
+        }),
+      ],
+    );
+    await client.query(
+      "INSERT INTO conversation_engagements (workspace_id, agent_id, team_id, channel_id, ts, kind, conversation_turn_id) VALUES ($1, $2, $3, $4, $5, 'mention', $6)",
+      [WORKSPACE, AGENT, TEAM, ROOM, threadTs, turnId],
+    );
+    expect(await replies().post(turnId)).toBe("enqueued");
+    expect(await replies().post(turnId)).toBe("none");
+    expect(await rowsOfTurn(turnId)).toMatchObject([
+      {
+        kind: "routine_proposal",
+        channel_id: ROOM,
+        thread_ts: threadTs,
+        body: {
+          text: "Here is the routine.",
+          routine_proposal: { name: "Nightly report", thread_ts: null },
+        },
       },
     ]);
   });

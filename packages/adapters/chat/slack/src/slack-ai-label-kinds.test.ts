@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+  type RoutineLocalTime,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
   type TaskProposalId,
@@ -11,6 +12,7 @@ import {
   type SurfaceCardSettleStore,
   type SurfaceOutboxClaim,
   type SurfaceOutboxKind,
+  type SurfaceRoutineProposalCard,
 } from "@werft-ai/platform";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { createRowDelivery } from "./outbox-delivery.ts";
@@ -19,6 +21,7 @@ import { settleSlackCards } from "./slack-card-settle.ts";
 import type { SlackBotSender, SlackSendResponse } from "./slack-config-api.ts";
 import {
   SLACK_TEXT_MAX,
+  slackOutboxAiLabel,
   slackOutboxPresentation,
   slackOutboxText,
 } from "./slack-outbox-render.ts";
@@ -36,6 +39,7 @@ const LINE: Partial<Record<SurfaceOutboxKind, boolean>> = {
   progress: true,
   conversation_reply: true,
   task_proposal: true,
+  routine_proposal: true,
   // Werft's own lines, shown grey with no AI line.
   notice: false,
   failure_notice: false,
@@ -55,6 +59,26 @@ const LINE: Partial<Record<SurfaceOutboxKind, boolean>> = {
 const CARD_BLOCKS = [
   { type: "section", text: { type: "mrkdwn", text: "Approve the push?" } },
 ];
+
+const ROUTINE_CARD: SurfaceRoutineProposalCard = {
+  id: crypto.randomUUID(),
+  name: "Nightly report",
+  instructions: "Sum up the day's failed builds.",
+  schedule: { kind: "daily", time: "09:00" as RoutineLocalTime },
+  time_zone: "Asia/Seoul",
+  next_run_at: "2026-12-18T00:00:00.000Z",
+  thread_ts: null,
+  on_count: 1,
+  runs_within_day: 1,
+  run_token_max: null,
+};
+
+// A person's own answer and draft: shown with the line whatever the rollout,
+// naming the person the row was written for.
+const ASKED = new Set<SurfaceOutboxKind>([
+  "conversation_reply",
+  "routine_proposal",
+]);
 
 const row = (
   kind: SurfaceOutboxKind,
@@ -77,6 +101,7 @@ const row = (
     text: "Done.",
     locale: "ko",
     ...(kind === "input_notice" ? { blocks: CARD_BLOCKS } : {}),
+    ...(kind === "routine_proposal" ? { routine_proposal: ROUTINE_CARD } : {}),
     ...(kind === "instruction" || kind === "input_mirror"
       ? { sender: { username: "Ada (web)" } }
       : {}),
@@ -266,7 +291,10 @@ describe("the AI line on outbox rows", () => {
             }
             const progress = kind === "progress" && edit;
             // A card's blocks are the whole post: refused, the row fails.
-            const refused = refuseBlocks && kind !== "input_notice";
+            const refused =
+              refuseBlocks &&
+              kind !== "input_notice" &&
+              kind !== "routine_proposal";
             const { locale: _, ...body } = row(kind).body;
             for (const on of [true, false]) {
               const sent = await deliver(
@@ -289,7 +317,7 @@ describe("the AI line on outbox rows", () => {
               withinLimits(sent);
               // A conversation's answer only exists under `on`, and names
               // its own requester.
-              if (kind !== "conversation_reply" && !(on && labelled)) {
+              if (!ASKED.has(kind) && !(on && labelled)) {
                 for (const any of ["ko", "ja", "en"] as const) {
                   expect(JSON.stringify(sent)).not.toContain(
                     slackAiLabelText(any),
@@ -316,9 +344,7 @@ describe("the AI line on outbox rows", () => {
               expect(last.blocks.at(-1)).toEqual(
                 slackAiLabelBlock(
                   locale,
-                  kind === "conversation_reply"
-                    ? undefined
-                    : (requestedBy ?? undefined),
+                  ASKED.has(kind) ? undefined : (requestedBy ?? undefined),
                 ),
               );
               expect(JSON.stringify(last.blocks).split("Werft")).toHaveLength(
@@ -380,6 +406,47 @@ describe("the AI line on outbox rows", () => {
     // While the rollout is not on there is no line, and the button stays.
     const bare = slackOutboxPresentation(claim, undefined, undefined);
     expect(bare.kind === "blocks" ? bare.blocks.length : 0).toBe(2);
+  });
+
+  test("a routine draft goes out as its card over its proposal's [Start], the AI line naming the person who asked, whatever the rollout", () => {
+    const drafted = row("routine_proposal", {
+      sessionId: null,
+      sessionLinkId: null,
+      body: {
+        text: "Here is the routine you asked for.",
+        locale: "en",
+        requested_by: "Ada",
+        routine_proposal: ROUTINE_CARD,
+      },
+    });
+    const label = slackOutboxAiLabel(drafted);
+    expect(label).toEqual({ requestedBy: "Ada" });
+    const shown = slackOutboxPresentation(drafted, undefined, label);
+    if (shown.kind !== "blocks") throw new Error("not blocks");
+    expect(shown.fallback).toBe(false);
+    expect(shown.blocks.at(-1)).toEqual(slackAiLabelBlock("en", "Ada"));
+    expect(shown.blocks).toContainEqual(
+      expect.objectContaining({
+        type: "actions",
+        elements: [
+          expect.objectContaining({
+            action_id: SLACK_INTERACTION_ACTIONS.routineProposalStart,
+            value: JSON.stringify({ p: ROUTINE_CARD.id }),
+          }),
+        ],
+      }),
+    );
+    expect(JSON.stringify(shown.blocks)).toContain("Nightly report");
+    expect(JSON.stringify(shown.blocks)).toContain("Asia/Seoul");
+    // A row with no card is no draft: it never shows a [Start].
+    const bare = slackOutboxPresentation(
+      row("routine_proposal", { body: { text: "Here it is." } }),
+      undefined,
+      label,
+    );
+    expect(JSON.stringify(bare)).not.toContain(
+      SLACK_INTERACTION_ACTIONS.routineProposalStart,
+    );
   });
 
   test("a row with no requester has the AI line alone, never a mention", async () => {

@@ -109,6 +109,7 @@ describe("HttpConversationTurnSource", () => {
           "spawn_task",
           "no_reply",
           "propose_task",
+          "propose_routine",
         ],
         // By name too: a retry's earlier reads, and the repository read
         // tools of the agent's own turn, go only to a runtime that says it
