@@ -143,6 +143,7 @@ export {
   sourcesColumn,
 } from "./session-fragments.ts";
 export {
+  lastCutOffTurn,
   newestEventsCursor,
   sessionMadeUnderKey,
   turnOfOrigin,

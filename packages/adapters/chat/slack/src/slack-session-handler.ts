@@ -34,6 +34,7 @@ import type {
   SurfaceInboundClaim,
   SurfaceInboundEventStore,
   SurfaceInboundFollower,
+  SurfaceOutboxCards,
   TaskReplyRoute,
   ThreadSessionRouter,
 } from "@werft-ai/platform";
@@ -110,6 +111,7 @@ import {
   withHeldReplies,
 } from "./slack-stopped-work.ts";
 import {
+  continueOnMention,
   runThreadCommand,
   slackThreadCommand,
 } from "./slack-thread-commands.ts";
@@ -172,8 +174,16 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
     Pick<SurfaceExternalShares, "unconfirmExternalShared">;
   /** Whether the agent waits for a mention in every channel in use. */
   settings: Pick<SurfaceAppLookup, "getSettings">;
-  /** A turn's record and the thread's closed work, as Slack names them. */
-  sessionLinks: Pick<SessionLinkStore, "closedSessions" | "slackTurn">;
+  /**
+   * A turn's record, the thread's closed work and its cut-off turn, as Slack
+   * names them.
+   */
+  sessionLinks: Pick<
+    SessionLinkStore,
+    "closedSessions" | "slackTurn" | "cutOffTurn"
+  >;
+  /** The AI line of a cut-off turn's notice a bare mention redraws. */
+  outbox: Pick<SurfaceOutboxCards, "aiLabelFor">;
   /**
    * Which session a thread's message goes to, and where it is taken as its
    * topic's input.
@@ -199,8 +209,11 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
       queuing: () => Promise<void>,
     ): Promise<MentionTurnStart>;
   };
-  /** `resumeSession`: a mention in the thread of stopped work resumes it. */
-  sessions: Pick<SessionService, "resumeSession">;
+  /**
+   * `resumeSession`: a mention in the thread of stopped work resumes it.
+   * `continueTurn`: a bare one goes on from the thread's cut-off turn.
+   */
+  sessions: Pick<SessionService, "resumeSession" | "continueTurn">;
   /** Stops a thread's work when its requester asks. */
   stops: Pick<SessionStop, "stop" | "stoppedBefore">;
   /** The agent's active release, which a new thread's session runs. */
@@ -2613,7 +2626,25 @@ export function createSlackSessionHandler(
           ? unescapeSlackText(withoutBotMention(event.text, agent.botUserId))
           : withoutBotMention(editedText, agent.botUserId);
     if (!messageTextSchema.safeParse(message).success) {
-      deps.logger.info("Slack message has no text to send; ignored", ids);
+      const went =
+        mentioned && !fromBot && found !== null && sessionId !== null
+          ? await continueOnMention(deps, {
+              caller: slackCallerOf(decision, requestId),
+              linkId: found.id,
+              sessionId,
+              agentId: agent.agentId,
+              channelId: event.channel,
+              botToken,
+              ids,
+            })
+          : null;
+      if (went === "failed") await notice("failed", { message: "failed" });
+      deps.logger.info(
+        went === null
+          ? "Slack message has no text to send; ignored"
+          : "Slack bare mention goes on from the cut-off turn",
+        { ...ids, ...(went === null ? {} : { outcome: went }) },
+      );
       return;
     }
     if (mentionHandling === "m2") {

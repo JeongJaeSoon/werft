@@ -1,17 +1,31 @@
 import { type SlackNoticeMessage, slackUserKindOf } from "@werft-ai/contracts";
 import {
+  type Caller,
   inboundHandling,
   type JudgmentBufferStore,
   lifecycleStopOf,
+  messageOf,
+  RETRYABLE_SESSION_CODES,
+  type SessionLinkStore,
+  type SessionService,
+  SessionServiceError,
   type SurfaceBindingLookup,
   type SurfaceInboundClaim,
+  type SurfaceOutboxCards,
   type ThreadCommand,
   threadCommandOf,
 } from "@werft-ai/platform";
+import type { SlackBotApi } from "./slack-config-api.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { withoutBotMention } from "./slack-mention.ts";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
+import {
+  sessionUrl,
+  slackAiLabelSuffix,
+  withSlackAiLabel,
+} from "./slack-outbox-render.ts";
+import { slackOwnershipLostNotice } from "./slack-prompts.ts";
 
 /**
  * A person's `!` command alone, in a post put to the agent (a mention, or any
@@ -150,4 +164,97 @@ export async function runThreadCommand(
   }
   deps.logger.info("Slack command run", { ...post.ids, command: name });
   return true;
+}
+
+export type MentionContinueDeps = {
+  sessionLinks: Pick<SessionLinkStore, "cutOffTurn">;
+  sessions: Pick<SessionService, "continueTurn">;
+  outbox: Pick<SurfaceOutboxCards, "aiLabelFor">;
+  slack: Pick<SlackBotApi, "updateMessage">;
+  logger: SlackInboxLogger;
+  connectUrl: string;
+};
+
+/**
+ * A bare mention in the thread of work whose last turn was cut off is
+ * [Continue] on that turn's notice, pressed by whoever mentioned, and the
+ * notice is redrawn as the press redraws it. Null where the session's last
+ * turn is no such turn, or the session is not active: a bare mention there
+ * stays ignored, and resumes no stopped work. `failed`: the session refused
+ * it, which its writer is told.
+ */
+export async function continueOnMention(
+  deps: MentionContinueDeps,
+  asked: {
+    caller: Caller;
+    linkId: string;
+    sessionId: string;
+    agentId: string;
+    channelId: string;
+    botToken: string;
+    ids: Record<string, unknown>;
+  },
+): Promise<"continued" | "superseded" | "failed" | null> {
+  const { sessionId } = asked;
+  const cut = await deps.sessionLinks.cutOffTurn({
+    id: asked.linkId,
+    sessionId,
+  });
+  if (cut === null) return null;
+  // Keyed `continue:<turn>`: the button, a mention, the web and the
+  // platform's own run again make one turn, whichever comes first.
+  const went = await deps.sessions
+    .continueTurn(asked.caller, sessionId, { turnId: cut.turnId })
+    .then(
+      () => "continued" as const,
+      (error: unknown) => {
+        if (
+          !(error instanceof SessionServiceError) ||
+          RETRYABLE_SESSION_CODES.has(error.code)
+        ) {
+          throw error;
+        }
+        if (error.code === "CONTROL_SUPERSEDED") return "superseded" as const;
+        deps.logger.warn("Slack bare mention refused by the session", {
+          ...asked.ids,
+          code: error.code,
+        });
+        return "failed" as const;
+      },
+    );
+  if (went === "failed" || cut.notice === null) return went;
+  const { ts, locale } = cut.notice;
+  try {
+    // "" with no console: the notice is redrawn with no link.
+    const linkUrl = sessionUrl(
+      deps.connectUrl === "" ? null : new URL(deps.connectUrl).origin,
+      sessionId,
+    );
+    const redrawn = slackOwnershipLostNotice({
+      locale,
+      sessionId,
+      turnId: cut.turnId,
+      reason: cut.reason,
+      continued: true,
+      ...(linkUrl === undefined ? {} : { linkUrl }),
+    });
+    const label =
+      (await deps.outbox.aiLabelFor({
+        agentId: asked.agentId,
+        sessionId,
+        turnId: cut.turnId,
+      })) ?? undefined;
+    await deps.slack.updateMessage?.(asked.botToken, {
+      channelId: asked.channelId,
+      ts,
+      text: redrawn.text + slackAiLabelSuffix(locale, label),
+      blocks: withSlackAiLabel(redrawn.blocks, locale, label),
+    });
+  } catch (error) {
+    deps.logger.warn("Slack notice update failed", {
+      ...asked.ids,
+      error: messageOf(error),
+    });
+  }
+  return went;
 }
