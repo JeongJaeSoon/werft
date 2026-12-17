@@ -32,7 +32,6 @@ import {
   routineRunChoice,
   routineRunNext,
 } from "./routine-run-queue.ts";
-import { countsTowardStop } from "./routine-stop.ts";
 import { routineTick } from "./routine-tick.ts";
 
 // The pass that opens a routine's runs: holds each routine whose time has
@@ -82,7 +81,6 @@ export function routineRunDecision(
     start: skipped === null ? tick.start : null,
     skipped,
     nextRunAt: tick.nextRunAt,
-    countsAsMiss: skipped !== null && countsTowardStop(skipped.reason),
   };
 }
 
@@ -200,6 +198,11 @@ export type RoutinePassDeps = {
     place: RoutineRunPlace,
     ts: string,
   ): Promise<void>;
+  /**
+   * One line where the routine's runs go, written once per run that paused
+   * it for misses in a row: it stopped itself, and who should know.
+   */
+  pausedMissed(routine: RoutineRecord, run: RoutineRunRecord): Promise<void>;
   /** The run's turns in its thread's line. */
   turns: RoutineRunTurns;
   threads: Pick<
@@ -294,13 +297,25 @@ export async function runRoutinePass(
     ended: 0,
     failed: 0,
   };
+  const paused = async (
+    routine: RoutineRecord | null,
+    run: RoutineRunRecord,
+  ) => {
+    if (routine === null) return;
+    deps.logger.info("Routine paused for misses in a row", {
+      routine_id: routine.id,
+      run_id: run.id,
+      misses: routine.consecutiveMisses,
+    });
+    await deps.pausedMissed(routine, run);
+  };
   // `why` is logged; the run keeps `reason`, a value its API answers with.
   const fail = async (
     run: RoutineRunRecord,
     why: string,
     reason: RoutineSkipReason = "failed",
   ) => {
-    await deps.store.finishRun(run.id, "failed", reason);
+    const { stopped } = await deps.store.finishRun(run.id, "failed", reason);
     result.failed += 1;
     deps.logger.info("Routine run failed", {
       routine_id: run.routineId,
@@ -308,6 +323,7 @@ export async function runRoutinePass(
       reason: why,
       run_reason: reason,
     });
+    await paused(stopped, run);
   };
 
   for (const routine of await deps.store.due(options.limit)) {
@@ -326,6 +342,7 @@ export async function runRoutinePass(
           run_id: claim.run.id,
           reason: claim.run.reason,
         });
+        await paused(claim.stopped ? claim.routine : null, claim.run);
       } else {
         result.opened += 1;
       }
@@ -591,16 +608,18 @@ export async function runRoutinePass(
         }
         const end = routineRunEnd(open.turns);
         if (end === "open") continue;
-        if (end === "ended") await deps.store.finishRun(run.id, "ended");
-        else {
-          const budget = await deps.store.runBudgetRefused(run);
-          await deps.store.finishRun(
-            run.id,
-            "failed",
-            budget ? "budget_refused" : "failed",
-          );
-        }
+        const { stopped } =
+          end === "ended"
+            ? await deps.store.finishRun(run.id, "ended")
+            : await deps.store.finishRun(
+                run.id,
+                "failed",
+                (await deps.store.runBudgetRefused(run))
+                  ? "budget_refused"
+                  : "failed",
+              );
         result[end] += 1;
+        await paused(stopped, run);
       } catch (error) {
         // The run stays open for a pass that can read the settings.
         if (error instanceof InstallationConfigUnavailableError) {

@@ -3,6 +3,7 @@ import type {
   AttemptState,
   CheckpointBlockReason,
   CheckpointRef,
+  CheckpointRequest,
   EGRESS_PURPOSE_VALUES,
   FinalizeRequest,
   ImagePackagesDigest,
@@ -223,6 +224,10 @@ export type ClaimInput = {
   // The worker announced `egress_start_bind`: its `egress_report` token waits
   // for the worker's own bind, and no `/forward` question binds it.
   egressStartBind?: true;
+  // The fingerprints of the authorities the claim hands the worker
+  // (`egress_trust`), kept on the attempt as what it trusts; absent when it
+  // hands none.
+  egressCaFingerprints?: string[];
 };
 
 export type EgressPurpose = (typeof EGRESS_PURPOSE_VALUES)[number];
@@ -652,6 +657,9 @@ export type CheckpointStateInput = {
   // With `workspace_too_large`: the limit the thread is told the workspace
   // went over, when that reason is first recorded.
   workspaceLimitBytes?: number;
+  // The runtime's verdict as sent: a size refusal's detail tells the thread
+  // what went over, when it reads as one.
+  preparation?: CheckpointRequest["preparation"];
   // Set for a verdict on a checkpoint committed outside a turn: the reason
   // is recorded only while that turn still takes one, judged under the fence.
   outsideTurnId?: string;

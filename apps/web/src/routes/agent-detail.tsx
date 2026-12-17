@@ -14,7 +14,6 @@ import {
   AlertDescription,
   AlertTitle,
   Button,
-  buttonVariants,
   Page,
   Tabs,
   TabsContent,
@@ -22,7 +21,6 @@ import {
   TabsTrigger,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { agentQuery } from "../api/queries.ts";
 import {
@@ -76,6 +74,7 @@ import {
   ReleaseTab,
   useReleaseActivation,
 } from "./agent-detail/release-tab.tsx";
+import { RoutinesTab } from "./agent-detail/routines.tsx";
 import { shownVersion } from "./agent-detail/versions.tsx";
 
 // 24px under the tabs, sections 32px apart.
@@ -261,6 +260,13 @@ function AgentView({
           mounted={hasShown("conversations")}
         />
       </TabsContent>
+      <TabsContent {...tabPanel("routines")}>
+        <RoutinesTab
+          agentId={agent.id}
+          manages={manages}
+          mounted={hasShown("routines")}
+        />
+      </TabsContent>
       <TabsContent {...tabPanel("card")}>
         <CardTab
           detail={detail}
@@ -320,9 +326,8 @@ function AgentView({
   const description = agent.description ?? shownVersion(detail)?.card.role;
   return (
     <Page
-      // Below 1024 the two buttons leave the name too little room to keep
-      // its tag beside it, so they go under the title, the way back at the
-      // row's right end.
+      // Below 1024 the button leaves the name too little room to keep its
+      // tag beside it, so it goes under the title.
       stackBelow="lg"
       title={
         <span className="flex min-w-0 items-center gap-3">
@@ -342,24 +347,12 @@ function AgentView({
           <span className="[overflow-wrap:anywhere]">{description}</span>
         ) : undefined
       }
+      // The way back is the trail above the title alone.
       actions={
-        // The way back ends the row, the command before it.
-        <div className="flex flex-1 flex-wrap items-start gap-2">
-          <NewSessionButton
-            start={newSession}
-            audienceLimited={agent.audience_limited}
-          />
-          <Link
-            to="/agents"
-            className={buttonVariants({
-              variant: "outline",
-              className: "ms-auto",
-            })}
-          >
-            <ArrowLeft strokeWidth={1.5} aria-hidden="true" />
-            {t("agent.back")}
-          </Link>
-        </div>
+        <NewSessionButton
+          start={newSession}
+          audienceLimited={agent.audience_limited}
+        />
       }
     >
       <NewSessionReason

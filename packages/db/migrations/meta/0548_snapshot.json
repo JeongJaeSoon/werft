@@ -1,6 +1,6 @@
 {
-  "id": "c2be5864-b4b4-4282-88a9-de254ef7c106",
-  "prevId": "5b95ec3d-f775-493a-9d62-b90b7073d45c",
+  "id": "a3c29e71-6a44-4eea-9db3-e07ea0dc0c1d",
+  "prevId": "977ce11b-664c-4aaf-9a1f-b2af4aa0a407",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -21440,6 +21440,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "egress_ca_fingerprints": {
+          "name": "egress_ca_fingerprints",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
         "forward_allowed_at": {
           "name": "forward_allowed_at",
           "type": "timestamp with time zone",
@@ -21996,6 +22002,12 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "denied_methods": {
+          "name": "denied_methods",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -22671,6 +22683,24 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "method": {
+          "name": "method",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "hint": {
+          "name": "hint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -22750,6 +22780,10 @@
       },
       "policies": {},
       "checkConstraints": {
+        "egress_denials_reason_check": {
+          "name": "egress_denials_reason_check",
+          "value": "(\"egress_denials\".\"reason\" IS NULL OR \"egress_denials\".\"reason\" IN ('blocked', 'method', 'path', 'traversal', 'rule_error', 'websocket', 'tls_handshake_failed')) AND (\"egress_denials\".\"method\" IS NULL OR \"egress_denials\".\"method\" ~ '^[A-Za-z]{1,32}$') AND (\"egress_denials\".\"hint\" IS NULL OR \"egress_denials\".\"hint\" IN ('git_fetch'))"
+        },
         "egress_denials_port_check": {
           "name": "egress_denials_port_check",
           "value": "\"egress_denials\".\"port\" BETWEEN 1 AND 65535"

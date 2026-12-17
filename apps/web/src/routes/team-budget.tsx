@@ -240,11 +240,19 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
   });
 
   const usage = read.data?.usage;
+  const zone =
+    usage?.time_zone === undefined || usage.time_zone === "UTC"
+      ? undefined
+      : usage.time_zone;
+  const monthText =
+    zone === undefined
+      ? t("teamBudget.description")
+      : t("teamBudget.descriptionZoned", { zone });
   const description =
     usage === undefined
-      ? t("teamBudget.description")
+      ? monthText
       : [
-          t("teamBudget.description"),
+          monthText,
           t("teamBudget.stopAt", { percent: usage.agent_stop_percent }),
         ].join(locale === "ja" ? "" : " ");
   const section = (
@@ -333,7 +341,12 @@ export function TeamBudget({ teamId }: { readonly teamId: string }) {
         ) : null}
         {usage === undefined ? null : (
           <Text as="p" variant="meta">
-            {t("teamBudget.usage.period", { date: usage.period_start })}
+            {zone === undefined
+              ? t("teamBudget.usage.period", { date: usage.period_start })
+              : t("teamBudget.usage.periodZoned", {
+                  date: usage.period_start,
+                  zone,
+                })}
           </Text>
         )}
         {usage === undefined || usage.estimated_call_count === 0 ? null : (

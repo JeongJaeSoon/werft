@@ -185,6 +185,14 @@ import {
   workspaceOnlyPlan,
   workspaceRestoreOnWire,
 } from "./context-restart.ts";
+import {
+  generateEgressReportToken,
+  generateEgressToken,
+} from "./egress-tokens.ts";
+import {
+  type EgressTrustSource,
+  egressTrustForClaim,
+} from "./egress-trust-wire.ts";
 import { finalizeAnswer } from "./finalize-answer.ts";
 import { earlierGitHubServers } from "./github-tool-additions.ts";
 import {
@@ -409,26 +417,6 @@ export function generateLaunchNonce(): string {
 
 function generateSessionToken(): string {
   return `wsc_${randomBytes(32).toString("base64url")}`;
-}
-
-// Prefixes say which route a token is for when one turns up in a log or an
-// event; the gateway never trusts them, the stored purpose decides.
-const EGRESS_TOKEN_PREFIXES: Record<EgressPurpose, string> = {
-  provider: "wep",
-  repository: "wer",
-  object_store: "weo",
-  mcp: "wem",
-  packages: "wek",
-};
-
-function generateEgressToken(purpose: EgressPurpose): string {
-  return `${EGRESS_TOKEN_PREFIXES[purpose]}_${randomBytes(32).toString("base64url")}`;
-}
-
-// Not an EgressPurpose: the token is a lookup key the proxy reports a
-// refusal with, and no route authorizes it.
-function generateEgressReportToken(): string {
-  return `wed_${randomBytes(32).toString("base64url")}`;
 }
 
 /** What the egress proxy is told to do with one authorized request. */
@@ -812,6 +800,7 @@ export function createWorkerGateway(deps: {
   // Absent, a claim carries no `telemetry` and a nextInput no `content_mode`:
   // the worker reads both as tracing off.
   telemetry?: ClaimTelemetrySource;
+  egressTrust?: EgressTrustSource;
   options: WorkerGatewayOptions;
 }) {
   const { work, catalog, checkpoints, pending, neutralize } = deps;
@@ -1913,8 +1902,10 @@ export function createWorkerGateway(deps: {
       const workspaceEnforce = await workspaceEnforceNow();
       const checkpointWorkspaceLimit = await checkpointWorkspaceLimitNow();
       const claimable = claimCatalog();
+      const egressTrust = await egressTrustForClaim(deps.egressTrust, request);
       const result = await work.claimAtomic({
         ...claimable,
+        ...egressTrust.input,
         budget,
         nonceHash: hashWorkerToken(request.credential.nonce),
         executionId: request.execution_id,
@@ -2014,6 +2005,7 @@ export function createWorkerGateway(deps: {
           );
         default: {
           const binding = result.binding;
+          egressTrust.reportUnread(binding.attemptId);
           const trust = request.capabilities?.platform_tool_trust === true;
           const worker = {
             trust,
@@ -2150,6 +2142,7 @@ export function createWorkerGateway(deps: {
             },
             principal: { owner_scope: binding.ownerScope },
             egress_report: { kind: "egress_token", token: reportToken },
+            ...egressTrust.response,
             ...(await imagePackages.wanted(request)),
             restore: binding.restore,
             ...workspaceRestoreOnWire(binding),
@@ -3425,31 +3418,28 @@ export function createWorkerGateway(deps: {
     ): Promise<CheckpointRequestResponse> {
       const fence = requireScope(principal, request);
       const service = requireProtocol();
+      const { preparation } = request;
       const durable =
-        request.preparation.status === "rejected"
-          ? checkpointPendingReason(request.preparation)
+        preparation.status === "rejected"
+          ? checkpointPendingReason(preparation)
           : null;
       const state = await work.checkpointStateAtomic({
         fence,
         now: now(),
+        preparation,
         ...(durable === null ? {} : { pendingReason: durable }),
         ...(durable === "workspace_too_large"
           ? { workspaceLimitBytes: await checkpointWorkspaceLimitNow() }
           : {}),
       });
       if (state.outcome !== "ok") rejected(state);
-      if (request.preparation.status === "rejected") {
-        return {
-          status: "blocked",
-          reason: request.preparation.reason,
-          detail: request.preparation.detail,
-        };
+      if (preparation.status === "rejected") {
+        return { ...preparation, status: "blocked" };
       }
       // Built from the pointer the fenced transaction read, so the answer
       // and the fence come from one snapshot. The revision it names is the
       // only one finalize will accept next; a pointer that moves in between
       // (another finalize of this attempt) makes the upload a 409 there.
-      const preparation = request.preparation;
       const decision = await checkpointInfrastructure(() =>
         service.requestCheckpoint({
           attemptId: fence.attemptId,
@@ -3469,6 +3459,7 @@ export function createWorkerGateway(deps: {
         status: "ready",
         revision: decision.request.revision,
         manifest_ref: decision.request.manifestRef,
+        checkpoint_workspace_limit_bytes: await checkpointWorkspaceLimitNow(),
       };
     },
 

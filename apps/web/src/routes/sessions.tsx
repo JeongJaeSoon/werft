@@ -676,7 +676,7 @@ export function SessionDetailScreen() {
   const [takenOver, setTakenOver] = useState<string | null>(null);
   const principal = useMe()?.principal;
   return (
-    // The screen fills the area under the top bar, so the chat reaches the bottom.
+    // The screen fills the shell's main area, so the chat reaches the bottom.
     <div className="flex flex-1 flex-col">
       <SessionDetail
         id={id}

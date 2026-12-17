@@ -3151,6 +3151,27 @@
       "when": 1797503464740,
       "tag": "0545_checkpoint_context_retired",
       "breakpoints": true
+    },
+    {
+      "idx": 546,
+      "version": "7",
+      "when": 1797505950408,
+      "tag": "0546_attempt_egress_ca_fingerprints",
+      "breakpoints": true
+    },
+    {
+      "idx": 547,
+      "version": "7",
+      "when": 1797507398364,
+      "tag": "0547_egress_denial_reasons",
+      "breakpoints": true
+    },
+    {
+      "idx": 548,
+      "version": "7",
+      "when": 1797510614532,
+      "tag": "0548_egress_allow_request_denied_methods",
+      "breakpoints": true
     }
   ]
 }

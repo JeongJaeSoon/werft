@@ -86,6 +86,25 @@ describe("variable names", () => {
       expect(envNameProblem(name)).toBe("reserved");
     }
   });
+
+  test("[보안] the five TLS variables a session's tools trust the egress authorities by are reserved", () => {
+    // profile.ts: trustedCaBundle and combinedCaBundle.
+    expect(
+      [
+        "NODE_EXTRA_CA_CERTS",
+        "SSL_CERT_FILE",
+        "GIT_SSL_CAINFO",
+        "CURL_CA_BUNDLE",
+        "REQUESTS_CA_BUNDLE",
+      ].map((name) => [name, envNameProblem(name)]),
+    ).toEqual([
+      ["NODE_EXTRA_CA_CERTS", "reserved"],
+      ["SSL_CERT_FILE", "reserved"],
+      ["GIT_SSL_CAINFO", "reserved"],
+      ["CURL_CA_BUNDLE", "reserved"],
+      ["REQUESTS_CA_BUNDLE", "reserved"],
+    ]);
+  });
 });
 
 describe("variable values", () => {
