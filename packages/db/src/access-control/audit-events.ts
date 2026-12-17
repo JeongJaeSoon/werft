@@ -15,7 +15,13 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import type { Database } from "../queries.ts";
-import { authzDecisions, receipts, workspaces } from "../schema.ts";
+import {
+  agentReleases,
+  authzDecisions,
+  receipts,
+  sessions,
+  workspaces,
+} from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 // UTC with every microsecond: the cursor compares what Postgres stores, and
@@ -126,11 +132,25 @@ const SESSION_AGENT_OPERATIONS = [
   "attach_repository",
 ] as const satisfies readonly ReceiptOperation[];
 
-// A receipt's agent: its actor's, else the session's agent its result names.
+// A push names no agent: the platform pushes for a session, and the
+// session's release says whose it is. Cleanup keeps that column.
+const pushAgentId = sql<string | null>`(
+  SELECT ${agentReleases.agentId}::text
+  FROM ${sessions}
+  JOIN ${agentReleases} ON ${agentReleases.id} = ${sessions.agentReleaseId}
+  WHERE ${sessions.id} = (${receipts.targetRef} ->> 'session_id')::uuid
+    AND ${sessions.ownerId} = ${receipts.ownerId}
+)`;
+
+// A receipt's agent: its actor's, else the session's agent its result names
+// or, for a push, its session's.
 const receiptAgentId = sql<string | null>`coalesce(
   ${receipts.actor} ->> 'agent_id',
-  CASE WHEN ${inArray(receipts.operation, [...SESSION_AGENT_OPERATIONS])}
-    THEN ${receipts.result} ->> 'agent_id' END
+  CASE
+    WHEN ${inArray(receipts.operation, [...SESSION_AGENT_OPERATIONS])}
+      THEN ${receipts.result} ->> 'agent_id'
+    WHEN ${receipts.operation} = 'push' THEN ${pushAgentId}
+  END
 )`;
 
 // What a filter keeps of each table, so a count reads the rows a page lists.

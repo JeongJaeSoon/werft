@@ -54,7 +54,6 @@ import {
   type Translate,
   useI18n,
 } from "../i18n/i18n.tsx";
-import { UUID } from "./operations-search.ts";
 
 /** Rows on one page of the list. */
 export const AUDIT_PAGE_SIZE = 50;
@@ -111,6 +110,9 @@ export function queryOf(filter: Filter): AuditQuery {
 }
 
 const AUDIT_KINDS: readonly AuditEventKind[] = ["decision", "receipt"];
+// As the API's z.uuid(): a version and a variant digit, or the nil and max ids.
+const API_UUID =
+  /^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|0{8}-0{4}-0{4}-0{4}-0{12}|f{8}-f{4}-f{4}-f{4}-f{12})$/i;
 
 /** The filters a link opens the screen with, named as the API's. */
 export type AuditLogSearch = {
@@ -128,11 +130,13 @@ export function auditLogSearch(
   const period = SHORTEST_FIRST.find((name) => name === search.period);
   const kind = AUDIT_KINDS.find((name) => name === search.kind);
   const id = (value: unknown) =>
-    typeof value === "string" && UUID.test(value) ? value : undefined;
+    typeof value === "string" && API_UUID.test(value) ? value : undefined;
   const actor = id(search.actor_user_id);
   const agent = id(search.agent_id);
+  // "all" is the chip's own "every action", which the API would read as one.
   const action =
     typeof search.action === "string" &&
+    search.action !== "all" &&
     search.action.length > 0 &&
     search.action.length <= 128
       ? search.action
@@ -660,6 +664,7 @@ function AuditTable({
                 value={row.at}
                 locale={locale}
                 className="block min-w-0 truncate"
+                title={formatTableDateTime(row.at, locale)}
               />
             </GridTableCell>
             <GridTableCell cardLabel={column.actor} className="min-w-0">

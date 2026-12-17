@@ -2,10 +2,18 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { authzDecisions, receipts, workspaces } from "../schema.ts";
+import {
+  agentReleases,
+  authzDecisions,
+  receipts,
+  sessions,
+  workspaces,
+} from "../schema.ts";
+import { makeFixtureRelease, sessionPinColumns } from "../testing/spec-pins.ts";
 import { createPostgresAuditLogReader } from "./audit-events.ts";
 
 describe("audit log reader: one agent's rows and MCP calls", () => {
@@ -92,28 +100,74 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
     result: { agent_id: agentId, release_id: randomUUID() },
   });
 
+  // An agent and a session of its release: a push names the session alone.
+  async function agentSession(ownerId: string) {
+    const releaseId = await makeFixtureRelease(db, { workspaceId: ownerId });
+    const [release] = await db
+      .select({ agentId: agentReleases.agentId })
+      .from(agentReleases)
+      .where(eq(agentReleases.id, releaseId));
+    const sessionId = randomUUID();
+    await db.insert(sessions).values({
+      id: sessionId,
+      ownerId,
+      workspaceId: ownerId,
+      repoUrl: "https://example.invalid/repo.git",
+      branch: "main",
+      agentReleaseId: releaseId,
+      ...sessionPinColumns(),
+    });
+    return { agentId: release?.agentId as string, sessionId };
+  }
+
+  const push = (sessionId: string) => ({
+    operation: "push",
+    targetRef: {
+      session_id: sessionId,
+      turn_id: null,
+      request_id: randomUUID(),
+    },
+    result: { push_request_id: randomUUID(), approved_by: null },
+  });
+
   const reader = () => createPostgresAuditLogReader(db);
 
   test("agent_id keeps that agent's decisions, receipts and actorless session receipts, and nothing of another agent", async () => {
     const ownerId = await workspace();
-    const mine = randomUUID();
-    const other = randomUUID();
+    const { agentId: mine, sessionId: mySession } = await agentSession(ownerId);
+    const { agentId: other, sessionId: otherSession } =
+      await agentSession(ownerId);
     const kept = [
       await decision(ownerId, mine),
       await receipt(ownerId, { actor: byAgent(mine) }),
       await receipt(ownerId, mcpCall(mine, "create_issue")),
-      await receipt(ownerId, sessionReceipt("fetch_github_package", mine)),
-      await receipt(ownerId, sessionReceipt("mint_github_token", mine)),
+      ...(await Promise.all(
+        [
+          "fetch_github_package",
+          "fetch_package",
+          "mint_github_token",
+          "dispatch_workflow",
+          "rerun_workflow",
+          "review_pull_request",
+          "merge_pull_request",
+          "attach_repository",
+        ].map((operation) => receipt(ownerId, sessionReceipt(operation, mine))),
+      )),
+      await receipt(ownerId, push(mySession)),
     ].sort();
     await decision(ownerId, other);
     await decision(ownerId, null);
     await receipt(ownerId, { actor: byAgent(other) });
     await receipt(ownerId, mcpCall(other, "create_issue"));
     await receipt(ownerId, sessionReceipt("fetch_package", other));
-    // A result naming the agent speaks for it only on an MCP call.
+    await receipt(ownerId, push(otherSession));
+    // A result naming the agent speaks for it only on what its session did.
     await receipt(ownerId, { result: { agent_id: mine } });
-    // Another workspace's call naming the same agent.
-    await receipt(await workspace(), mcpCall(mine, "create_issue"));
+    // Another workspace's call naming the same agent, and its push naming
+    // this workspace's session.
+    const elsewhere = await workspace();
+    await receipt(elsewhere, mcpCall(mine, "create_issue"));
+    await receipt(elsewhere, push(mySession));
 
     for (const agentId of [mine, mine.toUpperCase()]) {
       const page = await reader().page(
@@ -123,16 +177,12 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
         50,
       );
       expect(page.items.map((row) => row.id).sort()).toEqual(kept);
-      expect(page.items.map((row) => row.actor.agent_id)).toEqual([
-        mine,
-        mine,
-        mine,
-        mine,
-        mine,
-      ]);
+      expect(page.items.map((row) => row.actor.agent_id)).toEqual(
+        Array.from({ length: 12 }, () => mine),
+      );
       expect(await reader().count(ownerId, { agent_id: agentId }, 50)).toEqual({
         decision: 1,
-        receipt: 4,
+        receipt: 11,
       });
     }
   });

@@ -607,6 +607,36 @@ describe("설정 › 감사 기록", () => {
     expect(reads().at(-1)?.query.get("agent_id")).toBe(AGENT_ID);
   });
 
+  test("화면에 있는 채로 다른 링크가 오면 그 링크의 거르기로 새로 읽고, `action=all`과 버전 자리가 틀린 id는 버린다", async () => {
+    const { api, history } = renderAt(
+      `${PAGE}?agent_id=${AGENT_ID}`,
+      routes(() => page([row({})])),
+    );
+    await table();
+    const lastRead = () =>
+      new URLSearchParams(
+        api.calls.filter((call) => call.path === "/v1/audit/events").at(-1)
+          ?.search,
+      );
+    expect(lastRead().get("agent_id")).toBe(AGENT_ID);
+    const notV = "11111111-1111-1111-1111-111111111111";
+    history.push(
+      `${PAGE}?agent_id=${OTHER_AGENT_ID}&action=all&actor_user_id=${notV}`,
+    );
+    await waitFor(() =>
+      expect(lastRead().get("agent_id")).toBe(OTHER_AGENT_ID),
+    );
+    expect([...lastRead().keys()].sort()).toEqual(["agent_id", "limit"]);
+    const chips = await screen.findByRole("group", { name: "적용한 필터" });
+    await waitFor(() =>
+      expect(
+        within(chips)
+          .getAllByRole("listitem")
+          .map((chip) => chip.textContent),
+      ).toEqual(["에이전트 리뷰어"]),
+    );
+  });
+
   test("목록에 없는 에이전트를 실은 링크도 그 id로 거르고 칩에 그 id를 보인다", async () => {
     const gone = crypto.randomUUID();
     const { api } = renderAt(
