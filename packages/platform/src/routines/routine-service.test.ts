@@ -469,6 +469,58 @@ describe("stopping, turning on again and deleting", () => {
     expect(moves).toEqual([]);
   });
 
+  test("a routine with no recorded maker is not made by a Slack installation or a key that names no person, so none of them stops, turns on or deletes it", async () => {
+    const orphan = routine({
+      createdByUserId: null,
+      state: "paused",
+      pausedReason: "person",
+    });
+    const scopes = ["sessions:read" as const, "sessions:write" as const];
+    const installation = callerFor(
+      {
+        kind: "installation",
+        id: crypto.randomUUID(),
+        owner_id: WORKSPACE,
+        workspace_id: WORKSPACE,
+        scopes,
+      },
+      { kind: "slack", agent_id: AGENT, channel_id: "C1" },
+      crypto.randomUUID(),
+    );
+    const key = (stored?: { creatorId: string | null; agentId?: string }) =>
+      callerFor(
+        {
+          kind: "api_key",
+          id: crypto.randomUUID(),
+          owner_id: WORKSPACE,
+          workspace_id: WORKSPACE,
+          scopes,
+        },
+        { kind: "api" },
+        crypto.randomUUID(),
+        stored,
+      );
+    const callers = [
+      installation,
+      key(),
+      key({ creatorId: null, agentId: AGENT }),
+      key({ creatorId: MAKER }),
+    ];
+    const { service, moves } = world(
+      callers.map((c) => readAgent(String(c.subject.principal?.id))),
+      [orphan],
+    );
+    const tries = callers.flatMap((caller) => [
+      service.pause(caller, orphan.id),
+      service.resume(caller, orphan.id),
+      service.remove(caller, orphan.id),
+    ]);
+    expect(await Promise.all(tries.map(outcome))).toEqual(
+      Array(tries.length).fill("FORBIDDEN role"),
+    );
+    expect(moves).toEqual([]);
+  });
+
   test("turning on again and deleting are for its maker and its managers only", async () => {
     const made = routine({ state: "paused", pausedReason: "person" });
     const { service, moves } = world(
