@@ -104,4 +104,34 @@ describe("TableTime", () => {
       setSystemTime();
     }
   });
+
+  test("마지막 칸이 사라지면 자정 timer를 거둔다", () => {
+    // 2026-12-17 23:00 in Seoul: the timer is the one set an hour out.
+    setSystemTime(new Date("2026-12-17T14:00:00.000Z"));
+    const ids: number[] = [];
+    const cleared: unknown[] = [];
+    const schedule = spyOn(globalThis, "setTimeout").mockImplementation(((
+      _wake: () => void,
+      ms: number,
+    ) => {
+      if (ms !== 3_600_000) return -1;
+      ids.push(ids.length + 1000);
+      return ids.at(-1);
+    }) as unknown as typeof setTimeout);
+    const clear = spyOn(globalThis, "clearTimeout").mockImplementation(((
+      id: unknown,
+    ) => {
+      cleared.push(id);
+    }) as unknown as typeof clearTimeout);
+    try {
+      const view = render(<TableTime value={AT} now={NOW} />);
+      expect(ids.length).toBe(1);
+      view.unmount();
+      expect(cleared).toContain(ids[0]);
+    } finally {
+      schedule.mockRestore();
+      clear.mockRestore();
+      setSystemTime();
+    }
+  });
 });
