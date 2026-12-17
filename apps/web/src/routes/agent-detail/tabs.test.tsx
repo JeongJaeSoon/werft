@@ -315,32 +315,46 @@ describe("에이전트 상세 탭", () => {
     });
   }
 
-  test("옛 주소의 구역 위쪽이 늦게 채워지면, 다 읽은 뒤 그 구역으로 한 번 더 스크롤한다", async () => {
+  test("옛 주소의 구역은 위쪽이 늦게 채워져 패널이 자라면 다시 그 구역으로 가고, 읽는 사람이 움직이면 멈춘다", async () => {
     const scrolled: string[] = [];
     const scroll = HTMLElement.prototype.scrollIntoView;
     HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
       scrolled.push(this.id);
     };
-    let answer: (response: Response) => void = () => {};
+    // The panel's size changes, told by hand: the DOM here lays nothing out.
+    const panels: { grow: () => void; live: boolean }[] = [];
+    const Observer = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      readonly watch: { grow: () => void; live: boolean };
+      constructor(callback: ResizeObserverCallback) {
+        this.watch = {
+          grow: () => callback([], this as unknown as ResizeObserver),
+          live: true,
+        };
+      }
+      observe(target: Element) {
+        if (target.getAttribute("role") === "tabpanel") panels.push(this.watch);
+      }
+      unobserve() {}
+      disconnect() {
+        this.watch.live = false;
+      }
+    } as unknown as typeof ResizeObserver;
+    const grow = () => {
+      for (const panel of panels) if (panel.live) panel.grow();
+    };
+    const landings = () => scrolled.filter((id) => id === "set-release").length;
     try {
-      renderAt(`${DETAIL}?tab=release`, {
-        ...meOk,
-        ...agentServer().routes,
-        [`GET /v1/agents/${AGENT_ID}/mcp/workspace-servers`]: () =>
-          new Promise<Response>((resolve) => {
-            answer = resolve;
-          }),
-      });
-      await waitFor(() => expect(scrolled).toContain("set-release"));
-      const before = scrolled.filter((id) => id === "set-release").length;
-      answer(json(200, { items: [] }));
-      await waitFor(() =>
-        expect(scrolled.filter((id) => id === "set-release").length).toBe(
-          before + 1,
-        ),
-      );
+      renderAt(`${DETAIL}?tab=release`, { ...meOk, ...agentServer().routes });
+      await waitFor(() => expect(landings()).toBe(1));
+      grow();
+      expect(landings()).toBe(2);
+      window.dispatchEvent(new Event("wheel"));
+      grow();
+      expect(landings()).toBe(2);
     } finally {
       HTMLElement.prototype.scrollIntoView = scroll;
+      globalThis.ResizeObserver = Observer;
     }
   });
 

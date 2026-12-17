@@ -1,4 +1,3 @@
-import { useIsFetching } from "@tanstack/react-query";
 import { useLocation } from "@tanstack/react-router";
 import { type ReactNode, type Ref, useEffect, useRef } from "react";
 import { type Outcome, OutcomeLine } from "../../components/outcome.tsx";
@@ -34,23 +33,36 @@ export function PlacedOutcome({
   );
 }
 
+const READER_MOVES = ["wheel", "touchstart", "keydown", "pointerdown"];
+const LANDING_MS = 10_000;
+
 /**
  * Scrolls to the section the address's hash names (an old tab's address names
  * the section that took its contents in). Sections above it fill in after the
- * first draw and push it down, so it lands once more when the reads first
- * settle. Its own component: counting reads re-renders only this.
+ * first draw, in waves, and push it down, so it lands again each time its tab
+ * panel changes size, until the reader moves or the reads have had their time.
  */
 export function LandOnHash() {
   const hash = useLocation({ select: (location) => location.hash });
-  const settled = useIsFetching() === 0;
-  const landing = useRef<{ hash: string; again: boolean } | null>(null);
   useEffect(() => {
-    if (!hash) return;
-    const first = landing.current?.hash !== hash;
-    if (!first && !(settled && landing.current?.again)) return;
-    landing.current = { hash, again: first };
-    document.getElementById(hash)?.scrollIntoView?.();
-  }, [hash, settled]);
+    const target = hash ? document.getElementById(hash) : null;
+    if (!target) return;
+    const land = () => target.scrollIntoView?.();
+    land();
+    const panel = target.closest("[role=tabpanel]");
+    if (!panel || typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(land);
+    observer.observe(panel);
+    const stop = () => {
+      observer.disconnect();
+      clearTimeout(timer);
+      for (const move of READER_MOVES) window.removeEventListener(move, stop);
+    };
+    const timer = setTimeout(stop, LANDING_MS);
+    for (const move of READER_MOVES)
+      window.addEventListener(move, stop, { passive: true });
+    return stop;
+  }, [hash]);
   return null;
 }
 
