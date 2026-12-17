@@ -5,6 +5,7 @@ import {
   auditRetentionResponseSchema,
   CSRF_HEADER_NAME,
   CSRF_HEADER_VALUE,
+  personalMcpReviewResponseSchema,
   REQUEST_BODY_MAX_BYTES,
   slackGuestResponseSchema,
   webFetchPreflightResponseSchema,
@@ -13,6 +14,7 @@ import {
   type AuditRetentionStore,
   createAuthorizationPolicy,
   type DecisionLog,
+  type PersonalMcpReviewSettingStore,
   type Principal,
   type SlackGuestSettingStore,
   type WebFetchPreflightSettingStore,
@@ -28,7 +30,7 @@ const createApiApp = recordRouteErrors(
 const WORKSPACE = "019a0000-0000-7000-8000-0000000000a1";
 const OTHER_WORKSPACE = "019a0000-0000-7000-8000-0000000000b1";
 
-const { cookieFor, identity } = fakeWebSessions(WORKSPACE);
+const { cookieFor, identity, keyStore, key } = fakeWebSessions(WORKSPACE);
 
 const recorded: AuthorizationRequest[] = [];
 const decisions: DecisionLog = {
@@ -82,14 +84,36 @@ const webFetchPreflight: WebFetchPreflightSettingStore = {
   },
 };
 
+const reviewAll = new Map<string, boolean>([[WORKSPACE, false]]);
+const reviewWrites: { principal: Principal; actorUserId: string }[] = [];
+const REVIEW_RECEIPT = "019a0000-0000-7000-8000-00000000f002";
+const personalMcpReview: PersonalMcpReviewSettingStore = {
+  async reviewAll(workspaceId) {
+    return reviewAll.get(workspaceId) === true;
+  },
+  async setReviewAll({ workspaceId, actorUserId, principal, enabled }) {
+    if (storageDown) {
+      throw Object.assign(new Error("connection refused"), {
+        code: "ECONNREFUSED",
+      });
+    }
+    if (!reviewAll.has(workspaceId)) return null;
+    reviewAll.set(workspaceId, enabled);
+    reviewWrites.push({ principal, actorUserId });
+    return REVIEW_RECEIPT;
+  },
+};
+
 const app = createApiApp({
   identity,
+  keyStore,
   registerRoutes: (router) =>
     registerWorkspaceRoutes(router, {
       authorization: createAuthorizationPolicy({ decisions }),
       retention,
       slackGuests,
       webFetchPreflight,
+      personalMcpReview,
     }),
 });
 
@@ -386,6 +410,121 @@ test("the WebFetch host check needs a session and a workspace that is the caller
     expect((await setWebFetchPreflight(cookieFor("admin"), body)).status).toBe(
       503,
     );
+  } finally {
+    storageDown = false;
+  }
+});
+
+function setPersonalMcpReview(
+  auth: { cookie: string } | { key: true } | null,
+  body: unknown,
+  workspaceId = WORKSPACE,
+) {
+  return app.request(`/v1/workspaces/${workspaceId}/personal-mcp-review`, {
+    method: "POST",
+    headers: {
+      ...(auth !== null && "cookie" in auth ? { Cookie: auth.cookie } : {}),
+      ...(auth !== null && "key" in auth
+        ? { Authorization: `Bearer ${key.plaintext}` }
+        : {}),
+      [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+      "Content-Type": "application/json",
+    },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+test("an admin turns the review of personal connection results on and off, with the receipt of each change", async () => {
+  for (const enabled of [true, false]) {
+    recorded.length = 0;
+    reviewWrites.length = 0;
+    const response = await setPersonalMcpReview(
+      { cookie: cookieFor("admin") },
+      { personal_mcp_review_all: enabled },
+    );
+    expect(response.status).toBe(200);
+    expect(
+      personalMcpReviewResponseSchema.parse(await response.json()),
+    ).toEqual({ personal_mcp_review_all: enabled, receipt_id: REVIEW_RECEIPT });
+    expect(reviewAll.get(WORKSPACE)).toBe(enabled);
+    expect(recorded).toEqual([
+      expect.objectContaining({
+        action: "workspace.manage",
+        resource: { kind: "workspace", id: WORKSPACE, owner_scope: WORKSPACE },
+      }),
+    ]);
+    expect(reviewWrites).toEqual([
+      {
+        actorUserId: expect.any(String),
+        principal: expect.objectContaining({
+          actor: expect.objectContaining({
+            userId: reviewWrites[0]?.actorUserId,
+          }),
+        }),
+      },
+    ]);
+  }
+});
+
+test("a member or an API key is refused the review switch before the body is read, and it stays as it was", async () => {
+  reviewAll.set(WORKSPACE, false);
+  reviewWrites.length = 0;
+  for (const auth of [{ cookie: cookieFor("member") }, { key: true as const }])
+    for (const body of [{ personal_mcp_review_all: true }, "not json"]) {
+      const response = await setPersonalMcpReview(auth, body);
+      expect(response.status, JSON.stringify(auth)).toBe(403);
+      expect(await errorCode(response)).toBe("FORBIDDEN");
+    }
+  expect(reviewAll.get(WORKSPACE)).toBe(false);
+  expect(reviewWrites).toEqual([]);
+});
+
+test("the review switch takes a boolean and nothing else", async () => {
+  for (const body of [
+    { personal_mcp_review_all: "true" },
+    {},
+    { personal_mcp_review_all: true, extra: 1 },
+  ]) {
+    const response = await setPersonalMcpReview(
+      { cookie: cookieFor("admin") },
+      body,
+    );
+    expect(response.status, JSON.stringify(body)).toBe(400);
+  }
+  expect(
+    (
+      await setPersonalMcpReview(
+        { cookie: cookieFor("admin") },
+        `{"personal_mcp_review_all":${" ".repeat(REQUEST_BODY_MAX_BYTES)}true}`,
+      )
+    ).status,
+  ).toBe(413);
+  expect(reviewAll.get(WORKSPACE)).toBe(false);
+});
+
+test("the review switch needs a session and a workspace that is the caller's", async () => {
+  const body = { personal_mcp_review_all: true };
+  expect((await setPersonalMcpReview(null, body)).status).toBe(401);
+  expect(
+    (
+      await setPersonalMcpReview(
+        { cookie: cookieFor("admin") },
+        body,
+        OTHER_WORKSPACE,
+      )
+    ).status,
+  ).toBe(404);
+  const orphan = cookieFor("admin", { workspaceId: OTHER_WORKSPACE });
+  expect(
+    (await setPersonalMcpReview({ cookie: orphan }, body, OTHER_WORKSPACE))
+      .status,
+  ).toBe(404);
+  expect(reviewAll.get(WORKSPACE)).toBe(false);
+  storageDown = true;
+  try {
+    expect(
+      (await setPersonalMcpReview({ cookie: cookieFor("admin") }, body)).status,
+    ).toBe(503);
   } finally {
     storageDown = false;
   }

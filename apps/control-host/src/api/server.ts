@@ -54,6 +54,7 @@ import {
   createPostgresMemberStore,
   createPostgresMemoryStore,
   createPostgresPendingRequests,
+  createPostgresPersonalMcpReviewSetting,
   createPostgresPullRequestDrain,
   createPostgresPullRequests,
   createPostgresPushIntents,
@@ -2292,6 +2293,7 @@ const app = createApiApp({
       retention: createPostgresAuditRetention(db),
       slackGuests,
       webFetchPreflight: createPostgresWebFetchPreflightSetting(db),
+      personalMcpReview: createPostgresPersonalMcpReviewSetting(db),
     });
     registerAuditLogRoutes(
       router,
