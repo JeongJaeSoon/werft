@@ -89,19 +89,51 @@ describe("usageBreakdownResponseSchema", () => {
     ).toBe(false);
   });
 
-  test("asks for by=model or by=agent", () => {
+  test("asks for by=model, agent, user or team", () => {
     const ok = (by?: string) =>
       usageBreakdownQuerySchema.safeParse({
         scope: "me",
         since: "2026-10-01",
         ...(by === undefined ? {} : { by }),
       }).success;
-    expect([ok("model"), ok("agent"), ok("team"), ok()]).toEqual([
-      true,
-      true,
-      false,
-      false,
-    ]);
+    expect([
+      ok("model"),
+      ok("agent"),
+      ok("user"),
+      ok("team"),
+      ok("person"),
+      ok(),
+    ]).toEqual([true, true, true, true, false, false]);
+  });
+
+  test("takes limit and q only in range, both optional", () => {
+    const parsed = (extra: Record<string, string>) =>
+      usageBreakdownQuerySchema.safeParse({
+        scope: "me",
+        since: "2026-10-01",
+        by: "agent",
+        ...extra,
+      });
+    expect(parsed({}).data).not.toHaveProperty("limit");
+    expect(parsed({ limit: "10", q: "  Rev " }).data).toMatchObject({
+      limit: 10,
+      q: "Rev",
+    });
+    expect(
+      [
+        { limit: "0" },
+        { limit: "1001" },
+        { limit: "2.5" },
+        { limit: "" },
+        { q: "   " },
+        { q: "x".repeat(101) },
+      ].map((extra) => parsed(extra).success),
+    ).toEqual([false, false, false, false, false, false]);
+    expect(
+      [{ limit: "1" }, { limit: "1000" }, { q: "x".repeat(100) }].map(
+        (extra) => parsed(extra).success,
+      ),
+    ).toEqual([true, true, true]);
   });
 });
 

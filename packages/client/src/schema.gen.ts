@@ -6790,6 +6790,8 @@ export interface paths {
          *
          *     `conversation_cost_usd` is the conversation calls (a Slack mention or DM an agent answers, not a session) created in the bucket, apart from `cost_usd`: the bucket's whole spend is the two together. It counts a call as it settled, as `GET /v1/usage/breakdown?by=agent` `conversation` does, under the same `scope` (`me`: the calls asked for by the caller as a person; a key no person created has none). `conversation_cost_complete` is false on a bucket with a call reserved, in flight, timed out or resolved without a report. A report that came after its call was resolved is added as its adjustment, in the bucket the call was made in.
          *
+         *     `by` (`agent`, `model`, `user` or `team`) splits each bucket's whole spend, `cost_usd` plus `conversation_cost_usd`, into the `top` keys (4 when left out, at most 10) and the rest. The keys are picked once, by their spend over the whole period, largest first and then by key with the null key last, so every bucket names the same keys in the same order; the response's `top` lists them with their label, `kind` and period spend. The null key (no agent, no person, no team, or by `model` the spend from before proxy metering) is picked as any other, with `kind` `none`; a deleted agent has `kind` `deleted`, any other key `key`. Each bucket's `top` holds their spend in it, 0 when none, and `rest_cost_usd` the sum of every other key's spend in the bucket, so the two add up to the bucket and neither is below 0. `user` is the person who started a session or asked for a call, `team` the agent's managing team now. By `model` a session's spend counts under each model its metered calls used, not the one the session was set to, so a session on two models is split between them; a conversation call counts under the model it called. `top` without `by` is refused.
+         *
          *     `unknown_price` is of the whole period, as the summary gives it: the sessions' calls on a model nothing prices, which have no amount and are in no bucket's `cost_usd`. It changes nothing.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
@@ -7224,6 +7226,9 @@ export interface components {
              * @enum {string}
              */
             bucket: "hour" | "day" | "week" | "auto";
+            /** @enum {string} */
+            by?: "model" | "agent" | "user" | "team";
+            top?: number;
         };
         UsageBreakdownQuery: {
             /** @enum {string} */
@@ -7235,7 +7240,9 @@ export interface components {
             /** Format: uuid */
             agent_id?: string;
             /** @enum {string} */
-            by: "model" | "agent";
+            by: "model" | "agent" | "user" | "team";
+            limit?: number;
+            q?: string;
         };
         UsagePeopleQuery: {
             since: string;
@@ -13281,6 +13288,15 @@ export interface components {
             refreshed_at: string;
             /** @enum {string} */
             bucket?: "hour" | "day" | "week";
+            /** @enum {string} */
+            by?: "model" | "agent" | "user" | "team";
+            top?: {
+                key: string | null;
+                label: string | null;
+                /** @enum {string} */
+                kind: "key" | "none" | "deleted";
+                cost_usd: string;
+            }[];
             unknown_price: {
                 call_count: number;
                 token_count: number;
@@ -13300,6 +13316,11 @@ export interface components {
                 run_seconds: number;
                 conversation_cost_usd: string;
                 conversation_cost_complete: boolean;
+                top?: {
+                    key: string | null;
+                    cost_usd: string;
+                }[];
+                rest_cost_usd?: string;
             }[];
         };
         UsageBreakdownResponse: {
@@ -13345,6 +13366,35 @@ export interface components {
                     call_count: number;
                     token_count: number;
                 };
+                conversation?: {
+                    call_count: number;
+                    cost_usd: string;
+                    cost_complete: boolean;
+                    by_class: {
+                        judgment_usd: string;
+                        turn_usd: string;
+                        summary_usd: string;
+                        other_usd: string;
+                    };
+                    by_requester: {
+                        person_usd: string;
+                        agent_usd: string;
+                    };
+                };
+            };
+            rest?: {
+                session_count: number;
+                input_tokens: number;
+                output_tokens: number;
+                cache_read_input_tokens: number;
+                cache_creation_input_tokens: number;
+                token_count: number;
+                cost_usd: string;
+                unknown_price?: {
+                    call_count: number;
+                    token_count: number;
+                };
+                row_count: number;
                 conversation?: {
                     call_count: number;
                     cost_usd: string;
@@ -67483,6 +67533,10 @@ export interface operations {
                 agent_id?: string;
                 /** @description The size of one bucket; `day` is the only one. */
                 bucket?: "hour" | "day" | "week" | "auto";
+                /** @description Splits each bucket's cost into the `top` keys of the whole period (agent, model, the person who started a session or asked for a call, or the agent's managing team) and the rest. */
+                by?: "model" | "agent" | "user" | "team";
+                /** @description With `by`, how many keys to name, at most 10; 4 without it. */
+                top?: number;
             };
             header?: never;
             path?: never;
@@ -67632,7 +67686,10 @@ export interface operations {
                 /** @description Counts only the sessions of this agent, any of its releases. */
                 agent_id?: string;
                 /** @description Groups by the model the metered calls named, or by agent. */
-                by: "model" | "agent";
+                by: "model" | "agent" | "user" | "team";
+                /** @description How many items a page holds at most. */
+                limit?: number;
+                q?: string;
             };
             header?: never;
             path?: never;
