@@ -1259,6 +1259,7 @@ function BudgetExceeded({
   // UTC, or none as an older API answers, keeps the UTC words.
   const zone =
     refused?.budget_time_zone === "UTC" ? undefined : refused?.budget_time_zone;
+  const date = refused?.budget_lifts_on;
   const text = usage?.budget_exceeded
     ? t("session.usage.budgetExceeded")
     : owner !== undefined && reserve !== undefined
@@ -1267,9 +1268,14 @@ function BudgetExceeded({
         })
       : owner !== undefined &&
           Object.hasOwn(BUDGET_ACCOUNT_EVENT_MESSAGES, owner)
-        ? zone === undefined
-          ? t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].plain)
-          : t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].zoned, { zone })
+        ? date !== undefined
+          ? t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].dated, {
+              date,
+              zone: zone ?? "UTC",
+            })
+          : zone === undefined
+            ? t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].plain)
+            : t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].zoned, { zone })
         : refused?.session_limit === "spend"
           ? t("session.event.error.sessionSpend")
           : refused?.session_limit === "unknown_price_tokens"

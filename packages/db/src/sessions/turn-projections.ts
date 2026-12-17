@@ -100,6 +100,7 @@ export const budgetRefusalOfTurn = sql<NonNullable<
       'owner', r.payload->>'budget_owner',
       'reserveCost', r.payload->>'reserve_cost_usd',
       'timeZone', r.payload->>'budget_time_zone',
+      'liftsOn', r.payload->>'budget_lifts_on',
       'first', NOT EXISTS (
         SELECT 1 FROM events p
         WHERE p.session_id = r.session_id

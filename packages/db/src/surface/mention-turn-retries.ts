@@ -392,7 +392,7 @@ export function createPostgresMentionTurnRetries(
                                 : "budgetAccountUser";
       const locale = turn.locale ?? DEFAULT_USER_LOCALE;
       // A budget line lifts on the next 1st of the month under way.
-      const timeZone = line === "budget" ? await budgetTimeZoneNow(db) : null;
+      const lift = line === "budget" ? await budgetTimeZoneNow(db) : null;
       const { slack_app_id, installation_id, channel_id, thread_ts } = turn;
       const enqueue = (
         store: ReturnType<typeof createPostgresSlackOutboxStore>,
@@ -414,7 +414,8 @@ export function createPostgresMentionTurnRetries(
                 message: text,
                 ...(reserveCost === undefined ? {} : { cost: reserveCost }),
               }),
-              timeZone,
+              lift?.timeZone,
+              lift?.liftsOn,
             ),
             locale,
           }),
