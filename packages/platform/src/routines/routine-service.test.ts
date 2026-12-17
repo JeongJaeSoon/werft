@@ -121,7 +121,10 @@ function routine(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
 }
 
 /** Slack's answer by `<channel>/<ts>`; any other thread is not found. */
-type ThreadAnswers = Record<string, "found" | "unavailable">;
+type ThreadAnswers = Record<
+  string,
+  "found" | "unavailable" | { retryAfterSeconds: number }
+>;
 
 function world(
   allowed: readonly string[],
@@ -477,6 +480,58 @@ describe("making a routine", () => {
       `${WORKSPACE} ${AGENT} C1/1700000000.000300`,
     ]);
     expect(created.map((r) => r.threadTs)).toEqual(["1700000000.000100", null]);
+  });
+
+  test("in a thread, Slack is asked only after the caller's start is allowed", async () => {
+    const { service, created, threadAsks } = world(
+      [startIn(OTHER_BINDING, MAKER), startIn(DM_BINDING, MAKER)],
+      [],
+      { "C1/1700000000.000100": "found", "C2/1700000000.000100": "found" },
+    );
+    const made = (who: string, bindingId: string) =>
+      outcome(
+        service.create(person(who), AGENT, {
+          idempotencyKey: crypto.randomUUID(),
+          body: createBody({
+            binding_id: bindingId,
+            thread_ts: "1700000000.000100",
+          }),
+        }),
+      );
+    expect([
+      await made(READER, BINDING),
+      await made(MAKER, OTHER_BINDING),
+      await made(MAKER, DM_BINDING),
+    ]).toEqual([
+      "FORBIDDEN role",
+      "NOT_FOUND",
+      "BAD_REQUEST binding_not_channel",
+    ]);
+    expect(threadAsks).toEqual([]);
+    expect(created).toEqual([]);
+  });
+
+  test("in a thread, a wait Slack stated is the wait the caller is told; none stated, one second", async () => {
+    const { service } = world([startIn(BINDING, MAKER)], [], {
+      "C1/1700000000.000100": { retryAfterSeconds: 7 },
+      "C1/1700000000.000200": "unavailable",
+    });
+    const waited = async (threadTs: string) => {
+      try {
+        await service.create(person(MAKER), AGENT, {
+          idempotencyKey: crypto.randomUUID(),
+          body: createBody({ thread_ts: threadTs }),
+        });
+      } catch (error) {
+        return (error as { retry?: { afterSeconds: number } }).retry
+          ?.afterSeconds;
+      }
+      return undefined;
+    };
+    expect([
+      await waited("1700000000.000100"),
+      await waited("1700000000.000200"),
+    ]).toEqual([7, 1]);
   });
 });
 

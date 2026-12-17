@@ -97,8 +97,11 @@ export interface SlackBotStage {
   api: ReturnType<typeof createSlackBotApi>;
   join: ReturnType<typeof createSlackChannelJoiner>;
   welcome: ReturnType<typeof createSlackWelcome>;
-  /** One per process: a turn's read tools and the console's DM reads share it. */
-  threads: ConversationThreadReader;
+  /**
+   * One per process: a turn's read tools and the console's DM reads share it;
+   * a routine made in a thread asks it whether the thread is there.
+   */
+  threads: ConversationThreadReader & RoutineThreadFinder;
 }
 
 export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
@@ -122,7 +125,15 @@ export function wireSlackBot(deps: SlackBotStageDeps): SlackBotStage {
     join,
     logger: deps.logger,
   });
-  return { api, join, welcome, threads: wireSlackThreadReader(deps) };
+  return {
+    api,
+    join,
+    welcome,
+    threads: {
+      ...wireSlackThreadReader(deps),
+      ...wireSlackRoutineThreads({ api, appStore, secrets }),
+    },
+  };
 }
 
 /**
@@ -215,7 +226,7 @@ export function wireSlackThreadReader(deps: {
 }
 
 /** Whether the thread a routine is made in is one of its channel, asked of Slack. */
-export function wireSlackRoutineThreads(deps: {
+function wireSlackRoutineThreads(deps: {
   api: Pick<SlackBotStage["api"], "threadReplies">;
   appStore: SurfaceAppStore;
   secrets: SecretStoreSource;

@@ -807,4 +807,23 @@ describe("createSlackRoutineThreadFinder", () => {
       await refused.find("C0OPS", PARENT),
     ]).toEqual(["unavailable", "unavailable", "unavailable"]);
   });
+
+  test("a 429 that states its wait hands that wait on", async () => {
+    const finder = createSlackRoutineThreadFinder({
+      slack: {
+        threadReplies: async () => {
+          throw new SlackRateLimitedError("conversations.replies", 7);
+        },
+      },
+      botToken: async () => BOT,
+    });
+    expect(
+      await finder.find({
+        workspaceId: "w-1",
+        agentId: "agent-1",
+        channelId: "C0OPS",
+        threadTs: PARENT,
+      }),
+    ).toEqual({ retryAfterSeconds: 7 });
+  });
 });

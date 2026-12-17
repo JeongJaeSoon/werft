@@ -83,7 +83,10 @@ export type RoutineThreadFinder = {
     agentId: string;
     channelId: string;
     threadTs: string;
-  }): Promise<"found" | "not_found" | "unavailable">;
+  }): Promise<
+    // `retryAfterSeconds`: Slack rate limited the ask and said how long to wait.
+    "found" | "not_found" | "unavailable" | { retryAfterSeconds: number }
+  >;
 };
 
 /** `readable`: the caller may read the agent; a start-only caller gets no instructions. */
@@ -287,11 +290,14 @@ export function createRoutineService(deps: {
             "The thread is not a message of the routine's channel",
           );
         }
-        if (thread === "unavailable") {
+        if (thread !== "found") {
           throw new SessionServiceError(
             "BACKEND_UNAVAILABLE",
             "Slack could not be asked for the thread, retry later",
-            { afterSeconds: 1 },
+            {
+              afterSeconds:
+                thread === "unavailable" ? 1 : thread.retryAfterSeconds,
+            },
           );
         }
       }

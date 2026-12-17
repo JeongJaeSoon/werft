@@ -86,6 +86,9 @@ export function createSlackRoutineThreadFinder(deps: {
       } catch (error) {
         if (error instanceof SlackApiError && error.code === "thread_not_found")
           return "not_found";
+        if (error instanceof SlackRateLimitedError && error.retryAfterStated) {
+          return { retryAfterSeconds: error.retryAfterSeconds };
+        }
         return "unavailable";
       }
     },
