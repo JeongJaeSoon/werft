@@ -124,9 +124,17 @@ function shapeOf(turn: BotTalkTurn): string | null {
  * before that (A A A, or A B A B A). A turn that only waited is passed over.
  */
 export function sameShapeTimes(turns: readonly BotTalkTurn[]): number {
-  const shapes = turns
-    .map(shapeOf)
-    .filter((shape): shape is string => shape !== null);
+  return repeatTimes(
+    turns.map(shapeOf).filter((shape): shape is string => shape !== null),
+  );
+}
+
+/**
+ * `sameShapeTimes` of shapes already made, oldest first: how many times the
+ * last came in the run that ends with it, the run going on while each shape
+ * is the one before it or the one before that.
+ */
+export function repeatTimes(shapes: readonly string[]): number {
   let start = 0;
   for (let i = 2; i < shapes.length; i += 1) {
     if (shapes[i] !== shapes[i - 1] && shapes[i] !== shapes[i - 2]) {

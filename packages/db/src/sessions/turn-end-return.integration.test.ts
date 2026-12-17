@@ -762,7 +762,11 @@ function turnEndReturn(open: () => Promise<Opened>) {
      */
     const handsBack = async (
       ranS: number,
-      next: { sentByPerson?: boolean; requesterKind?: string } = {},
+      next: {
+        sentByPerson?: boolean;
+        requesterKind?: string;
+        requesterAuth?: unknown;
+      } = {},
     ) => {
       const s = await staged();
       expect(SEAT_RULES.longTurnSec).toBe(300);
@@ -813,6 +817,24 @@ function turnEndReturn(open: () => Promise<Opened>) {
 
     test("a turn that ran four minutes with a bot's turn next: long work, it hands its slot to the short session in line", async () => {
       expect(await handsBack(240, { requesterKind: "slack_bot" })).toBe(true);
+    }, 60_000);
+
+    test("a turn that ran four minutes with a turn a wait woke next: long work, it hands its slot to the short session in line", async () => {
+      expect(
+        await handsBack(240, {
+          requesterKind: "agent",
+          requesterAuth: {
+            method: "wait",
+            wait_id: crypto.randomUUID(),
+            root: {
+              requester_kind: "user",
+              requester_id: crypto.randomUUID(),
+              requester_auth: null,
+              via: [],
+            },
+          },
+        }),
+      ).toBe(true);
     }, 60_000);
 
     test("a turn that ran four minutes with a key's turn next: short work, it keeps its slot", async () => {

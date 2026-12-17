@@ -311,6 +311,30 @@ describe("queue keys", () => {
     }
   });
 
+  test("a turn a wait woke is its agent's, in chat, never its asker's; one this release cannot read is its session's own, as a release before waits reads them all", () => {
+    const asker = {
+      requester_kind: "user",
+      requester_id: USER,
+      requester_auth: personalKey,
+      via: [],
+    };
+    const wait = { method: "wait", wait_id: randomUUID(), root: asker };
+    expect(keys({ kind: "agent", id: AGENT, auth: wait })).toEqual({
+      owner: `agent:${AGENT}`,
+      source: "chat",
+    } as ReturnType<typeof keys>);
+    const own = { owner: `session:${SESSION}`, source: "chat" };
+    for (const auth of [
+      { method: "wait", root: asker },
+      { method: "wait", wait_id: randomUUID() },
+      { method: "wait", wait_id: "w-1", root: asker },
+    ]) {
+      expect(keys({ kind: "agent", id: AGENT, auth })).toEqual(
+        own as ReturnType<typeof keys>,
+      );
+    }
+  });
+
   test("a requester it cannot read is its session's own owner, and the input is still taken", () => {
     const own = { owner: `session:${SESSION}`, source: "chat" };
     for (const row of [

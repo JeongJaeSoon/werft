@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import { queueOwnerKeySchema } from "@werft-ai/contracts/queue-keys";
 import {
+  noPersonStarted,
   planLaunches,
   SEAT_RULES,
   type SeatSettings,
@@ -17,7 +18,11 @@ import { turns, workerLaunches } from "../schema.ts";
 import { confirmExecutionGone, launchSession } from "../testing/launches.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresUsageReader } from "../usage/usage-reader.ts";
-import { awaitingLaunch, readLineFacts } from "./line-facts.ts";
+import {
+  awaitingLaunch,
+  noPersonStartedSql,
+  readLineFacts,
+} from "./line-facts.ts";
 import { linePlace, lineWaits } from "./line-waits.ts";
 import { turnPersonFlags } from "./queue-keys.ts";
 import { seatHandoverStore } from "./slot-room.ts";
@@ -469,7 +474,66 @@ describe("a turn another app's bot started", () => {
       expect(await longOf(other)).toBe(false);
     }
   });
+
+  test("a turn a wait woke stands as a bot's does: long work, behind a key's turn that came after it", async () => {
+    const woken = await queuedBy("agent", "agent:a", 400);
+    await db
+      .update(turns)
+      .set({ requesterAuth: waitAuth() })
+      .where(eq(turns.sessionId, woken.sessionId));
+    const key = await queuedBy("api_key", "agent:b", 1);
+
+    expect(await longOf(woken)).toBe(true);
+    expect(await placeOf(key)).toBe(1);
+    expect(await placeOf(woken)).toBe(2);
+  });
+
+  test("the line's statement gives noPersonStarted's answer for every requester kind and credential, nulls included", async () => {
+    const kinds = [null, "slack_bot", "agent", "user", "api_key", "routine"];
+    const auths: unknown[] = [
+      null,
+      waitAuth(),
+      { method: "push_decision", push_request_id: crypto.randomUUID() },
+      { method: "web_session", web_session_id: crypto.randomUUID() },
+      { method: null },
+      {},
+    ];
+    const cells = kinds.flatMap((kind) =>
+      auths.map((auth) => ({ kind, auth })),
+    );
+    const rows = await db.execute<{ long: boolean }>(sql`
+      SELECT ${noPersonStartedSql(sql`cell.kind`, sql`cell.auth`)} AS long
+      FROM (VALUES ${sql.join(
+        cells.map(
+          (c, i) =>
+            sql`(${i}::int, ${c.kind}::text, ${c.auth === null ? null : JSON.stringify(c.auth)}::jsonb)`,
+        ),
+        sql`, `,
+      )}) AS cell(i, kind, auth)
+      ORDER BY i`);
+    const answers = cells.map((c) =>
+      noPersonStarted({ requesterKind: c.kind, requesterAuth: c.auth }),
+    );
+    expect(rows.rows.map((row) => row.long)).toEqual(answers);
+    expect(answers.filter(Boolean)).toHaveLength(
+      auths.length + kinds.length - 1,
+    );
+  });
 });
+
+/** A wait's credential on the turn it woke, its asker a person. */
+function waitAuth() {
+  return {
+    method: "wait",
+    wait_id: crypto.randomUUID(),
+    root: {
+      requester_kind: "user",
+      requester_id: crypto.randomUUID(),
+      requester_auth: null,
+      via: [],
+    },
+  };
+}
 
 describe("whether a person waits on a session in line", () => {
   const OPENS_S = SEAT_RULES.personSeatOpensAfterMs / 1_000;

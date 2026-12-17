@@ -324,6 +324,7 @@ export const pathFixed: readonly string[] = [
   "packages/contracts/src/shared/error-definitions.ts",
   "packages/contracts/src/shared/execution.ts",
   "packages/contracts/src/shared/settings.ts",
+  "packages/contracts/src/waits/index.ts",
   "packages/db/src/migrate.ts",
   "packages/db/src/pool.ts",
   "packages/db/src/sessions/scheduler-wake.ts",

@@ -122,5 +122,14 @@ export const requesterAuthSchema = z.discriminatedUnion("method", [
     root: pushRootSchema.optional(),
     ...carried,
   }),
+  // Not a credential: a wait the agent set woke the turn. The requester is
+  // the agent; `root` is whoever set the wait, in the same form as a push
+  // decision's, and never changes along the wait's chain.
+  z.object({
+    method: z.literal("wait"),
+    wait_id: z.uuid(),
+    root: pushRootSchema,
+    ...carried,
+  }),
 ]);
 export type RequesterAuth = z.infer<typeof requesterAuthSchema>;

@@ -15,6 +15,7 @@ import {
   type OwnerFacts,
   SEAT_RULES,
   type SessionBudget,
+  WAIT_WOKEN_AUTH_METHOD,
   type WaitingSession,
 } from "@werft-ai/platform";
 import {
@@ -98,6 +99,15 @@ export function workRanLong(
     LIMIT 1), false)`;
 }
 
+/**
+ * `noPersonStarted` of a turn's requester kind and credential, as the
+ * statement reads them: the same answer, null columns included.
+ */
+export function noPersonStartedSql(kind: SQL, auth: SQL): SQL<boolean> {
+  return sql<boolean>`COALESCE(${kind} = ${BOT_STARTED_REQUESTER_KIND}
+    OR ${auth}->>'method' = ${WAIT_WOKEN_AUTH_METHOD}, false)`;
+}
+
 const lastLaunch = alias(workerLaunches, "last_launch");
 
 /**
@@ -168,8 +178,9 @@ function gaveSlotByYield(sessionId: AnyPgColumn): SQL<boolean> {
  * `unassigned_sessions` ⋈ `sessions` that says which sessions may launch. A
  * first queued turn a person sent waits as short work however long the
  * session ran: the turns behind it run after it, and its slot is judged
- * again at its end. A first queued turn a bot started waits as long work
- * however short the session ran: no person waits on it. A session coming
+ * again at its end. A first queued turn a bot started or a wait woke waits
+ * as long work however short the session ran: no person waits on it
+ * (`noPersonStarted`). A session coming
  * back to carry a yielded turn on stands
  * with the sessions coming back even when its first queued turn is a
  * person's.
@@ -191,8 +202,8 @@ export function lineEntries(
           : sql`,
       (NOT COALESCE(head.sent_by_person, false)
         AND (${workRanLong(sessions.id, longWork)}
-          OR COALESCE(head.requester_kind = ${BOT_STARTED_REQUESTER_KIND},
-            false))) AS long_work,
+          OR ${noPersonStartedSql(sql`head.requester_kind`, sql`head.requester_auth`)}))
+        AS long_work,
       ${carriesYieldedTurn(sessions.id, longWork)} AS carries_yield,
       ${gaveSlotByYield(sessions.id)} AS gave_slot_by_yield,
       ${
@@ -212,7 +223,8 @@ export function lineEntries(
         ${turnQueueRead.source} AS source_key,
         ${turnQueueRead.since} AS line_since,
         ${turns.sentByPerson} AS sent_by_person,
-        ${turns.requesterKind} AS requester_kind
+        ${turns.requesterKind} AS requester_kind,
+        ${turns.requesterAuth} AS requester_auth
       FROM ${turns}
       WHERE ${turns.sessionId} = ${sessions.id}
         AND ${turns.status} = 'queued'

@@ -5,10 +5,21 @@ const objectOf = (value: unknown): Record<string, unknown> | null =>
     ? (value as Record<string, unknown>)
     : null;
 
-/** The kind of the turn that asked: a push follow-up's root's. */
+// The credentials that name the turn whose request a turn goes on with: a
+// push follow-up's, and a woken wait's, whose asker answers its requests.
+const ROOTED_METHODS: ReadonlySet<unknown> = new Set(["push_decision", "wait"]);
+
+/** The requester a turn's credential hands its requests to, if any. */
+function rootOf(turnAuth: unknown): Record<string, unknown> | null {
+  const auth = objectOf(turnAuth);
+  return auth !== null && ROOTED_METHODS.has(auth.method)
+    ? objectOf(auth.root)
+    : null;
+}
+
+/** The kind of the turn that asked: a push follow-up's or a wait's root's. */
 function askingKind(row: { turnKind: string | null; turnAuth: unknown }) {
-  const auth = objectOf(row.turnAuth);
-  const root = auth?.method === "push_decision" ? objectOf(auth.root) : null;
+  const root = rootOf(row.turnAuth);
   return root !== null ? root.requester_kind : row.turnKind;
 }
 
@@ -44,23 +55,23 @@ export function approvalPlaceOf(row: {
 
 /**
  * The person of the turn that asked: its requester (that turn's root for a
- * push follow-up), or the creator of the key that asked. A turn a bot or the
- * platform asked for has no requester. Only a turn from before requesters
- * were kept falls back to its actor, then to whoever started the session.
+ * push follow-up or a woken wait), or the creator of the key that asked. A
+ * turn a bot or the platform asked for has no requester. Only a turn from
+ * before requesters were kept falls back to its actor, then to whoever
+ * started the session.
  */
 export function requesterOfPlace(row: {
   turnKind: string | null;
   turnRequester: string | null;
   turnKeyCreator: string | null;
-  /** The creator of the key a push follow-up's root turn was asked with. */
+  /** The creator of the key a push follow-up's or wait's root was asked with. */
   rootKeyCreator?: string | null;
   turnAuth: unknown;
   turnActor?: string | null;
   creatorUserId: string | null;
   creatorKeyCreator: string | null;
 }): string | null {
-  const auth = objectOf(row.turnAuth);
-  const root = auth?.method === "push_decision" ? objectOf(auth.root) : null;
+  const root = rootOf(row.turnAuth);
   const [kind, id] =
     root !== null
       ? [root.requester_kind, root.requester_id]

@@ -10,6 +10,7 @@ import {
   budgetRootOfTurn,
   chooseBudgetAccount,
   personLimitOf,
+  type StoredTurnRequester,
 } from "./budget-accounts.ts";
 
 const PERSON = "11111111-1111-4111-8111-111111111111";
@@ -265,6 +266,24 @@ describe("budgetRootOfTurn", () => {
       null,
     ],
     [
+      "a turn a wait woke is the agent's own work, not its asker's",
+      {
+        requesterKind: "agent",
+        requesterId: randomUUID(),
+        requesterAuth: {
+          method: "wait",
+          wait_id: randomUUID(),
+          root: {
+            requester_kind: "user",
+            requester_id: PERSON,
+            requester_auth: WEB,
+            via: [],
+          },
+        },
+      },
+      { kind: "none" },
+    ],
+    [
       "a kind this build does not know",
       { requesterKind: "robot", requesterId: "r-1", requesterAuth: null },
       null,
@@ -280,6 +299,45 @@ describe("budgetRootOfTurn", () => {
       expect(budgetRootOfTurn(turn)).toEqual(expected);
     });
   }
+});
+
+describe("a woken wait's call at the agent's 80% mark", () => {
+  test("a call that takes a woken turn from 79% to 80% is refused; a person's turn's call at the same time is admitted", () => {
+    const person = {
+      requesterKind: "user",
+      requesterId: PERSON,
+      requesterAuth: { method: "web_session", web_session_id: PERSON },
+    };
+    const woken = {
+      requesterKind: "agent",
+      requesterId: randomUUID(),
+      requesterAuth: {
+        method: "wait",
+        wait_id: randomUUID(),
+        root: {
+          requester_kind: person.requesterKind,
+          requester_id: person.requesterId,
+          requester_auth: person.requesterAuth,
+          via: [],
+        },
+      },
+    };
+    const admits = (turn: StoredTurnRequester) => {
+      const root = budgetRootOfTurn(turn);
+      if (root === null) throw new Error("no root");
+      return admitsBudgetReserve({
+        rootKind: chooseBudgetAccount(root, TEAM).rootKind,
+        limit: { costUsd: 100, tokens: null },
+        held: {
+          spent: { costUsd: 79, tokens: 0 },
+          reserved: { costUsd: 0, tokens: 0 },
+        },
+        reserve: { costUsd: 1, tokens: 0 },
+      });
+    };
+    expect(admits(woken)).toBe(false);
+    expect(admits(person)).toBe(true);
+  });
 });
 
 describe("personLimitOf", () => {

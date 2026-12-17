@@ -63,6 +63,27 @@ describe("requesterOfPlace", () => {
     expect(turnOf(null, null)).toBe(STARTER);
   });
 
+  test("a turn a wait woke is asked of whoever set the wait, a person or their key's maker", () => {
+    const woken = (root: unknown, rootKeyCreator: string | null = null) =>
+      requesterOfPlace({
+        turnKind: "agent",
+        turnRequester: randomUUID(),
+        turnKeyCreator: null,
+        rootKeyCreator,
+        turnAuth: { method: "wait", wait_id: randomUUID(), root },
+        creatorUserId: STARTER,
+        creatorKeyCreator: null,
+      });
+    expect(woken({ requester_kind: "user", requester_id: OTHER })).toBe(OTHER);
+    expect(
+      woken({ requester_kind: "api_key", requester_id: "key-1" }, KEY_MAKER),
+    ).toBe(KEY_MAKER);
+    expect(
+      woken({ requester_kind: "api_key", requester_id: "key-1" }),
+    ).toBeNull();
+    expect(woken(undefined)).toBeNull();
+  });
+
   test("a key's own turn is its maker's", () => {
     expect(
       requesterOfPlace({
@@ -112,6 +133,20 @@ describe("approvalPlaceOf", () => {
         });
       }
     }
+  });
+
+  test("a turn a wait woke is asked where its asker's turn would be: a routine's in the scheduled place, a person's where the session is", () => {
+    const wait = (requester_kind: string) => ({
+      method: "wait",
+      wait_id: randomUUID(),
+      root: { requester_kind, requester_id: randomUUID() },
+    });
+    expect(
+      SESSIONS.map((session) => placeOf(session, "agent", wait("routine"))),
+    ).toEqual(["scheduled", "scheduled", "scheduled", "scheduled"]);
+    expect(
+      SESSIONS.map((session) => placeOf(session, "agent", wait("user"))),
+    ).toEqual(["public_channel", "private_channel", "dm", "console"]);
   });
 
   test("a person's turn in the same session is asked where it was", () => {

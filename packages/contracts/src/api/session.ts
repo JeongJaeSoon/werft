@@ -34,6 +34,7 @@ import {
   RUNTIME_SUBAGENT_TOOL,
   runtimeKindSchema,
 } from "../shared/runtime-kind.ts";
+import { WAIT_HELD_REASON_VALUES } from "../waits/wait-states.ts";
 import { ANSWERABLE_PENDING_REQUESTS_MAX } from "./pending.ts";
 import {
   ADDITIONAL_REPOSITORY_ID_PATTERN,
@@ -334,6 +335,15 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   z.object({
     code: z.literal("VARIABLE_REFUSED"),
     reason: envRefusalSchema,
+  }),
+  // A wait the agent set in this session stopped without waking it: the
+  // turns it woke failed the same way three times (same_failure), the
+  // agent's budget no longer takes its own work (budget), or the session
+  // was stopped (work_stopped). It stays held until a person asks for the
+  // work to go on, or the budget opens again.
+  z.object({
+    code: z.literal("WAIT_HELD"),
+    reason: z.enum(WAIT_HELD_REASON_VALUES),
   }),
   // A Slack message among the sources of one of the session's turns, its
   // own or one it inherited, was deleted. The turn running then finishes

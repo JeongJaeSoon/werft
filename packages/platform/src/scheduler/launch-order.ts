@@ -2,6 +2,7 @@ import {
   QUEUE_LONG_TURN_SEC_DEFAULT,
   QUEUE_OWNER_SHARE_PERCENT_DEFAULT,
   QUEUE_SLOT_HOLD_SEC_DEFAULT,
+  type RequesterAuth,
   type RequesterKind,
   type SessionId,
   TURN_YIELD_ENABLED_DEFAULT,
@@ -79,6 +80,30 @@ export const SEAT_RULES = {
  */
 export const BOT_STARTED_REQUESTER_KIND = "slack_bot" satisfies RequesterKind;
 
+/** The credential method of a turn a wait woke: no person waits on it either. */
+export const WAIT_WOKEN_AUTH_METHOD = "wait" satisfies RequesterAuth["method"];
+
+/**
+ * Whether a queued turn stands in line as long work however short its
+ * session ran: a bot started it, or a wait woke it. The line and a turn's
+ * end read this one condition, so a slot given back as long work is not
+ * taken again by its session as short work.
+ */
+export function noPersonStarted(turn: {
+  requesterKind: string | null;
+  requesterAuth: unknown;
+}): boolean {
+  const auth = turn.requesterAuth;
+  const method =
+    typeof auth === "object" && auth !== null
+      ? (auth as { method?: unknown }).method
+      : undefined;
+  return (
+    turn.requesterKind === BOT_STARTED_REQUESTER_KIND ||
+    method === WAIT_WOKEN_AUTH_METHOD
+  );
+}
+
 /**
  * The slots from which an owner counts as running many: at a turn's end its
  * session hands its slot at once to an owner running fewer.
@@ -106,8 +131,8 @@ export type WaitingSession = {
    */
   waitedMs: number;
   /**
-   * Its last turn ran the long-turn time, within the window, or a bot
-   * started its first queued turn (`BOT_STARTED_REQUESTER_KIND`).
+   * Its last turn ran the long-turn time, within the window, or no person
+   * started its first queued turn (`noPersonStarted`).
    */
   long: boolean;
   /**

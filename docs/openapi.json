@@ -7468,6 +7468,28 @@
                     "properties": {
                       "code": {
                         "type": "string",
+                        "const": "WAIT_HELD"
+                      },
+                      "reason": {
+                        "type": "string",
+                        "enum": [
+                          "same_failure",
+                          "budget",
+                          "work_stopped"
+                        ]
+                      }
+                    },
+                    "required": [
+                      "code",
+                      "reason"
+                    ],
+                    "additionalProperties": false
+                  },
+                  {
+                    "type": "object",
+                    "properties": {
+                      "code": {
+                        "type": "string",
                         "const": "SOURCE_DELETED"
                       }
                     },

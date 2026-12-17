@@ -8,6 +8,7 @@ import { requestPlace } from "./access-control/session-shares.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
+  apiKeys,
   pendingRequests,
   sessions,
   turns,
@@ -128,6 +129,37 @@ describe("the requester of a request's place", () => {
         }),
       ),
     ).toBe(people.root);
+  });
+
+  test("a turn a wait woke is its asker's: a person, or the maker of the key that set it", async () => {
+    const keyId = randomUUID();
+    await db.insert(apiKeys).values({
+      id: keyId,
+      keyHash: Buffer.from(randomUUID()),
+      ownerId: ws,
+      workspaceId: ws,
+      kind: "personal",
+      createdByUserId: actor,
+      scopes: ["sessions:write"],
+    });
+    const woken = (root: { requester_kind: string; requester_id: string }) =>
+      pending({
+        requesterKind: "agent",
+        requesterId: randomUUID(),
+        requesterAuth: {
+          method: "wait",
+          wait_id: randomUUID(),
+          root: { ...root, requester_auth: null, via: [] },
+        },
+      });
+    expect(
+      await of(
+        await woken({ requester_kind: "user", requester_id: people.root }),
+      ),
+    ).toBe(people.root);
+    expect(
+      await of(await woken({ requester_kind: "api_key", requester_id: keyId })),
+    ).toBe(actor);
   });
 
   test("a turn a bot asked for, or a key that is gone, has no requester", async () => {
