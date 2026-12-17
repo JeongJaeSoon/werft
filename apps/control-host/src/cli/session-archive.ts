@@ -5,7 +5,10 @@ import {
   restoreSessionEvents,
 } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
-import { InstallationConfigUnavailableError } from "@werft-ai/platform";
+import {
+  InstallationConfigUnavailableError,
+  UsageError,
+} from "@werft-ai/platform";
 import { createCheckpointObjectStore } from "@werft-ai/storage";
 import {
   assertCheckpointBucketProtection,
@@ -53,7 +56,7 @@ export async function runSessionArchive(input: {
     (command !== undefined && command !== "restore") ||
     (command === "restore" && (sessionId === undefined || rest.length > 0))
   ) {
-    throw new Error("Usage: session-archive.ts [restore <session id>]");
+    throw new UsageError("Usage: session-archive.ts [restore <session id>]");
   }
   const config = checkpointStorageConfigFromEnv(environment);
   if (config === "disabled" || config.protection !== "locked") {

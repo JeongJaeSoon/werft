@@ -40,6 +40,7 @@ const partView = (part: AgentBudgetPartUsage) => ({
 
 const usageView = (usage: AgentBudgetUsage) => ({
   period_start: usage.periodStart,
+  time_zone: usage.timeZone,
   agent_stop_percent: usage.agentStopPercent,
   estimated_call_count: usage.estimatedCallCount,
   cost_usd: partView(usage.costUsd),

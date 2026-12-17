@@ -1,6 +1,6 @@
 import type { AgentDetail, AgentRelease } from "@werft-ai/contracts";
 import { Button } from "@werft-ai/ui";
-import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { PreviewDialog } from "../../components/agent-preview.tsx";
 import type { Outcome } from "../../components/outcome.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
@@ -16,13 +16,11 @@ export function CardTab({
   manages,
   placed,
   onOutcome,
-  toRelease,
 }: {
   readonly detail: AgentDetail;
   readonly manages: boolean;
   readonly placed: Placed | null;
   readonly onOutcome: (outcome: Outcome | null) => void;
-  readonly toRelease: ReactNode;
 }) {
   const { t } = useI18n();
   const [connectionId, setConnectionId] = useState<string>();
@@ -73,12 +71,7 @@ export function CardTab({
             }
           />
           {placed?.at === "card" ? (
-            <div className="flex flex-col gap-3">
-              <PlacedOutcome placed={placed} at="card" />
-              {placed.outcome.kind === "notice" || detail.draft?.failure
-                ? toRelease
-                : null}
-            </div>
+            <PlacedOutcome placed={placed} at="card" />
           ) : null}
         </>
       )}

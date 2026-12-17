@@ -126,7 +126,7 @@ curl -sS "$API/v1/sessions/$NOREPO" -H "Authorization: Bearer $KEY" | jq -c '{re
 </Tab>
 </Tabs>
 
-Without a starting repository, no repository `CLAUDE.md` is read, and sending a [push request](/approvals/request) before attaching a repository returns `409 PUSH_SOURCE_MISSING`. Place deliverable files under `out/` at the workspace root so checkpoints collect them as outputs. Only an agent with no GitHub settings whose release pins a repository starts on that repository when `repository_id` is omitted.
+Without a starting repository, no repository `CLAUDE.md` is read, and sending a [push request](/approvals/request) before attaching a repository returns `409 PUSH_SOURCE_MISSING`. Place deliverable files under `out/` at the workspace root so checkpoints collect them as outputs. A checkpoint of a session without a repository leaves out dependency and cache folders (`node_modules/`, `.venv/`, `__pycache__/`, `.cache/`) at any depth, and build output folders (`dist/`, `build/`, `target/`, `.next/`, `.nuxt/`, `.svelte-kit/`, `.turbo/`, `.gradle/`) only at the top of the workspace. A restore on another worker does not have these folders, so dependencies have to be installed and the build run again. A deeper folder of the same name, such as `src/build/`, is kept. Only an agent with no GitHub settings whose release pins a repository starts on that repository when `repository_id` is omitted.
 
 ## Preview
 
