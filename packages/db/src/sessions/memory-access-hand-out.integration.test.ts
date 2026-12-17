@@ -38,6 +38,7 @@ import {
   sessions,
   turns,
 } from "../schema.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import {
   type TestWorker,
   testWorkerGateway,
@@ -116,6 +117,7 @@ function gatewayAt(
             ...conversationSessionSourceParticipation,
             place: async () => place,
             routineOn: async () => false,
+            notices: slackSessionThreadNotices,
           }),
         }),
   });

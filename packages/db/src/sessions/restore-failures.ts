@@ -2,7 +2,6 @@ import type { SessionAttention } from "@werft-ai/contracts";
 import { launchRetryDelayMs } from "@werft-ai/platform";
 import { isUnsupportedFeaturesReason } from "@werft-ai/runtime-core";
 import { and, eq, isNull } from "drizzle-orm";
-import { enqueueRuntimeRetiredNotices } from "../access-control/index.ts";
 import { fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -16,6 +15,7 @@ import { launchRefusal } from "./launch-gate.ts";
 import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { openResumeReceipt } from "./resume-control.ts";
 import { recordEvent, recordStatus } from "./session-events.ts";
+import type { SessionThreadNotices } from "./thread-notices.ts";
 
 type SessionRow = typeof sessions.$inferSelect;
 
@@ -196,6 +196,7 @@ export async function recordStartupFailure(
  */
 export async function holdIncompatibleBeforeLaunch(
   db: Database,
+  notices: SessionThreadNotices,
   input: {
     sessionId: string;
     checkpointRevision: number;
@@ -296,7 +297,7 @@ export async function holdIncompatibleBeforeLaunch(
     // image is the installation's doing, which the creator would not see
     // coming.
     if (input.reason === RUNTIME_RETIRED_REASON) {
-      await enqueueRuntimeRetiredNotices(tx, {
+      await notices.enqueueRuntimeRetiredNotices(tx, {
         sessionId: input.sessionId,
         checkpointRevision: input.checkpointRevision,
       });

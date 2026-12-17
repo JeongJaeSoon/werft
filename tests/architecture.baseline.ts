@@ -123,7 +123,6 @@ export const baseline: Baseline = {
     "packages/db/src/sessions/settings-document.ts -> github/catalog-repositories.ts",
     "packages/db/src/sessions/settings-document.ts -> secrets/secret-values.ts",
     "packages/db/src/sessions/worker-unit-of-work.ts -> access-control/agent-caller-limits.ts",
-    "packages/db/src/sessions/worker-unit-of-work.ts -> access-control/model-cut-notices.ts",
     "packages/db/src/sessions/worker-unit-of-work.ts -> action/push-follow-ups.ts",
     "packages/db/src/sessions/worker-unit-of-work.ts -> action/push-intents.ts",
     "packages/db/src/sessions/worker-unit-of-work.ts -> checkpoints/checkpoint-runtime.ts",

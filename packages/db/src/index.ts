@@ -57,6 +57,7 @@ import {
   emergencyStopBindingOf,
   emergencyStopHolds,
 } from "./surface/emergency-stop-hold.ts";
+import { slackSessionThreadNotices } from "./surface/model-cut-notices.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
@@ -410,13 +411,15 @@ export const createPostgresSessionControl = (
   );
 
 /**
- * What the worker's side reads of a session's sources and Slack place, and
- * whether a cut-off turn's routine still runs.
+ * What the worker's side reads of a session's sources and Slack place,
+ * whether a cut-off turn's routine still runs, and the Slack thread its
+ * notices go to.
  */
 const workerSources = {
   ...sessionSources,
   ...slackSessionPlaceParticipation,
   ...routineCutTurnRequester,
+  notices: slackSessionThreadNotices,
 };
 
 /** The requester's stops: cancelled input changes the thread's status. */

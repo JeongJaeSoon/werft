@@ -44,11 +44,6 @@ export {
   teamKeepsAdmin,
 } from "./managing-team-keep-one.ts";
 export {
-  enqueueReleaseUnappliedNotices,
-  enqueueRuntimeRetiredNotices,
-  enqueueWorkerImageReplacedNotices,
-} from "./model-cut-notices.ts";
-export {
   actorStillMember,
   lockActorAccount,
   lockPeople,

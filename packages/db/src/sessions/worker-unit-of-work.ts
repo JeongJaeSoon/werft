@@ -103,12 +103,6 @@ import {
   sql,
 } from "drizzle-orm";
 import { builtinToolsDenyOf } from "../access-control/agent-caller-limits.ts";
-import {
-  enqueueCheckpointFallbackNotices,
-  enqueueCheckpointStorageLimitNotices,
-  enqueueCheckpointUnrestoredNotices,
-  writeModelCut,
-} from "../access-control/model-cut-notices.ts";
 import { queuePushFollowUps } from "../action/push-follow-ups.ts";
 import { settleTurnPushIntents } from "../action/push-intents.ts";
 import {
@@ -275,6 +269,7 @@ import {
 } from "./session-events.ts";
 import { sessionRepositoryOf } from "./session-repository.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
+import type { SessionThreadNotices } from "./thread-notices.ts";
 import { pauseForTokensIfDue } from "./token-pause.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
 import { handsSlotBack, newTurnHeld } from "./turn-end-return.ts";
@@ -318,6 +313,7 @@ export const CHECKPOINT_RESTORE_FALLBACK = "checkpoint_restore_fallback";
  */
 async function recordUnrestoredPaths(
   tx: Database,
+  notices: SessionThreadNotices,
   input: {
     sessionId: string;
     attemptId: string;
@@ -359,7 +355,7 @@ async function recordUnrestoredPaths(
       now: input.now,
     });
   }
-  await enqueueCheckpointUnrestoredNotices(tx, {
+  await notices.enqueueCheckpointUnrestoredNotices(tx, {
     sessionId: input.sessionId,
     restoredRevision: input.restoredRevision,
     unrestored,
@@ -1410,6 +1406,7 @@ function versionUnknownHere(
  */
 async function giveUpOnCatalogMismatch(
   tx: Database,
+  notices: SessionThreadNotices,
   launch: typeof workerLaunches.$inferSelect,
   sessionId: string,
   input: Pick<
@@ -1454,7 +1451,8 @@ async function giveUpOnCatalogMismatch(
     skillCalling: input.skillCalling,
     releaseMovedOnly: true,
   };
-  if (await followActiveRelease(tx, session, host, now)) return "followed";
+  if (await followActiveRelease(tx, notices, session, host, now))
+    return "followed";
   // Held until the claim commits: a settings write waits for this give-up
   // rather than committing a row the claim judged without. Never waited
   // for: the give-up yields and the claim is asked again.
@@ -1543,7 +1541,7 @@ async function giveUpOnCatalogMismatch(
     .where(and(eq(turns.sessionId, session.id), eq(turns.status, "queued")))
     .orderBy(desc(turns.sequence))
     .limit(1);
-  await writeModelCut(tx, {
+  await notices.writeModelCut(tx, {
     sessionId: session.id,
     attemptId: null,
     model: removed,
@@ -2106,7 +2104,7 @@ function authorizeEgressLocked(
 export type WorkerSources = InputSources &
   ContinuationSources &
   Pick<SessionPlaceParticipation, "place"> &
-  CutTurnRequesterParticipation;
+  CutTurnRequesterParticipation & { notices: SessionThreadNotices };
 
 /**
  * The worker's side of a session, with the surface's part in sources: what
@@ -2320,6 +2318,7 @@ export function createPostgresWorkerUnitOfWork(
               ? null
               : await giveUpOnCatalogMismatch(
                   tx,
+                  sources.notices,
                   launch,
                   launch.sessionId,
                   { ...input, runnable },
@@ -2359,6 +2358,7 @@ export function createPostgresWorkerUnitOfWork(
           tx,
           (await followActiveRelease(
             tx,
+            sources.notices,
             held,
             { runnable, skillCalling: input.skillCalling },
             input.now,
@@ -2604,7 +2604,7 @@ export function createPostgresWorkerUnitOfWork(
           )
           .limit(1);
         if (seen) return { recorded: false };
-        await writeModelCut(tx, input);
+        await sources.notices.writeModelCut(tx, input);
         return { recorded: true };
       });
     },
@@ -2720,7 +2720,14 @@ export function createPostgresWorkerUnitOfWork(
         if (
           !redelivery &&
           (session.contextRestartRequestedAt !== null ||
-            (await leavesForRelease(tx, session, attempt, input, now)))
+            (await leavesForRelease(
+              tx,
+              sources.notices,
+              session,
+              attempt,
+              input,
+              now,
+            )))
         ) {
           return { ...none, draining: true as const };
         }
@@ -3548,7 +3555,7 @@ export function createPostgresWorkerUnitOfWork(
             input.pendingReason === "workspace_too_large" &&
             input.workspaceLimitBytes !== undefined
           ) {
-            await enqueueCheckpointStorageLimitNotices(tx, {
+            await sources.notices.enqueueCheckpointStorageLimitNotices(tx, {
               sessionId: fence.sessionId,
               pointerRevision: fenced.session.checkpointRevision ?? -1,
               limitBytes: input.workspaceLimitBytes,
@@ -3668,7 +3675,7 @@ export function createPostgresWorkerUnitOfWork(
           turnRowId: null,
           now: input.now,
         });
-        await enqueueCheckpointFallbackNotices(tx, {
+        await sources.notices.enqueueCheckpointFallbackNotices(tx, {
           sessionId: fence.sessionId,
           pointerRevision: input.pointerRevision,
           restoredRevision: base,
@@ -3824,7 +3831,7 @@ export function createPostgresWorkerUnitOfWork(
           input.unrestoredPaths.count > 0 &&
           input.restoredRevision !== null
         ) {
-          await recordUnrestoredPaths(tx, {
+          await recordUnrestoredPaths(tx, sources.notices, {
             sessionId: session.id,
             attemptId: fence.attemptId,
             restoredRevision: input.restoredRevision,

@@ -23,23 +23,16 @@ import {
   workerImageReplacedNoticeText,
 } from "@werft-ai/platform";
 import { eq } from "drizzle-orm";
+import { sessionNoticeThread } from "../access-control/index.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { agents, slackOutbox } from "../schema.ts";
-import { recordEvent } from "../sessions/index.ts";
+import {
+  type ModelCut,
+  recordEvent,
+  type SessionThreadNotices,
+} from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
-import { sessionNoticeThread } from "./action-notices.ts";
-
-/** What stopped, for the event and the notice. */
-type ModelCut = {
-  sessionId: string;
-  model: string;
-  cause?: ModelCutCause;
-  /** The session's connection, when its writer knows the id. */
-  connectionId?: string | null;
-  /** The newest message waiting: the thread is told once for it. */
-  turnId?: string | null;
-};
 
 /**
  * The stream's `MODEL_NOT_ALLOWED` error event and the notice that goes with
@@ -222,6 +215,17 @@ export function enqueueCheckpointUnrestoredNotices(
       ),
   });
 }
+
+/** The Slack thread's part of the session runtime's notices. */
+export const slackSessionThreadNotices: SessionThreadNotices = {
+  writeModelCut,
+  enqueueRuntimeRetiredNotices,
+  enqueueReleaseUnappliedNotices,
+  enqueueWorkerImageReplacedNotices,
+  enqueueCheckpointFallbackNotices,
+  enqueueCheckpointStorageLimitNotices,
+  enqueueCheckpointUnrestoredNotices,
+};
 
 async function enqueueThreadNotice(
   tx: Database,

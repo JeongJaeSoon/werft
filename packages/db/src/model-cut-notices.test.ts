@@ -5,7 +5,6 @@ import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
-import { enqueueModelCutNotices } from "./access-control/model-cut-notices.ts";
 import {
   createPostgresSchedulerStore,
   createPostgresWorkerUnitOfWork,
@@ -33,6 +32,10 @@ import {
 } from "./schema.ts";
 import { holdIncompatibleBeforeLaunch } from "./sessions/restore-failures.ts";
 import { CHECKPOINT_RESTORE_FALLBACK } from "./sessions/worker-unit-of-work.ts";
+import {
+  enqueueModelCutNotices,
+  slackSessionThreadNotices,
+} from "./surface/model-cut-notices.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { TEST_QUEUE } from "./testing/launches.ts";
 import {
@@ -440,7 +443,7 @@ describe("a session held as runtime_retired", () => {
     reason: "runtime_retired" | "incompatible_checkpoint",
     checkpointRevision = 1,
   ) =>
-    holdIncompatibleBeforeLaunch(db, {
+    holdIncompatibleBeforeLaunch(db, slackSessionThreadNotices, {
       sessionId,
       checkpointRevision,
       reason,
