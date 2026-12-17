@@ -1,4 +1,4 @@
-import type { BudgetAccountId } from "@werft-ai/contracts";
+import type { BudgetAccountId, BudgetAccountKind } from "@werft-ai/contracts";
 import {
   admitsBudgetReserve,
   assertBudgetAmount,
@@ -525,7 +525,7 @@ export async function markBudgetUnknownIn(
 /** Reserved reservations of unknown end, summed per account (null: none). */
 export type UnknownBudgetHeld = {
   accountId: BudgetAccountId | null;
-  ownerKind: "user" | "team" | null;
+  ownerKind: BudgetAccountKind | null;
   ownerId: string | null;
   count: number;
   costUsd: number;
