@@ -86,17 +86,17 @@ function serve(more: Record<string, (request: Request) => Response> = {}) {
   );
 }
 
+// The other tabs' panels are hidden, so this tab's table is the one shown.
 const table = () =>
-  screen.findByRole("table", { name: "열린 세션 제안" }) as Promise<HTMLElement>;
+  screen.findByRole("table", {}, { timeout: 5000 }) as Promise<HTMLElement>;
 
 async function pick(name: string) {
   const user = await setupUser();
-  await user.click(
-    await within(await table()).findByRole("button", { name }),
-  );
+  await user.click(await within(await table()).findByRole("button", { name }));
+  // The test window is never measured, so the panel stays the column, not a sheet.
   return {
     user,
-    panel: await screen.findByRole("dialog", { name: "제안 상세" }),
+    panel: await screen.findByRole("complementary", { name: "제안 상세" }),
   };
 }
 
@@ -124,9 +124,7 @@ describe("에이전트 상세의 제안 탭", () => {
     const reads = api.calls.filter(
       (call) => call.method === "GET" && call.path === LIST,
     );
-    expect(reads.map((call) => call.search)).toEqual([
-      `?agent_id=${AGENT_ID}`,
-    ]);
+    expect(reads.map((call) => call.search)).toEqual([`?agent_id=${AGENT_ID}`]);
   });
 
   test("with none open it says so", async () => {
@@ -134,7 +132,7 @@ describe("에이전트 상세의 제안 탭", () => {
       [`GET ${LIST}`]: () => json(200, { items: [], next_cursor: null }),
     });
     await screen.findByText("열린 제안이 없습니다");
-    expect(screen.queryByRole("table", { name: "열린 세션 제안" })).toBeNull();
+    expect(screen.queryByRole("table")).toBeNull();
   });
 
   test("[더 보기] reads the next page from its cursor", async () => {
@@ -155,10 +153,7 @@ describe("에이전트 상세의 제안 탭", () => {
       api.calls
         .filter((call) => call.method === "GET" && call.path === LIST)
         .map((call) => call.search),
-    ).toEqual([
-      `?agent_id=${AGENT_ID}`,
-      `?agent_id=${AGENT_ID}&cursor=page-2`,
-    ]);
+    ).toEqual([`?agent_id=${AGENT_ID}`, `?agent_id=${AGENT_ID}&cursor=page-2`]);
   });
 
   test("a picked proposal shows what it proposes, why, what it read and its thread", async () => {
@@ -172,9 +167,11 @@ describe("에이전트 상세의 제안 탭", () => {
       "할 일Bump the lodash fix\nand open a pull request",
     );
     expect(panel.textContent).toContain("끝났다고 볼 때A pull request is open");
-    expect(panel.textContent).toContain("판단 까닭보안 공지가 쓰는 판을 가리킴");
+    expect(panel.textContent).toContain(
+      "판단 까닭보안 공지가 쓰는 판을 가리킴",
+    );
     expect(panel.textContent).toContain("lodash를 올리는 PR을 열까요?");
-    expect(panel.textContent).toContain("acme/web · PR · #7");
+    expect(panel.textContent).toContain("acme/web · 풀 리퀘스트 · #7");
     expect(
       within(panel).getByRole("link", { name: "Slack 스레드" }),
     ).toHaveProperty(

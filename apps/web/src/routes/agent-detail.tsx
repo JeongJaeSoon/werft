@@ -67,12 +67,12 @@ import {
   useNewSessionStart,
 } from "./agent-detail/new-session.tsx";
 import { OverviewTab } from "./agent-detail/overview-tab.tsx";
-import { ProposalsTab } from "./agent-detail/proposals.tsx";
 import {
   type Place,
   type Placed,
   PlacedOutcome,
 } from "./agent-detail/placement.tsx";
+import { ProposalsTab } from "./agent-detail/proposals.tsx";
 import {
   ReleaseTab,
   useReleaseActivation,
