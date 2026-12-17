@@ -163,9 +163,10 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
     await receipt(ownerId, push(otherSession));
     // A result naming the agent speaks for it only on what its session did.
     await receipt(ownerId, { result: { agent_id: mine } });
-    // Another workspace's call naming the same agent; a push here naming a
-    // session of another workspace's agent.
+    // Another workspace's decision and call naming the same agent; a push here
+    // naming a session of another workspace's agent.
     const elsewhere = await workspace();
+    await decision(elsewhere, mine);
     await receipt(elsewhere, mcpCall(mine, "create_issue"));
     const { agentId: foreign, sessionId: foreignSession } =
       await agentSession(elsewhere);

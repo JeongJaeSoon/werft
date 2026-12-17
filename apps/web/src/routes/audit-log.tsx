@@ -19,8 +19,6 @@ import { useWerft } from "@werft-ai/react";
 import { ListToolbar } from "@werft-ai/react/components";
 import {
   AppliedFilters,
-  Badge,
-  type BadgeProps,
   Button,
   Code,
   EmptyState,
@@ -34,6 +32,8 @@ import {
   type ListFilterFacet,
   ListFilters,
   Page,
+  type StatusDotStatus,
+  StatusText,
   TableTime,
   Text,
 } from "@werft-ai/ui";
@@ -526,14 +526,14 @@ function AuditLog({ search }: { search: AuditLogSearch }) {
   );
 }
 
-const OUTCOME_TONE: Record<string, BadgeProps["variant"]> = {
-  allow: "green",
-  succeeded: "green",
-  deny: "red",
-  failed: "red",
-  require_approval: "amber",
-  accepted: "blue",
-  redact: "gray",
+const OUTCOME_DOT: Record<string, StatusDotStatus> = {
+  allow: "done",
+  succeeded: "done",
+  deny: "failed",
+  failed: "failed",
+  require_approval: "wait",
+  accepted: "wait",
+  redact: "idle",
 };
 
 const OUTCOME_LABEL: Readonly<Record<string, MessageKey>> = {
@@ -548,8 +548,15 @@ const OUTCOME_LABEL: Readonly<Record<string, MessageKey>> = {
 
 /** An outcome's name; one this build has no words for reads as sent. */
 function outcomeLabel(t: Translate, outcome: string): string {
-  const key = OUTCOME_LABEL[outcome];
-  return key === undefined ? outcome : t(key);
+  return Object.hasOwn(OUTCOME_LABEL, outcome)
+    ? t(OUTCOME_LABEL[outcome] as MessageKey)
+    : outcome;
+}
+
+function outcomeDot(outcome: string): StatusDotStatus {
+  return Object.hasOwn(OUTCOME_DOT, outcome)
+    ? (OUTCOME_DOT[outcome] as StatusDotStatus)
+    : "idle";
 }
 
 const short = (id: string) => id.slice(0, 8);
@@ -682,16 +689,22 @@ function AuditTable({
                 }
               />
             </GridTableCell>
-            <GridTableCell cardLabel={column.server} className="min-w-0">
+            <GridTableCell
+              cardLabel={row.mcp ? column.server : undefined}
+              className="min-w-0"
+            >
               {row.mcp ? <Line text={row.mcp.server} code={true} /> : null}
             </GridTableCell>
-            <GridTableCell cardLabel={column.tool} className="min-w-0">
+            <GridTableCell
+              cardLabel={row.mcp?.tool ? column.tool : undefined}
+              className="min-w-0"
+            >
               {row.mcp?.tool ? <Line text={row.mcp.tool} code={true} /> : null}
             </GridTableCell>
             <GridTableCell cardLabel={column.outcome}>
-              <Badge variant={OUTCOME_TONE[row.outcome] ?? "gray"}>
+              <StatusText status={outcomeDot(row.outcome)}>
                 {outcomeLabel(t, row.outcome)}
-              </Badge>
+              </StatusText>
               {reason ? (
                 <Text
                   variant="meta"

@@ -654,6 +654,43 @@ describe("설정 › 감사 기록", () => {
     expect(new URLSearchParams(read?.search).get("agent_id")).toBe(gone);
   });
 
+  test("129자 이상의 동작은 버려 목록이 400을 받지 않게 하고, 128자는 그대로 보낸다", async () => {
+    const { api, history } = renderAt(
+      `${PAGE}?action=${"a".repeat(129)}`,
+      routes(() => page([row({})])),
+    );
+    await table();
+    const lastRead = () =>
+      new URLSearchParams(
+        api.calls.filter((call) => call.path === "/v1/audit/events").at(-1)
+          ?.search,
+      );
+    expect(lastRead().has("action")).toBe(false);
+    history.push(`${PAGE}?action=${"a".repeat(128)}`);
+    await waitFor(() => expect(lastRead().get("action")).toBe("a".repeat(128)));
+  });
+
+  test("모르는 결과 값은 그 글 그대로 보이고, 객체의 기본 속성 이름이어도 표가 무너지지 않는다", async () => {
+    renderAt(
+      PAGE,
+      routes(() =>
+        page([
+          row({ outcome: "constructor" }),
+          row({ outcome: "toString", reason_code: "role" }),
+        ]),
+      ),
+    );
+    const grid = await table();
+    const [, first, second] = within(grid).getAllByRole("row");
+    for (const [line, name] of [
+      [first, "constructor"],
+      [second, "toString"],
+    ] as const) {
+      const status = within(line as HTMLElement).getByText(name);
+      expect(status.getAttribute("data-status")).toBe("idle");
+    }
+  });
+
   test("MCP 호출 줄은 서버와 도구를 제 열에 보이고, 다른 줄의 두 칸은 비어 있다", async () => {
     renderAt(
       PAGE,
@@ -707,9 +744,20 @@ describe("설정 › 감사 기록", () => {
     await waitFor(() => expect(cells(call)[1]).toBe("배포 지기"));
     expect(cells(call).slice(4, 7)).toEqual(["linear", "create_issue", "접수"]);
     expect(cells(other).slice(4, 6)).toEqual(["", ""]);
+
+    // A narrow card names the two cells only where there is a value to name.
+    const cardLabels = (line: HTMLElement | undefined) =>
+      within(line as HTMLElement)
+        .getAllByRole("cell")
+        .slice(4, 6)
+        .map(
+          (cell) => cell.querySelector("[aria-hidden=true]")?.textContent ?? null,
+        );
+    expect(cardLabels(call)).toEqual(["MCP 서버", "도구"]);
+    expect(cardLabels(other)).toEqual([null, null]);
   });
 
-  test("한 줄에 한 값: 칸마다 두 줄째가 없고 긴 값은 줄인 채 전체를 title에 두며, 결과는 알약이다", async () => {
+  test("한 줄에 한 값: 칸마다 두 줄째가 없고 긴 값은 줄인 채 전체를 title에 두며, 결과는 점과 글이다", async () => {
     renderAt(
       PAGE,
       routes(() =>
@@ -733,8 +781,10 @@ describe("설정 › 감사 기록", () => {
       (await within(denied as HTMLElement).findByTitle("Owner · slack"))
         .className,
     ).toContain("truncate");
-    const pill = within(denied as HTMLElement).getByText("거절");
-    expect(pill.getAttribute("data-slot")).toBe("badge");
+    const status = within(denied as HTMLElement).getByText("거절");
+    expect(status.getAttribute("data-slot")).toBe("status-text");
+    expect(status.getAttribute("data-status")).toBe("failed");
+    expect(grid.querySelector("[data-slot=badge]")).toBeNull();
     expect(
       within(summary as HTMLElement).getByTitle(
         auditLogKo["auditLog.moreRefusals"],
