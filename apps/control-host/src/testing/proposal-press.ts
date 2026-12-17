@@ -376,8 +376,18 @@ export function wiredProposalPresses(
   };
   const service = wireSlackInteractions(deps);
 
-  /** The [Start] press of `slackUserId`, signed as Slack signs it. */
-  function press(slackUserId: string) {
+  /**
+   * The [Start] press of `slackUserId`, signed as Slack signs it: on the
+   * stage's task proposal unless `card` names another card in its thread.
+   */
+  function press(
+    slackUserId: string,
+    card: { actionId: string; proposalId: string; ts: string } = {
+      actionId: SLACK_INTERACTION_ACTIONS.proposalStart,
+      proposalId: stage.proposalId,
+      ts: stage.cardTs,
+    },
+  ) {
     const payload = {
       type: "block_actions",
       api_app_id: stage.appId,
@@ -386,16 +396,16 @@ export function wiredProposalPresses(
       channel: { id: CHANNEL },
       container: {
         type: "message",
-        message_ts: stage.cardTs,
+        message_ts: card.ts,
         channel_id: CHANNEL,
       },
-      message: { ts: stage.cardTs, thread_ts: THREAD_TS },
+      message: { ts: card.ts, thread_ts: THREAD_TS },
       trigger_id: `trigger.${randomUUID()}`,
       actions: [
         {
           type: "button",
-          action_id: SLACK_INTERACTION_ACTIONS.proposalStart,
-          value: JSON.stringify({ p: stage.proposalId }),
+          action_id: card.actionId,
+          value: JSON.stringify({ p: card.proposalId }),
         },
       ],
     };
