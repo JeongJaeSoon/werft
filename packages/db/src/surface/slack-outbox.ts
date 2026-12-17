@@ -100,6 +100,7 @@ import {
   capacityWaitMark,
   closedReasonMark,
   cutTurnRetryOf,
+  egressDeniedOfTurn,
   executionsJoined,
   expression,
   firstAnswerableTurn,
@@ -1322,6 +1323,7 @@ export function createPostgresSlackOutboxStore(
           budgetRefusal: budgetRefusalOfTurn,
           sessionLimit: sessionLimitOfTurn,
           workspaceToolsSkipped: workspaceToolsSkippedOfTurn,
+          egressDenied: egressDeniedOfTurn,
         })
         .from(sessionLinks)
         .innerJoin(
@@ -1424,11 +1426,13 @@ export function createPostgresSlackOutboxStore(
           status,
           attemptId: _,
           workspaceToolsSkipped,
+          egressDenied,
           cutTurnRetry,
           ...row
         }): SurfaceUnansweredTurn => ({
           ...row,
           ...(workspaceToolsSkipped === null ? {} : { workspaceToolsSkipped }),
+          ...(egressDenied === null ? {} : { egressDenied }),
           ...(cutTurnRetry === null ? {} : { cutTurnRetry }),
           state: status === "completed" ? "completed" : "failed",
           events: said

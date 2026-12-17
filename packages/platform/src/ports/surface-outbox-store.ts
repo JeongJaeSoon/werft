@@ -465,6 +465,11 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    */
   workspaceToolsSkipped?: "shared_channel" | "requester" | "unconfirmed" | null;
   /**
+   * The addresses the egress refused in the turn, in any of its attempts,
+   * each once, by first refusal; absent when none was.
+   */
+  egressDenied?: readonly { host: string; port: number }[];
+  /**
    * The final attempt's top-level assistant and tool_use event payloads,
    * in order; empty unless the turn completed.
    */

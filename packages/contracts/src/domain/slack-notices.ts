@@ -266,6 +266,10 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // Slack could not tell whether the place is shared, or who asked.
   workspaceToolsUnconfirmed:
     "Slack에서 이 채널의 공유 여부나 요청한 사람을 확인하지 못해 워크스페이스에 연결된 도구를 쓰지 않았어요",
+  // Under a turn's answer, once: the addresses the egress refused in it
+  // (egressDeniedText).
+  egressDenied: "막힌 주소: {hosts}. 에이전트 관리자가 허용을 요청할 수 있어요",
+  egressDeniedMore: "{hosts} 외 {count}곳",
   // Once per person and thread, as Slack's not telling who wrote a post
   // ends its last try with no turn made.
   authorUnconfirmed:
@@ -542,6 +546,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "ゲストまたは他の組織の人が加わった依頼のため、ワークスペースに接続されたツールは使いませんでした",
     workspaceToolsUnconfirmed:
       "Slackでこのチャンネルの共有状況または依頼した人を確認できなかったため、ワークスペースに接続されたツールは使いませんでした",
+    egressDenied:
+      "ブロックされた宛先: {hosts}。エージェントの管理者が許可を依頼できます",
+    egressDeniedMore: "{hosts} ほか{count}件",
     authorUnconfirmed:
       "Slackで送信した人を確認できなかったため、このメッセージを処理できませんでした。しばらくしてからもう一度メンションしてください",
     noApprover:
@@ -783,6 +790,9 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "A guest or someone from another organization took part in this request, so tools connected to the workspace were not used",
     workspaceToolsUnconfirmed:
       "Slack could not confirm whether this channel is shared or who made this request, so tools connected to the workspace were not used",
+    egressDenied:
+      "Blocked addresses: {hosts}. An agent admin can ask for them to be allowed",
+    egressDeniedMore: "{hosts} and {count} more",
     authorUnconfirmed:
       "Slack could not confirm who sent this message, so it was not handled. Please mention me again in a moment.",
     noApprover:
@@ -954,6 +964,38 @@ export function slackNoticeText(
     text = text.replaceAll("{time}", slackDateTime(notice.time));
   }
   return text;
+}
+
+/** How many refused addresses a turn's line names before it counts the rest. */
+export const EGRESS_DENIED_NAMED = 5;
+
+/**
+ * The line under a turn's answer naming the addresses the egress refused in
+ * it, with the agent's page where an admin asks for them when there is one.
+ * Each address is code, so Slack makes no link of a host the session chose.
+ */
+export function egressDeniedText(
+  locale: UserLocale,
+  addresses: readonly { host: string; port: number }[],
+  link?: string,
+): string {
+  const copy = SLACK_NOTICE_MESSAGES[locale];
+  const named = addresses
+    .slice(0, EGRESS_DENIED_NAMED)
+    .map(
+      ({ host, port }) =>
+        `\`${host.includes(":") ? `[${host}]` : host}:${port}\``,
+    )
+    .join(", ");
+  const rest = addresses.length - EGRESS_DENIED_NAMED;
+  const hosts =
+    rest > 0
+      ? copy.egressDeniedMore
+          .replace("{hosts}", () => named)
+          .replace("{count}", String(rest))
+      : named;
+  const line = copy.egressDenied.replace("{hosts}", () => hosts);
+  return link === undefined ? line : `${line}\n${link}`;
 }
 
 /**

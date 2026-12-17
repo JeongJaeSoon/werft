@@ -182,6 +182,24 @@ export const workspaceToolsSkippedOfTurn = sql<NonNullable<
     )
 )`;
 
+/**
+ * The addresses the egress refused in the turn, in any of its attempts, each
+ * once, by first refusal. Null when none was.
+ */
+export const egressDeniedOfTurn = sql<NonNullable<
+  SurfaceUnansweredTurn["egressDenied"]
+> | null>`(
+  SELECT jsonb_agg(jsonb_build_object('host', d.host, 'port', d.port)
+    ORDER BY d.first, d.host, d.port)
+  FROM (
+    SELECT ed.host, ed.port, min(ed.created_at) AS first
+    FROM egress_denials ed
+    WHERE ed.session_id = ${turns.sessionId}
+      AND ed.turn_id = ${turns.id}
+    GROUP BY ed.host, ed.port
+  ) d
+)`;
+
 /** Who asked `session`'s first turn, if a person did. */
 export const firstTurnActor = (session: Expression) =>
   sql`(SELECT st.actor_id FROM turns st
