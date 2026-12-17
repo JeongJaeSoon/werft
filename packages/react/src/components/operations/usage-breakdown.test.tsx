@@ -216,8 +216,9 @@ describe("나눠 보기 카드", () => {
         {view(true)}
       </WerftProvider>,
     );
-    expect(document.activeElement).toBe(
-      getByRole("table", { name: "에이전트 나눠 보기" }),
+    expect(document.activeElement?.getAttribute("role")).toBe("table");
+    expect(document.activeElement?.getAttribute("aria-label")).toBe(
+      "에이전트 나눠 보기",
     );
     expect(getByRole("status").textContent).toBe("");
     rerender(
