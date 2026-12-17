@@ -215,6 +215,7 @@ import { recordStatus } from "./session-events.ts";
 import { sessionFilter } from "./session-fleet.ts";
 import { forkLinksOf, lockCopiedFork, openFork } from "./session-forks.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
+import { sessionWakeups } from "./session-wakeups.ts";
 import {
   refuseWithoutSources,
   type SessionSourceParticipation,
@@ -222,7 +223,11 @@ import {
 import { readSessionTask } from "./task-close.ts";
 import { writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
-import { turnContextOf, turnTimingOf } from "./turn-timing.ts";
+import {
+  finishedTurnTimes,
+  turnContextOf,
+  turnTimingOf,
+} from "./turn-timing.ts";
 import { usageRecord } from "./usage-record.ts";
 import { withheldEventPayload, withoutTitle } from "./withheld-events.ts";
 
@@ -1630,26 +1635,7 @@ export function createPostgresSessionReader(
       })
       .from(turns)
       .where(and(inArray(turns.sessionId, ids), eq(turns.sequence, 1)));
-    // What the finished turns ran, summed per session: idle, paused and
-    // waiting time between turns falls outside every turn.
-    const turnTimes = new Map(
-      (
-        await executor
-          .select({
-            sessionId: turns.sessionId,
-            ms: sql<string>`coalesce(sum(extract(epoch from ${turns.endedAt} - ${turns.startedAt}) * 1000), 0)`,
-          })
-          .from(turns)
-          .where(
-            and(
-              inArray(turns.sessionId, ids),
-              isNotNull(turns.startedAt),
-              isNotNull(turns.endedAt),
-            ),
-          )
-          .groupBy(turns.sessionId)
-      ).map((row) => [row.sessionId, Math.max(0, Math.round(Number(row.ms)))]),
-    );
+    const turnTimes = await finishedTurnTimes(executor, ids);
     const cutOff = new Set(
       (
         await executor
@@ -1737,6 +1723,7 @@ export function createPostgresSessionReader(
                 )
             ).map((agent) => agent.id),
           );
+    const wakeups = await sessionWakeups(executor, ids);
     return rows.map(({ session: row, awaitingInput, lastEventAt }) => {
       const mine = openTurns.filter((turn) => turn.sessionId === row.id);
       const current = mine
@@ -1785,6 +1772,7 @@ export function createPostgresSessionReader(
           .length,
         turn_time_ms: turnTimes.get(row.id) ?? 0,
         last_turn_cut_off: cutOff.has(row.id),
+        wakeup: wakeups.get(row.id) ?? null,
         admin_termination: row.adminStop,
         parent_conversation_id:
           row.parentConversationId as ConversationId | null,
