@@ -99,6 +99,7 @@ describe("database schema", () => {
       "agent_activation_events",
       "agent_admin_teams",
       "agent_admins",
+      "agent_budget_alerts",
       "agent_caller_limits",
       "agent_github_settings",
       "agent_identities",

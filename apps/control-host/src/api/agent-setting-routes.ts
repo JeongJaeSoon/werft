@@ -1,4 +1,5 @@
 import {
+  createPostgresAgentBudgetAlertStore,
   createPostgresAgentBudgetStore,
   createPostgresAgentEmergencyStopStore,
   createPostgresDmSettingsStore,
@@ -11,6 +12,7 @@ import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type AgentStore,
   type AuthorizationPolicy,
+  createAgentBudgetAlertService,
   createAgentBudgetService,
   createAgentEmergencyStopService,
   createDmSettingsService,
@@ -20,6 +22,7 @@ import {
 } from "@werft-ai/platform";
 import type { ApiRouter } from "./app.ts";
 import { registerAgentBudgetRoutes } from "./routes/agents/agent-budget.ts";
+import { registerAgentBudgetAlertRoutes } from "./routes/agents/agent-budget-alerts.ts";
 import { registerAgentEmergencyStopRoutes } from "./routes/agents/agent-emergency-stop.ts";
 import { registerDmSettingsRoutes } from "./routes/agents/dm-settings.ts";
 import { registerRoutineRoutes } from "./routes/agents/routines.ts";
@@ -66,6 +69,10 @@ export function agentSettingRoutes(
     authorization,
     store: createPostgresAgentBudgetStore(db),
   });
+  const budgetAlerts = createAgentBudgetAlertService({
+    authorization,
+    store: createPostgresAgentBudgetAlertStore(db),
+  });
   return (router) => {
     registerMemoryRefusalRoutes(router, refusals);
     registerMemoryAccessRoutes(router, access);
@@ -76,5 +83,6 @@ export function agentSettingRoutes(
       logger,
     });
     registerAgentBudgetRoutes(router, budget);
+    registerAgentBudgetAlertRoutes(router, budgetAlerts);
   };
 }

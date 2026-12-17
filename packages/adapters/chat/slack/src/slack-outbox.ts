@@ -18,6 +18,7 @@ import {
   type RowDeliveryInput,
   SLACK_RETRY_AFTER_MAX_MS,
 } from "./outbox-delivery.ts";
+import { enqueueSlackBudgetNotices } from "./slack-budget-notice.ts";
 import {
   SLACK_CARD_SETTLE_TIMING,
   settleSlackCards,
@@ -343,6 +344,10 @@ export async function drainSlackOutbox(deps: {
     limit: deps.batchSize,
   });
   drain.enqueued += await enqueueSlackChannelNotices({
+    outbox: deps.outbox,
+    limit: deps.batchSize,
+  });
+  drain.enqueued += await enqueueSlackBudgetNotices({
     outbox: deps.outbox,
     limit: deps.batchSize,
   });

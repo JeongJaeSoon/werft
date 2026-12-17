@@ -1,5 +1,6 @@
 import type {
   AdmissionState,
+  AgentBudgetAlertLine,
   BudgetOwnerKind,
   ConversationInputId,
   ConversationKind,
@@ -74,6 +75,9 @@ import type {
  * [Pause]; the others are grey lines with no button. A routine made in a
  * channel posts at the top of it (`threadTs` ""), one made in a thread
  * replies in that thread and never at the top.
+ * `budget_notice`: Werft's own line that the agent reached a line of its
+ * monthly budget, once per agent, month and line, at the top of its home
+ * channel (`threadTs` ""), with no session and no AI line.
  */
 export const SURFACE_OUTBOX_KIND_VALUES = [
   "instruction",
@@ -93,6 +97,7 @@ export const SURFACE_OUTBOX_KIND_VALUES = [
   "approval_dm",
   "task_proposal",
   "routine_notice",
+  "budget_notice",
 ] as const;
 export type SurfaceOutboxKind = (typeof SURFACE_OUTBOX_KIND_VALUES)[number];
 
@@ -125,6 +130,7 @@ export const SURFACE_OUTBOX_KIND_TABLE = {
   approval_dm: { send: "notify", aiLabelled: true, look: "notice" },
   task_proposal: { send: "direct", aiLabelled: true, look: "answer" },
   routine_notice: { send: "direct", aiLabelled: false, look: "notice" },
+  budget_notice: { send: "direct", aiLabelled: false, look: "notice" },
 } as const satisfies SurfaceOutboxKindTable;
 
 /** Every kind's row of the table; a kind missing any column does not compile. */
@@ -513,6 +519,24 @@ export type SurfaceChannelNoticeTarget = {
   channelId: string;
   noticeVersion: SlackNoticeVersion;
   attempt: number;
+};
+
+/**
+ * A line of an agent's budget its account reached this month that its home
+ * channel has not been told of (`slackBudgetNoticeDedupeKey`): the binding
+ * is the agent's home, `ready`, live and not stopped in an emergency. An 80
+ * the same month's 100 has passed is not told. `locale`: the language of
+ * the agent's active release, null for none.
+ */
+export type SurfaceBudgetNoticeTarget = {
+  workspaceId: string;
+  agentId: string;
+  slackAppId: string;
+  installationId: string;
+  channelId: string;
+  accountId: string;
+  line: AgentBudgetAlertLine;
+  locale: UserLocale | null;
 };
 
 /**
@@ -1077,6 +1101,8 @@ export interface SurfaceOutboxStore {
    * under the current notice (`slackChannelNoticeDedupeKey`).
    */
   unnoticedChannels?(limit: number): Promise<SurfaceChannelNoticeTarget[]>;
+  /** Budget lines reached this month that the home channel was not told of. */
+  unnoticedBudgetAlerts?(limit: number): Promise<SurfaceBudgetNoticeTarget[]>;
   /**
    * The card posted as that message for that request, or null when no
    * `input_notice` row of the session sent it.
@@ -1178,6 +1204,7 @@ export type SurfaceOutboxDue = Pick<
   | "progressDue"
   | "workReportsDue"
   | "unnoticedChannels"
+  | "unnoticedBudgetAlerts"
   | "unpostedInstructions"
   | "unmirroredInputs"
   | "unpromptedRequests"

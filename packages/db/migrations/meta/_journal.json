@@ -3137,6 +3137,13 @@
       "when": 1797467162554,
       "tag": "0542_budget_agent_account",
       "breakpoints": true
+    },
+    {
+      "idx": 543,
+      "version": "7",
+      "when": 1797484860751,
+      "tag": "0543_agent_budget_alerts",
+      "breakpoints": true
     }
   ]
 }

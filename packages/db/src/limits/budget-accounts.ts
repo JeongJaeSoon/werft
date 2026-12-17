@@ -9,6 +9,7 @@ import {
   type BudgetReserveInput,
   type BudgetReserveResult,
   type BudgetSettleResult,
+  budgetAlertLines,
   budgetRefusalReason,
   personLimitOf,
   ROOT_NONE_LIMIT_PERCENT,
@@ -32,6 +33,7 @@ import {
   budgetReservations,
   conversationCalls,
 } from "../schema.ts";
+import { recordAgentBudgetAlertsIn } from "./budget-alerts.ts";
 
 /** What a budget limit row is for. */
 export type BudgetLimitTarget =
@@ -157,7 +159,7 @@ export async function budgetLimitOf(
 }
 
 // The month an account period covers. a0 cuts months in UTC.
-const periodStartNow = sql<string>`date_trunc('month', ${DB_NOW} AT TIME ZONE 'UTC')::date::text`;
+export const periodStartNow = sql<string>`date_trunc('month', ${DB_NOW} AT TIME ZONE 'UTC')::date::text`;
 
 // Read once per reserve so the insert and the lock name the same month
 // across a boundary.
@@ -325,7 +327,17 @@ export async function reserveBudgetIn(
   const accountId = account?.id ?? null;
   const unknownPriceAdmits =
     admitsUnknownPrice === undefined || (await admitsUnknownPrice(accountId));
+  // The lines of an agent's budget this reserve reached, kept once a month.
+  const alert = async (reserved: BudgetAmount, refusedByLimit: boolean) => {
+    if (owner?.kind !== "agent" || account === null) return;
+    await recordAgentBudgetAlertsIn(tx, {
+      workspaceId: input.workspaceId,
+      accountId: account.id,
+      lines: budgetAlertLines({ ...judged, reserved, refusedByLimit }),
+    });
+  };
   if (!admitted) {
+    await alert({ costUsd: 0, tokens: 0 }, true);
     const limitBy =
       budgetRefusalReason(judged) === "spent"
         ? ({ reason: "spent" } as const)
@@ -371,6 +383,7 @@ export async function reserveBudgetIn(
       })
       .where(eq(budgetAccounts.id, account.id));
   }
+  await alert({ costUsd, tokens }, false);
   return { outcome: "reserved", accountId, rootKind: input.choice.rootKind };
 }
 

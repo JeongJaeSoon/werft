@@ -106,6 +106,14 @@ export const homeKo = {
   "home.requests.empty": "지금 답할 요청이 없습니다",
   "home.requests.emptyHint":
     "세션이 권한이나 답을 기다리면 여기에 먼저 나옵니다.",
+  "home.budgetAlerts.title": "에이전트 예산 알림",
+  "home.budgetAlerts.agentStopped": "스스로 하는 일 멈춤",
+  "home.budgetAlerts.stopped": "멈춤",
+  "home.budgetAlerts.toBudget": "예산 보기",
+  "home.budgetAlerts.line80":
+    "이번 달 예산의 80%를 써서 스스로 하는 일(루틴, 지켜보는 일, 끼어드는 대화)을 멈췄습니다. 사람이 시킨 일은 예산을 다 쓸 때까지 합니다. 다음 달 1일에 다시 시작하고, 그 전에는 워크스페이스 어드민이 예산을 올리면 풀립니다.",
+  "home.budgetAlerts.line100":
+    "이번 달 예산을 다 써서 사람이 시킨 일도 다음 모델 호출부터 멈췄습니다. 다음 달 1일에 풀리고, 그 전에는 워크스페이스 어드민이 예산을 올리면 풀립니다.",
   "home.glance.relink": "다시 연결",
   "home.overview.basis": "최근 30일 · UTC 기준",
   "home.glance.costPartial":
@@ -224,6 +232,14 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.requests.empty": "Nothing to answer right now",
   "home.requests.emptyHint":
     "When a session waits for a permission or an answer, it shows up here first.",
+  "home.budgetAlerts.title": "Agent budget alerts",
+  "home.budgetAlerts.agentStopped": "Own work stopped",
+  "home.budgetAlerts.stopped": "Stopped",
+  "home.budgetAlerts.toBudget": "View budget",
+  "home.budgetAlerts.line80":
+    "Used 80% of this month's budget, so its own work (routines, watched items, stepping into conversations) has stopped. Work people ask for goes on until the budget is used up. It starts again on the 1st of next month, or sooner if a workspace admin raises the budget.",
+  "home.budgetAlerts.line100":
+    "Used up this month's budget, so work people ask for has stopped too, from the next model call. It starts again on the 1st of next month, or sooner if a workspace admin raises the budget.",
   "home.glance.relink": "Reconnect",
   "home.overview.basis": "Last 30 days · UTC",
   "home.glance.costPartial":
@@ -343,6 +359,14 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.requests.empty": "いま回答するリクエストはありません",
   "home.requests.emptyHint":
     "セッションが権限や回答を待つと、まずここに表示されます。",
+  "home.budgetAlerts.title": "エージェントの予算アラート",
+  "home.budgetAlerts.agentStopped": "自発的な作業を停止",
+  "home.budgetAlerts.stopped": "停止",
+  "home.budgetAlerts.toBudget": "予算を見る",
+  "home.budgetAlerts.line80":
+    "今月の予算の80%を使ったため、自発的な作業（ルーティン、見守り、会話への参加）を停止しました。人が依頼した作業は予算を使い切るまで続けます。翌月1日に再開し、それより前でもワークスペース管理者が予算を上げると再開します。",
+  "home.budgetAlerts.line100":
+    "今月の予算を使い切ったため、人が依頼した作業も次のモデル呼び出しから停止しました。翌月1日に再開し、それより前でもワークスペース管理者が予算を上げると再開します。",
   "home.glance.relink": "再接続",
   "home.overview.basis": "直近30日 · UTC 基準",
   "home.glance.costPartial":

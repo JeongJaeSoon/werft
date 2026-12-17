@@ -4891,6 +4891,28 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/v1/agent-budget-alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * This month's budget alerts
+         * @description The admin inbox's budget lines: each time this month an agent's account reached a line of its monthly budget, once per agent, month and line. `line` 80: the agent's own work stopped (what it spent and holds reached 80% of a part's limit, or its own call was refused by the limit). `line` 100: a call a person, a key or a Slack bot started was refused by the limit. Only agents whose budget the caller may read (`agent.budget_read`: admins every agent, an agent's admins their own) are listed; anyone else gets an empty list, never 403. Deleted agents are left out. Oldest first. It changes nothing.
+         *
+         *     **Auth:** cookie session only; no scope.
+         */
+        get: operations["listAgentBudgetAlerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/v1/agents/{id}/routines": {
         parameters: {
             query?: never;
@@ -18431,6 +18453,25 @@ export interface components {
             };
             revision: string | null;
             receipt_id: string | null;
+        };
+        AgentBudgetAlertsResponse: {
+            items: {
+                /** Format: uuid */
+                agent_id: string;
+                agent_name: string;
+                /**
+                 * @description Percent of the agent's monthly budget reached: at 80 its own work stops, at 100 every call does.
+                 * @enum {number}
+                 */
+                line: 80 | 100;
+                /**
+                 * Format: date
+                 * @description The month's first day.
+                 */
+                period_start: string;
+                /** Format: date-time */
+                created_at: string;
+            }[];
         };
         ListRoutinesResponse: {
             on_count: number;
@@ -53592,6 +53633,72 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "PAYLOAD_TOO_LARGE";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    listAgentBudgetAlerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description This month's alerts the caller may read. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "agent_name": "Release keeper",
+                     *           "line": 80,
+                     *           "period_start": "2026-12-01",
+                     *           "created_at": "2026-12-14T11:20:00.000Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AgentBudgetAlertsResponse"];
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
                         };
                     };
                 };

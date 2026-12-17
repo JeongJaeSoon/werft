@@ -55,6 +55,11 @@ const bodies: Record<SurfaceOutboxKind, SurfaceOutboxClaim["body"]> = {
     locale: "en",
     routine_id: crypto.randomUUID(),
   },
+  budget_notice: {
+    text: "This agent has used 80% of this month's budget.",
+    locale: "en",
+    look: "notice",
+  },
 };
 
 function rowOf(kind: SurfaceOutboxKind): SurfaceOutboxClaim {

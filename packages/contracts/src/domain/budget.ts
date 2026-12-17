@@ -52,6 +52,14 @@ export const BUDGET_LIMIT_SUBJECT_VALUES = [
 export type BudgetLimitSubject = (typeof BUDGET_LIMIT_SUBJECT_VALUES)[number];
 
 /**
+ * The lines of an agent's budget its admins are told of, in percent, each
+ * once a month: at 80 the agent's own work stops, at 100 every call does.
+ */
+export const AGENT_BUDGET_ALERT_LINE_VALUES = [80, 100] as const;
+export type AgentBudgetAlertLine =
+  (typeof AGENT_BUDGET_ALERT_LINE_VALUES)[number];
+
+/**
  * `resolved`: a reservation whose end was unknown was closed, by an
  * operator as spent or refunded or by the reconciler as estimated
  * (BudgetUnknownResolution). A late report then adds a

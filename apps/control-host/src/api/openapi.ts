@@ -26,6 +26,7 @@ import {
   agentAdminChangeResponseSchema,
   agentAdminParamsSchema,
   agentAdminsViewSchema,
+  agentBudgetAlertsResponseSchema,
   agentBudgetLimitResponseSchema,
   agentCallerLimitsSchema,
   agentDetailSchema,
@@ -1025,6 +1026,7 @@ const responseComponents = {
   ReenableAgentResponse: reenableAgentResponseSchema,
   AgentBudgetLimitResponse: agentBudgetLimitResponseSchema,
   PutAgentBudgetLimitResponse: putAgentBudgetLimitResponseSchema,
+  AgentBudgetAlertsResponse: agentBudgetAlertsResponseSchema,
   ListRoutinesResponse: listRoutinesResponseSchema,
   PreviewRoutineRequest: previewRoutineRequestSchema,
   RoutineCounts: routineCountsSchema,
@@ -9098,6 +9100,33 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: { 409: ["REVISION_CONFLICT"] },
+  },
+  {
+    method: "get",
+    path: "/v1/agent-budget-alerts",
+    operationId: "listAgentBudgetAlerts",
+    tag: "Agents",
+    summary: "This month's budget alerts",
+    description:
+      "The admin inbox's budget lines: each time this month an agent's account reached a line of its monthly budget, once per agent, month and line. `line` 80: the agent's own work stopped (what it spent and holds reached 80% of a part's limit, or its own call was refused by the limit). `line` 100: a call a person, a key or a Slack bot started was refused by the limit. Only agents whose budget the caller may read (`agent.budget_read`: admins every agent, an agent's admins their own) are listed; anyone else gets an empty list, never 403. Deleted agents are left out. Oldest first. It changes nothing.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "AgentBudgetAlertsResponse",
+      description: "This month's alerts the caller may read.",
+      example: {
+        items: [
+          {
+            agent_id: EXAMPLE_AGENT_ID,
+            agent_name: "Release keeper",
+            line: 80,
+            period_start: "2026-12-01",
+            created_at: "2026-12-14T11:20:00.000Z",
+          },
+        ],
+      },
+    },
+    errors: [401, 503],
   },
   {
     method: "get",

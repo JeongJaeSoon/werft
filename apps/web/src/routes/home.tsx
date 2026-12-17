@@ -96,6 +96,7 @@ import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { expiryState } from "./api-keys.tsx";
 import { useInstallationLimits } from "./execution-now.tsx";
+import { HomeBudgetAlerts } from "./home-budget-alerts.tsx";
 import { HomeTimeline } from "./home-timeline.tsx";
 import {
   sessionLink,
@@ -801,6 +802,7 @@ export function HomeScreen() {
           />
         ) : null}
         {checklistShown ? <Checklist steps={steps} /> : null}
+        <HomeBudgetAlerts />
         <ApprovalInbox
           source="answerable"
           layout="summary"

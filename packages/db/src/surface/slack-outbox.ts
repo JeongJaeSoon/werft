@@ -145,6 +145,7 @@ import {
 } from "../sessions/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
+import { unnoticedBudgetAlerts } from "./budget-notices.ts";
 import {
   closingReportMode,
   mirrorsInstructions,
@@ -1595,6 +1596,7 @@ export function createPostgresSlackOutboxStore(
 
     unnoticedChannels: (limit) =>
       unnoticedSlackChannels(db, { limit, versions: noticeVersions }),
+    unnoticedBudgetAlerts: (limit) => unnoticedBudgetAlerts(db, limit),
 
     async capacityWaits(limit, waitedMs) {
       // The key the adapter's slackCapacityWaitDedupeKey makes, spelled in SQL.

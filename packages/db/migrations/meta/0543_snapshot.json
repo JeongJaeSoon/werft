@@ -1,6 +1,6 @@
 {
-  "id": "9856b989-0abd-4fa3-8f76-9f28adeca731",
-  "prevId": "64a46b99-f929-445e-b35c-9618af617d9a",
+  "id": "e9fbdfc2-be25-4663-bd14-7c3250995922",
+  "prevId": "9856b989-0abd-4fa3-8f76-9f28adeca731",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -12725,6 +12725,73 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.agent_budget_alerts": {
+      "name": "agent_budget_alerts",
+      "schema": "",
+      "columns": {
+        "account_id": {
+          "name": "account_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "line": {
+          "name": "line",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "agent_budget_alerts_account_id_budget_accounts_id_fk": {
+          "name": "agent_budget_alerts_account_id_budget_accounts_id_fk",
+          "tableFrom": "agent_budget_alerts",
+          "tableTo": "budget_accounts",
+          "columnsFrom": ["account_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "agent_budget_alerts_workspace_id_workspaces_id_fk": {
+          "name": "agent_budget_alerts_workspace_id_workspaces_id_fk",
+          "tableFrom": "agent_budget_alerts",
+          "tableTo": "workspaces",
+          "columnsFrom": ["workspace_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "agent_budget_alerts_account_id_line_pk": {
+          "name": "agent_budget_alerts_account_id_line_pk",
+          "columns": ["account_id", "line"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "agent_budget_alerts_line_check": {
+          "name": "agent_budget_alerts_line_check",
+          "value": "\"agent_budget_alerts\".\"line\" IN (80, 100)"
+        }
+      },
       "isRLSEnabled": false
     },
     "public.budget_accounts": {
@@ -27343,7 +27410,7 @@
         },
         "slack_outbox_kind_check": {
           "name": "slack_outbox_kind_check",
-          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice')"
+          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'budget_notice')"
         },
         "slack_outbox_conversation_reply_check": {
           "name": "slack_outbox_conversation_reply_check",
