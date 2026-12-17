@@ -23,6 +23,7 @@ import {
   createPostgresAuthAttemptStore,
   createPostgresCallerLimitGate,
   createPostgresCatalogRepositoryStore,
+  createPostgresChannelIntroductionStore,
   createPostgresCommitAttributionLedger,
   createPostgresConversationCalls,
   createPostgresConversationReadToolStore,
@@ -879,6 +880,7 @@ const slackBindings = createSurfaceBindingService({
   channels: slackChannelKinds,
   join: slackJoin,
   welcome: slackWelcome,
+  introductions: createPostgresChannelIntroductionStore(db),
 });
 const slackJudgments = createJudgmentReviewService({
   authorization,
