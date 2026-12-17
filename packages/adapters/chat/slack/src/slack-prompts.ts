@@ -399,14 +399,18 @@ export const plain = (text: string, max = PLAIN_TEXT_MAX) => ({
 export const mention = (slackUserId: string) =>
   SLACK_ID.test(slackUserId) ? `<@${slackUserId}>` : "";
 
-/** A cut-off turn's notice's console link, when it is safe to show. */
-const consoleLink = (locale: UserLocale, linkUrl: string | undefined) =>
+/** A notice's console link, when it is safe to show. */
+export const consoleLink = (
+  locale: UserLocale,
+  linkUrl: string | undefined,
+  label = SLACK_PROMPT_MESSAGES[locale].link,
+) =>
   linkUrl !== undefined && isSafeLink(linkUrl)
     ? [
         {
           type: "button",
           action_id: SLACK_OPEN_WEB_ACTION,
-          text: plain(SLACK_PROMPT_MESSAGES[locale].link, BUTTON_TEXT_MAX),
+          text: plain(label, BUTTON_TEXT_MAX),
           url: linkUrl,
         },
       ]

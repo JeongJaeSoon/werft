@@ -47,6 +47,8 @@ export type SlackThreadNoticeRecord = Omit<
    * that waited for a person.
    */
   held?: { fromTs: string; turns: number; hidden?: true; bots?: true };
+  /** Posted as a connect card: the words over a button to `link_url`. */
+  connectCard?: true;
 };
 
 export interface SlackNoticeSink {

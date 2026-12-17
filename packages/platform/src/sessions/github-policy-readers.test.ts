@@ -11,7 +11,12 @@ import {
 } from "@werft-ai/contracts";
 import type { SessionCatalog } from "../catalog/catalog.ts";
 import { repositoryInCeiling } from "../catalog/repository-ceiling.ts";
-import { connectionRefusal, releaseStartable } from "../catalog/startable.ts";
+import {
+  connectionRefusal,
+  type ReleaseStartRefusal,
+  releaseStartable,
+  releaseStartRefusal,
+} from "../catalog/startable.ts";
 import {
   TEST_CONNECTION_ID,
   testCatalog,
@@ -352,5 +357,118 @@ describe("connectionRefusal", () => {
     expect(connectionRefusal(catalog, "gone", "sonnet-2")).toBe(
       "connection_missing",
     );
+  });
+});
+
+describe("why Slack's start check refuses: who can mend it", () => {
+  const catalog = testCatalog({
+    repositories: {
+      ...CATALOG.repositories,
+      tokened: repository("tokened", { kind: "token" }),
+    },
+  });
+  test.each([
+    {
+      name: "a repository gone from the catalog, no App installed",
+      repositoryId: "gone",
+      pin: undefined,
+      agent: null,
+      ceiling: ceilingOf("app"),
+      app: false,
+      refusal: "app_missing",
+    },
+    {
+      name: "a repository gone from the catalog with an App installed",
+      repositoryId: "gone",
+      pin: undefined,
+      agent: null,
+      ceiling: ceilingOf("app"),
+      app: true,
+      refusal: "unknown",
+    },
+    {
+      name: "a repository no App reaches, off the ceiling, no App installed",
+      repositoryId: "tokened",
+      pin: undefined,
+      agent: null,
+      ceiling: ceilingOf("app"),
+      app: false,
+      refusal: "app_missing",
+    },
+    {
+      name: "a repository an App reaches, off the ceiling",
+      repositoryId: "app",
+      pin: undefined,
+      agent: null,
+      ceiling: ceilingOf("docs"),
+      app: false,
+      refusal: "over_ceiling",
+    },
+    {
+      name: "a repository off the ceiling with an App installed",
+      repositoryId: "tokened",
+      pin: undefined,
+      agent: null,
+      ceiling: ceilingOf("app"),
+      app: true,
+      refusal: "over_ceiling",
+    },
+    {
+      name: "a repository the release's own settings leave out",
+      repositoryId: "app",
+      pin: { ...SETTINGS, repositories: ["docs"] },
+      agent: null,
+      ceiling: ceilingOf("app", "docs"),
+      app: true,
+      refusal: "repository_not_chosen",
+    },
+    {
+      name: "agent settings this image cannot read",
+      repositoryId: "app",
+      pin: undefined,
+      agent: row({ repositories: "a later shape" }),
+      ceiling: ceilingOf("app"),
+      app: true,
+      refusal: "unknown",
+    },
+    {
+      name: "a repository on the list and in the ceiling",
+      repositoryId: "app",
+      pin: { ...SETTINGS },
+      agent: null,
+      ceiling: ceilingOf("app"),
+      app: false,
+      refusal: null,
+    },
+  ])("$name", ({ repositoryId, pin, agent, ceiling, app, refusal }) => {
+    const release = {
+      connection_id: TEST_CONNECTION_ID,
+      model: "claude-sonnet-5",
+      repository_id: repositoryId,
+      policy_pins: pin === undefined ? {} : { github: pin },
+    };
+    expect(releaseStartRefusal(catalog, release, agent, ceiling, app)).toBe(
+      refusal as ReleaseStartRefusal | null,
+    );
+    expect(releaseStartable(catalog, release, agent, ceiling)).toBe(
+      refusal === null,
+    );
+  });
+
+  test("a model the connection does not run is no one's GitHub to mend", () => {
+    expect(
+      releaseStartRefusal(
+        catalog,
+        {
+          connection_id: TEST_CONNECTION_ID,
+          model: undefined,
+          repository_id: null,
+          policy_pins: {},
+        },
+        null,
+        null,
+        true,
+      ),
+    ).toBe("unknown");
   });
 });

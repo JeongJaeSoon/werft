@@ -87,6 +87,16 @@ const SLACK_NOTICE_MESSAGES_KO = {
   startFreshContinued: "새 문맥에서 같은 요청을 다시 하고 있어요",
   repositoryRequired:
     "이 에이전트의 릴리스에 쓸 수 있는 저장소가 없거나(저장소를 고르지 않았거나, 카탈로그에서 빠졌거나, 워크스페이스 상한이 허용하지 않아요) 에이전트의 GitHub 설정을 읽을 수 없어 시작하지 못했어요. 에이전트 관리자가 웹 콘솔에서 GitHub 설정을 확인하고, 저장소가 필요하면 골라 새 릴리스를 만들고 활성화해야 해요",
+  // The thread's connect card for a start a missing GitHub piece refused:
+  // what is missing, who can connect it, and to mention again after, over
+  // the [connectInConsole] button. The unknown one says the line above.
+  githubAppMissing:
+    "PR을 열려면 이 저장소에 GitHub App이 필요해요. 연결은 워크스페이스 관리자가 할 수 있어요. 연결한 뒤 다시 불러 주세요.",
+  githubRepositoryNotChosen:
+    "이 에이전트가 쓸 저장소가 아직 골라지지 않았어요. 저장소는 에이전트 관리자가 고를 수 있어요. 연결한 뒤 다시 불러 주세요.",
+  githubSetupUnknown:
+    "이 에이전트의 릴리스에 쓸 수 있는 저장소가 없거나(저장소를 고르지 않았거나, 카탈로그에서 빠졌거나, 워크스페이스 상한이 허용하지 않아요) 에이전트의 GitHub 설정을 읽을 수 없어 시작하지 못했어요. 연결은 워크스페이스 관리자나 에이전트 관리자가 할 수 있어요. 연결한 뒤 다시 불러 주세요.",
+  connectInConsole: "콘솔에서 연결",
   releaseUnavailable:
     "이 에이전트의 릴리스가 쓰는 연결이 꺼졌거나 그 모델이 연결 목록에서 빠져 시작하지 못했어요. 에이전트 관리자가 웹 콘솔에서 쓸 수 있는 연결과 모델로 새 릴리스를 만들고 활성화해야 해요",
   noActiveRelease:
@@ -427,6 +437,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     startFreshContinued: "新しい文脈で同じ依頼をやり直しています",
     repositoryRequired:
       "このエージェントのリリースで使えるリポジトリがないか(リポジトリが選ばれていない、カタログから外れている、またはワークスペースの上限が許可していません)、エージェントのGitHub設定を読み取れないため、開始できませんでした。エージェントの管理者がWebコンソールでGitHub設定を確認し、リポジトリが必要なら選んで、新しいリリースを作成して有効化する必要があります",
+    githubAppMissing:
+      "PRを開くには、このリポジトリにGitHub Appが必要です。接続はワークスペースの管理者ができます。接続したあと、もう一度呼んでください。",
+    githubRepositoryNotChosen:
+      "このエージェントが使うリポジトリがまだ選ばれていません。リポジトリはエージェントの管理者が選べます。接続したあと、もう一度呼んでください。",
+    githubSetupUnknown:
+      "このエージェントのリリースで使えるリポジトリがないか(リポジトリが選ばれていない、カタログから外れている、またはワークスペースの上限が許可していません)、エージェントのGitHub設定を読み取れないため、開始できませんでした。接続はワークスペースの管理者かエージェントの管理者ができます。接続したあと、もう一度呼んでください。",
+    connectInConsole: "コンソールで接続",
     releaseUnavailable:
       "このエージェントのリリースが使う接続が無効になったか、そのモデルが接続の一覧から外れたため、開始できませんでした。エージェントの管理者がWebコンソールで使える接続とモデルの新しいリリースを作成して有効化する必要があります",
     noActiveRelease:
@@ -672,6 +689,13 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     startFreshContinued: "Running the same request again in a new context",
     repositoryRequired:
       "The agent couldn't start because its release has no repository it can use (none was chosen, it was removed from the catalog, or the workspace ceiling does not allow it) or its GitHub settings can't be read. An agent admin needs to check the GitHub settings in the web console and, if a repository is needed, choose one, then create and activate a new release",
+    githubAppMissing:
+      "Opening a pull request needs the GitHub App on this repository. A workspace admin can connect it. Mention me again once it is connected.",
+    githubRepositoryNotChosen:
+      "No repository has been chosen for this agent yet. An agent admin can choose one. Mention me again once it is connected.",
+    githubSetupUnknown:
+      "The agent couldn't start because its release has no repository it can use (none was chosen, it was removed from the catalog, or the workspace ceiling does not allow it) or its GitHub settings can't be read. A workspace admin or an agent admin can connect it. Mention me again once it is connected.",
+    connectInConsole: "Connect in the console",
     releaseUnavailable:
       "The agent couldn't start because its release's connection was disabled or its model left the connection's list. An agent admin needs to create and activate a new release on an available connection and model in the web console",
     noActiveRelease:

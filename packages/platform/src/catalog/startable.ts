@@ -14,7 +14,7 @@ import type {
   RuntimeVersions,
   SessionCatalogView,
 } from "./catalog.ts";
-import { repositoryInCeiling } from "./repository-ceiling.ts";
+import { repositoryInCeiling, usesGitHubApp } from "./repository-ceiling.ts";
 
 /** The models a connection offers, in its order. */
 export function connectionModels(connection: {
@@ -71,6 +71,13 @@ export function connectionRefusal(
   return connectionModels(connection).includes(model) ? null : "model_removed";
 }
 
+type StartableRelease = Pick<
+  AgentRelease,
+  "connection_id" | "repository_id" | "policy_pins"
+> & {
+  model: string | undefined;
+};
+
 /**
  * Whether a session of the release that names no repository, as Slack's do,
  * can start: its connection runs its model here, and the repository its
@@ -79,32 +86,72 @@ export function connectionRefusal(
  */
 export function releaseStartable(
   catalog: SessionCatalogView,
-  release: Pick<
-    AgentRelease,
-    "connection_id" | "repository_id" | "policy_pins"
-  > & {
-    model: string | undefined;
-  },
+  release: StartableRelease,
   agentRow: AgentGitHubSettingsRow | null,
   repositoryCeiling: RepositoryCeiling | null,
 ): boolean {
+  return (
+    releaseStartRefusal(catalog, release, agentRow, repositoryCeiling, true) ===
+    null
+  );
+}
+
+/**
+ * Who can mend a start `releaseStartable` refuses. `app_missing`: no GitHub
+ * App reaches the repository and the workspace has no installation, which a
+ * workspace admin adds. `repository_not_chosen`: the agent's GitHub settings
+ * leave it out, which an agent admin picks. `over_ceiling`: the workspace's
+ * ceiling. `unknown`: the connection, the model, settings that cannot be
+ * read, or a repository gone from the catalog while an App is installed.
+ */
+export type ReleaseStartRefusal =
+  | "app_missing"
+  | "repository_not_chosen"
+  | "over_ceiling"
+  | "unknown";
+
+/** Why `releaseStartable` refuses, or null when it does not. */
+export function releaseStartRefusal(
+  catalog: SessionCatalogView,
+  release: StartableRelease,
+  agentRow: AgentGitHubSettingsRow | null,
+  repositoryCeiling: RepositoryCeiling | null,
+  githubAppInstalled: boolean,
+): ReleaseStartRefusal | null {
   if (
     release.model === undefined ||
     connectionRefusal(catalog, release.connection_id, release.model) !== null
   ) {
-    return false;
+    return "unknown";
   }
   const policy = newSessionGitHubPolicy(agentRow, release.policy_pins.github);
   const repositoryId = startRepositoryOf(null, policy, release.repository_id);
-  if (policy.source === "agent" && policy.settings === "invalid") return false;
-  if (repositoryId === null) return true;
-  if (!Object.hasOwn(catalog.repositories, repositoryId)) return false;
   if (
-    policy.source === "agent" &&
-    policy.settings !== "invalid" &&
-    !policy.settings?.repositories.includes(repositoryId)
+    policy.settings === "invalid" &&
+    (policy.source === "agent" || repositoryId !== null)
   ) {
-    return false;
+    return "unknown";
   }
-  return repositoryInCeiling(catalog, repositoryCeiling, repositoryId);
+  if (repositoryId === null) return null;
+  const repository = Object.hasOwn(catalog.repositories, repositoryId)
+    ? catalog.repositories[repositoryId]
+    : undefined;
+  if (repository === undefined) {
+    return githubAppInstalled ? "unknown" : "app_missing";
+  }
+  // As `startRepositoryRefusal` reads the list: the agent's, or the
+  // release's own when it pins one.
+  const settings = policy.settings === "invalid" ? null : policy.settings;
+  if (
+    (policy.source === "agent" || settings !== null) &&
+    !settings?.repositories.includes(repositoryId)
+  ) {
+    return "repository_not_chosen";
+  }
+  if (repositoryInCeiling(catalog, repositoryCeiling, repositoryId)) {
+    return null;
+  }
+  return githubAppInstalled || usesGitHubApp(repository)
+    ? "over_ceiling"
+    : "app_missing";
 }

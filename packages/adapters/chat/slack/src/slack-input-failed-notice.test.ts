@@ -1,12 +1,19 @@
 import { describe, expect, test } from "bun:test";
-import { SLACK_INBOUND_MAX_ATTEMPTS } from "@werft-ai/contracts";
+import {
+  SLACK_INBOUND_MAX_ATTEMPTS,
+  type SlackNotice,
+} from "@werft-ai/contracts";
 import {
   createThreadSessionRouter,
   type SessionLinkRecord,
   type SurfaceInboundClaim,
 } from "@werft-ai/platform";
 import type { SlackNoticeSink } from "./slack-notice-sink.ts";
-import { createSlackSessionHandler } from "./slack-session-handler.ts";
+import { slackThreadNoticeEntry } from "./slack-outbox-enqueue.ts";
+import {
+  createSlackSessionHandler,
+  githubConnectNotice,
+} from "./slack-session-handler.ts";
 import { createMemorySlackNoticeSink } from "./testing/slack-fakes.ts";
 
 const BOT = "U0BOT";
@@ -220,5 +227,101 @@ describe("a post the agent was asked to handle, failing on its last try", () => 
     });
 
     await expect(receive(MENTION, 5)).rejects.toThrow(SLACK_DOWN);
+  });
+});
+
+describe("a start a missing GitHub piece refused: the thread's connect card", () => {
+  const urls = {
+    app: "https://console.example/settings/workspace/integrations/github",
+    agent: (agentId: string) =>
+      `https://console.example/agents/${agentId}?tab=github`,
+  };
+
+  test.each([
+    {
+      refusal: "app_missing" as const,
+      message: "githubAppMissing",
+      text: "PR을 열려면 이 저장소에 GitHub App이 필요해요. 연결은 워크스페이스 관리자가 할 수 있어요. 연결한 뒤 다시 불러 주세요.",
+      url: "https://console.example/settings/workspace/integrations/github",
+    },
+    {
+      refusal: "repository_not_chosen" as const,
+      message: "githubRepositoryNotChosen",
+      text: "이 에이전트가 쓸 저장소가 아직 골라지지 않았어요. 저장소는 에이전트 관리자가 고를 수 있어요. 연결한 뒤 다시 불러 주세요.",
+      url: "https://console.example/agents/agent-1?tab=github",
+    },
+    {
+      refusal: "unknown" as const,
+      message: "githubSetupUnknown",
+      text: "이 에이전트의 릴리스에 쓸 수 있는 저장소가 없거나(저장소를 고르지 않았거나, 카탈로그에서 빠졌거나, 워크스페이스 상한이 허용하지 않아요) 에이전트의 GitHub 설정을 읽을 수 없어 시작하지 못했어요. 연결은 워크스페이스 관리자나 에이전트 관리자가 할 수 있어요. 연결한 뒤 다시 불러 주세요.",
+      url: "https://console.example/agents/agent-1?tab=github",
+    },
+  ])(
+    "$refusal: who connects it and where",
+    ({ refusal, message, text, url }) => {
+      const notice = githubConnectNotice(refusal, "agent-1", urls);
+      expect(notice).toEqual({
+        message: message as SlackNotice["message"],
+        link_url: url,
+      });
+      const entry = slackThreadNoticeEntry(
+        {
+          workspaceId: "ws",
+          agentId: "agent-1",
+          installationId: "inst",
+          slackAppId: "A1",
+          teamId: "T1",
+          channelId: "C1",
+          threadTs: "1.0",
+          sessionId: null,
+          sessionLinkId: "link-1",
+          notice,
+          onceKey: "inst:C1:1.0:github_connect",
+          connectCard: true,
+        },
+        "ko",
+      );
+      expect(entry.kind).toBe("failure_notice");
+      expect(entry.body.blocks).toEqual([
+        { type: "section", text: { type: "plain_text", text, emoji: false } },
+        {
+          type: "actions",
+          elements: [
+            {
+              type: "button",
+              action_id: "prompt.open_web",
+              text: { type: "plain_text", text: "콘솔에서 연결", emoji: false },
+              url,
+            },
+          ],
+        },
+      ]);
+    },
+  );
+
+  test("with no console the card has no button and its words go as a line", () => {
+    const notice = githubConnectNotice("app_missing", "agent-1", undefined);
+    expect(notice).toEqual({ message: "githubAppMissing" });
+    const entry = slackThreadNoticeEntry(
+      {
+        workspaceId: "ws",
+        agentId: "agent-1",
+        installationId: "inst",
+        slackAppId: "A1",
+        teamId: "T1",
+        channelId: "C1",
+        threadTs: "1.0",
+        sessionId: null,
+        sessionLinkId: "link-1",
+        notice,
+        onceKey: "inst:C1:1.0:github_connect",
+        connectCard: true,
+      },
+      "en",
+    );
+    expect(entry.body).toEqual({
+      text: "Opening a pull request needs the GitHub App on this repository. A workspace admin can connect it. Mention me again once it is connected.",
+      locale: "en",
+    });
   });
 });

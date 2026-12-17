@@ -31,7 +31,12 @@ import {
   type SlackNoticeSink,
   slackBotToken,
 } from "./chat-slack.ts";
-import { type Param, slackAgentsUrl, slackConnectUrl } from "./slack-shared.ts";
+import {
+  type Param,
+  slackAgentsUrl,
+  slackConnectUrl,
+  slackGitHubSetupUrls,
+} from "./slack-shared.ts";
 
 /** The Slack client's address, and what sends to it when the role gives one. */
 function slackBotApi(deps: { apiUrl: string; fetch?: typeof fetch }) {
@@ -68,9 +73,9 @@ export interface SlackInboundDeps {
   stops: Param<typeof createSlackSessionHandler>["stops"];
   botTalk: Param<typeof createSlackSessionHandler>["botTalk"];
   agentDetails: Param<typeof createSlackSessionHandler>["agentDetails"];
-  releaseRepositoryUnusable: Param<
+  releaseRepositoryRefusal: Param<
     typeof createSlackSessionHandler
-  >["releaseRepositoryUnusable"];
+  >["releaseRepositoryRefusal"];
   welcomeAgents: Param<typeof createSlackWelcome>["agents"];
   welcomeApps: Param<typeof createSlackWelcome>["apps"];
   welcomeOutbox: Param<typeof createSlackWelcome>["outbox"];
@@ -130,13 +135,14 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     sessions: deps.sessions,
     stops: deps.stops,
     agentDetails: deps.agentDetails,
-    releaseRepositoryUnusable: deps.releaseRepositoryUnusable,
+    releaseRepositoryRefusal: deps.releaseRepositoryRefusal,
     slack: slackApi,
     botToken,
     notices: deps.notices,
     logger: deps.logger,
     connectUrl: slackConnectUrl(deps.consoleOrigin),
     agentsUrl: slackAgentsUrl(deps.consoleOrigin),
+    githubSetupUrls: slackGitHubSetupUrls(deps.consoleOrigin),
   });
   const memberJoined = createSlackMemberJoinedHandler({
     agents: deps.identities,

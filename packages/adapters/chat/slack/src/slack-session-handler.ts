@@ -23,6 +23,7 @@ import type {
   LinkedAccountStore,
   MentionTurnRequest,
   MentionTurnStart,
+  ReleaseStartRefusal,
   SessionLinkRecord,
   SessionLinkStore,
   StoppedPostReceipt,
@@ -136,6 +137,29 @@ const CALLER_LIMITED_NOTICE = {
   tool: "callerLimitedTool",
 } as const;
 
+// The ceiling keeps the line it had; the rest get a connect card.
+const GITHUB_CONNECT_CARD = {
+  app_missing: "githubAppMissing",
+  repository_not_chosen: "githubRepositoryNotChosen",
+  unknown: "githubSetupUnknown",
+} as const satisfies Record<
+  Exclude<ReleaseStartRefusal, "over_ceiling">,
+  SlackNotice["message"]
+>;
+
+/** A refused start's connect card: its words and where its button goes. */
+export function githubConnectNotice(
+  refusal: keyof typeof GITHUB_CONNECT_CARD,
+  agentId: string,
+  urls: SlackSessionHandlerDeps["githubSetupUrls"],
+): SlackNotice {
+  const url = refusal === "app_missing" ? urls?.app : urls?.agent(agentId);
+  return {
+    message: GITHUB_CONNECT_CARD[refusal],
+    ...(url ? { link_url: url } : {}),
+  };
+}
+
 function callerLimitDimensionOf(
   details: unknown,
 ): keyof typeof CALLER_LIMITED_NOTICE {
@@ -207,13 +231,12 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   agentDetails: Pick<AgentStore, "get">;
   /**
    * Slack names no repository, so a session starts as `releaseStartable`
-   * says; true when it cannot (no usable repository, a repository outside the
-   * workspace ceiling, or GitHub settings that cannot be read).
+   * says; why it cannot, or null when it can.
    */
-  releaseRepositoryUnusable(
+  releaseRepositoryRefusal(
     workspaceId: string,
     releaseId: string,
-  ): Promise<boolean>;
+  ): Promise<ReleaseStartRefusal | null>;
   /** `threadReplies`: the replies a stop left unheard, read again. */
   slack: SlackBotApi & SlackThreadApi;
   /** Whether a channel's posts and a person's may be held at all. */
@@ -226,6 +249,8 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   connectUrl: string;
   /** The console's agent list, for a channel with no agent yet; "" for none. */
   agentsUrl: string;
+  /** Where a connect card's button goes; "" for none. */
+  githubSetupUrls?: { app: string; agent: (agentId: string) => string };
   newRequestId?: () => string;
 };
 
@@ -2951,16 +2976,39 @@ export function createSlackSessionHandler(
       ) {
         return;
       }
-      if (
-        // GITHUB_REFUSED: unreadable GitHub settings or the workspace ceiling.
-        (error.code === "UNSUPPORTED_CAPABILITY" ||
-          error.code === "GITHUB_REFUSED") &&
-        (await deps.releaseRepositoryUnusable(
-          agent.workspaceId,
-          link.releaseId,
-        ))
-      ) {
+      // GITHUB_REFUSED: unreadable GitHub settings or the workspace ceiling.
+      const refusal =
+        error.code === "UNSUPPORTED_CAPABILITY" ||
+        error.code === "GITHUB_REFUSED"
+          ? await deps.releaseRepositoryRefusal(
+              agent.workspaceId,
+              link.releaseId,
+            )
+          : null;
+      if (refusal === "over_ceiling") {
         await notice("repository_required", { message: "repositoryRequired" });
+      } else if (refusal !== null) {
+        // The thread's one connect card: whoever reads it can ask who mends it.
+        if (fromBot || (found === null && !mentioned && !dm)) return;
+        await deps.notices.recordInThread({
+          workspaceId: agent.workspaceId,
+          agentId: agent.agentId,
+          installationId: agent.installationId,
+          slackAppId: claim.slackAppId,
+          teamId: claim.teamId,
+          channelId: event.channel,
+          threadTs,
+          sessionId: link.sessionId,
+          sessionLinkId: link.id,
+          readerSlackUserId: event.user,
+          notice: githubConnectNotice(
+            refusal,
+            agent.agentId,
+            deps.githubSetupUrls,
+          ),
+          onceKey: `${agent.installationId}:${surfaceRef}:github_connect`,
+          connectCard: true,
+        });
       } else if (error.code === "RELEASE_SPEC_UNAVAILABLE") {
         await notice("release_unavailable", { message: "releaseUnavailable" });
       } else if (reasonCodeOf(error.details) === "caller_limited") {

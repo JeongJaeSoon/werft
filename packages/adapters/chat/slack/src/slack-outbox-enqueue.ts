@@ -42,7 +42,9 @@ import {
   slackOutboxGuard,
 } from "./slack-outbox-render.ts";
 import {
+  consoleLink,
   mention,
+  plain,
   slackOwnershipLostNotice,
   slackPromptMessage,
   slackStartFreshNotice,
@@ -356,6 +358,23 @@ export function slackThreadNoticeEntry(
     time: _time,
     ...link
   } = notice.notice;
+  const text = slackNoticeText(locale, notice.notice);
+  // A connect card: the words over [connectInConsole]. Without a link it is
+  // safe to show, the words go as the thread's line.
+  const [button] = notice.connectCard
+    ? consoleLink(
+        locale,
+        link.link_url,
+        SLACK_NOTICE_MESSAGES[locale].connectInConsole,
+      )
+    : [];
+  const card =
+    button === undefined
+      ? null
+      : [
+          { type: "section", text: plain(text) },
+          { type: "actions", elements: [button] },
+        ];
   return {
     workspaceId: notice.workspaceId,
     agentId: notice.agentId,
@@ -368,9 +387,10 @@ export function slackThreadNoticeEntry(
     sessionId: notice.sessionId,
     sessionLinkId: notice.sessionLinkId,
     body: {
-      text: slackNoticeText(locale, notice.notice),
+      text,
       locale,
       ...link,
+      ...(card === null ? {} : { blocks: card }),
       ...(notice.held === undefined
         ? {}
         : {

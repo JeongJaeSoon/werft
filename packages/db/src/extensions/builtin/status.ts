@@ -196,7 +196,7 @@ async function requesterOf(
 }
 
 /** An author GitHub App of the workspace with an installation not suspended. */
-async function githubAppInstalled(
+export async function githubAppInstalled(
   db: Database,
   workspaceId: string,
 ): Promise<boolean> {

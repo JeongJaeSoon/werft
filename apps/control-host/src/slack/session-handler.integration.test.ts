@@ -1990,7 +1990,7 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
     expect(await inboxStatuses()).toEqual(["processed"]);
   });
 
-  test("a release whose repository left the catalog says so", async () => {
+  test("a release whose repository left the catalog, with no GitHub App in the workspace, posts the thread a card for a workspace admin", async () => {
     const fixture = await agentInSlack("main", {
       repositoryId: "old-repo",
       releasedUnder: (loaded) => ({
@@ -2003,18 +2003,31 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
         },
       }),
     });
-    const { handle, notices } = handler();
+    const { handle, notices, threadNotices } = handler(
+      undefined,
+      logger,
+      undefined,
+      { ...LIMITS, CONSOLE_ORIGIN: "https://console.example" },
+    );
     await deliver(fixture, mention("100.000100"));
+    await deliver(fixture, mention("100.000200", { thread_ts: "100.000100" }));
     await drain(handle);
     expect(await sessionsOf(fixture)).toEqual([]);
-    expect(notices).toHaveLength(1);
-    expect(notices[0]).toMatchObject({
-      reason: "repository_required",
-      notice: { message: "repositoryRequired" },
+    expect(notices).toEqual([]);
+    // Once in the thread, however often it is asked.
+    expect(threadNotices).toHaveLength(1);
+    expect(threadNotices[0]).toMatchObject({
+      threadTs: "100.000100",
+      notice: {
+        message: "githubAppMissing",
+        link_url:
+          "https://console.example/settings/workspace/integrations/github",
+      },
+      connectCard: true,
     });
   });
 
-  test("an agent whose GitHub settings cannot be read says so in the thread", async () => {
+  test("an agent whose GitHub settings cannot be read says so in the thread, with its GitHub tab", async () => {
     const fixture = await agentInSlack("main");
     await db.insert(schema.agentGitHubSettings).values({
       agentId: fixture.agentId,
@@ -2024,14 +2037,24 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       features: { unreadable: true } as never,
       actionsAllow: [],
     });
-    const { handle, notices } = handler();
+    const { handle, notices, threadNotices } = handler(
+      undefined,
+      logger,
+      undefined,
+      { ...LIMITS, CONSOLE_ORIGIN: "https://console.example" },
+    );
     await deliver(fixture, mention("100.000100"));
     await drain(handle);
     expect(await sessionsOf(fixture)).toEqual([]);
-    expect(notices).toHaveLength(1);
-    expect(notices[0]).toMatchObject({
-      reason: "repository_required",
-      notice: { message: "repositoryRequired" },
+    expect(notices).toEqual([]);
+    expect(threadNotices).toHaveLength(1);
+    expect(threadNotices[0]).toMatchObject({
+      threadTs: "100.000100",
+      notice: {
+        message: "githubSetupUnknown",
+        link_url: `https://console.example/agents/${fixture.agentId}?tab=github`,
+      },
+      connectCard: true,
     });
   });
 
