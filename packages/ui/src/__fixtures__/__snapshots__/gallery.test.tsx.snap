@@ -2398,7 +2398,7 @@ exports[`컴포넌트 갤러리 열린 검색 창 1`] = `
       <circle cx="11" cy="11" r="8">
       </circle>
     </svg>
-    <input role="combobox" autocomplete="off" spellcheck="false" aria-label="화면 찾기" aria-autocomplete="list" aria-expanded="true" aria-controls="_id3_-list" aria-activedescendant="_id3_-option-0" aria-describedby="_id3_-hint" placeholder="화면 찾기" class="h-full min-w-0 flex-1 border-0 bg-transparent text-control text-foreground outline-none! placeholder:text-muted-foreground" type="text" value="">
+    <input role="combobox" autocomplete="off" spellcheck="false" aria-label="화면 찾기" aria-autocomplete="list" aria-expanded="true" aria-controls="_id3_-list" aria-activedescendant="_id3_-option-0" aria-describedby="_id3_-hint" placeholder="화면 찾기" class="h-full min-w-0 flex-1 border-0 bg-transparent text-control text-foreground outline-hidden! placeholder:text-muted-foreground" type="text" value="">
   </div>
   <div role="listbox" id="_id3_-list" aria-label="화면 찾기" class="max-h-[min(52vh,26.25rem)] overflow-y-auto px-2 pt-1 pb-2">
     <div role="group" aria-labelledby="_id3_-group-0">
