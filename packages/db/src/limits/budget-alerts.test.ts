@@ -61,7 +61,7 @@ const lines = async () =>
   ).rows.map((row) => row.line);
 
 describe("the lines a reserve of an agent's account keeps", () => {
-  test("a reserve that stays under 80% keeps no line and wakes nothing", async () => {
+  test("a reserve that stays under 80% keeps no line", async () => {
     await limitOf(10);
     expect(await reserve(7.99)).toMatchObject({ outcome: "reserved" });
     expect(await lines()).toEqual([]);
