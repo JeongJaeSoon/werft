@@ -40,28 +40,56 @@ const atInZone = (at: SQL, select: SQL) =>
 export const budgetMonthStart = (at: SQL) =>
   atInZone(at, sql`cut.first_day::date::text`) as SQL<string>;
 
+// In the month a change takes over, the saved zone's 1st can lie before the
+// change, under the previous zone's cut; that month began at the previous
+// zone's 1st of it, which is the change itself when the saved zone lies east
+// of the previous one.
+const startedUnderPrevious = sql`clock.at >= zone.applies_from
+        AND cut.first_day AT TIME ZONE zone.name < zone.applies_from`;
+
 /**
  * The budget month `at` falls in as a FROM item: `start` as
- * budgetMonthStart gives it, and the `time_zone` that cut it.
+ * budgetMonthStart gives it, and the `time_zone` whose 1st began it.
  */
 export const budgetMonthRow = (at: SQL) =>
-  atInZone(at, sql`cut.first_day::date::text AS start, zone.name AS time_zone`);
+  atInZone(
+    at,
+    sql`cut.first_day::date::text AS start, CASE WHEN ${startedUnderPrevious}
+      THEN zone.previous ELSE zone.name END AS time_zone`,
+  );
 
 /**
  * The first instant of the budget month `at` falls in: the first instant
- * `budgetMonthStart` names that month. In the month a change takes over, the
- * saved zone's 1st can lie before the change, under the previous zone's
- * cut; that month began at the previous zone's 1st of it, which is the change
- * itself when the saved zone lies east of the previous one.
+ * `budgetMonthStart` names that month.
  */
 export const budgetMonthStartInstant = (at: SQL) =>
   atInZone(
     at,
-    sql`CASE WHEN clock.at >= zone.applies_from
-        AND cut.first_day AT TIME ZONE zone.name < zone.applies_from
+    sql`CASE WHEN ${startedUnderPrevious}
       THEN cut.first_day AT TIME ZONE zone.previous
       ELSE cut.first_day AT TIME ZONE zone.name END`,
   );
+
+/**
+ * When the budget month `at` falls in gives way to the next, as a FROM item:
+ * `starts_at`, the first instant `budgetMonthStart` names the next month, and
+ * `time_zone`, the zone whose 1st that is. The zone cutting at `at` names its
+ * next 1st; when a change takes over there and the zone it brings reaches
+ * that 1st later (west), the month runs on to the later one.
+ */
+export const budgetNextMonthStart = (at: SQL) =>
+  sql`(SELECT CASE WHEN later.at > month_end.at THEN later.at
+      ELSE month_end.at END AS starts_at,
+    CASE WHEN later.at > month_end.at THEN zone_then.name
+      ELSE month_end.zone END AS time_zone
+  FROM ${atInZone(
+    at,
+    sql`cut.first_day + interval '1 month' AS first_day,
+      (cut.first_day + interval '1 month') AT TIME ZONE zone.name AS at,
+      zone.name AS zone`,
+  )} AS month_end
+  CROSS JOIN LATERAL ${zoneAt(sql`month_end.at`)} AS zone_then
+  CROSS JOIN LATERAL (SELECT month_end.first_day AT TIME ZONE zone_then.name AS at) AS later)`;
 
 /**
  * What a save of a new budget time zone writes beside it, read before it
@@ -87,13 +115,11 @@ export async function budgetTimeZoneChangeIn(
   return { previous: row.previous, applies_from: row.appliesFrom };
 }
 
-/** The zone that cuts the month under way: the one its refusals lift in. */
+/** The zone whose 1st ends the month under way: the one its refusals lift in. */
 export async function budgetTimeZoneNow(tx: Database): Promise<string> {
   const [row] = await tx
-    .select({
-      zone: sql<string>`${atInZone(sql`clock_timestamp()`, sql`zone.name`)}`,
-    })
-    .from(sql`(SELECT 1) AS one`);
+    .select({ zone: sql<string>`next_month.time_zone` })
+    .from(sql`${budgetNextMonthStart(sql`clock_timestamp()`)} AS next_month`);
   if (!row) throw new Error("clock_timestamp() unreadable");
   return row.zone;
 }

@@ -50,6 +50,26 @@ afterEach(async () => {
   await client.close();
 });
 
+/**
+ * Runs `then` with the database's clock_timestamp() standing at `iso`: a
+ * clock_timestamp() on the search path ahead of pg_catalog's.
+ */
+async function at<T>(iso: string, then: () => Promise<T>): Promise<T> {
+  const path = (await client.query<{ search_path: string }>("SHOW search_path"))
+    .rows[0]?.search_path;
+  await client.exec(`CREATE SCHEMA IF NOT EXISTS frozen_clock;
+    CREATE OR REPLACE FUNCTION frozen_clock.clock_timestamp()
+      RETURNS timestamptz LANGUAGE sql VOLATILE
+      AS 'SELECT current_setting(''frozen_clock.at'')::timestamptz';
+    SET frozen_clock.at = '${iso}';
+    SET search_path = ${path}, frozen_clock, pg_catalog`);
+  try {
+    return await then();
+  } finally {
+    await client.exec(`SET search_path = ${path}`);
+  }
+}
+
 const WORKSPACE = "00000000-0000-4000-8000-0000000000c2";
 const RESERVE: ProviderUsage = {
   model: "gpt-5.5",
@@ -424,6 +444,78 @@ describe("a budget account's refusal on its session", () => {
       owner: "team",
       timeZone: "Asia/Seoul",
       first: true,
+    });
+  });
+
+  // Months before any day these tests run on, by the database's clock: a
+  // refusal read by another clock lands where the change no longer waits.
+  describe("while a change of the budget time zone waits and once it cuts, a refusal names the zone whose 1st it lifts at", () => {
+    async function zoneOfRefusalAt(iso: string) {
+      const who = await threaded({ link: false });
+      await who.run();
+      await at(iso, () => refuse(who, "1", "team"));
+      return (await refusalEvents(who.sessionId))[0]?.payload as
+        | Record<string, unknown>
+        | undefined;
+    }
+
+    test("UTC to Asia/Seoul (east), saved May 17th: May's last hours lift at 00:00 June 1st UTC, June at Seoul's July 1st", async () => {
+      await db.insert(installationConfig).values([
+        { key: "budget_time_zone", value: "Asia/Seoul" },
+        {
+          key: "budget_time_zone_change",
+          value: { previous: "UTC", applies_from: "2026-06-01T00:00:00.000Z" },
+        },
+      ]);
+      expect(await zoneOfRefusalAt("2026-05-31T20:00:00.000Z")).toEqual({
+        code: "BUDGET_EXCEEDED",
+        message:
+          "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
+        budget_owner: "team",
+        budget_time_zone: "UTC",
+      });
+      expect(
+        (await zoneOfRefusalAt("2026-06-10T00:00:00.000Z"))?.budget_time_zone,
+      ).toBe("Asia/Seoul");
+    });
+
+    test("Asia/Seoul to UTC (west), saved June 10th: June lifts at 00:00 July 1st UTC, not at the change", async () => {
+      await db.insert(installationConfig).values([
+        { key: "budget_time_zone", value: "UTC" },
+        {
+          key: "budget_time_zone_change",
+          value: {
+            previous: "Asia/Seoul",
+            applies_from: "2026-06-30T15:00:00.000Z",
+          },
+        },
+      ]);
+      expect(
+        (await zoneOfRefusalAt("2026-06-20T00:00:00.000Z"))?.budget_time_zone,
+      ).toBe("UTC");
+      expect(
+        (await zoneOfRefusalAt("2026-06-30T20:00:00.000Z"))?.budget_time_zone,
+      ).toBe("UTC");
+    });
+
+    test("Asia/Seoul to America/New_York (west), saved June 10th: June lifts at 00:00 July 1st in New York", async () => {
+      await db.insert(installationConfig).values([
+        { key: "budget_time_zone", value: "America/New_York" },
+        {
+          key: "budget_time_zone_change",
+          value: {
+            previous: "Asia/Seoul",
+            applies_from: "2026-06-30T15:00:00.000Z",
+          },
+        },
+      ]);
+      expect(await zoneOfRefusalAt("2026-06-20T00:00:00.000Z")).toEqual({
+        code: "BUDGET_EXCEEDED",
+        message:
+          "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (America/New_York), or sooner when a workspace admin raises the limit",
+        budget_owner: "team",
+        budget_time_zone: "America/New_York",
+      });
     });
   });
 

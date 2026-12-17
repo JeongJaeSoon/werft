@@ -18,7 +18,10 @@ import {
 import { usageEstimated } from "../sessions/index.ts";
 import { createBudgetLedger } from "../testing/budget-ledger.ts";
 import { budgetUsageOf as usageWith } from "./budget-accounts.ts";
-import { BUDGET_TIME_ZONE_KEY } from "./budget-month.ts";
+import {
+  BUDGET_TIME_ZONE_CHANGE_KEY,
+  BUDGET_TIME_ZONE_KEY,
+} from "./budget-month.ts";
 
 const budgetUsageOf = (
   db: Database,
@@ -41,6 +44,26 @@ beforeEach(async () => {
 afterEach(async () => {
   await client.close();
 });
+
+/**
+ * Runs `then` with the database's clock_timestamp() standing at `iso`: a
+ * clock_timestamp() on the search path ahead of pg_catalog's.
+ */
+async function at<T>(iso: string, then: () => Promise<T>): Promise<T> {
+  const path = (await client.query<{ search_path: string }>("SHOW search_path"))
+    .rows[0]?.search_path;
+  await client.exec(`CREATE SCHEMA IF NOT EXISTS frozen_clock;
+    CREATE OR REPLACE FUNCTION frozen_clock.clock_timestamp()
+      RETURNS timestamptz LANGUAGE sql VOLATILE
+      AS 'SELECT current_setting(''frozen_clock.at'')::timestamptz';
+    SET frozen_clock.at = '${iso}';
+    SET search_path = ${path}, frozen_clock, pg_catalog`);
+  try {
+    return await then();
+  } finally {
+    await client.exec(`SET search_path = ${path}`);
+  }
+}
 
 const workspaceId = crypto.randomUUID();
 
@@ -145,6 +168,53 @@ describe("a team's budget usage this month, read from its ledger account", () =>
     });
 
     expect(usage.timeZone).toBe("Asia/Seoul");
+  });
+
+  test("in the month a change takes over, the usage names the zone whose 1st began it", async () => {
+    const { owner } = newTeam();
+    const usageAt = (iso: string) =>
+      at(iso, async () => {
+        const { periodStart, timeZone } = await budgetUsageOf(
+          db,
+          workspaceId,
+          owner,
+          { costUsd: 100, tokens: null },
+        );
+        return { periodStart, timeZone };
+      });
+    // UTC to Asia/Seoul (east), saved May 17th: June began at 00:00 June 1st UTC.
+    await db.insert(installationConfig).values([
+      { key: BUDGET_TIME_ZONE_KEY, value: "Asia/Seoul" },
+      {
+        key: BUDGET_TIME_ZONE_CHANGE_KEY,
+        value: { previous: "UTC", applies_from: "2026-06-01T00:00:00.000Z" },
+      },
+    ]);
+    expect(await usageAt("2026-06-10T00:00:00.000Z")).toEqual({
+      periodStart: "2026-06-01",
+      timeZone: "UTC",
+    });
+    expect(await usageAt("2026-07-10T00:00:00.000Z")).toEqual({
+      periodStart: "2026-07-01",
+      timeZone: "Asia/Seoul",
+    });
+    // Asia/Seoul to UTC (west), saved June 10th: past the change, June's
+    // tail began at 00:00 June 1st in Seoul.
+    await db.delete(installationConfig);
+    await db.insert(installationConfig).values([
+      { key: BUDGET_TIME_ZONE_KEY, value: "UTC" },
+      {
+        key: BUDGET_TIME_ZONE_CHANGE_KEY,
+        value: {
+          previous: "Asia/Seoul",
+          applies_from: "2026-06-30T15:00:00.000Z",
+        },
+      },
+    ]);
+    expect(await usageAt("2026-06-30T20:00:00.000Z")).toEqual({
+      periodStart: "2026-06-01",
+      timeZone: "Asia/Seoul",
+    });
   });
 
   test("$70 spent is under 80% of $100, but $15 held by a running call takes the stop past it", async () => {
