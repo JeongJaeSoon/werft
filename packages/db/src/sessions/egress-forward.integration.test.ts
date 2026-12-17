@@ -30,6 +30,7 @@ import { fixtureEgressEntry } from "../testing/egress-entry.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
+import { placedBundle } from "./egress-destinations.ts";
 import {
   createPostgresEgressForwardBinding,
   createPostgresEgressForwardRead,
@@ -413,6 +414,52 @@ integration("a forward token's first questions on PostgreSQL", () => {
     expect(await refusals()).toEqual([]);
     expect(await answer(WORKER)).toBe("allow");
   }, 20_000);
+
+  test("an address's entry rules are read off PostgreSQL's arrays for a proxy keeping them", async () => {
+    const { worker, tokenHash } = await forwarding();
+    const [session] = await db
+      .select({ workspaceId: sessions.workspaceId })
+      .from(sessions)
+      .where(eq(sessions.id, worker.sessionId));
+    const workspaceId = session?.workspaceId;
+    if (!workspaceId) throw new Error("the session has no workspace");
+    const bundleId = await placedBundle(asDb(), workspaceId, null);
+    const host = `rules-${crypto.randomUUID().slice(0, 8)}.example.com`;
+    const address = { bundleId, workspaceId, host, port: 443 };
+    await db.insert(schema.egressBundleEntries).values([
+      {
+        ...address,
+        id: crypto.randomUUID(),
+        kind: "allow",
+        network: "public",
+        methods: ["GET", "HEAD", "OPTIONS"],
+      },
+      {
+        ...address,
+        id: crypto.randomUUID(),
+        kind: "block",
+        network: null,
+        pathPatterns: ["^/admin", "^/v1/keys$"],
+      },
+    ]);
+    const read = createPostgresEgressForwardRead(asDb());
+    const found = await read.find({
+      tokenHash,
+      host,
+      port: 443,
+      entryRules: true,
+    });
+    if (found.outcome !== "listed") throw new Error(found.outcome);
+    expect(
+      [...(found.rules ?? [])].sort((a, b) => a.kind.localeCompare(b.kind)),
+    ).toEqual([
+      { kind: "allow", methods: ["GET", "HEAD", "OPTIONS"], pathPatterns: [] },
+      { kind: "block", methods: null, pathPatterns: ["^/admin", "^/v1/keys$"] },
+    ]);
+    expect(
+      await read.find({ tokenHash, host, port: 443, entryRules: false }),
+    ).toEqual({ outcome: "unlisted" });
+  });
 
   test("a first allow waits on a fenced writer's session lock, holding nothing the writer takes next", async () => {
     const { worker, attemptId, answer, start } = await forwarding({

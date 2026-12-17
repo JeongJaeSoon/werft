@@ -3,6 +3,7 @@ import type {
   EgressAllowRequestScope,
   EgressDestinationId,
   EgressDestinationNetwork,
+  EgressEntryMethod,
 } from "@werft-ai/contracts";
 import type { EgressDestinationChange } from "./egress-destinations.ts";
 
@@ -59,6 +60,8 @@ export type EgressAllowRequestStore = {
       id: string;
       scope: EgressAllowRequestScope;
       network: EgressDestinationNetwork;
+      /** Null: every method. */
+      methods: EgressEntryMethod[] | null;
       newId: () => EgressDestinationId;
     },
   ): Promise<

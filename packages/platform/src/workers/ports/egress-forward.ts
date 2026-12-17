@@ -24,7 +24,21 @@ export type EgressForwardFinding =
       outcome: "listed";
       workspaceId: string;
       network: EgressDestinationNetwork;
+      /**
+       * Every entry for the address, to a proxy that holds them, when one
+       * names methods or paths; absent when none does.
+       */
+      rules?: EgressEntryRule[];
     };
+
+/** An entry as the proxy judges a request by it. */
+export type EgressEntryRule = {
+  kind: "allow" | "block";
+  /** Null: every method. */
+  methods: string[] | null;
+  /** None: every path. */
+  pathPatterns: string[];
+};
 
 export type EgressForwardRead = {
   /** Reads only: nothing is locked, nothing written. */
