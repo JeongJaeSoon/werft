@@ -3,7 +3,8 @@ import type { PGlite } from "@electric-sql/pglite";
 import { queueOwnerKeySchema } from "@werft-ai/contracts/queue-keys";
 import type { SeatSettings, SessionBudget } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq, sql } from "drizzle-orm";
+import { eq, type SQL, sql } from "drizzle-orm";
+import { PgDialect } from "drizzle-orm/pg-core";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createPostgresSessionReader } from "../index.ts";
 import * as schema from "../schema.ts";
@@ -13,6 +14,7 @@ import { newPartitionedSession } from "../testing/sessions.ts";
 import { createPostgresUsageReader } from "../usage/usage-reader.ts";
 import { awaitingLaunch, readLineFacts } from "./line-facts.ts";
 import { linePlace, lineWaits } from "./line-waits.ts";
+import { turnPersonFlags } from "./queue-keys.ts";
 
 const ANY_SPEND: SessionBudget = {
   costUsd: Number.POSITIVE_INFINITY,
@@ -460,5 +462,265 @@ describe("a turn another app's bot started", () => {
       const other = await queuedBy(kind, "agent:b", 60);
       expect(await longOf(other)).toBe(false);
     }
+  });
+});
+
+describe("whether a person waits on a session in line", () => {
+  type Requester = {
+    kind: string | null;
+    method?: string;
+    carried?: boolean;
+    handedOn?: boolean;
+  };
+
+  /** The turn as the store writes it for its requester (`turnPersonFlags`). */
+  const asWritten = (requester: Requester) => {
+    const requesterAuth =
+      requester.method === undefined
+        ? null
+        : {
+            method: requester.method,
+            ...(requester.carried
+              ? { carried_from: { turn: "1", reason: "boundary_stop" } }
+              : {}),
+          };
+    return {
+      requesterKind: requester.kind,
+      requesterAuth,
+      ...turnPersonFlags({
+        requesterKind: requester.kind,
+        requesterAuth,
+        handedOn: requester.handedOn ?? false,
+      }),
+    };
+  };
+
+  /** A session whose first input, queued for `owner`, came from `requester`. */
+  async function queuedFrom(requester: Requester, owner = "user:p1", ago = 60) {
+    const session = await waiting(owner, ago);
+    await db
+      .update(turns)
+      .set(asWritten(requester))
+      .where(eq(turns.sessionId, session.sessionId));
+    return session;
+  }
+
+  const lineRead = (limit = 10, personFirst?: number) =>
+    readLineFacts(db, {
+      limit,
+      excluding: [],
+      eligible: awaitingLaunch(db, ANY_SPEND),
+      ...(personFirst === undefined ? {} : { personFirst }),
+    });
+
+  // A person's seat to fill: with none, no session is marked.
+  const entryOf = async (session: { sessionId: string }) =>
+    (await lineRead(10, 1)).waiting.find(
+      (w) => w.sessionId === session.sessionId,
+    );
+
+  const awaitedByPerson = async (session: { sessionId: string }) =>
+    (await entryOf(session))?.awaitedByPerson === true;
+
+  test("a person waits on a turn they sent on the web, on their own key or on Slack", async () => {
+    for (const method of ["web_session", "personal_key", "slack_link"]) {
+      const sent = await queuedFrom({ kind: "user", method });
+      expect(await awaitedByPerson(sent)).toBe(true);
+    }
+  });
+
+  test("no person waits on a key's, a bot's, a routine's or the agent's own turn, nor on a person's turn carried on after a stop", async () => {
+    const none: Requester[] = [
+      { kind: "api_key", method: "api_key" },
+      { kind: "slack_bot" },
+      { kind: "routine" },
+      { kind: "agent" },
+      { kind: "user", method: "web_session", carried: true },
+    ];
+    for (const requester of none) {
+      // In a person's own line, so the owner key alone would mark it.
+      const session = await queuedFrom(requester, "user:p1");
+      expect(await entryOf(session)).toBeDefined();
+      expect(await awaitedByPerson(session)).toBe(false);
+    }
+  });
+
+  test("a person waits on a turn their own mention or DM handed on to the session", async () => {
+    const handedOn = await queuedFrom(
+      { kind: "user", method: "slack_link", handedOn: true },
+      "agent:a",
+    );
+    const [turn] = await db
+      .select({ sent: turns.sentByPerson, from: turns.fromPersonMessage })
+      .from(turns)
+      .where(eq(turns.sessionId, handedOn.sessionId));
+    expect(turn).toEqual({ sent: false, from: true });
+
+    expect(await awaitedByPerson(handedOn)).toBe(true);
+  });
+
+  test("a person waits on a turn back from their answer to a parked request, though it carries the parked turn on", async () => {
+    const answered = await queuedFrom({
+      kind: "user",
+      method: "web_session",
+      carried: true,
+    });
+    await db
+      .update(turns)
+      .set({ sentByPerson: true })
+      .where(eq(turns.sessionId, answered.sessionId));
+
+    expect(await awaitedByPerson(answered)).toBe(true);
+  });
+
+  test("a person's turn queued behind a routine's still has a person waiting on the session", async () => {
+    const session = await queuedFrom({ kind: "routine" }, "agent:a");
+    await db.insert(turns).values({
+      sessionId: session.sessionId,
+      sequence: 2,
+      message: "mine",
+      status: "queued",
+      ...asWritten({ kind: "user", method: "web_session" }),
+    });
+
+    expect(await awaitedByPerson(session)).toBe(true);
+  });
+
+  test("a person's turn that already ran waits on nothing: only a routine's turn is queued", async () => {
+    const session = await queuedFrom(
+      { kind: "user", method: "web_session" },
+      "agent:a",
+    );
+    await db
+      .update(turns)
+      .set({ status: "completed" })
+      .where(eq(turns.sessionId, session.sessionId));
+    await db.insert(turns).values({
+      sessionId: session.sessionId,
+      sequence: 2,
+      message: "scheduled",
+      status: "queued",
+      ...asWritten({ kind: "routine" }),
+    });
+
+    expect(await entryOf(session)).toBeDefined();
+    expect(await awaitedByPerson(session)).toBe(false);
+  });
+
+  test("a session that holds a slot is not in line: its person's next turn goes to its worker", async () => {
+    const held = await queuedFrom({ kind: "user", method: "web_session" });
+    await launchSession(db, { sessionId: held.sessionId });
+
+    expect(await entryOf(held)).toBeUndefined();
+  });
+
+  test("the sessions a person waits on are read past an owner's source's limit for the first seats, and only when asked", async () => {
+    // One person's line: three of their turns carried on after a stop stand
+    // ahead of their new message.
+    const carried = { kind: "user", method: "web_session", carried: true };
+    const oldest = await queuedFrom(carried, "user:p1", 300);
+    await queuedFrom(carried, "user:p1", 200);
+    await queuedFrom(carried, "user:p1", 100);
+    const sent = await queuedFrom(
+      { kind: "user", method: "web_session" },
+      "user:p1",
+      10,
+    );
+    const ids = (line: Awaited<ReturnType<typeof lineRead>>) =>
+      line.waiting.map((w): string => w.sessionId);
+
+    const asked = await lineRead(1, 1);
+    expect(ids(asked)).toEqual([oldest.sessionId, sent.sessionId]);
+    expect(asked.truncated).toBe(true);
+
+    const plain = await lineRead(1);
+    expect(ids(plain)).toEqual([oldest.sessionId]);
+    expect(plain.truncated).toBe(true);
+  });
+
+  test("a session a person waits on read just past the limit still tells there is more in line behind it", async () => {
+    const carried = { kind: "user", method: "web_session", carried: true };
+    const oldest = await queuedFrom(carried, "user:p1", 300);
+    const sent = await queuedFrom(
+      { kind: "user", method: "web_session" },
+      "user:p1",
+      200,
+    );
+    await queuedFrom(carried, "user:p1", 100);
+
+    const asked = await lineRead(1, 1);
+
+    expect(asked.waiting.map((w): string => w.sessionId)).toEqual([
+      oldest.sessionId,
+      sent.sessionId,
+    ]);
+    expect(asked.truncated).toBe(true);
+  });
+
+  test("a session no person waits on is not read past the limit for a person's seat, though it stands first among them", async () => {
+    const carried = { kind: "user", method: "web_session", carried: true };
+    const sent = await queuedFrom(
+      { kind: "user", method: "web_session" },
+      "user:p1",
+      300,
+    );
+    await queuedFrom(carried, "user:p1", 200);
+    await queuedFrom(carried, "user:p1", 100);
+
+    const asked = await lineRead(1, 1);
+
+    expect(asked.waiting.map((w): string => w.sessionId)).toEqual([
+      sent.sessionId,
+    ]);
+    expect(asked.truncated).toBe(true);
+  });
+
+  test("a person's seat reads the session a person waits on that stands first in line, not the last", async () => {
+    const carried = { kind: "user", method: "web_session", carried: true };
+    const person = { kind: "user", method: "web_session" };
+    const oldest = await queuedFrom(carried, "user:p1", 400);
+    const first = await queuedFrom(person, "user:p1", 300);
+    await queuedFrom(person, "user:p1", 200);
+
+    const asked = await lineRead(1, 1);
+
+    expect(asked.waiting.map((w): string => w.sessionId)).toEqual([
+      oldest.sessionId,
+      first.sessionId,
+    ]);
+  });
+
+  test("with no person's seat the line does not look for a person in each session's queued turns", async () => {
+    const dialect = new PgDialect();
+    const seen: string[] = [];
+    const watched = new Proxy(db, {
+      get(target, property, receiver) {
+        if (property !== "execute") {
+          return Reflect.get(target, property, receiver);
+        }
+        return (query: SQL) => {
+          seen.push(dialect.sqlToQuery(query).sql);
+          return target.execute(query);
+        };
+      },
+    });
+    const queryOf = async (personFirst: number) => {
+      seen.length = 0;
+      await readLineFacts(watched, {
+        limit: 10,
+        excluding: [],
+        eligible: awaitingLaunch(db, ANY_SPEND),
+        personFirst,
+      });
+      return seen.join("\n");
+    };
+
+    const plain = await queryOf(0);
+    const asked = await queryOf(1);
+
+    expect(plain).not.toContain("from_person_message");
+    expect(plain).not.toContain("source_key, person_waits");
+    expect(asked).toContain("from_person_message");
+    expect(asked).toContain("source_key, person_waits");
   });
 });

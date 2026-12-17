@@ -1,4 +1,4 @@
-import type { BudgetAccountId } from "@werft-ai/contracts";
+import type { BudgetAccountId, BudgetAccountKind } from "@werft-ai/contracts";
 import {
   admitsBudgetReserve,
   assertBudgetAmount,
@@ -38,7 +38,8 @@ import { rowsOf } from "../statement-rows.ts";
 export type BudgetLimitTarget =
   | { kind: "person_default" }
   | { kind: "user"; userId: string }
-  | { kind: "team"; teamId: string };
+  | { kind: "team"; teamId: string }
+  | { kind: "agent"; agentId: string };
 
 function subjectOf(target: BudgetLimitTarget) {
   return {
@@ -48,7 +49,9 @@ function subjectOf(target: BudgetLimitTarget) {
         ? target.userId
         : target.kind === "team"
           ? target.teamId
-          : null,
+          : target.kind === "agent"
+            ? target.agentId
+            : null,
   };
 }
 
@@ -165,10 +168,18 @@ async function currentPeriodStart(tx: Database): Promise<string> {
 export const toStoredCost = (costUsd: number) =>
   Math.round(costUsd * 1e6) / 1e6;
 
-function ownerColumns(owner: BudgetOwner) {
-  return owner.kind === "user"
-    ? { ownerKind: "user" as const, ownerId: owner.userId }
-    : { ownerKind: "team" as const, ownerId: owner.teamId };
+/** An owner a reserve charges, or an agent whose account is read. */
+type AccountOwner = BudgetOwner | { kind: "agent"; agentId: string };
+
+function ownerColumns(owner: AccountOwner) {
+  switch (owner.kind) {
+    case "user":
+      return { ownerKind: "user" as const, ownerId: owner.userId };
+    case "team":
+      return { ownerKind: "team" as const, ownerId: owner.teamId };
+    case "agent":
+      return { ownerKind: "agent" as const, ownerId: owner.agentId };
+  }
 }
 
 /** This month's account row of an owner, made if missing, locked. */
@@ -526,7 +537,7 @@ export async function markBudgetUnknownIn(
 /** Reserved reservations of unknown end, summed per account (null: none). */
 export type UnknownBudgetHeld = {
   accountId: BudgetAccountId | null;
-  ownerKind: "user" | "team" | null;
+  ownerKind: BudgetAccountKind | null;
   ownerId: string | null;
   count: number;
   costUsd: number;
@@ -606,6 +617,8 @@ export type BudgetPartUsage = {
   reserved: number;
   /** The agent's own work is refused now; null: this part has no limit. */
   agentStopped: boolean | null;
+  /** Every call is refused now; null: this part has no limit. */
+  stopped: boolean | null;
 };
 
 /** An owner's account this month, as the reserve reads it. */
@@ -653,7 +666,7 @@ export type EstimatedUsageOf = (callId: AnyColumn) => SQL;
 export async function budgetUsageOf(
   db: Database,
   workspaceId: string,
-  owner: BudgetOwner,
+  owner: AccountOwner,
   limit: BudgetLimit,
   usageEstimated: EstimatedUsageOf,
 ): Promise<BudgetUsage> {
@@ -688,9 +701,10 @@ export async function budgetUsageOf(
       tokens: row.reservedTokens ?? 0,
     },
   };
-  const stopped = (part: BudgetLimit) =>
+  // A person's call (root `user`) is held to the whole limit.
+  const stopped = (part: BudgetLimit, rootKind: "none" | "user") =>
     !admitsBudgetReserve({
-      rootKind: "none",
+      rootKind,
       limit: part,
       held,
       reserve: { costUsd: 0, tokens: 0 },
@@ -701,7 +715,8 @@ export async function budgetUsageOf(
   ): BudgetPartUsage => ({
     spent: pick(held.spent),
     reserved: pick(held.reserved),
-    agentStopped: part === null ? null : stopped(part),
+    agentStopped: part === null ? null : stopped(part, "none"),
+    stopped: part === null ? null : stopped(part, "user"),
   });
   return {
     periodStart: row.periodStart,

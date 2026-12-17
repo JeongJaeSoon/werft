@@ -14,6 +14,7 @@ import {
   unrestoredPathsOf,
 } from "../api/neutral-event.ts";
 import type { SessionStatus } from "../api/session.ts";
+import type { BudgetOwnerKind } from "../domain/budget.ts";
 import { costUsdSchema, noticeUsd } from "../domain/cost.ts";
 import { TURN_WORKER_GONE_REASON } from "../worker-protocol/turn-reasons.ts";
 
@@ -48,6 +49,7 @@ export type TurnEventMessageKey =
   | "session.event.error.modelConnectionRemoved"
   | "session.event.error.budgetAccountUser"
   | "session.event.error.budgetAccountTeam"
+  | "session.event.error.budgetAccountAgent"
   | "session.event.error.budgetReserve"
   | "session.event.error.sessionSpend"
   | "session.event.error.sessionUnknownPriceTokens"
@@ -59,6 +61,7 @@ export type TurnEventMessageKey =
   | "session.event.cutTurnGaveUp"
   | "session.event.modelMigrated"
   | "session.event.agentReleaseChanged"
+  | "session.event.agentReleaseChangedModel"
   | "session.event.workerImageReplaced"
   | "session.event.checkpointRestoreFallback"
   | "session.event.workspacePathsNotRestored"
@@ -130,6 +133,14 @@ export interface TurnEventContext {
 const GENERIC: TurnEventPresentation = {
   label: { key: "sessions.status.running" },
   summary: [],
+};
+
+export const BUDGET_ACCOUNT_EVENT_MESSAGES: Readonly<
+  Record<BudgetOwnerKind, TurnEventMessageKey>
+> = {
+  user: "session.event.error.budgetAccountUser",
+  team: "session.event.error.budgetAccountTeam",
+  agent: "session.event.error.budgetAccountAgent",
 };
 
 const SUMMARY_MAX = 200;
@@ -368,7 +379,8 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
         ],
       };
     }
-    // The release ids it carries name nothing to a reader.
+    // The release ids it carries name nothing to a reader; the models do,
+    // and an event from before they were recorded has none.
     if (
       data.subtype === "agent_release_changed" &&
       typeof data.from === "string" &&
@@ -376,7 +388,15 @@ function system(data: Record<string, unknown>): TurnEventPresentation {
     ) {
       return {
         label,
-        summary: [message("session.event.agentReleaseChanged")],
+        summary: [
+          typeof data.from_model === "string" &&
+          typeof data.to_model === "string"
+            ? message("session.event.agentReleaseChangedModel", {
+                from: clip(data.from_model),
+                to: clip(data.to_model),
+              })
+            : message("session.event.agentReleaseChanged"),
+        ],
       };
     }
     if (
@@ -645,7 +665,8 @@ function present(
       }
       if (
         data.code === "BUDGET_EXCEEDED" &&
-        (data.budget_owner === "user" || data.budget_owner === "team")
+        typeof data.budget_owner === "string" &&
+        Object.hasOwn(BUDGET_ACCOUNT_EVENT_MESSAGES, data.budget_owner)
       ) {
         // Only the call's reserve took the account over its line; an event
         // an older image wrote keeps none and reads as the limit reached.
@@ -658,9 +679,9 @@ function present(
                   cost: noticeUsd(Number(reserve.data)),
                 })
               : message(
-                  data.budget_owner === "user"
-                    ? "session.event.error.budgetAccountUser"
-                    : "session.event.error.budgetAccountTeam",
+                  BUDGET_ACCOUNT_EVENT_MESSAGES[
+                    data.budget_owner as BudgetOwnerKind
+                  ],
                 ),
           ],
           error: true,
