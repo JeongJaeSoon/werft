@@ -9,7 +9,6 @@ import type {
 import { egressClientAddressOf } from "@werft-ai/platform";
 import {
   and,
-  count,
   desc,
   eq,
   gt,
@@ -28,16 +27,12 @@ import {
   attempts,
   egressBundleEntries,
   egressBundlePlaces,
-  egressDenials,
   sessions,
   turns,
   workerCredentials,
 } from "../schema.ts";
 import { placedFor, plainAllow } from "./egress-bundle-match.ts";
-import {
-  EGRESS_DENIALS_PER_ATTEMPT,
-  storedEgressHost,
-} from "./egress-denials.ts";
+import { keepEgressDenial } from "./egress-denials.ts";
 import { attemptHoldsConditions } from "./fence.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
 
@@ -472,25 +467,13 @@ export function createPostgresEgressForwardBinding(
         // after this, as no dead token does. A bind asked about no
         // destination, so it puts none there.
         if (entrance.via === "forward") {
-          const [held] = await tx
-            .select({ n: count() })
-            .from(egressDenials)
-            .where(eq(egressDenials.attemptId, revoked.attemptId));
-          if ((held?.n ?? 0) < EGRESS_DENIALS_PER_ATTEMPT) {
-            const stored = storedEgressHost(entrance.host);
-            await tx
-              .insert(egressDenials)
-              .values({
-                id: randomUUID(),
-                sessionId: attempt.sessionId,
-                attemptId: revoked.attemptId,
-                turnId: turn?.id ?? null,
-                host: stored.host,
-                hostTruncated: stored.truncated,
-                port: entrance.port,
-              })
-              .onConflictDoNothing();
-          }
+          await keepEgressDenial(tx, {
+            sessionId: attempt.sessionId,
+            attemptId: revoked.attemptId,
+            turnId: turn?.id ?? null,
+            host: entrance.host,
+            port: entrance.port,
+          });
         }
         // The session owner's list, where revoke_execution's goes too; the
         // addresses stay in the operator's audit line.

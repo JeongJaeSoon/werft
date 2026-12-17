@@ -769,8 +769,9 @@ export const workerCredentials = pgTable(
 
 // A destination the forward proxy refused an attempt's engine, reported with
 // its `egress_report` token: host and port only (no path seen in a tunnel),
-// one row per turn (null outside one) and host:port, EGRESS_DENIALS_PER_ATTEMPT
-// at most, kept past the attempt for audit retention (expireEgressDenials).
+// one row per turn (null outside one), host:port, method and reason, counting
+// how often that refusal came again; as many rows as the attempt meets
+// refusals, kept past it for audit retention (expireEgressDenials).
 export const egressDenials = pgTable(
   "egress_denials",
   {
@@ -795,6 +796,12 @@ export const egressDenials = pgTable(
     method: text(),
     // What the refused request's path said that an admin can act on.
     hint: text().$type<EgressDenialHint>(),
+    // How often the proxy reported this same refusal, and when first and
+    // last. A row from before these reads 1, and its two times, null, read
+    // as created_at.
+    count: integer().notNull().default(1),
+    firstAt: timestamp("first_at", { withTimezone: true }),
+    lastAt: timestamp("last_at", { withTimezone: true }),
     // As on egress_accesses: the host was longer than a DNS name may be and
     // is kept cut to 253. Not a reason, so a reader that knows only the
     // reasons reads the row as before.
@@ -805,8 +812,17 @@ export const egressDenials = pgTable(
       "egress_denials_reason_check",
       sql`(${table.reason} IS NULL OR ${table.reason} IN (${sqlLiterals(EGRESS_DENIAL_REASONS.filter((reason) => reason !== "not_listed"))})) AND (${table.method} IS NULL OR ${table.method} ~ '^[A-Za-z]{1,32}$') AND (${table.hint} IS NULL OR ${table.hint} IN (${sqlLiterals(EGRESS_DENIAL_HINTS)}))`,
     ),
-    unique("egress_denials_turn_host_key")
-      .on(table.attemptId, table.turnId, table.host, table.port)
+    // What makes a refusal the same one come again. Nulls match nulls: a
+    // refusal outside a turn, of no known method, off the lists.
+    unique("egress_denials_repeat_key")
+      .on(
+        table.attemptId,
+        table.turnId,
+        table.host,
+        table.port,
+        table.method,
+        table.reason,
+      )
       .nullsNotDistinct(),
     check("egress_denials_port_check", sql`${table.port} BETWEEN 1 AND 65535`),
     check("egress_denials_host_check", sql`char_length(${table.host}) <= 253`),

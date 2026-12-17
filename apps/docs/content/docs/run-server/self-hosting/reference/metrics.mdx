@@ -59,7 +59,7 @@ scrape마다 DB를 읽어 값을 집계한다. scrape 간격을 짧게 잡을수
 | `werft_seat_handover_late_total` | counter | 없음 | 자리를 내놓은 위 worker 가운데, 알림을 받은 뒤 120초가 지나서야 자리가 돌아온 수. scheduler는 120초가 지나면 그 자리를 오는 자리로 세지 않고, 같은 사람을 위해 다음 worker에 요청한다 |
 | `werft_held_replies_unanswered` | gauge | 없음 | 작업의 판단을 기다리던 Slack 답글 가운데, M1이 끼어들기로 판단했는데 10분이 지나도 청하지 않은 턴도 세션 턴도 답하지 않은 글 수. 0이 아니면 slack 역할 로그의 `Slack reply M1 spoke to is left unanswered`를 본다. 링크가 먼저 닫혀 닫힌 스레드의 길로 간 글은 로그에 없고 이 값에만 있다 |
 | `werft_input_queue_oldest_age_seconds` | gauge | 없음 | worker가 아직 가져가지 않은 입력 중 가장 오래된 것의 나이. 비면 0 |
-| `werft_egress_denials_last_10m` | gauge | 없음 | 최근 10분에 기록된 막힌 주소 수. 모든 세션의 합이다. egress proxy가 세션의 엔진에게 막은 주소를 turn·host·port마다 한 번 적고, 실행 시도 하나에 50개까지 적는다 |
+| `werft_egress_denials_last_10m` | gauge | 없음 | 최근 10분에 처음 기록된 거절 수. 모든 세션의 합이다. egress proxy가 세션의 엔진에게 막은 요청을 turn·host·port·메서드·까닭마다 한 줄로 적고, 같은 거절이 되풀이되면 줄을 늘리지 않고 그 줄의 횟수만 올린다 |
 | `werft_egress_denials_top_session_last_10m` | gauge | 없음 | 위 수 가운데 한 세션이 기록한 가장 큰 수. 어느 세션인지는 지표에 없고 막힌 주소 기록에서 찾는다(아래 "막힌 연결과 거절") |
 | `werft_tool_denials_last_10m` | gauge | `basis` | 최근 10분에 거절된 도구 호출 수를 도구 감사 기록의 근거별로. `not_permitted`(에이전트 도구 정책), `hook_deny`(hook이 거절), `approval_denied`(사람이 거절), `approval_expired`(답 없이 만료), `approval_cancelled`(요청 취소). 다섯 값이 늘 나오고, 없으면 0이다 |
 | `werft_conversation_turns_waiting` | gauge | `class` | 대화 runtime이 아직 가져가지 않은 대화 턴 수를 우선순위 등급별로. `called`(사람이 부른 글: 멘션, DM, 웹 입력), `engaged`(에이전트가 낀 스레드의 답글), `overheard`(아무도 부르지 않은 채널 글), `scheduled`(routine 회차. 서버가 직접 실행하고 기다리는 사람이 없다). 네 등급이 늘 나온다 |

@@ -1,5 +1,5 @@
 {
-  "id": "7addd58f-48ba-4680-b028-41e4e98d4c82",
+  "id": "92e89695-c3c2-4f92-8d98-67df05de7dc2",
   "prevId": "132fd1ed-79c6-4d56-9da2-698479d69a29",
   "version": "7",
   "dialect": "postgresql",
@@ -23011,6 +23011,25 @@
           "primaryKey": false,
           "notNull": false
         },
+        "count": {
+          "name": "count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "first_at": {
+          "name": "first_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_at": {
+          "name": "last_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "host_truncated": {
           "name": "host_truncated",
           "type": "boolean",
@@ -23088,10 +23107,17 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "egress_denials_turn_host_key": {
-          "name": "egress_denials_turn_host_key",
+        "egress_denials_repeat_key": {
+          "name": "egress_denials_repeat_key",
           "nullsNotDistinct": true,
-          "columns": ["attempt_id", "turn_id", "host", "port"]
+          "columns": [
+            "attempt_id",
+            "turn_id",
+            "host",
+            "port",
+            "method",
+            "reason"
+          ]
         }
       },
       "policies": {},
