@@ -3,14 +3,18 @@ import type { PGlite } from "@electric-sql/pglite";
 import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { and, eq } from "drizzle-orm";
+import { and, eq, inArray } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { agentIdOfRelease } from "../agents/index.ts";
 import * as schema from "../schema.ts";
 import { attempts, egressDenials, workerCredentials } from "../schema.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { recordEgressDenial } from "./egress-denials.ts";
+import {
+  createPostgresEgressDenialRead,
+  recordEgressDenial,
+} from "./egress-denials.ts";
 
 /**
  * Whose refusals are kept: the attempt that still holds its session. Each
@@ -69,12 +73,19 @@ async function reporting() {
       ),
     );
   if (!credential) throw new Error("no egress report credential");
-  const report = async (host = "example.com") =>
+  const report = async (
+    host = "example.com",
+    why: Pick<
+      Parameters<typeof recordEgressDenial>[1],
+      "reason" | "method" | "hint"
+    > = {},
+  ) =>
     (
       await recordEgressDenial(db, {
         tokenHash: credential.tokenHash,
         host,
         port: 443,
+        ...why,
       })
     ).outcome;
   return { worker, attemptId, report };
@@ -121,6 +132,151 @@ describe("a refusal the proxy reports", () => {
       "api.example.com",
       "other.example.com",
     ]);
+  });
+
+  test("keeps why a request to an allowed address was refused, its method and its hint, and the first of a turn and destination stands", async () => {
+    const { worker, report } = await reporting();
+    expect(
+      await report("git.example.com", {
+        reason: "method",
+        method: "POST",
+        hint: "git_fetch",
+      }),
+    ).toBe("recorded");
+    expect(
+      await report("git.example.com", { reason: "path", method: "GET" }),
+    ).toBe("duplicate");
+    expect(await report("off.example.com")).toBe("recorded");
+    const read = createPostgresEgressDenialRead(db);
+    const { items } = await read.listOfSession({
+      sessionId: worker.sessionId,
+      limit: 10,
+    });
+    expect(
+      items
+        .map(({ host, reason, method, hint }) => ({
+          host,
+          reason,
+          method,
+          hint,
+        }))
+        .sort((a, b) => a.host.localeCompare(b.host)),
+    ).toEqual([
+      {
+        host: "git.example.com",
+        reason: "method",
+        method: "POST",
+        hint: "git_fetch",
+      },
+      {
+        host: "off.example.com",
+        reason: "not_listed",
+        method: undefined,
+        hint: undefined,
+      },
+    ]);
+  });
+
+  test("a line of refusals says each reason, method and hint among them once, in their lists' order", async () => {
+    const first = await reporting();
+    const second = await reporting();
+    await first.report("git.example.com", {
+      reason: "method",
+      method: "POST",
+      hint: "git_fetch",
+    });
+    await second.report("git.example.com", {
+      reason: "blocked",
+      method: "DELETE",
+    });
+    await second.report("off.example.com");
+    // Both sessions are one agent's, in its workspace: one line an address.
+    const { sessions, agents } = schema;
+    const [agent] = await db
+      .select({
+        releaseId: sessions.agentReleaseId,
+        workspaceId: agents.workspaceId,
+      })
+      .from(sessions)
+      .innerJoin(
+        agents,
+        eq(agents.id, agentIdOfRelease(sessions.agentReleaseId)),
+      )
+      .where(eq(sessions.id, first.worker.sessionId));
+    if (!agent) throw new Error("the session has no agent");
+    await db
+      .update(sessions)
+      .set({ workspaceId: agent.workspaceId, agentReleaseId: agent.releaseId })
+      .where(
+        inArray(sessions.id, [first.worker.sessionId, second.worker.sessionId]),
+      );
+    const lines = await createPostgresEgressDenialRead(db).summaries({
+      workspaceId: agent.workspaceId,
+      limit: 10,
+    });
+    expect(
+      (lines?.items ?? [])
+        .map(({ host, denied_turns, reasons, methods, hints }) => ({
+          host,
+          denied_turns,
+          reasons,
+          methods,
+          hints,
+        }))
+        .sort((a, b) => a.host.localeCompare(b.host)),
+    ).toEqual([
+      {
+        host: "git.example.com",
+        denied_turns: 2,
+        reasons: ["blocked", "method"],
+        methods: ["DELETE", "POST"],
+        hints: ["git_fetch"],
+      },
+      {
+        host: "off.example.com",
+        denied_turns: 1,
+        reasons: ["not_listed"],
+        methods: [],
+        hints: [],
+      },
+    ]);
+  });
+
+  test("the table holds no reason, method or hint off their lists", async () => {
+    const { worker, attemptId } = await reporting();
+    const row = {
+      sessionId: worker.sessionId,
+      attemptId,
+      turnId: null,
+      port: 443,
+    };
+    for (const off of [
+      { reason: "because" },
+      { method: "M-SEARCH" },
+      { method: "A".repeat(33) },
+      { hint: "git_push" },
+    ]) {
+      const kept = await db
+        .insert(egressDenials)
+        .values({
+          ...row,
+          id: crypto.randomUUID(),
+          host: `h${crypto.randomUUID().slice(0, 8)}.example.com`,
+          ...(off as object),
+        })
+        .then(
+          () => "kept",
+          () => "refused",
+        );
+      expect([off, kept]).toEqual([off, "refused"]);
+    }
+    await db.insert(egressDenials).values({
+      ...row,
+      id: crypto.randomUUID(),
+      host: "ws.example.com",
+      reason: "websocket",
+      method: "GET",
+    });
   });
 
   test("stays on record after the attempt ends and its token is revoked", async () => {

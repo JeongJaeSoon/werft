@@ -34,7 +34,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import { saveBudgetLimit } from "../limits/budget-accounts.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
-import { memberTeams } from "../schema.ts";
+import { installationConfig, memberTeams } from "../schema.ts";
 import {
   createPostgresJudgmentAnswers,
   createPostgresM1JudgmentStore,
@@ -1100,6 +1100,21 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await lines()).toEqual([
       {
         text: "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
+        thread_ts: "100.000001",
+      },
+    ]);
+  });
+
+  test("a reply whose account spent to its line names the budget time zone its month lifts in", async () => {
+    await db
+      .insert(installationConfig)
+      .values({ key: "budget_time_zone", value: "Asia/Seoul" });
+    const turnId = await refused("m1_engaged");
+    await keptAs(turnId, { reserve: null, unknownPriceToo: true });
+    expect(await retries().tell(turnId, "budget")).toBe("enqueued");
+    expect(await lines()).toEqual([
+      {
+        text: "The agent team's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (Asia/Seoul); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace admin",
         thread_ts: "100.000001",
       },
     ]);

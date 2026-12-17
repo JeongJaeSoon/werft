@@ -1,4 +1,6 @@
 export {
+  APP_NAV_BESIDE,
+  APP_NAV_ROOMY,
   AppNav,
   AppNavFoot,
   AppNavGroup,
@@ -70,6 +72,15 @@ export {
   DestructiveActionDialog,
   type DestructiveActionDialogProps,
 } from "./destructive-action-dialog.tsx";
+export {
+  DetailLayout,
+  type DetailLayoutProps,
+  DetailPanel,
+  type DetailPanelProps,
+  DetailPanelRoot,
+  type DetailPanelRootProps,
+  DetailPanelTrigger,
+} from "./detail-panel.tsx";
 export {
   DisabledReason,
   type DisabledReasonProps,

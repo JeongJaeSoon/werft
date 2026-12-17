@@ -120,8 +120,19 @@ function routine(overrides: Partial<RoutineRecord> = {}): RoutineRecord {
   };
 }
 
-function world(allowed: readonly string[], routines: RoutineRecord[] = []) {
+/** Slack's answer by `<channel>/<ts>`; any other thread is not found. */
+type ThreadAnswers = Record<
+  string,
+  "found" | "unavailable" | { retryAfterSeconds: number }
+>;
+
+function world(
+  allowed: readonly string[],
+  routines: RoutineRecord[] = [],
+  threads: ThreadAnswers = {},
+) {
   const { authorization, asked } = policy(allowed);
+  const threadAsks: string[] = [];
   const created: RoutineRecord[] = [];
   const moves: string[] = [];
   const runs: RoutineRunRead[] = [];
@@ -185,9 +196,15 @@ function world(allowed: readonly string[], routines: RoutineRecord[] = []) {
             b.installationId === installationId && b.channelId === channelId,
         ) ?? null,
     },
+    threads: {
+      find: async ({ workspaceId, agentId, channelId, threadTs }) => {
+        threadAsks.push(`${workspaceId} ${agentId} ${channelId}/${threadTs}`);
+        return threads[`${channelId}/${threadTs}`] ?? "not_found";
+      },
+    },
     now: () => NOW,
   });
-  return { service, asked, created, moves, runs };
+  return { service, asked, created, moves, runs, threadAsks };
 }
 
 const outcome = async (work: Promise<unknown>): Promise<string> => {
@@ -426,6 +443,95 @@ describe("making a routine", () => {
       "BAD_REQUEST no_run_left",
       "ok",
     ]);
+  });
+
+  // Slack takes a reply to a thread it does not have with no refusal, so a
+  // run there would end quietly: the thread is asked of Slack when it is made.
+  test("in a thread: one Slack has in its channel is made, one it has not is refused, and one it could not be asked about is to be tried again", async () => {
+    const { service, created, threadAsks } = world(
+      [startIn(BINDING, MAKER)],
+      [],
+      {
+        "C1/1700000000.000100": "found",
+        "C1/1700000000.000300": "unavailable",
+      },
+    );
+    const made = (threadTs: string | null) =>
+      outcome(
+        service.create(person(MAKER), AGENT, {
+          idempotencyKey: crypto.randomUUID(),
+          body: createBody({ thread_ts: threadTs }),
+        }),
+      );
+    expect([
+      await made("1700000000.000100"),
+      await made("1700000000.000200"),
+      await made("1700000000.000300"),
+      await made(null),
+    ]).toEqual([
+      "ok",
+      "BAD_REQUEST thread_not_found",
+      "BACKEND_UNAVAILABLE",
+      "ok",
+    ]);
+    expect(threadAsks).toEqual([
+      `${WORKSPACE} ${AGENT} C1/1700000000.000100`,
+      `${WORKSPACE} ${AGENT} C1/1700000000.000200`,
+      `${WORKSPACE} ${AGENT} C1/1700000000.000300`,
+    ]);
+    expect(created.map((r) => r.threadTs)).toEqual(["1700000000.000100", null]);
+  });
+
+  test("in a thread, Slack is asked only after the caller's start is allowed", async () => {
+    const { service, created, threadAsks } = world(
+      [startIn(OTHER_BINDING, MAKER), startIn(DM_BINDING, MAKER)],
+      [],
+      { "C1/1700000000.000100": "found", "C2/1700000000.000100": "found" },
+    );
+    const made = (who: string, bindingId: string) =>
+      outcome(
+        service.create(person(who), AGENT, {
+          idempotencyKey: crypto.randomUUID(),
+          body: createBody({
+            binding_id: bindingId,
+            thread_ts: "1700000000.000100",
+          }),
+        }),
+      );
+    expect([
+      await made(READER, BINDING),
+      await made(MAKER, OTHER_BINDING),
+      await made(MAKER, DM_BINDING),
+    ]).toEqual([
+      "FORBIDDEN role",
+      "NOT_FOUND",
+      "BAD_REQUEST binding_not_channel",
+    ]);
+    expect(threadAsks).toEqual([]);
+    expect(created).toEqual([]);
+  });
+
+  test("in a thread, a wait Slack stated is the wait the caller is told; none stated, one second", async () => {
+    const { service } = world([startIn(BINDING, MAKER)], [], {
+      "C1/1700000000.000100": { retryAfterSeconds: 7 },
+      "C1/1700000000.000200": "unavailable",
+    });
+    const waited = async (threadTs: string) => {
+      try {
+        await service.create(person(MAKER), AGENT, {
+          idempotencyKey: crypto.randomUUID(),
+          body: createBody({ thread_ts: threadTs }),
+        });
+      } catch (error) {
+        return (error as { retry?: { afterSeconds: number } }).retry
+          ?.afterSeconds;
+      }
+      return undefined;
+    };
+    expect([
+      await waited("1700000000.000100"),
+      await waited("1700000000.000200"),
+    ]).toEqual([7, 1]);
   });
 });
 

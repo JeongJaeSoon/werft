@@ -8,7 +8,11 @@ import type { ChannelMemberCheckable } from "../surface/ports/channel-member-che
 import type { SurfaceAppLookup } from "../surface/ports/surface-app-store.ts";
 import type { SurfaceBindingLookup } from "../surface/ports/surface-binding-store.ts";
 import type { RoutineRecord } from "./ports/routine-store.ts";
-import type { RoutinePassDeps } from "./routine-pass.ts";
+import type {
+  RoutinePassDeps,
+  RoutineRunBlock,
+  RoutineRunPlace,
+} from "./routine-pass.ts";
 
 // An agent has one Slack app; its installs are few.
 const IDENTITIES_READ = 20;
@@ -18,9 +22,10 @@ const IDENTITIES_READ = 20;
  * opens. Checked in order: the agent (stopped, or stopped in an emergency in
  * the channel), someone administering it, the channel (the install, the
  * binding, the bot in it, and in a private channel the one who made the
- * routine), the team's budget. The channel's listen setting
- * and the agent's conversation switch are not asked: a person turned the
- * routine on, and nothing of it is heard in the channel.
+ * routine), the thread of a routine made in one, the team's budget. The
+ * channel's listen setting and the agent's conversation switch are not
+ * asked: a person turned the routine on, and nothing of it is heard in the
+ * channel.
  */
 export function routineRunPlaces(deps: {
   agents: Pick<AgentStore, "get">;
@@ -29,6 +34,12 @@ export function routineRunPlaces(deps: {
   places: Pick<JudgmentBufferStore, "place">;
   apps: Pick<SurfaceAppLookup, "findForAgent">;
   members: Pick<ChannelMemberCheckable, "answerMembership">;
+  /** Why no run may work in the thread a routine was made in, as `routineRunThreads` reads it. */
+  thread(
+    routine: RoutineRecord,
+    threadTs: string,
+    place: RoutineRunPlace,
+  ): Promise<RoutineRunBlock | null>;
   budgets: Pick<TeamStore, "getBudgetLimit">;
 }): RoutinePassDeps["placeOf"] {
   return async (routine: RoutineRecord) => {
@@ -123,6 +134,19 @@ export function routineRunPlaces(deps: {
       if (maker === "unconfirmed") return { block: "membership_unconfirmed" };
       if (maker !== "member") return { block: "place_unreachable" };
     }
+    const at: RoutineRunPlace = {
+      bindingId: live.id,
+      teamId: identity.teamId,
+      channelKind: live.channelKind,
+      ceiling: live.ceiling,
+      releaseId: release.id,
+      slackAppId: app.id,
+    };
+    const inThread =
+      routine.threadTs === null
+        ? null
+        : await deps.thread(routine, routine.threadTs, at);
+    if (inThread !== null) return { block: inThread };
     if (
       !budgetTakesAgentWork(
         await deps.budgets.getBudgetLimit(
@@ -133,16 +157,6 @@ export function routineRunPlaces(deps: {
     ) {
       return { block: "budget_refused" };
     }
-    return {
-      block: null,
-      place: {
-        bindingId: live.id,
-        teamId: identity.teamId,
-        channelKind: live.channelKind,
-        ceiling: live.ceiling,
-        releaseId: release.id,
-        slackAppId: app.id,
-      },
-    };
+    return { block: null, place: at };
   };
 }

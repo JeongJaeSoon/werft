@@ -143,8 +143,10 @@ function useFocusOnPageChange() {
       active !== document.body &&
       active !== main &&
       active.isConnected;
+    // The sidebar open as the menu below md counts too: its switch changes
+    // the page and leaves the menu open on the other side's rows.
     const open = active?.closest(
-      '[role="menu"], [role="dialog"], [role="alertdialog"]',
+      '[role="menu"], [role="dialog"], [role="alertdialog"], [data-slot="app-sidebar"][data-open="true"]',
     );
     if (taken || open || !main) return;
     const target = main.querySelector<HTMLElement>("h1") ?? main;
@@ -216,8 +218,10 @@ function AuthedShell() {
   return (
     // Menu line, sidebar, main in reading order: below md the open menu
     // unfolds under its button; from md on there is no line across the top,
-    // and the grid puts the sidebar beside the page.
-    <div className="flex flex-1 flex-col md:grid md:grid-cols-[var(--werft-layout-sidebar-width)_minmax(0,1fr)]">
+    // and the grid puts the sidebar beside the page. The first column is as
+    // wide as the sidebar draws itself, open or folded, so the page moves
+    // with it while it folds.
+    <div className="flex flex-1 flex-col md:grid md:grid-cols-[auto_minmax(0,1fr)]">
       <header className="flex min-h-[var(--werft-topbar-h)] items-center border-b bg-surface px-4 md:hidden">
         <Button
           type="button"

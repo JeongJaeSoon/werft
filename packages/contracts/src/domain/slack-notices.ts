@@ -9,6 +9,7 @@ import {
   TURN_STORAGE_UNAVAILABLE_REASON,
   TURN_WORKER_GONE_REASON,
 } from "../worker-protocol/turn-reasons.ts";
+import type { BudgetOwnerKind } from "./budget.ts";
 import { noticeUsd } from "./cost.ts";
 
 // What the person a Slack decision refused sees, only them and once per
@@ -165,6 +166,8 @@ const SLACK_NOTICE_MESSAGES_KO = {
     "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀려요",
   budgetAccountTeam:
     "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀려요",
+  budgetAccountAgent:
+    "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 다음 달 1일(UTC)에 풀리고, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀려요",
   // The account's limit refused only for the call's reserve, its `{cost}`:
   // what it spent is still under the line. The unasked line is an agent's
   // own turn's, which a mention makes a person's request.
@@ -481,6 +484,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます",
     budgetAccountTeam:
       "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
+    budgetAccountAgent:
+      "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
     budgetReserve:
       "この呼び出しの最大見込み費用（{cost}）が予算の残りの基準を超えるため、モデルを呼び出しませんでした",
     budgetReserveUnasked:
@@ -725,6 +730,8 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC)",
     budgetAccountTeam:
       "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
+    budgetAccountAgent:
+      "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
     budgetReserve:
       "This call's highest expected cost ({cost}) goes past what is left of the budget, so the model was not called",
     budgetReserveUnasked:
@@ -856,6 +863,15 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
     routinePauseUnavailable:
       "The scheduled run couldn't be paused right now. Press again in a moment",
   },
+};
+
+/** Whose monthly limit a budget account's refusal names. */
+export const BUDGET_ACCOUNT_NOTICE: Readonly<
+  Record<BudgetOwnerKind, SlackNoticeMessage>
+> = {
+  user: "budgetAccountUser",
+  team: "budgetAccountTeam",
+  agent: "budgetAccountAgent",
 };
 
 // Every refusal has a notice, so a new reason code cannot reach Slack as

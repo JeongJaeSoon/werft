@@ -4,6 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useSearch } from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
   AuditEvent,
@@ -31,14 +32,13 @@ import {
   type ListFilterFacet,
   ListFilters,
   Page,
-  RowLines,
   type StatusDotStatus,
   StatusText,
   TableTime,
   Text,
 } from "@werft-ai/ui";
 import { useEffect, useRef, useState } from "react";
-import { scopedKey } from "../api/queries.ts";
+import { agentsQuery, scopedKey } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
 import {
   CursorListFailure,
@@ -76,6 +76,9 @@ export type Filter = {
   readonly from: string | undefined;
   readonly kind: AuditEventKind | undefined;
   readonly actor: string | undefined;
+  readonly agent: string | undefined;
+  /** Only from a link: there is no list of actions to pick one from. */
+  readonly action: string | undefined;
 };
 
 const ALL: Filter = {
@@ -83,6 +86,8 @@ const ALL: Filter = {
   from: undefined,
   kind: undefined,
   actor: undefined,
+  agent: undefined,
+  action: undefined,
 };
 
 /** The filters the screen sends; the rest of the query is the server's. */
@@ -90,6 +95,8 @@ type AuditQuery = {
   from?: string;
   kind?: AuditEventKind;
   actor_user_id?: string;
+  agent_id?: string;
+  action?: string;
 };
 
 export function queryOf(filter: Filter): AuditQuery {
@@ -97,7 +104,72 @@ export function queryOf(filter: Filter): AuditQuery {
     ...(filter.from ? { from: filter.from } : {}),
     ...(filter.kind ? { kind: filter.kind } : {}),
     ...(filter.actor ? { actor_user_id: filter.actor } : {}),
+    ...(filter.agent ? { agent_id: filter.agent } : {}),
+    ...(filter.action ? { action: filter.action } : {}),
   };
+}
+
+const AUDIT_KINDS: readonly AuditEventKind[] = ["decision", "receipt"];
+// As the API's z.uuid(): a version and a variant digit, or the nil and max ids.
+const API_UUID =
+  /^([0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}|0{8}-0{4}-0{4}-0{4}-0{12}|f{8}-f{4}-f{4}-f{4}-f{12})$/i;
+
+/** The filters a link opens the screen with, named as the API's. */
+export type AuditLogSearch = {
+  readonly period?: Period;
+  readonly kind?: AuditEventKind;
+  readonly actor_user_id?: string;
+  readonly agent_id?: string;
+  readonly action?: string;
+};
+
+/** A value the API would refuse is dropped, so a stale link still opens the list. */
+export function auditLogSearch(
+  search: Record<string, unknown>,
+): AuditLogSearch {
+  const period = SHORTEST_FIRST.find((name) => name === search.period);
+  const kind = AUDIT_KINDS.find((name) => name === search.kind);
+  const id = (value: unknown) =>
+    typeof value === "string" && API_UUID.test(value) ? value : undefined;
+  const actor = id(search.actor_user_id);
+  const agent = id(search.agent_id);
+  // "all" is the chip's own "every action", which the API would read as one.
+  const action =
+    typeof search.action === "string" &&
+    search.action !== "all" &&
+    search.action.length > 0 &&
+    search.action.length <= 128
+      ? search.action
+      : undefined;
+  return {
+    ...(period ? { period } : {}),
+    ...(kind ? { kind } : {}),
+    ...(actor ? { actor_user_id: actor } : {}),
+    ...(agent ? { agent_id: agent } : {}),
+    ...(action ? { action } : {}),
+  };
+}
+
+export function filterOf(search: AuditLogSearch, now: number): Filter {
+  const period = search.period ?? "all";
+  return {
+    period,
+    from: periodFrom(period, now),
+    kind: search.kind,
+    actor: search.actor_user_id,
+    agent: search.agent_id,
+    action: search.action,
+  };
+}
+
+/** The choices, and the picked one a link named when they lack it. */
+function withPicked(
+  choices: ListFilterChoice[],
+  picked: string | undefined,
+): ListFilterChoice[] {
+  return picked === undefined || choices.some((one) => one.value === picked)
+    ? choices
+    : [...choices, { value: picked, label: picked }];
 }
 
 /** Where a period's window starts, counted back from `now`. */
@@ -199,20 +271,24 @@ function auditActorsQuery(client: ApiClient) {
 /** Settings > Workspace > Audit log: the admins' alone, menu and address. */
 export function AuditLogScreen() {
   const { t } = useI18n();
+  const search = auditLogSearch(useSearch({ strict: false }));
   if (!useHasPermission("audit_log.read")) {
     return <StatusScreen kind="not-found" />;
   }
   return (
     <Page title={t("auditLog.title")} description={t("auditLog.description")}>
-      <AuditLog />
+      {/* Another link opens the list afresh with its own filters. */}
+      <AuditLog key={JSON.stringify(search)} search={search} />
     </Page>
   );
 }
 
-function AuditLog() {
+function AuditLog({ search }: { search: AuditLogSearch }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
-  const [filter, setFilter] = useState<Filter>(ALL);
+  const [filter, setFilter] = useState<Filter>(() =>
+    filterOf(search, Date.now()),
+  );
   const [page, setPage] = useState(1);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const pages = useInfiniteQuery(auditPagesQuery(client, filter));
@@ -226,6 +302,11 @@ function AuditLog() {
   const people = useQuery(auditActorsQuery(client));
   const nameOf = new Map(
     (people.data ?? []).map((member) => [member.user_id, member.display_name]),
+  );
+  // A deleted agent is shown by id, as a person who left is.
+  const agents = useQuery(agentsQuery(client));
+  const agentNameOf = new Map(
+    (agents.data?.items ?? []).map((agent) => [agent.id, agent.name]),
   );
   const pick = (next: Partial<Filter>) => {
     setFilter((current) => ({ ...current, ...next }));
@@ -304,14 +385,46 @@ function AuditLog() {
       id: "actor",
       label: t("auditLog.actor.label"),
       value: filter.actor ?? "all",
-      choices: [
-        { value: "all", label: t("auditLog.actor.all") },
-        ...(people.data ?? []).map((member) => ({
-          value: member.user_id,
-          label: member.display_name,
-        })),
-      ],
+      choices: withPicked(
+        [
+          { value: "all", label: t("auditLog.actor.all") },
+          ...(people.data ?? []).map((member) => ({
+            value: member.user_id,
+            label: member.display_name,
+          })),
+        ],
+        filter.actor,
+      ),
     },
+    {
+      // No count per agent, as per person.
+      id: "agent",
+      label: t("auditLog.agent.label"),
+      value: filter.agent ?? "all",
+      choices: withPicked(
+        [
+          { value: "all", label: t("auditLog.agent.all") },
+          ...(agents.data?.items ?? []).map((agent) => ({
+            value: agent.id,
+            label: agent.name,
+          })),
+        ],
+        filter.agent,
+      ),
+    },
+    ...(filter.action
+      ? [
+          {
+            id: "action",
+            label: t("auditLog.action.label"),
+            value: filter.action,
+            choices: [
+              { value: "all", label: t("auditLog.action.all") },
+              { value: filter.action, label: filter.action },
+            ],
+          },
+        ]
+      : []),
   ];
   const pickFacet = (facet: string, value: string) => {
     if (facet === "period") {
@@ -321,6 +434,10 @@ function AuditLog() {
       pick({
         kind: value === "decision" || value === "receipt" ? value : undefined,
       });
+    } else if (facet === "agent") {
+      pick({ agent: value === "all" ? undefined : value });
+    } else if (facet === "action") {
+      pick({ action: value === "all" ? undefined : value });
     } else {
       pick({ actor: value === "all" ? undefined : value });
     }
@@ -396,7 +513,11 @@ function AuditLog() {
           data-busy={listed.busy}
           className="flex flex-col gap-4 transition-opacity data-[busy=true]:opacity-60 data-[busy=true]:delay-150"
         >
-          <AuditTable rows={listed.items} nameOf={nameOf} />
+          <AuditTable
+            rows={listed.items}
+            nameOf={nameOf}
+            agentNameOf={agentNameOf}
+          />
           <CursorListFailure list={pages} page={listed} />
           <ListPagination list={listed} />
         </div>
@@ -427,8 +548,15 @@ const OUTCOME_LABEL: Readonly<Record<string, MessageKey>> = {
 
 /** An outcome's name; one this build has no words for reads as sent. */
 function outcomeLabel(t: Translate, outcome: string): string {
-  const key = OUTCOME_LABEL[outcome];
-  return key === undefined ? outcome : t(key);
+  return Object.hasOwn(OUTCOME_LABEL, outcome)
+    ? t(OUTCOME_LABEL[outcome] as MessageKey)
+    : outcome;
+}
+
+function outcomeDot(outcome: string): StatusDotStatus {
+  return Object.hasOwn(OUTCOME_DOT, outcome)
+    ? (OUTCOME_DOT[outcome] as StatusDotStatus)
+    : "idle";
 }
 
 const short = (id: string) => id.slice(0, 8);
@@ -437,15 +565,39 @@ function actorLabel(
   t: Translate,
   row: AuditEvent,
   nameOf: ReadonlyMap<string, string>,
+  agentNameOf: ReadonlyMap<string, string>,
 ): string {
   const { actor } = row;
   if (actor.user_id) return nameOf.get(actor.user_id) ?? actor.user_id;
   if (actor.principal_kind === "api_key" && actor.principal_id) {
     return t("auditLog.actor.apiKey", { id: short(actor.principal_id) });
   }
-  if (actor.agent_id)
-    return t("auditLog.actor.agent", { id: short(actor.agent_id) });
+  if (actor.agent_id) {
+    return (
+      agentNameOf.get(actor.agent_id) ??
+      t("auditLog.actor.agent", { id: short(actor.agent_id) })
+    );
+  }
   return t("auditLog.actor.unknown");
+}
+
+/** One line of a cell: cut with "…" at the column's edge, whole on hover. */
+function Line({
+  text,
+  code = false,
+}: {
+  readonly text: string;
+  readonly code?: boolean;
+}) {
+  return code ? (
+    <Code className="block min-w-0 truncate" title={text}>
+      {text}
+    </Code>
+  ) : (
+    <Text as="span" className="block min-w-0 truncate" title={text}>
+      {text}
+    </Text>
+  );
 }
 
 /** Whether a row belongs to the same request as the row above it. */
@@ -460,14 +612,19 @@ export function continuesRequest(
 function AuditTable({
   rows,
   nameOf,
+  agentNameOf,
 }: {
   readonly rows: readonly AuditEvent[];
   readonly nameOf: ReadonlyMap<string, string>;
+  readonly agentNameOf: ReadonlyMap<string, string>;
 }) {
   const { t, locale } = useI18n();
   const column = {
     actor: t("auditLog.column.actor"),
     action: t("auditLog.column.action"),
+    target: t("auditLog.column.target"),
+    server: t("auditLog.column.server"),
+    tool: t("auditLog.column.tool"),
     outcome: t("auditLog.column.outcome"),
     request: t("auditLog.column.request"),
   };
@@ -486,70 +643,91 @@ function AuditTable({
         <GridTableColumnHeader>{t("auditLog.column.at")}</GridTableColumnHeader>
         <GridTableColumnHeader>{column.actor}</GridTableColumnHeader>
         <GridTableColumnHeader>{column.action}</GridTableColumnHeader>
+        <GridTableColumnHeader>{column.target}</GridTableColumnHeader>
+        <GridTableColumnHeader>{column.server}</GridTableColumnHeader>
+        <GridTableColumnHeader>{column.tool}</GridTableColumnHeader>
         <GridTableColumnHeader>{column.outcome}</GridTableColumnHeader>
         <GridTableColumnHeader>{column.request}</GridTableColumnHeader>
       </GridTableHeader>
       {rows.map((row, index) => {
         const grouped = continuesRequest(rows, index);
-        // A code with words of its own, said under the action so that the
-        // sentence wraps instead of widening the outcome column.
-        const moreRefusals = row.reason_code === "more_refusals";
+        const actor = actorLabel(t, row, nameOf, agentNameOf);
+        // An allow's reason is always "ok"; only a refusal's says why, and
+        // the one summary of a turn's refusals past the cap says so in words.
+        const reason =
+          row.reason_code === "more_refusals"
+            ? t("auditLog.moreRefusals")
+            : row.reason_code && row.outcome !== "allow"
+              ? row.reason_code
+              : null;
         return (
           <GridTableRow
             key={`${row.kind}:${row.id}`}
             data-same-request={grouped || undefined}
             className={grouped ? "border-t-0" : undefined}
           >
-            <GridTableCell>
-              <TableTime value={row.at} locale={locale} />
+            <GridTableCell className="min-w-0">
+              <TableTime
+                value={row.at}
+                locale={locale}
+                className="block min-w-0 truncate"
+                title={formatTableDateTime(row.at, locale)}
+              />
             </GridTableCell>
             <GridTableCell cardLabel={column.actor} className="min-w-0">
-              <RowLines>
-                <Text
-                  as="span"
-                  className="min-w-0 truncate"
-                  title={actorLabel(t, row, nameOf)}
-                >
-                  {actorLabel(t, row, nameOf)}
-                </Text>
-                {row.surface ? <Text variant="meta">{row.surface}</Text> : null}
-              </RowLines>
+              <Line text={row.surface ? `${actor} · ${row.surface}` : actor} />
             </GridTableCell>
             <GridTableCell cardLabel={column.action} className="min-w-0">
-              <RowLines>
-                <Code className="min-w-0 truncate" title={row.action}>
-                  {row.action}
-                </Code>
+              <Line text={row.action} code={true} />
+            </GridTableCell>
+            <GridTableCell cardLabel={column.target} className="min-w-0">
+              <Line
+                text={
+                  row.target.id
+                    ? `${row.target.kind} ${short(row.target.id)}`
+                    : row.target.kind
+                }
+              />
+            </GridTableCell>
+            <GridTableCell
+              cardLabel={row.mcp ? column.server : undefined}
+              className="min-w-0"
+            >
+              {row.mcp ? <Line text={row.mcp.server} code={true} /> : null}
+            </GridTableCell>
+            <GridTableCell
+              cardLabel={row.mcp?.tool ? column.tool : undefined}
+              className="min-w-0"
+            >
+              {row.mcp?.tool ? <Line text={row.mcp.tool} code={true} /> : null}
+            </GridTableCell>
+            <GridTableCell cardLabel={column.outcome}>
+              <StatusText status={outcomeDot(row.outcome)}>
+                {outcomeLabel(t, row.outcome)}
+              </StatusText>
+              {reason ? (
                 <Text
                   variant="meta"
                   className="min-w-0 truncate"
-                  title={row.target.id ?? row.target.kind}
+                  title={reason}
                 >
-                  {row.target.id
-                    ? `${row.target.kind} ${short(row.target.id)}`
-                    : row.target.kind}
+                  {reason}
                 </Text>
-                {moreRefusals ? (
-                  <Text variant="meta">{t("auditLog.moreRefusals")}</Text>
-                ) : null}
-              </RowLines>
+              ) : null}
             </GridTableCell>
-            <GridTableCell cardLabel={column.outcome}>
-              <RowLines>
-                <StatusText status={OUTCOME_DOT[row.outcome] ?? "idle"}>
-                  {outcomeLabel(t, row.outcome)}
-                </StatusText>
-                {/* An allow's reason is always "ok"; only a refusal's says why. */}
-                {row.reason_code && row.outcome !== "allow" && !moreRefusals ? (
-                  <Text variant="meta">{row.reason_code}</Text>
-                ) : null}
-              </RowLines>
-            </GridTableCell>
-            <GridTableCell cardLabel={column.request}>
+            <GridTableCell cardLabel={column.request} className="min-w-0">
               {row.request_id === null ? null : grouped ? (
-                <Text variant="meta">{t("auditLog.sameRequest")}</Text>
+                <Text
+                  variant="meta"
+                  className="min-w-0 truncate"
+                  title={t("auditLog.sameRequest")}
+                >
+                  {t("auditLog.sameRequest")}
+                </Text>
               ) : (
-                <Code title={row.request_id}>{short(row.request_id)}</Code>
+                <Code className="block min-w-0 truncate" title={row.request_id}>
+                  {short(row.request_id)}
+                </Code>
               )}
             </GridTableCell>
           </GridTableRow>
@@ -559,10 +737,13 @@ function AuditTable({
   );
 }
 
-// Time | who | what | outcome | request; one card per row at 640px or less.
-const COLUMNS =
-  "max-content minmax(0,1fr) minmax(0,1.4fr) max-content max-content";
-const ALIGN = ["start", "start", "start", "start", "start"] as const;
+// Time | who | what | target | server | tool | outcome | request, each a
+// share of the width, so the table fills it however short the rows are; one
+// card per row at 640px or less.
+const COLUMNS = [1.9, 1.2, 1.3, 1.1, 0.9, 1.2, 1.1, 1]
+  .map((share) => `minmax(0,${share}fr)`)
+  .join(" ");
+const ALIGN = Array.from({ length: 8 }, () => "start" as const);
 
 /** The export's last line, or null when the stream stopped before it. */
 export async function exportEnd(file: Blob): Promise<AuditExportEnd | null> {

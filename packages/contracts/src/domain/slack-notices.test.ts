@@ -233,7 +233,7 @@ describe("a budget refusal's notice says when and by whom it lifts", () => {
       expect(m.unknownPriceTokens).not.toContain(budget);
     });
 
-    test(`a person's limit lifts only with the month, a team's also by an admin (${locale})`, () => {
+    test(`a person's limit lifts only with the month, a team's or an agent's also by an admin (${locale})`, () => {
       // No screen or API raises a person's budget limit; a team's has one.
       const admin = ADMIN[locale];
       for (const text of [
@@ -246,6 +246,7 @@ describe("a budget refusal's notice says when and by whom it lifts", () => {
       }
       for (const text of [
         m.budgetAccountTeam,
+        m.budgetAccountAgent,
         m.budgetAccountTeamAndUnknownPrice,
       ]) {
         expect(text).toContain(month);

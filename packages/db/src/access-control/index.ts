@@ -8,6 +8,7 @@ export {
 } from "./action-notices.ts";
 export {
   adminByManagingRole,
+  administers,
   administersAsLiveMember,
   reachesBeforePublishNow,
 } from "./administers.ts";

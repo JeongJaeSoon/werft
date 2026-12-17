@@ -17,6 +17,7 @@ import {
   createMemoryRefusalListService,
   createRoutineService,
   createWorkspaceEmergencyStopService,
+  type RoutineThreadFinder,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "./app.ts";
 import { registerWorkspaceEmergencyStopRoutes } from "./routes/access-control/workspace-emergency-stop.ts";
@@ -37,6 +38,7 @@ export function agentSettingRoutes(
     db: Parameters<typeof createPostgresMemoryAccessStore>[0];
     authorization: AuthorizationPolicy;
     agents: Pick<AgentStore, "get">;
+    routineThreads: RoutineThreadFinder;
   },
   logger: StructuredLogger,
 ): (router: ApiRouter) => void {
@@ -58,6 +60,7 @@ export function agentSettingRoutes(
     authorization,
     store: createPostgresRoutineStore(db),
     bindings: createPostgresSurfaceBindingStore(db),
+    threads: deps.routineThreads,
   });
   const emergencyStop = createAgentEmergencyStopService({
     authorization,

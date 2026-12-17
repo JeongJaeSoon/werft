@@ -2,17 +2,25 @@ import {
   Archive,
   ArrowUpRight,
   Ellipsis,
+  PanelRight,
   Pencil,
   Trash2,
   X,
 } from "lucide-react";
-import type { JSX } from "react";
+import { type JSX, useState } from "react";
 
 import { Combobox, type ComboboxOption } from "../patterns/combobox.tsx";
 import { ConfirmDialog } from "../patterns/confirm-dialog.tsx";
 import { DestructiveActionDialog } from "../patterns/destructive-action-dialog.tsx";
+import {
+  DetailLayout,
+  DetailPanel,
+  DetailPanelRoot,
+  DetailPanelTrigger,
+} from "../patterns/detail-panel.tsx";
 import { EmptyState } from "../patterns/empty-state.tsx";
 import { ErrorState } from "../patterns/error-state.tsx";
+import { KeyValueList } from "../patterns/key-value-list.tsx";
 import { StatCard } from "../patterns/stat-card.tsx";
 import { Badge } from "../primitives/badge.tsx";
 import { Button } from "../primitives/button.tsx";
@@ -104,6 +112,51 @@ const COMBOBOX_OPTIONS: readonly ComboboxOption[] = [
   },
   { value: "acme/archive", label: "acme/archive", disabled: true },
 ];
+
+const PANEL_ROWS = [
+  "결제 오류 재현",
+  "환불 정책 문서 정리",
+  "주간 지표 요약",
+] as const;
+
+const PANEL_FACTS = [
+  { label: "에이전트", value: "결제 담당" },
+  { label: "요청한 사람", value: "김하늘" },
+  { label: "시작", value: "12월 16일 14:02" },
+  { label: "비용", value: "$0.42" },
+] as const;
+
+/** A list's panel opens from the picked row when the layout is under 1120px. */
+function PanelListDemo(): JSX.Element {
+  const [picked, setPicked] = useState<string>(PANEL_ROWS[0]);
+  const [open, setOpen] = useState(false);
+  return (
+    <DetailPanelRoot open={open} onOpenChange={setOpen}>
+      <DetailLayout>
+        <ul className="m-0 list-none p-0">
+          {PANEL_ROWS.map((row) => (
+            <li key={row} className="border-b">
+              <button
+                type="button"
+                className="w-full py-3 text-left"
+                onClick={() => {
+                  setPicked(row);
+                  setOpen(true);
+                }}
+              >
+                {row}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <DetailPanel label="세션 상세" closeLabel="닫기">
+          <h3 className="m-0 font-medium text-body">{picked}</h3>
+          <KeyValueList className="mt-3" items={PANEL_FACTS} />
+        </DetailPanel>
+      </DetailLayout>
+    </DetailPanelRoot>
+  );
+}
 
 export interface GalleryProps {
   /** Rendered open so the snapshot covers dialog layout at every width. */
@@ -369,6 +422,32 @@ export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
         confirmLabel="보관"
         onConfirm={noop}
       />
+
+      <h2>DetailPanel · Sheet</h2>
+      <PanelListDemo />
+      {/* Below 1024px the conversation's panel is gone and its button opens it. */}
+      <DetailPanelRoot>
+        <div className="gallery__row">
+          <DetailPanelTrigger asChild={true}>
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon"
+              aria-label="옆 칸 열기"
+            >
+              <PanelRight aria-hidden="true" />
+            </Button>
+          </DetailPanelTrigger>
+        </div>
+        <DetailLayout beside="chat">
+          <p className="m-0">
+            결제 오류를 재현했습니다. 카드 승인 단계에서 시간 초과가 납니다.
+          </p>
+          <DetailPanel label="세션 정보" closeLabel="닫기">
+            <KeyValueList className="mt-3" items={PANEL_FACTS} />
+          </DetailPanel>
+        </DetailLayout>
+      </DetailPanelRoot>
     </div>
   );
 }

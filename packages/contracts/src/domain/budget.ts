@@ -28,8 +28,25 @@ export const INITIATOR_ROOT_KINDS = {
   agent: ["none", "slack_bot"],
 } as const satisfies Record<Initiator, readonly BudgetRootKind[]>;
 
-/** A person's account, or an agent team's: the owner a refusal names. */
-export const BUDGET_OWNER_KIND_VALUES = ["user", "team"] as const;
+/**
+ * A budget refusal's text naming the time zone its month lifts in: as it
+ * stands in UTC, which is also how a refusal written before the zone was
+ * kept reads, else each "(UTC)" naming the zone.
+ */
+export function inBudgetTimeZone(
+  text: string,
+  timeZone: string | null | undefined,
+): string {
+  if (timeZone === null || timeZone === undefined || timeZone === "UTC") {
+    return text;
+  }
+  return text
+    .replaceAll("(UTC)", `(${timeZone})`)
+    .replaceAll("（UTC）", `（${timeZone}）`);
+}
+
+/** A person's account, an agent team's, or one agent's own. */
+export const BUDGET_OWNER_KIND_VALUES = ["user", "team", "agent"] as const;
 export type BudgetOwnerKind = (typeof BUDGET_OWNER_KIND_VALUES)[number];
 
 /**

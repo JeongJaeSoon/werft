@@ -141,6 +141,50 @@ describe("admission", () => {
     expect(line.waiting()).toBe(0);
   });
 
+  test("a slot held takes more bytes when they fit, and waits for them, ahead of new slots, when they do not", async () => {
+    const line = createAdmission({
+      total: 100,
+      perClient: 100,
+      bytes: { room: 2 * TUNNEL_BYTES, each: TUNNEL_BYTES },
+    });
+    const half = TUNNEL_BYTES / 2;
+    const a = await line.admit("a", never());
+    const more = await line.more(half, never());
+    expect(typeof more).toBe("function");
+    // 1.5 tunnels held: a second slot's bytes no longer fit.
+    const b = line.admit("b", never());
+    expect(await stateOf(b)).toBe("waiting");
+    more?.();
+    expect(typeof (await b)).toBe("function");
+    // Two tunnels held: more waits, and a new slot stands behind it.
+    const wanted = line.more(half, never());
+    expect(await stateOf(wanted)).toBe("waiting");
+    expect(line.waiting()).toBe(0);
+    a?.();
+    expect(typeof (await wanted)).toBe("function");
+    expect(await stateOf(line.admit("c", never()))).toBe("waiting");
+  });
+
+  test("more bytes are not waited for once the wait room is full or the asker is gone, and are given at once where none are counted", async () => {
+    const room = createWaitRoom(1);
+    const line = createAdmission({
+      total: 100,
+      perClient: 100,
+      waitRoom: room,
+      bytes: { room: TUNNEL_BYTES, each: TUNNEL_BYTES },
+    });
+    await line.admit("a", never());
+    const gone = new AbortController();
+    const first = line.more(1, gone.signal);
+    expect(room.waiting).toBe(1);
+    expect(await line.more(1, never())).toBeNull();
+    gone.abort();
+    expect(await first).toBeNull();
+    expect(room.waiting).toBe(0);
+    const uncounted = createAdmission({ total: 1, perClient: 1 });
+    expect(typeof (await uncounted.more(1 << 30, never()))).toBe("function");
+  });
+
   test("a waiter that goes gives its place back at once, and the next may wait in it", async () => {
     const line = createAdmission({ total: 1, perClient: 1, waitRoom: 1 });
     const release = await line.admit("a", never());
