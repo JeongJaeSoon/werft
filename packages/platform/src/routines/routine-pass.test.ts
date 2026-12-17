@@ -42,6 +42,7 @@ import {
   parseRoutineLocalTime,
   parseRoutineTimeZone,
 } from "./routine-schedule.ts";
+import { nextFailStreak, type RoutineRunResult } from "./routine-stop.ts";
 
 // Daily 09:00 in Seoul is 00:00Z.
 const DUE = Date.parse("2026-12-14T00:00:00Z");
@@ -155,12 +156,11 @@ describe("routineRunDecision", () => {
       block,
     );
 
-  test("a time that came, with nothing in the way, starts its run and counts no miss", () => {
+  test("a time that came, with nothing in the way, starts its run", () => {
     expect(decide(0, null)).toEqual({
       start: DUE,
       skipped: null,
       nextRunAt: DUE + DAY,
-      countsAsMiss: false,
     });
   });
 
@@ -171,7 +171,6 @@ describe("routineRunDecision", () => {
       start: null,
       skipped: { at: DUE, reason: "server_down", count: 1 },
       nextRunAt: DUE + DAY,
-      countsAsMiss: false,
     });
   });
 
@@ -202,35 +201,31 @@ describe("routineRunDecision", () => {
         start: due,
         skipped: null,
         nextRunAt: due + DAY,
-        countsAsMiss: false,
       });
       expect(late(2 * DAY + 9 * 60_000)).toEqual({
         start: null,
         skipped: { at: due, reason: "server_down", count: 3 },
         nextRunAt: due + 3 * DAY,
-        countsAsMiss: false,
       });
     },
   );
 
   test.each(BLOCKS)(
-    "%s: no run starts, the time is skipped for it once, and it counts as a miss",
+    "%s: no run starts, and the time is skipped for it once",
     (block) => {
       expect(decide(0, block)).toEqual({
         start: null,
         skipped: { at: DUE, reason: block, count: 1 },
         nextRunAt: DUE + DAY,
-        countsAsMiss: true,
       });
     },
   );
 
-  test("a Slack that could not say who is in the channel: no run starts, the time is skipped for it once, and it does not count as a miss", () => {
+  test("a Slack that could not say who is in the channel: no run starts, and the time is skipped for it once", () => {
     expect(decide(0, "membership_unconfirmed")).toEqual({
       start: null,
       skipped: { at: DUE, reason: "membership_unconfirmed", count: 1 },
       nextRunAt: DUE + DAY,
-      countsAsMiss: false,
     });
   });
 
@@ -240,12 +235,10 @@ describe("routineRunDecision", () => {
       reason: "server_down",
       count: 3,
     });
-    expect(decide(2 * DAY, "agent_stopped").countsAsMiss).toBe(false);
     expect(decide(0, "budget_refused", true)).toEqual({
       start: null,
       skipped: { at: DUE, reason: "previous_run_open", count: 1 },
       nextRunAt: DUE + DAY,
-      countsAsMiss: true,
     });
   });
 
@@ -536,8 +529,18 @@ function stage(
     appendedBy: [] as Caller[],
     sessionTokens: new Map<string, number>(),
     downLines: [] as string[],
+    /** The lines of a routine that paused itself, once per run that did it. */
+    pausedLines: [] as string[],
     /** Tries whose open-a-task choice became a hand-over. */
     rerouted: [] as string[],
+  };
+  // As the store records a result: the misses in a row, and the pause.
+  const record = (result: RoutineRunResult): boolean => {
+    const { streak, stop } = nextFailStreak(routine.consecutiveMisses, result);
+    routine.consecutiveMisses = streak;
+    if (!stop || routine.state !== "on") return false;
+    Object.assign(routine, { state: "paused", pausedReason: "misses" });
+    return true;
   };
   const deps: RoutinePassDeps = {
     store: {
@@ -577,10 +580,11 @@ function stage(
           world.runs.push(run);
         }
         routine.nextRunAt = decision.nextRunAt;
-        if (run?.state === "skipped" && decision.countsAsMiss) {
-          routine.consecutiveMisses += 1;
-        }
-        return { routine: { ...routine }, run };
+        const stopped =
+          run?.state === "skipped" && run.reason !== null
+            ? record(run.reason)
+            : false;
+        return { routine: { ...routine }, run, stopped };
       },
       openRuns: async (limit, after) => {
         const open = world.runs
@@ -637,9 +641,8 @@ function stage(
         run.state = state;
         run.reason = reason;
         run.endedAt = world.nowMs;
-        routine.consecutiveMisses =
-          state === "ended" ? 0 : routine.consecutiveMisses + 1;
-        return { ...run };
+        const stopped = record(state === "ended" ? "succeeded" : "failed");
+        return { run: { ...run }, stopped: stopped ? { ...routine } : null };
       },
       runBudgetRefused: async (run) =>
         run.sessionId !== null && world.budgetRefused,
@@ -655,6 +658,10 @@ function stage(
     serverDown: async ({ run }, _place, ts) => {
       const line = `${run.id} under ${ts}`;
       if (!world.downLines.includes(line)) world.downLines.push(line);
+    },
+    pausedMissed: async (paused, run) => {
+      const line = `${paused.id} paused after ${paused.consecutiveMisses} at ${run.id}`;
+      if (!world.pausedLines.includes(line)) world.pausedLines.push(line);
     },
     turns: {
       latest: async (runId) => {
@@ -989,6 +996,88 @@ describe("runRoutinePass", () => {
       { state: "failed", reason: "budget_refused" },
     ]);
     expect(world.routine.consecutiveMisses).toBe(1);
+  });
+
+  test("a budget that refuses at three times in a row: after two the routine is on with no pause line; the third pauses it for misses and leaves one line, and nothing runs after", async () => {
+    const { world, pass } = stage({ block: "budget_refused" });
+    await pass();
+    world.nowMs = DUE + DAY;
+    await pass();
+    expect(world.routine).toMatchObject({
+      state: "on",
+      pausedReason: null,
+      consecutiveMisses: 2,
+    });
+    expect(world.pausedLines).toEqual([]);
+
+    world.nowMs = DUE + 2 * DAY;
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    expect(world.routine).toMatchObject({
+      state: "paused",
+      pausedReason: "misses",
+      consecutiveMisses: 3,
+    });
+    expect(world.pausedLines).toEqual([
+      `${world.routine.id} paused after 3 at ${world.runs[2]?.id}`,
+    ]);
+
+    world.nowMs = DUE + 3 * DAY;
+    expect(await pass()).toEqual(NOTHING);
+    expect(world.runs.length).toBe(3);
+    expect(world.pausedLines.length).toBe(1);
+  });
+
+  test("a run that fails with two misses before it pauses the routine for misses, and its line goes once however often the pass runs", async () => {
+    const { world, pass } = stage({ routine: { consecutiveMisses: 2 } });
+    await pass();
+    world.turns = ["failed"];
+    expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
+    expect(world.routine).toMatchObject({
+      state: "paused",
+      pausedReason: "misses",
+      consecutiveMisses: 3,
+    });
+    await pass();
+    expect(world.pausedLines).toEqual([
+      `${world.routine.id} paused after 3 at ${world.runs[0]?.id}`,
+    ]);
+  });
+
+  test("a run refused before its session, with two misses before it, pauses the routine and leaves its line", async () => {
+    const { world, pass } = stage({
+      routine: { consecutiveMisses: 2 },
+      open: () => {
+        throw new SessionServiceError("FORBIDDEN", "no");
+      },
+    });
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, failed: 1 });
+    expect(world.routine.state).toBe("paused");
+    expect(world.pausedLines).toEqual([
+      `${world.routine.id} paused after 3 at ${world.runs[0]?.id}`,
+    ]);
+  });
+
+  test("with two or three misses before it, a time the server let pass keeps the routine on with no line, and a run that ends clears the misses", async () => {
+    for (const before of [2, 3]) {
+      const { world, pass } = stage({ routine: { consecutiveMisses: before } });
+      world.nowMs = DUE + DAY + 1;
+      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+      expect(world.routine).toMatchObject({
+        state: "on",
+        consecutiveMisses: before,
+      });
+      expect(world.pausedLines).toEqual([]);
+
+      world.nowMs = DUE + 2 * DAY;
+      await pass();
+      world.turns = ["completed"];
+      expect(await pass()).toEqual({ ...NOTHING, ended: 1 });
+      expect(world.routine).toMatchObject({
+        state: "on",
+        consecutiveMisses: 0,
+      });
+      expect(world.pausedLines).toEqual([]);
+    }
   });
 
   test("after the server was down no run starts: one record, no line, no session", async () => {

@@ -99,6 +99,7 @@ export const budgetRefusalOfTurn = sql<NonNullable<
     SELECT jsonb_strip_nulls(jsonb_build_object(
       'owner', r.payload->>'budget_owner',
       'reserveCost', r.payload->>'reserve_cost_usd',
+      'timeZone', r.payload->>'budget_time_zone',
       'first', NOT EXISTS (
         SELECT 1 FROM events p
         WHERE p.session_id = r.session_id

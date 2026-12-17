@@ -1181,16 +1181,16 @@ export const invalidateApprovalCheckpointResponseSchema = z.object({
 // records those as the session's pending reason. The answer is authoritative —
 // the revision and manifest key come from the committed pointer, never from
 // the worker's memory of its restore point.
+const checkpointRefusalShape = {
+  reason: checkpointBlockReasonSchema,
+  detail: z.string().min(1),
+};
 export const checkpointRequestSchema = workerScopeSchema
   .extend({
     preparation: z.discriminatedUnion("status", [
       z.object({ status: z.literal("ready") }).strict(),
       z
-        .object({
-          status: z.literal("rejected"),
-          reason: checkpointBlockReasonSchema,
-          detail: z.string().min(1),
-        })
+        .object({ status: z.literal("rejected"), ...checkpointRefusalShape })
         .strict(),
     ]),
   })
@@ -1200,12 +1200,10 @@ export const checkpointRequestResponseSchema = z.discriminatedUnion("status", [
     status: z.literal("ready"),
     revision: revisionSchema,
     manifest_ref: z.string().min(1),
+    // Read at each request; an older API leaves it out for the claim's.
+    checkpoint_workspace_limit_bytes: z.number().int().positive().optional(),
   }),
-  z.object({
-    status: z.literal("blocked"),
-    reason: checkpointBlockReasonSchema,
-    detail: z.string().min(1),
-  }),
+  z.object({ status: z.literal("blocked"), ...checkpointRefusalShape }),
 ]);
 
 // Commits a checkpoint outside a turn: onto the turn this attempt finalized

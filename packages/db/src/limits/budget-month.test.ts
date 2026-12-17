@@ -13,6 +13,7 @@ import { saveBudgetLimit } from "./budget-accounts.ts";
 import {
   budgetMonthStart,
   budgetMonthStartInstant,
+  budgetNextMonthStart,
   pendingBudgetTimeZoneChange,
 } from "./budget-month.ts";
 
@@ -66,6 +67,16 @@ async function monthStartOf(iso: string): Promise<string> {
     })
     .from(sql`(SELECT 1) AS one`);
   return row?.start ?? "";
+}
+
+async function nextMonthOf(iso: string) {
+  const [row] = await db
+    .select({
+      startsAt: sql<string>`to_char(next_month.starts_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')`,
+      timeZone: sql<string>`next_month.time_zone`,
+    })
+    .from(sql`${budgetNextMonthStart(sql`${iso}`)} AS next_month`);
+  return row;
 }
 
 /** A zone saved with no change waiting: it cuts every month. */
@@ -367,6 +378,58 @@ describe("the month a change takes over begins where its account month does", ()
     expect(await monthStartOf("2027-02-10T00:00:00.000Z")).toBe(
       "2027-02-01 00:00:00+00",
     );
+  });
+});
+
+describe("the next month begins where its account month does", () => {
+  test("a zone in force with no change: its next 1st", async () => {
+    await zoneInForce("Asia/Seoul");
+    expect(await nextMonthOf("2027-01-20T00:00:00.000Z")).toEqual({
+      startsAt: "2027-01-31T15:00:00.000Z",
+      timeZone: "Asia/Seoul",
+    });
+  });
+
+  test("UTC to Asia/Seoul (east): while the change waits, at the change, 00:00 on January 1st in UTC; once it cuts, Seoul's 1st", async () => {
+    await at("2026-12-17T03:00:00.000Z", () => saveZone("Asia/Seoul"));
+    expect(await nextMonthOf("2026-12-31T20:00:00.000Z")).toEqual({
+      startsAt: "2027-01-01T00:00:00.000Z",
+      timeZone: "UTC",
+    });
+    expect(await monthOf("2026-12-31T23:59:59.999Z")).toBe("2026-12-01");
+    expect(await monthOf("2027-01-01T00:00:00.000Z")).toBe("2027-01-01");
+    expect(await nextMonthOf("2027-01-10T00:00:00.000Z")).toEqual({
+      startsAt: "2027-01-31T15:00:00.000Z",
+      timeZone: "Asia/Seoul",
+    });
+  });
+
+  test("Asia/Seoul to UTC (west): while the change waits, not at the change but at 00:00 on February 1st in UTC", async () => {
+    await zoneInForce("Asia/Seoul");
+    await at("2027-01-10T00:00:00.000Z", () => saveZone("UTC"));
+    for (const iso of [
+      "2027-01-20T00:00:00.000Z",
+      // Past the change, still January 31st in UTC.
+      "2027-01-31T20:00:00.000Z",
+    ]) {
+      expect(await nextMonthOf(iso)).toEqual({
+        startsAt: "2027-02-01T00:00:00.000Z",
+        timeZone: "UTC",
+      });
+    }
+    expect(await monthOf("2027-01-31T23:59:59.999Z")).toBe("2027-01-01");
+    expect(await monthOf("2027-02-01T00:00:00.000Z")).toBe("2027-02-01");
+  });
+
+  test("Asia/Seoul to America/New_York (west): while the change waits, at 00:00 on February 1st in New York", async () => {
+    await zoneInForce("Asia/Seoul");
+    await at("2027-01-10T00:00:00.000Z", () => saveZone("America/New_York"));
+    expect(await nextMonthOf("2027-01-20T00:00:00.000Z")).toEqual({
+      startsAt: "2027-02-01T05:00:00.000Z",
+      timeZone: "America/New_York",
+    });
+    expect(await monthOf("2027-02-01T04:59:59.999Z")).toBe("2027-01-01");
+    expect(await monthOf("2027-02-01T05:00:00.000Z")).toBe("2027-02-01");
   });
 });
 

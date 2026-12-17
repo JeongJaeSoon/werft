@@ -52,6 +52,7 @@ import {
   linkedAccounts,
   memberships,
   registerSlackInstallation,
+  routinePausedKey,
   routineRunNoticeKey,
   sessionLinks,
   slackApps,
@@ -788,6 +789,63 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       (await runsOf(routine.id)).map((run) => [run.state, run.reason]),
     ).toEqual([["skipped", "budget_refused"]]);
     expect(await noticesOf(routine.id)).toEqual([]);
+  });
+
+  test("a budget that refuses three times in a row: after two the routine is on; the third pauses it for misses and one line goes to the top of its channel, calling its maker and admin once", async () => {
+    const fixture = await agentInSlack({ budgetUsd: null });
+    await db.execute(
+      sql`UPDATE users SET locale = 'en' WHERE id = ${fixture.ownerId}::uuid`,
+    );
+    const routine = await routineOf(fixture);
+    const store = createPostgresRoutineStore(db);
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    await dueAgain(routine.id);
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    expect(await store.find(fixture.workspaceId, routine.id)).toMatchObject({
+      state: "on",
+      consecutiveMisses: 2,
+    });
+
+    await dueAgain(routine.id);
+    expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+    expect(await store.find(fixture.workspaceId, routine.id)).toMatchObject({
+      state: "paused",
+      pausedReason: "misses",
+      consecutiveMisses: 3,
+    });
+    await dueAgain(routine.id);
+    expect(await pass()).toEqual(NOTHING);
+    const third = (await runsOf(routine.id)).at(-1);
+    const pausedLines = await db
+      .select({
+        threadTs: schema.slackOutbox.threadTs,
+        dedupeKey: schema.slackOutbox.dedupeKey,
+      })
+      .from(schema.slackOutbox)
+      .where(sql`${schema.slackOutbox.dedupeKey} LIKE 'routine-paused:%'`);
+    expect(pausedLines).toEqual([
+      { threadTs: "", dedupeKey: routinePausedKey(third?.id ?? "") },
+    ]);
+    await sendOutbox();
+    expect(
+      slack.messages.map((message) => [
+        message.channelId,
+        message.threadTs,
+        message.text,
+      ]),
+    ).toEqual([
+      [
+        CHANNEL,
+        null,
+        routineNoticeText("en", {
+          kind: "paused_itself",
+          name: "Monday pull requests",
+          cause: "missed",
+          count: 3,
+          mentionUserIds: [PERSON],
+        }),
+      ],
+    ]);
   });
 
   test("an agent paused after the run opened and before its session: the run is failed and opens none", async () => {
