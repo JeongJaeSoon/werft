@@ -99,6 +99,7 @@ type RunRow = {
   session_tokens_at_start: Big | null;
   session_tokens_at_end: Big | null;
   ended_at: Instant | null;
+  github_write_blocked_at: Instant | null;
 };
 
 // The receipt each console move writes.
@@ -153,6 +154,7 @@ function runOf(row: RunRow): RoutineRunRecord {
     sessionTokensAtStart: numberOrNull(row.session_tokens_at_start),
     sessionTokensAtEnd: numberOrNull(row.session_tokens_at_end),
     endedAt: msOrNull(row.ended_at),
+    githubWriteBlockedAt: msOrNull(row.github_write_blocked_at),
   };
 }
 

@@ -372,6 +372,10 @@ export function createRoutineService(deps: {
             nowTokens: run.sessionTokensNow,
           }),
           ended_at: run.endedAt === null ? null : iso(run.endedAt),
+          github_write_blocked_at:
+            run.githubWriteBlockedAt === null
+              ? null
+              : iso(run.githubWriteBlockedAt),
         })),
         next_cursor: page.nextCursor,
       };

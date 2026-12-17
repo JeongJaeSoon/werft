@@ -9291,6 +9291,7 @@ export const API_ROUTE_DECLARATIONS = [
             session_id: EXAMPLE_SESSION_ID,
             tokens_used: 48210,
             ended_at: "2026-12-14T00:03:12.000Z",
+            github_write_blocked_at: null,
           },
         ],
         next_cursor: null,

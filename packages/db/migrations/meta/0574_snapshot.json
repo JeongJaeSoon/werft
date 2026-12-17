@@ -1,6 +1,6 @@
 {
-  "id": "e32b8329-073c-4d16-9d31-1518894ae2ca",
-  "prevId": "132fd1ed-79c6-4d56-9da2-698479d69a29",
+  "id": "eeb1c205-06c7-4a92-94c5-f97a09546710",
+  "prevId": "e32b8329-073c-4d16-9d31-1518894ae2ca",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -15483,6 +15483,12 @@
         },
         "ended_at": {
           "name": "ended_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "github_write_blocked_at": {
+          "name": "github_write_blocked_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false

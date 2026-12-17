@@ -155,6 +155,11 @@ export const routineRuns = pgTable(
       .notNull()
       .defaultNow(),
     endedAt: timestamp("ended_at", { withTimezone: true }),
+    // The first GitHub write the run's agent tried and a routine may not
+    // make; set once, so the console can say the run left work undone.
+    githubWriteBlockedAt: timestamp("github_write_blocked_at", {
+      withTimezone: true,
+    }),
   },
   (table) => [
     unique("routine_runs_scheduled_uniq").on(

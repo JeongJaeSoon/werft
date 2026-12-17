@@ -90,6 +90,8 @@ export const agentRoutinesKo = {
   "agent.routines.run.reason.budget_refused": "팀 예산이 모자랐습니다",
   "agent.routines.run.reason.membership_unconfirmed":
     "봇이 채널에 있는지 확인하지 못했습니다",
+  "agent.routines.run.githubWriteBlocked":
+    "GitHub 쓰기(push, PR, workflow, 리뷰)를 하려다 막혔습니다. 정해진 시간 실행은 아직 GitHub을 읽기만 합니다",
   "agent.routines.run.openSession": "세션 열기",
   "agent.routines.form.title": "정해진 시간 실행 만들기",
   "agent.routines.form.hint":
@@ -228,6 +230,8 @@ export const agentRoutinesEn: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.budget_refused": "The team budget ran short",
   "agent.routines.run.reason.membership_unconfirmed":
     "Could not confirm the bot is in the channel",
+  "agent.routines.run.githubWriteBlocked":
+    "A GitHub write (push, pull request, workflow, review) was refused. Scheduled runs only read GitHub for now",
   "agent.routines.run.openSession": "Open session",
   "agent.routines.form.title": "Create a scheduled run",
   "agent.routines.form.hint":
@@ -367,6 +371,8 @@ export const agentRoutinesJa: Record<keyof typeof agentRoutinesKo, string> = {
   "agent.routines.run.reason.budget_refused": "チーム予算が足りませんでした",
   "agent.routines.run.reason.membership_unconfirmed":
     "ボットがチャンネルにいるか確認できませんでした",
+  "agent.routines.run.githubWriteBlocked":
+    "GitHub への書き込み (push、PR、ワークフロー、レビュー) が拒否されました。定期実行はまだ GitHub を読むだけです",
   "agent.routines.run.openSession": "セッションを開く",
   "agent.routines.form.title": "定期実行を作成",
   "agent.routines.form.hint":

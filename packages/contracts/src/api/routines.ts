@@ -120,6 +120,10 @@ export const routineRunSchema = z
     session_id: sessionIdSchema.nullable(),
     tokens_used: z.int().min(0).nullable(),
     ended_at: timestampSchema.nullable(),
+    github_write_blocked_at: timestampSchema.nullable().meta({
+      description:
+        "When the run's agent first tried a GitHub write (a push, a pull request change, a workflow run, a review) and was refused: a routine reads GitHub as its agent but does not write to it yet. Null when no write was tried.",
+    }),
   })
   .strict();
 export type RoutineRun = z.infer<typeof routineRunSchema>;

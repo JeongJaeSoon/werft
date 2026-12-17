@@ -240,6 +240,7 @@ describe("the other routine routes", () => {
       session_id: null,
       tokens_used: null,
       ended_at: "2026-12-15T01:00:01.000Z",
+      github_write_blocked_at: null,
     });
     const detailOf = (reasons: string[]) =>
       app({

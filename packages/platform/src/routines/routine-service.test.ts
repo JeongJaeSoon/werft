@@ -740,6 +740,7 @@ describe("a routine's runs", () => {
       sessionTokensAtEnd: null,
       sessionTokensNow: null,
       endedAt: NOW,
+      githubWriteBlockedAt: null,
       ...over,
     });
     runs.push(
@@ -764,6 +765,32 @@ describe("a routine's runs", () => {
       ["open", null, 0, 150],
       ["ended", null, 0, 300],
       ["skipped", "server_down", 3, null],
+    ]);
+  });
+
+  test("a run whose GitHub write was refused says when", async () => {
+    const made = routine();
+    const { service, runs } = world([readAgent(READER)], [made]);
+    const blockedAt = NOW + 1_000;
+    runs.push({
+      id: crypto.randomUUID(),
+      routineId: made.id,
+      scheduledAt: NOW,
+      state: "ended",
+      reason: null,
+      missedCount: 0,
+      noticeTs: null,
+      sessionId: null,
+      turnSequence: null,
+      sessionTokensAtStart: null,
+      sessionTokensAtEnd: null,
+      sessionTokensNow: null,
+      endedAt: NOW + 2_000,
+      githubWriteBlockedAt: blockedAt,
+    });
+    const detail = await service.get(person(READER), made.id, { limit: 50 });
+    expect(detail.runs.map((r) => r.github_write_blocked_at)).toEqual([
+      new Date(blockedAt).toISOString(),
     ]);
   });
 });

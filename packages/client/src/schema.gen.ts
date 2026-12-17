@@ -18893,6 +18893,8 @@ export interface components {
                 session_id: string | null;
                 tokens_used: number | null;
                 ended_at: string | null;
+                /** @description When the run's agent first tried a GitHub write (a push, a pull request change, a workflow run, a review) and was refused: a routine reads GitHub as its agent but does not write to it yet. Null when no write was tried. */
+                github_write_blocked_at: string | null;
             }[];
             next_cursor: string | null;
         };
@@ -54859,7 +54861,8 @@ export interface operations {
                      *           "missed_count": 0,
                      *           "session_id": "0f8b6a52-3d1e-4c7a-9b2f-5e6d7c8a9b01",
                      *           "tokens_used": 48210,
-                     *           "ended_at": "2026-12-14T00:03:12.000Z"
+                     *           "ended_at": "2026-12-14T00:03:12.000Z",
+                     *           "github_write_blocked_at": null
                      *         }
                      *       ],
                      *       "next_cursor": null

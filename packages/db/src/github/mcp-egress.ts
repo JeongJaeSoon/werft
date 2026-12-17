@@ -8,6 +8,7 @@ import {
   githubMcpTools,
   githubPolicySourceOf,
   parseRequestId,
+  type ReceiptActor,
   storedAgentGitHubSchema,
 } from "@werft-ai/contracts";
 import type {
@@ -15,12 +16,14 @@ import type {
   GitHubToolCallOutcome,
   SessionGitHubMcp,
 } from "@werft-ai/platform";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import {
   agentGitHubSettings,
   agentReleases,
   agents,
+  routineRuns,
+  routines,
   sessions,
   turns,
 } from "../schema.ts";
@@ -30,6 +33,7 @@ import {
   insertRequestReceipt,
   runningTurnId,
 } from "../sessions/index.ts";
+import { rowsOf } from "../statement-rows.ts";
 import {
   githubPolicyColumns,
   githubPolicyOfRow,
@@ -94,6 +98,22 @@ async function ceilingFor(
   }
 }
 
+/**
+ * A session a routine opened names no person: it acts as the routine's
+ * installation, for its agent, as its create_session receipt does.
+ */
+function routineActorOf(
+  installationId: string | null,
+  agentId: string,
+): ReceiptActor | null {
+  if (installationId === null) return null;
+  return {
+    principal: { kind: "installation", id: installationId },
+    actor_user_id: null,
+    agent_id: agentId,
+  };
+}
+
 export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
   return {
     async sessionState(sessionId) {
@@ -108,6 +128,13 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
           agentId: agentReleases.agentId,
           enabled: agents.githubEnabled,
           ...githubPolicyColumns,
+          // routine_runs_session_idx keeps this to the session's own runs.
+          routineInstallationId: sql<string | null>`(
+            SELECT r.installation_id::text FROM ${routineRuns} rr
+            JOIN ${routines} r ON r.id = rr.routine_id
+            WHERE rr.session_id = ${sessions.id}
+              AND r.agent_id = ${agentReleases.agentId}
+            LIMIT 1)`,
         })
         .from(sessions)
         .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
@@ -132,8 +159,72 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
           db,
           session.agentWorkspaceId ?? session.workspaceId,
         )),
-        actor: creatorOf(session, session.agentId),
+        actor:
+          creatorOf(session, session.agentId) ??
+          routineActorOf(session.routineInstallationId, session.agentId),
       };
+    },
+
+    async routineTurn(input) {
+      const [turn] = rowsOf<{ routine_id: string; run_id: string | null }>(
+        await db.execute(sql`
+          SELECT t.requester_id AS routine_id,
+            (SELECT rr.id::text FROM ${routineRuns} rr
+              WHERE rr.session_id = t.session_id
+                AND rr.routine_id::text = t.requester_id
+                AND rr.turn_sequence <= t.sequence
+              ORDER BY rr.turn_sequence DESC LIMIT 1) AS run_id
+          FROM ${turns} t
+          WHERE t.session_id = ${input.sessionId}::uuid
+            AND t.attempt_id = ${input.attemptId}
+            AND t.status = 'running'
+            AND t.requester_kind = 'routine'
+            AND t.requester_id IS NOT NULL
+          LIMIT 1`),
+      );
+      return turn === undefined
+        ? null
+        : { routineId: turn.routine_id, runId: turn.run_id };
+    },
+
+    recordRoutineWriteRefusal(input) {
+      return db.transaction(async (tx) => {
+        await insertRequestReceipt(tx, {
+          id: randomUUID(),
+          ownerId: input.ownerId,
+          operation: "call_mcp",
+          targetRef: {
+            session_id: input.sessionId,
+            turn_id: await runningTurnId(tx, input),
+            request_id: input.requestId,
+          },
+          status: "failed",
+          result: {
+            attempt_id: input.attemptId,
+            server_id: GITHUB_MCP_SERVER,
+            tool: input.tool,
+            reason: "routine_write_blocked",
+            routine_id: input.routine.routineId,
+            routine_run_id: input.routine.runId,
+          },
+          error: {
+            code: "FORBIDDEN",
+            message: "A routine's turn does not write to GitHub",
+          },
+          actor: input.actor,
+          requestId: parseRequestId(input.requestId),
+        });
+        if (input.routine.runId === null) return;
+        await tx
+          .update(routineRuns)
+          .set({ githubWriteBlockedAt: sql`now()` })
+          .where(
+            and(
+              eq(routineRuns.id, input.routine.runId),
+              isNull(routineRuns.githubWriteBlockedAt),
+            ),
+          );
+      });
     },
 
     async runningTurn(input) {
