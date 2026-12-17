@@ -27,6 +27,13 @@ import { cn } from "../foundations/cn.ts";
  * are fixed, each a class Tailwind can see.
  */
 const NARROW = {
+  // A phone's card only: a usage card five columns of twelve at 1440 is
+  // about 460px wide and keeps its columns.
+  400: {
+    table:
+      "[@container(width<400px)]:grid-cols-[var(--grid-table-narrow-columns)]",
+    hide: "[@container(width<400px)]:hidden",
+  },
   // A table about 600px wide keeps every column; only a phone's drops
   // some. Exclusive, because a half of a
   // two-column row at 1280px is exactly 480px and keeps its columns.
