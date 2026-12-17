@@ -71,9 +71,21 @@ const job = (name: string, step?: string, conclusion = "success"): Job => ({
   conclusion: "success",
   steps: step ? [{ name: step, conclusion }] : [],
 });
+// The step that says the planned domains ran every one of their test files.
+const allFiles = {
+  name: "Test files of the planned domains all",
+  conclusion: "success",
+};
 const fullJobs = (): Job[] => [
   // The tree the run checked out: a pull request run tests its merge.
-  job("changes", `Tested tree ${sha.tree}`),
+  {
+    name: "changes",
+    conclusion: "success",
+    steps: [
+      { name: `Tested tree ${sha.tree}`, conclusion: "success" },
+      allFiles,
+    ],
+  },
   // Typecheck and lint: a reusing push skips its own.
   job("check (static)"),
   ...domains.map((d) => job(`integration (${d})`, "Tests of this domain")),
@@ -319,8 +331,10 @@ describe("ci-reuse.sh", () => {
     ...fullJobs().filter((j) => j.name !== "changes"),
     ...changes,
   ];
-  const tested = (tree?: string, conclusion = "success") =>
-    job("changes", `Tested tree ${tree}`, conclusion);
+  const tested = (tree?: string, conclusion = "success") => {
+    const changes = job("changes", `Tested tree ${tree}`, conclusion);
+    return { ...changes, steps: [...changes.steps, allFiles] };
+  };
 
   // The head forked before main moved: it does not contain main's tip.
   const behind = () => {
@@ -392,6 +406,33 @@ describe("ci-reuse.sh", () => {
     }
   });
 
+  test("a run whose domains ran only some of their test files is not reused", () => {
+    // Main runs every file, the net for what a pull request's selection missed.
+    const files = (step?: { name: string; conclusion: string }) => ({
+      name: "changes",
+      conclusion: "success",
+      steps: [
+        { name: `Tested tree ${sha.tree}`, conclusion: "success" },
+        ...(step ? [step] : []),
+      ],
+    });
+    for (const changes of [
+      files({
+        name: "Test files of the planned domains only some",
+        conclusion: "success",
+      }),
+      files({ ...allFiles, conclusion: "skipped" }),
+      files(),
+    ]) {
+      hit();
+      answer({ jobs: { jobs: recorded([changes]) } });
+      refused(run(), "ran only some test files of its domains");
+    }
+    hit();
+    answer({ jobs: { jobs: recorded([files(allFiles)]) } });
+    expect(run().outputs.reused).toBe("https://github.invalid/runs/11");
+  });
+
   describe("a PR plan that narrowed the domains", () => {
     // The PR run of ["api","db"]: its changes job records the choice, and it
     // has only those domains' jobs.
@@ -407,6 +448,7 @@ describe("ci-reuse.sh", () => {
           ...(planned === null
             ? []
             : [{ name: `Planned domains ${planned}`, conclusion: "success" }]),
+          allFiles,
         ],
       },
       ...fullJobs().filter(

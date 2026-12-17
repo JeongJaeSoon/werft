@@ -15,6 +15,7 @@ helm=true
 k8s=true
 domains=$all_domains
 selected=
+test_files=
 count=0
 
 # A changelog fragment, which a release pull request moves into CHANGELOG.md.
@@ -296,8 +297,11 @@ if [ -n "$base" ]; then
       # with this diff would run (`selected`): ci-reuse.sh holds the PR run's
       # recorded domains to that.
       # The domains are those owning a test file the changed paths reach
-      # (select-observe.ts select, which needs the installed packages). Where
-      # that fails, the declared rules of integration-jobs.ts select choose.
+      # (select-observe.ts select, which needs the installed packages), and a
+      # pull request runs only those files of them (`test_files`, the domains
+      # cut, also in RUNNER_TEMP/ci-test-files). Where that fails, the declared
+      # rules of integration-jobs.ts select choose whole domains. A main push
+      # never cuts: it runs every file, the net for what the selection missed.
       if [ "${PLAN_DOMAINS:-}" = true ]; then
         scripts=$(dirname "${BASH_SOURCE[0]}")
         if ! selection=$(bun "$scripts/select-observe.ts" select "$code_paths"); then
@@ -314,6 +318,11 @@ if [ -n "$base" ]; then
             false) quickstart=$guide ;;
             *) echo "::error::integration-jobs.ts select gave no product value" >&2; exit 1 ;;
           esac
+          test_files=$(sed -n 's/^test_files=//p' <<<"$selection")
+          [ "$test_files" != '{}' ] || test_files=
+          if [ -n "$test_files" ]; then
+            printf '%s' "$test_files" >"${RUNNER_TEMP}/ci-test-files"
+          fi
         else
           selected=$(sed -n 's/^domains=//p' <<<"$selection")
         fi
@@ -427,4 +436,6 @@ printf '%s\n' \
   "base=$diff_base" \
   "dropped=$dropped" \
   "selected=$selected" >>"${GITHUB_OUTPUT:?}"
-echo "CI plan: files=$count docs_only=$docs_only tests=$tests product=$product ui_pack=$ui_pack site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--}"
+# Absent reads as empty: every file of the planned domains.
+[ -z "$test_files" ] || echo "test_files=$test_files" >>"$GITHUB_OUTPUT"
+echo "CI plan: files=$count docs_only=$docs_only tests=$tests product=$product ui_pack=$ui_pack site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--} test_files=$([ -n "$test_files" ] && echo some || echo all)"

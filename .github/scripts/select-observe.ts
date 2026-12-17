@@ -1,17 +1,18 @@
 #!/usr/bin/env bun
 // Selecting integration test files by what each reaches, in place of selecting
 // whole domains. `select` gives a pull request the domains that own a file the
-// changed paths reach (ci-plan.sh). `observe` keeps counting, after the run's
-// integration and e2e jobs, the failed files that list would have left out of
-// the files this run's domains ran: the files themselves still all run, so the
-// count stays what decides whether to select by file.
+// changed paths reach, and of those domains only the files that list names
+// (ci-plan.sh). `observe` keeps counting, after the run's integration and e2e
+// jobs, the failed files outside that list and the planned files no report
+// named, as it did while every file of the planned domains still ran.
 //
 // usage:
-//   select-observe.ts select <code paths, NUL-separated>       `domains=<JSON array>` and
+//   select-observe.ts select <code paths, NUL-separated>       `domains=<JSON array>`,
 //                                                              `product=true|false`, like
-//                                                              integration-jobs.ts select
+//                                                              integration-jobs.ts select,
+//                                                              and `test_files=<pickedFiles JSON>`
 //   select-observe.ts observe --paths <code paths, NUL-separated> --domains <JSON array>
-//                             --junit <dir> --e2e <dir> --out <json>
+//                             [--files <picked.json>] --junit <dir> --e2e <dir> --out <json>
 //   select-observe.ts report [--days 3] [--repo owner/name]   what the runs of the last days recorded
 
 import {
@@ -27,6 +28,8 @@ import { join, normalize } from "node:path";
 import {
   assign,
   type IntegrationJob,
+  pickedShardFiles,
+  pickedShards,
   readJobs,
   runAllReason,
   type Selection,
@@ -171,6 +174,27 @@ export function selectByReach(input: {
   return { domains: picked, product: declared.product, reason: list.reason };
 }
 
+/**
+ * The new list's files of each selected domain that runs only some of its
+ * own: `{domain: [files]}`, which integration-jobs.ts `matrix`, `files` and
+ * `verify` take as `--only`. A domain the list covers whole is left out and
+ * runs as declared.
+ */
+export function pickedFiles(
+  domains: Map<string, string[]>,
+  selected: string[],
+  list: NewList,
+): Record<string, string[]> {
+  const files = new Set(list.files);
+  const picked: Record<string, string[]> = {};
+  for (const domain of selected) {
+    const owned = domains.get(domain) ?? [];
+    const mine = owned.filter((file) => files.has(file));
+    if (mine.length > 0 && mine.length < owned.length) picked[domain] = mine;
+  }
+  return picked;
+}
+
 /** The files with a failed or errored test case in a bun junit report. */
 export function failedFiles(xml: string): string[] {
   const files = new Set<string>();
@@ -201,25 +225,29 @@ export function reportedFiles(xml: string): string[] {
 /** One planned integration job, `<domain>-<shard>`, and the files it runs. */
 export type PlannedJob = { job: string; files: string[] };
 
-/** The jobs the planned domains run, each with its shard's files. */
+/**
+ * The jobs the planned domains run, each with its shard's files: of the
+ * picked ones where the plan ran only some (pickedFiles).
+ */
 export function plannedJobs(
   domains: Map<string, string[]>,
   jobs: IntegrationJob[],
   planned: string[],
+  picked: Record<string, string[]> = {},
 ): PlannedJob[] {
   return jobs
     .filter((job) => planned.includes(job.domain))
-    .flatMap((job) =>
-      Array.from({ length: job.shards }, (_, index) => ({
+    .flatMap((job) => {
+      const owned = domains.get(job.domain) ?? [];
+      const mine = picked[job.domain];
+      const shards = mine ? pickedShards(job, owned, mine) : job.shards;
+      return Array.from({ length: shards }, (_, index) => ({
         job: `${job.domain}-${index + 1}`,
-        files: shardFiles(
-          domains.get(job.domain) ?? [],
-          job.shards,
-          index + 1,
-          job.weights,
-        ),
-      })),
-    );
+        files: mine
+          ? pickedShardFiles(job, owned, mine, shards, index + 1)
+          : shardFiles(owned, job.shards, index + 1, job.weights),
+      }));
+    });
 }
 
 /**
@@ -329,12 +357,12 @@ function markdown(o: Observation) {
       ? []
       : ["", `${title}:`, ...list.map((file) => `- \`${file}\``)];
   return [
-    "### Test file selection, observed (nothing is selected by it)",
+    "### Test file selection, observed",
     "",
     "| | files |",
     "|---|---|",
-    `| the new rule would run | ${o.new} |`,
-    `| this run's domains run (${o.old_domains.join(", ") || "none"}) | ${o.old} |`,
+    `| the new rule runs | ${o.new} |`,
+    `| this run planned (${o.old_domains.join(", ") || "none"}) | ${o.old} |`,
     `| fewer than this run | ${o.reduced} |`,
     `| only in the new rule | ${o.new_only} |`,
     `| failed in integration | ${o.failed} |`,
@@ -392,15 +420,11 @@ function readPaths(file: string) {
 function select(pathsFile: string) {
   const { cwd, declaration, domains } = readSuite();
   const paths = readPaths(pathsFile);
-  const picked = selectByReach({
-    declaration,
-    domains,
-    list: changedList({ cwd, declaration, domains, changed: paths }),
-    paths,
-  });
+  const list = changedList({ cwd, declaration, domains, changed: paths });
+  const picked = selectByReach({ declaration, domains, list, paths });
   console.error(`domains: ${picked.reason}`);
   console.log(
-    `domains=${JSON.stringify(picked.domains)}\nproduct=${picked.product}`,
+    `domains=${JSON.stringify(picked.domains)}\nproduct=${picked.product}\ntest_files=${JSON.stringify(pickedFiles(domains, picked.domains, list))}`,
   );
 }
 
@@ -411,9 +435,16 @@ function observe(args: Record<string, string>) {
   if (out === "") throw new Error("--out is required");
   const changed = readPaths(paths);
   const list = changedList({ cwd, declaration, domains, changed });
-  const old = new Set(planned.flatMap((domain) => domains.get(domain) ?? []));
+  const picked =
+    args.files && existsSync(args.files)
+      ? (JSON.parse(readFileSync(args.files, "utf8")) as Record<
+          string,
+          string[]
+        >)
+      : {};
+  const plan = plannedJobs(domains, jobs, planned, picked);
+  const old = new Set(plan.flatMap((job) => job.files));
   const chosen = new Set(list.files);
-  const plan = plannedJobs(domains, jobs, planned);
   const reports = artifactReports(
     args.junit ?? "",
     /^junit-(.+-\d+)-(\d+)$/,

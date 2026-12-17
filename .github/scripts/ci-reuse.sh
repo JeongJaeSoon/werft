@@ -23,7 +23,9 @@
 # the executable guides and workspace-quota, which every main push runs as
 # its plan says.
 # Evidence is the job's own test step having run and passed, not the job's
-# conclusion: a skipped plan ends in a green job as well.
+# conclusion: a skipped plan ends in a green job as well. A run whose domains
+# ran only some of their test files (`Test files of the planned domains only
+# some`) is never reused.
 #
 # Prints `key=value` lines for GITHUB_OUTPUT:
 #   reused       the URL of the PR run reused, empty when nothing is
@@ -135,6 +137,16 @@ tested=$(jq -r '[.[] | select(.name == "changes")] as $changes
 [ -n "$tested" ] || none "run ${run_id} has no record of the tree it tested"
 [ "$tested" = "$pushed_tree" ] \
   || none "run ${run_id} tested tree ${tested::12}, not this push's tree ${pushed_tree::12}"
+
+# A PR run whose domains ran only the test files its changed paths reach is no
+# proof for main: main runs every file, the net for what that selection missed.
+test_files=$(jq -r '[.[] | select(.name == "changes")] as $changes
+  | [$changes[].steps[] | select(.conclusion == "success"
+      and (.name | startswith("Test files of the planned domains ")))] as $records
+  | if ($changes | length) == 1 and ($records | length) == 1
+    then $records[0].name | ltrimstr("Test files of the planned domains ") else "" end' <<<"$jobs") \
+  || none "could not read which test files run ${run_id} ran"
+[ "$test_files" = all ] || none "run ${run_id} ran only some test files of its domains"
 
 # The domains the PR run must have passed: every domain this push plans, or
 # the narrower set the PR plan chose from its diff when this push's own diff

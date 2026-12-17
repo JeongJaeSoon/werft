@@ -65,18 +65,20 @@ ruleset의 필수 이름은 아래 여섯 개다. 이름은 그 job이 PR에서 
 
 | job | 지키는 것 | 도는 때 | 실행 시간 예산 (p90) / 한도 |
 | --- | --- | --- | --- |
-| `integration (<domain>)` 또는 `integration (<domain> i/N)` | 그 domain의 시험 파일 전부. junit을 읽어, 맡은 파일이 모두 돌았고 선언된 skip만 건너뛰었는지 확인한다 | 문서만 바꾼 변경은 없음. web console만 바꾼 변경은 `surface`. 그 밖의 PR은 바뀐 경로가 닿는 domain(아래). main push는 전부 | 6분 / 15분 |
+| `integration (<domain>)` 또는 `integration (<domain> i/N)` | 그 domain의 시험 파일 가운데 계획이 고른 것(main push는 전부). junit을 읽어, 맡은 파일이 모두 돌았고 그 밖의 파일은 돌지 않았고 선언된 skip만 건너뛰었는지 확인한다 | 문서만 바꾼 변경은 없음. web console만 바꾼 변경은 `surface`. 그 밖의 PR은 바뀐 경로가 닿는 시험 파일과 그 domain(아래). main push는 전부 | 6분 / 15분 |
 | `e2e` (`e2e-gate`) | 위 표 | 위 표 | 위 표 |
 | `quickstart` (`quickstart-gate`) | 위 표 | 위 표 | 위 표 |
 | `conformance (<engine>)` | 엔진 셋의 conformance suite | PR에서는 돌지 않는다. 릴리스가 필요한 main push(릴리스 여부를 읽지 못한 push도), 수동 run, 하루 한 번 main head의 수동 run(`daily-suites.yml`) | - / 30분 |
 
 domain과 그 서비스는 `.github/integration-domains.yml`에 한 번 적는다.
 
-PR이 어느 domain을 돌리는지는 시험 파일이 닿는 곳이 정한다(`select-observe.ts select`).
+PR이 어느 시험 파일을 돌리는지는 시험 파일이 닿는 곳이 정한다(`select-observe.ts select`).
 
-- 바뀐 경로에 닿는 시험 파일이 하나라도 든 domain만 돈다. `policy` domain의 시험 파일과 `reads_tree`에 적은 시험 파일(저장소를 나열해 읽어서 import로는 닿지 않는 것)은 모든 변경에서 고르므로, 그 파일을 가진 domain은 늘 돈다. domain 안에서는 시험 파일을 고르지 않고 전부 돈다.
-- 지운 경로는 따라갈 수 없다. 그 경로와, 닿는 계산이 실패한 경우(`::warning::`을 남긴다)는 아래 선언 규칙(`integration-jobs.ts select`)이 domain을 고른다. e2e와 가이드를 돌릴지도 이 규칙이 정한다.
-- 닿는 계산은 `changes` job에서 돌므로 `bun install`이 앞선다. main push는 모든 domain을 돌리고, `ci-reuse.sh`가 PR run의 domain과 맞추려고 같은 계산으로 `selected`를 낸다.
+- 바뀐 경로에 닿는 시험 파일만 돌고, 그런 파일이 하나라도 든 domain만 job을 띄운다. `policy` domain의 시험 파일과 `reads_tree`에 적은 시험 파일(저장소를 나열해 읽어서 import로는 닿지 않는 것)은 모든 변경에서 고르므로, 그 파일을 가진 domain은 늘 돈다.
+- 고른 파일은 `changes` job의 출력 `test_files`(`{domain: [파일]}`, 일부만 도는 domain만)로 넘어가고, 각 job은 제 domain 몫만 받는다. `integration-jobs.ts files`와 `verify`는 그 목록과 domain이 맡은 파일의 교집합만 쓴다. 목록에 그 domain이 맡지 않은 파일이 있으면 job이 실패한다. 목록은 파일을 빼기만 한다.
+- 일부만 도는 domain은 shard를 줄인다: 선언한 shard 수 × (고른 파일의 `weights` 합 ÷ 전체 합)을 올림하고, 1 이상 고른 파일 수 이하다. shard 수가 그대로면 각 shard는 전체 run에서 맡던 파일 가운데 고른 것만 돈다(전체 run보다 길어지지 않는다). 그러면 비는 shard가 생기거나 shard 수가 줄면 고른 파일을 새로 나눈다.
+- 지운 경로는 따라갈 수 없다. 그 경로와, 닿는 계산이 실패한 경우(`::warning::`을 남긴다)는 아래 선언 규칙(`integration-jobs.ts select`)이 domain을 고르고 그 domain의 파일은 전부 돈다. e2e와 가이드를 돌릴지도 이 규칙이 정한다.
+- 닿는 계산은 `changes` job에서 돌므로 `bun install`이 앞선다. main push는 모든 domain의 모든 파일을 돌린다. 선택이 놓친 실패를 잡는 그물이다. 그래서 일부 파일만 돈 PR run(`changes` job의 step `Test files of the planned domains only some`)은 main push가 재사용하지 않는다. 파일을 전부 돈 PR run은 전처럼 재사용하고, `ci-reuse.sh`가 PR run의 domain과 맞추려고 같은 계산으로 `selected`를 낸다.
 
 선언 규칙:
 
@@ -123,14 +125,14 @@ PR의 merge를 막지 않는다. 경로가 닿는 PR에서 돌고, 일부는 밤
 
 ### 시험 파일 선택 관찰 (`select-observe`)
 
-`ci.yml`의 `select-observe` job은 PR에서 integration이 끝난 뒤 돈다. PR에서 e2e가 돌지 않으므로 `e2e_failed`는 0이다. 시험 파일마다 닿는 파일을 따라가서 "이 PR이면 돌릴 시험 파일"을 계산하고, 이 run에서 실제로 실패한 파일 가운데 그 목록에 없는 것을 센다. domain 안의 시험 파일은 그대로 전부 돌므로 이 job은 선택을 바꾸지 않고, 시험 파일 단위 선택을 켜도 되는지만 잰다. 어떤 gate도 이 job을 기다리지 않고, 실패해도 run을 빨강으로 만들지 않는다(빨간 PR run은 main이 재사용하지 못한다).
+`ci.yml`의 `select-observe` job은 PR에서 integration이 끝난 뒤 돈다. PR에서 e2e가 돌지 않으므로 `e2e_failed`는 0이다. 시험 파일마다 닿는 파일을 따라가서 "이 PR이면 돌릴 시험 파일"을 계산하고, 이 run에서 실제로 실패한 파일 가운데 그 목록에 없는 것과, 계획된 파일 가운데 보고서에 없는 것을 센다. 시험 파일 단위 선택을 켠 뒤 그 선택이 놓친 실패가 없는지 보는 근거로 남겨 둔다. 어떤 gate도 이 job을 기다리지 않고, 실패해도 run을 빨강으로 만들지 않는다(빨간 PR run은 main이 재사용하지 못한다).
 
 - 결과는 job summary와 artifact `select-observe-<시도>`(30일)에 남는다. 한 줄 꼴은 `select-observe: new=… old=… reduced=… new_only=… failed=… unreported=… outside=… flaky_outside=… e2e_failed=… deleted_paths=… jobs_planned=… reports_read=…`다.
-- `unreported`는 계획된 integration job이 돌렸어야 할 파일(`integration-jobs.ts files <domain> <shard>`와 같은 계산) 가운데 그 job의 마지막 시도 junit 보고서에 없는 파일 수다. bun은 불러오기에 실패한 파일(없는 모듈 import, 맨 위 throw)을 보고서에 적지 않고, 시간 초과나 runner 오류로 끝난 job은 보고서가 없다. 이런 파일은 실패로 센다. `jobs_planned`와 `reports_read`로 보고서가 얼마나 왔는지 본다.
+- `unreported`는 계획된 integration job이 돌렸어야 할 파일(`integration-jobs.ts files <domain> <shard>`와 같은 계산, 고른 파일만 도는 domain은 그 몫) 가운데 그 job의 마지막 시도 junit 보고서에 없는 파일 수다. bun은 불러오기에 실패한 파일(없는 모듈 import, 맨 위 throw)을 보고서에 적지 않고, 시간 초과나 runner 오류로 끝난 job은 보고서가 없다. 이런 파일은 실패로 센다. `jobs_planned`와 `reports_read`로 보고서가 얼마나 왔는지 본다.
 - `outside`는 마지막 시도에서 실패했거나 보고서에 없고(`unreported`), 새 목록에 없는 파일 수다. 같은 job의 앞 시도에서만 실패한 파일은 `flaky_outside`로 따로 센다. e2e 파일은 파일 단위 선택 대상이 아니라서 `e2e_failed`로만 적는다.
 - `deleted_paths`는 PR이 지운 경로 수다. 지운 경로는 따라갈 수 없어서 옛 선언 규칙으로 도메인을 고른다. 이 값이 0이 아닌 run은 `outside`가 작게 나올 수 있다.
 - 최근 3일을 한 번에 본다: `bun .github/scripts/select-observe.ts report --days 3`(`gh` 로그인이 필요하다).
-- 이 값이 흔들림을 빼고 0이어야 다음 단계(시험 파일 단위 선택)로 간다.
+- 선택을 켠 뒤에는 고르지 않은 파일이 돌지 않으므로 `outside`는 0이고, 지켜볼 값은 `unreported`다. 선택이 놓친 실패는 모든 파일을 돌리는 main push가 잡는다.
 
 ### filter 밖 경로는 PR에서 보지 않는다
 

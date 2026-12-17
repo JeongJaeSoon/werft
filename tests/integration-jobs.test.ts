@@ -1,4 +1,4 @@
-import { describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -9,6 +9,9 @@ import {
   forShard,
   type IntegrationJob,
   matrix,
+  pickedOf,
+  pickedShardFiles,
+  pickedShards,
   readJobs,
   readJunit,
   shardFiles,
@@ -649,5 +652,277 @@ describe.skip("off", () => {
         },
       ]),
     ).toEqual(["packages/storage/a.test.ts did not run"]);
+  });
+});
+
+describe("a pull request that runs only the picked files of a domain", () => {
+  const owned = ["a", "b", "c", "d", "e", "f"].map((n) => `${n}.test.ts`);
+  const db = { ...job("db", [""], [], 3), weights: { "a.test.ts": 10 } };
+
+  test("the picked list only leaves files out: in the domain's order, and none it does not own", () => {
+    expect(pickedOf("db", owned, ["c.test.ts", "a.test.ts"])).toEqual([
+      "a.test.ts",
+      "c.test.ts",
+    ]);
+    expect(() => pickedOf("db", owned, ["a.test.ts", "x.test.ts"])).toThrow(
+      "db: picked files it does not own: x.test.ts",
+    );
+    for (const picked of [[], null, "a.test.ts", [1]]) {
+      expect(() => pickedOf("db", owned, picked)).toThrow(
+        "db: the picked files must be a non-empty list",
+      );
+    }
+  });
+
+  test("runs them in fewer shards, by their share of the domain's weight, at least one and never more than the files", () => {
+    // a weighs 10 s and the other five 1 s each: 15 s over three shards.
+    expect(pickedShards(db, owned, ["b.test.ts", "c.test.ts"])).toBe(1);
+    expect(pickedShards(db, owned, ["a.test.ts", "b.test.ts"])).toBe(2);
+    expect(pickedShards(db, owned, ["a.test.ts"])).toBe(1);
+    expect(pickedShards(db, owned, owned)).toBe(3);
+  });
+
+  test("every picked file runs in exactly one shard, and none other", () => {
+    for (const picked of [
+      ["a.test.ts", "b.test.ts", "f.test.ts"],
+      ["b.test.ts", "d.test.ts"],
+      owned,
+    ]) {
+      for (const shards of [1, 2, 3].filter((n) => n <= picked.length)) {
+        const split = Array.from({ length: shards }, (_, index) =>
+          pickedShardFiles(db, owned, picked, shards, index + 1),
+        );
+        expect(split.every((files) => files.length > 0)).toBe(true);
+        expect(split.flat().sort()).toEqual([...picked].sort());
+      }
+    }
+    // An empty shard would hand `bun test` no path: the whole suite.
+    expect(() =>
+      pickedShardFiles(db, owned, ["a.test.ts", "b.test.ts"], 3, 1),
+    ).toThrow("2 picked files for 3 shards");
+  });
+
+  test("at the declared count each shard keeps its picked files of the full run, so none runs longer", () => {
+    const sessions = job("sessions", [""], [], 2);
+    // By position: shard 1 runs a, c, e and shard 2 b, d, f in the full run.
+    const picked = ["a.test.ts", "b.test.ts", "c.test.ts", "f.test.ts"];
+    expect(
+      [1, 2].map((shard) =>
+        pickedShardFiles(sessions, owned, picked, 2, shard),
+      ),
+    ).toEqual([
+      ["a.test.ts", "c.test.ts"],
+      ["b.test.ts", "f.test.ts"],
+    ]);
+    // Keeping them would leave shard 2 none: the picked files are dealt anew.
+    expect(
+      [1, 2].map((shard) =>
+        pickedShardFiles(
+          sessions,
+          owned,
+          ["a.test.ts", "c.test.ts", "e.test.ts"],
+          2,
+          shard,
+        ),
+      ),
+    ).toEqual([["a.test.ts", "e.test.ts"], ["c.test.ts"]]);
+  });
+
+  test("verify holds a shard to its picked files: one that did not run, or an unpicked one that did, fails it", () => {
+    const picked = ["b.test.ts", "d.test.ts"];
+    const mine = pickedShardFiles(db, owned, picked, 1, 1);
+    const ran = (files: string[]) =>
+      files.map((file) => ({ file, skipped: false, test: "x" }));
+    expect(verifyRun(forShard(db, mine), mine, ran(picked))).toEqual([]);
+    expect(verifyRun(forShard(db, mine), mine, ran(["b.test.ts"]))).toEqual([
+      "d.test.ts did not run",
+    ]);
+    expect(
+      verifyRun(forShard(db, mine), mine, ran([...picked, "a.test.ts"])),
+    ).toEqual(["a.test.ts ran but is not owned"]);
+  });
+
+  test("the matrix cuts the shards of the domains with picked files and keeps the others", () => {
+    const declared = workflow(`          - domain: db
+            postgres: true
+            localstack: false
+            docker: false
+            shards: 3
+            weights: {a.test.ts: 10}
+            paths: [packages/db/]
+          - domain: worker
+            postgres: false
+            localstack: false
+            docker: false
+            shards: 2
+            paths: [tests/]
+`);
+    const owners = new Map([
+      ["db", owned],
+      ["worker", ["tests/x.test.ts", "tests/y.test.ts"]],
+    ]);
+    const names = (files: Record<string, unknown>) =>
+      matrix(declared, '["db","worker"]', { files, owned: owners }).map(
+        (e) => `${e.name} (${e.shards})`,
+      );
+    expect(names({ db: ["a.test.ts", "b.test.ts"] })).toEqual([
+      "db 1/2 (2)",
+      "db 2/2 (2)",
+      "worker 1/2 (2)",
+      "worker 2/2 (2)",
+    ]);
+    expect(names({ db: ["c.test.ts"] })).toEqual([
+      "db (1)",
+      "worker 1/2 (2)",
+      "worker 2/2 (2)",
+    ]);
+    expect(() => names({ storage: ["c.test.ts"] })).toThrow(
+      "picked files of unplanned domains: storage",
+    );
+    expect(() => names({ db: ["tests/x.test.ts"] })).toThrow(
+      "db: picked files it does not own: tests/x.test.ts",
+    );
+  });
+
+  test("ci.yml hands each job its domain's picked files for both files and verify, and records for main whether any domain ran only some", async () => {
+    const workflow = Bun.YAML.parse(
+      await readFile(join(repo, ".github/workflows/ci.yml"), "utf8"),
+    ) as {
+      jobs: Record<
+        string,
+        {
+          outputs?: Record<string, string>;
+          steps: {
+            id?: string;
+            name?: string;
+            run?: string;
+            env?: Record<string, string>;
+          }[];
+        }
+      >;
+    };
+    const { changes, "integration-domain": domainJob } = workflow.jobs;
+    expect(changes!.outputs?.test_files).toBe(
+      "${{ steps.plan.outputs.test_files }}",
+    );
+    // ci-reuse.sh reuses only a run whose record reads "all": main runs every
+    // file, the net for what a pull request's selection missed.
+    expect(changes!.steps.map((step) => step.name)).toContain(
+      "Test files of the planned domains ${{ steps.plan.outputs.test_files == '' && 'all' || 'only some' }}",
+    );
+    const matrixStep = changes!.steps.find((step) => step.id === "domains")!;
+    expect(matrixStep.run).toContain(
+      'only=(--only "$RUNNER_TEMP/ci-test-files")',
+    );
+    const suite = domainJob!.steps.find(
+      (step) => step.name === "Tests of this domain",
+    )!;
+    expect(suite.env?.PICKED).toBe(
+      "${{ toJSON(fromJSON(needs.changes.outputs.test_files || '{}')[matrix.domain]) }}",
+    );
+    expect(suite.run).toContain('files "$DOMAIN" "$SHARD" "${only[@]}"');
+    expect(suite.run).toContain(
+      'verify "$DOMAIN" "$SHARD" "$RUNNER_TEMP/junit.xml" "${only[@]}"',
+    );
+  });
+
+  describe("from the command line, on this repository", () => {
+    const { assigned, jobs } = assignSuite(repo);
+    const dbOwned = assigned.get("db")!;
+    const picked = [dbOwned[0]!, dbOwned[1]!, dbOwned.at(-1)!];
+    const db = jobs.find((j) => j.domain === "db")!;
+    const shards = pickedShards(db, dbOwned, picked);
+    let dir = "";
+    let only = "";
+    let plan = "";
+    beforeAll(async () => {
+      dir = await mkdtemp(join(tmpdir(), "integration-jobs-picked-"));
+      only = join(dir, "picked.json");
+      await writeFile(only, JSON.stringify(picked));
+      plan = join(dir, "plan.json");
+      await writeFile(plan, JSON.stringify({ db: picked }));
+    });
+    afterAll(() => rm(dir, { recursive: true, force: true }));
+
+    test("matrix, files and verify agree on the picked files and the cut shards", async () => {
+      const planned = await run(["matrix", '["db","storage"]', "--only", plan]);
+      expect(planned.exitCode).toBe(0);
+      const entries = JSON.parse(planned.lines[0]!) as {
+        domain: string;
+        shards: number;
+      }[];
+      expect(entries.filter((e) => e.domain === "db")).toHaveLength(shards);
+      expect(entries.filter((e) => e.domain === "storage")).toHaveLength(1);
+
+      const listed: string[] = [];
+      for (let shard = 1; shard <= shards; shard++) {
+        const out = await run([
+          "files",
+          "db",
+          String(shard),
+          "--shards",
+          String(shards),
+          "--only",
+          only,
+        ]);
+        expect(out.exitCode).toBe(0);
+        listed.push(...out.lines.map((line) => line.replace(/^\.\//, "")));
+        const report = join(dir, `junit-${shard}.xml`);
+        const cases = (files: string[]) =>
+          `<testsuites>${files.map((file) => `<testcase file="${file}" name="x" time="0.1"/>`).join("")}</testsuites>`;
+        const mine = out.lines.map((line) => line.replace(/^\.\//, ""));
+        await writeFile(report, cases(mine));
+        const args = [
+          "verify",
+          "db",
+          String(shard),
+          report,
+          "--shards",
+          String(shards),
+          "--only",
+          only,
+        ];
+        expect((await run(args)).exitCode).toBe(0);
+        // An unpicked file of the domain that ran is no part of this plan.
+        await writeFile(report, cases([...mine, dbOwned[2]!]));
+        const extra = await run(args);
+        expect(extra.exitCode).toBe(1);
+        expect(extra.stderr).toContain(`${dbOwned[2]} ran but is not owned`);
+      }
+      expect(listed.sort()).toEqual([...picked].sort());
+    });
+
+    test("a shard count other than the plan's, a file db does not own, or half the options are refused", async () => {
+      const wrong = await run([
+        "files",
+        "db",
+        "1",
+        "--shards",
+        String(shards + 1),
+        "--only",
+        only,
+      ]);
+      expect(wrong.exitCode).toBe(2);
+      expect(wrong.stderr).toContain("the matrix gives");
+      const stray = join(dir, "stray.json");
+      await writeFile(
+        stray,
+        JSON.stringify([...picked, assigned.get("storage")![0]]),
+      );
+      const notMine = await run([
+        "files",
+        "db",
+        "1",
+        "--shards",
+        String(shards),
+        "--only",
+        stray,
+      ]);
+      expect(notMine.exitCode).toBe(2);
+      expect(notMine.stderr).toContain("db: picked files it does not own");
+      const half = await run(["files", "db", "1", "--only", only]);
+      expect(half.exitCode).toBe(2);
+      expect(half.stderr).toContain("usage:");
+    });
   });
 });

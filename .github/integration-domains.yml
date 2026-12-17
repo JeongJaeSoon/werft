@@ -12,15 +12,17 @@
 # port. Every file of the domain runs in exactly one shard.
 # `weights` (seconds per test file) deals a sharded domain's files by time
 # instead of by sorted position; name only the files that outweigh the rest.
-# A pull request runs the domains that own a test file its changed paths reach
-# (select-observe.ts select). `inputs` (path prefixes) and `shared` say which
-# domains a path that file graph cannot follow runs, one the tree no longer has
-# or any path where that computation fails (integration-jobs.ts select, which
+# A pull request runs the test files its changed paths reach, in the domains
+# that own one (select-observe.ts select), and a domain that runs only some
+# in fewer shards, by their share of its weights. `inputs` (path prefixes)
+# and `shared` say which domains, whole, a path that file graph cannot follow
+# runs, one the tree no longer has or any path where that computation fails
+# (integration-jobs.ts select, which
 # also says whether e2e and the guides run): a domain runs for its own
 # `paths` and its `inputs`, every domain for `shared`. They name what the
 # domain's test files reach, a whole workspace package at a time;
 # tests/ci-plan.test.ts follows those files and fails on a path they reach
-# that does not select the domain. A main push runs every domain.
+# that does not select the domain. A main push runs every file of every domain.
 # `reads_tree` (prefixes; write whole paths, since `tests/images.` would take
 # its siblings too) names the domain's test files that list the tree (git
 # ls-files, a directory read) rather than import what they check, so

@@ -14,6 +14,7 @@ import {
   jobRuns,
   newList,
   type Observation,
+  pickedFiles,
   plannedJobs,
   reportedFiles,
   selectByReach,
@@ -286,6 +287,27 @@ describe("selectByReach", () => {
     expect(picked.reason).toBe("no file in the new list: the declared rules");
   });
 
+  test("each selected domain runs the list's files of it: every file that reaches a changed path, and a domain the list covers whole as declared", () => {
+    const changed = ["packages/db/x.ts", "apps/web/y.ts"];
+    const { list, picked } = select(changed, ["tests/w."]);
+    const files = pickedFiles(domains, picked.domains, list);
+    // b.test.ts reaches neither path; surface, worker and policy run whole.
+    expect(files).toEqual({ db: ["packages/db/a.test.ts"] });
+    // The guard against a missed failure: no file whose reach holds a changed
+    // path is left out of what its domain runs.
+    for (const [domain, owned] of domains) {
+      for (const file of owned) {
+        if ((reaches[file] ?? []).some((path) => changed.includes(path))) {
+          expect(picked.domains).toContain(domain);
+          expect(files[domain] ?? owned).toContain(file);
+        }
+      }
+    }
+    // A path that runs every domain cuts none.
+    const all = select(["README.txt"]);
+    expect(pickedFiles(domains, all.picked.domains, all.list)).toEqual({});
+  });
+
   test("e2e and the guides follow the declared rules, not the list", () => {
     expect(select(["tests/architecture.test.ts"]).picked.product).toBe(false);
     expect(select(["apps/worker/src/a.ts"]).picked.product).toBe(true);
@@ -529,6 +551,47 @@ describe("unreported files", () => {
         plan.find(({ job }) => job === `${domain}-${shard}`)?.files,
       ).toEqual(listed);
     }
+  });
+
+  test("a domain that ran only its picked files is planned as `files --only` ran it, so the rest are not unreported", async () => {
+    const jobs = readJobs(declaration);
+    const owned = assign(suiteFiles(repo), jobs);
+    const db = owned.get("db")!;
+    const picked = { db: [db[0]!, db[5]!, db[9]!, db[20]!] };
+    const plan = plannedJobs(owned, jobs, ["db", "storage"], picked);
+    const dbJobs = plan.filter(({ job }) => job.startsWith("db-"));
+    expect(dbJobs.flatMap(({ files }) => files).sort()).toEqual(
+      [...picked.db].sort(),
+    );
+    expect(plan.find(({ job }) => job === "storage-1")?.files).toEqual(
+      owned.get("storage"),
+    );
+    const dir = await mkdtemp(join(tmpdir(), "select-observe-picked-"));
+    const only = join(dir, "db.json");
+    await writeFile(only, JSON.stringify(picked.db));
+    for (const { job, files } of dbJobs) {
+      const child = Bun.spawn(
+        [
+          "bun",
+          join(repo, ".github/scripts/integration-jobs.ts"),
+          "files",
+          "db",
+          job.slice("db-".length),
+          "--shards",
+          String(dbJobs.length),
+          "--only",
+          only,
+        ],
+        { stderr: "pipe", stdout: "pipe" },
+      );
+      const listed = (await new Response(child.stdout).text())
+        .split("\n")
+        .filter(Boolean)
+        .map((line) => line.replace(/^\.\//, ""));
+      expect(await child.exited).toBe(0);
+      expect(files).toEqual(listed);
+    }
+    await rm(dir, { recursive: true, force: true });
   });
 });
 

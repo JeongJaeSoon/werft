@@ -31,6 +31,10 @@
 //   integration-jobs.ts verify <domain> <shard> <junit>  fails unless the junit report ran exactly
 //                                                        those files and skipped only what the
 //                                                        domain declares for them
+// A pull request that runs only some files of a domain gives `matrix`
+// `--only <picked.json>` (`{"<domain>": [files]}`, the domains cut) and each
+// job `files` and `verify` `--shards <n> --only <its domain's [files]>`: the
+// shard's files are then its share of those, and verify holds the run to them.
 
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
@@ -168,9 +172,15 @@ export function readJobs(declaration: string): IntegrationJob[] {
  * The `integration-domain` matrix entries of the planned domains, in
  * declaration order. An empty, malformed or unknown plan throws: Actions would
  * start no job for an empty matrix, and a name no entry declares would drop
- * a domain without a word.
+ * a domain without a word. With `picked` (a planned domain's picked files, for
+ * the domains that run only some, and the files each domain owns), such a
+ * domain runs pickedShards of them.
  */
-export function matrix(declaration: string, planned: string): MatrixEntry[] {
+export function matrix(
+  declaration: string,
+  planned: string,
+  picked?: { files: Record<string, unknown>; owned: Map<string, string[]> },
+): MatrixEntry[] {
   let names: unknown;
   try {
     names = JSON.parse(planned);
@@ -197,8 +207,28 @@ export function matrix(declaration: string, planned: string): MatrixEntry[] {
   if (unknown.length > 0) {
     throw new Error(`no integration domain named ${unknown.join(", ")}`);
   }
+  const unplanned = Object.keys(picked?.files ?? {}).filter(
+    (name) => !wanted.includes(name),
+  );
+  if (unplanned.length > 0) {
+    throw new Error(
+      `picked files of unplanned domains: ${unplanned.join(", ")}`,
+    );
+  }
+  const shardsOf = (entry: Entry) => {
+    if (!picked || !Object.hasOwn(picked.files, entry.domain)) {
+      return entry.shards;
+    }
+    const owned = picked.owned.get(entry.domain) ?? [];
+    return pickedShards(
+      entry,
+      owned,
+      pickedOf(entry.domain, owned, picked.files[entry.domain]),
+    );
+  };
   return entries
     .filter((entry) => wanted.includes(entry.domain))
+    .map((entry) => ({ ...entry, shards: shardsOf(entry) }))
     .flatMap(({ domain, postgres, localstack, docker, shards }) =>
       Array.from({ length: shards }, (_, index) => ({
         domain,
@@ -383,6 +413,88 @@ export function shardFiles(
     if (lightest === shard - 1) mine.add(file);
   }
   return owned.filter((file) => mine.has(file));
+}
+
+/**
+ * The files of a domain's `owned` ones a pull request picked, in that order.
+ * Throws on an empty list and on a file the domain does not own: the plan and
+ * the job then read different trees, and the list may only leave files out.
+ */
+export function pickedOf(
+  domain: string,
+  owned: string[],
+  picked: unknown,
+): string[] {
+  if (
+    !Array.isArray(picked) ||
+    picked.length === 0 ||
+    !picked.every((file) => typeof file === "string")
+  ) {
+    throw new Error(`${domain}: the picked files must be a non-empty list`);
+  }
+  const mine = new Set(owned);
+  const stray = picked.filter((file) => !mine.has(file));
+  if (stray.length > 0) {
+    throw new Error(
+      `${domain}: picked files it does not own: ${stray.join(" ")}`,
+    );
+  }
+  const chosen = new Set<string>(picked);
+  return owned.filter((file) => chosen.has(file));
+}
+
+/**
+ * How many shards a domain runs its picked files in: the declared count
+ * scaled by their share of the domain's weight (shardFiles' weights, 1 s for
+ * a file without one), rounded up, at least 1 and never more than the files.
+ */
+export function pickedShards(
+  job: IntegrationJob,
+  owned: string[],
+  picked: string[],
+): number {
+  const weight = (files: string[]) =>
+    files.reduce((n, file) => n + (job.weights[file] ?? 1), 0);
+  return Math.max(
+    1,
+    Math.min(
+      picked.length,
+      Math.ceil((job.shards * weight(picked)) / weight(owned)),
+    ),
+  );
+}
+
+/**
+ * The picked files of one shard (1-based) of `shards`. At the declared count
+ * each shard keeps the picked files it has in the full run, so none runs
+ * longer than there; when that leaves a shard none, or the count is cut, the
+ * picked files are dealt anew. Never an empty shard: `bun test` would read an
+ * empty list as the whole suite.
+ */
+export function pickedShardFiles(
+  job: IntegrationJob,
+  owned: string[],
+  picked: string[],
+  shards: number,
+  shard: number,
+): string[] {
+  if (shards > picked.length) {
+    throw new Error(`${picked.length} picked files for ${shards} shards`);
+  }
+  if (shards === job.shards) {
+    const chosen = new Set(picked);
+    const kept = Array.from({ length: shards }, (_, index) =>
+      shardFiles(owned, shards, index + 1, job.weights).filter((file) =>
+        chosen.has(file),
+      ),
+    );
+    if (kept.every((files) => files.length > 0)) {
+      return shardFiles(owned, shards, shard, job.weights).filter((file) =>
+        chosen.has(file),
+      );
+    }
+  }
+  return shardFiles(picked, shards, shard, job.weights);
 }
 
 /** The job one shard runs: a declared skip belongs to the shard that runs its file. */
@@ -600,20 +712,50 @@ export function verifyRun(
   return problems;
 }
 
+/**
+ * A command's trailing `--name value` pairs, when they are exactly the names
+ * given (all or none); undefined otherwise.
+ */
+function flags(
+  rest: string[],
+  names: string[],
+): Record<string, string> | undefined {
+  if (rest.length === 0) return {};
+  if (rest.length !== names.length * 2) return undefined;
+  const found: Record<string, string> = {};
+  for (let i = 0; i < rest.length; i += 2) {
+    const name = rest[i]!.replace(/^--/, "");
+    if (!rest[i]!.startsWith("--") || !names.includes(name) || name in found) {
+      return undefined;
+    }
+    found[name] = rest[i + 1]!;
+  }
+  return found;
+}
+
 function main(argv: string[]): void {
   const [command, domain, shardArg, junitPath] = argv;
+  const options =
+    command === "matrix"
+      ? flags(argv.slice(2), ["only"])
+      : command === "files"
+        ? flags(argv.slice(3), ["shards", "only"])
+        : command === "verify"
+          ? flags(argv.slice(4), ["shards", "only"])
+          : {};
   if (
+    !options ||
     !(
-      (command === "matrix" && argv.length === 2) ||
+      (command === "matrix" && argv.length >= 2) ||
       (command === "select" && argv.length === 2) ||
       (command === "check" &&
         (argv.length === 1 || (argv.length === 3 && domain === "--root"))) ||
-      (command === "files" && argv.length === 3) ||
-      (command === "verify" && argv.length === 4)
+      (command === "files" && argv.length >= 3) ||
+      (command === "verify" && argv.length >= 4)
     )
   ) {
     console.error(
-      "usage: integration-jobs.ts matrix <domains> | select <paths, NUL-separated> | check [--root <dir>] | files <domain> <shard> | verify <domain> <shard> <junit.xml>",
+      "usage: integration-jobs.ts matrix <domains> [--only <picked.json>] | select <paths, NUL-separated> | check [--root <dir>] | files <domain> <shard> [--shards <n> --only <picked.json>] | verify <domain> <shard> <junit.xml> [--shards <n> --only <picked.json>]",
     );
     process.exit(2);
   }
@@ -647,7 +789,16 @@ function main(argv: string[]): void {
   }
   if (command === "matrix") {
     try {
-      console.log(JSON.stringify(matrix(declaration, domain!)));
+      const picked = options.only
+        ? {
+            files: JSON.parse(readFileSync(options.only, "utf8")) as Record<
+              string,
+              unknown
+            >,
+            owned: assignSuite(cwd).assigned,
+          }
+        : undefined;
+      console.log(JSON.stringify(matrix(declaration, domain!, picked)));
     } catch (error) {
       console.error((error as Error).message);
       process.exit(1);
@@ -667,21 +818,38 @@ function main(argv: string[]): void {
     console.error(`no integration job named ${domain}`);
     process.exit(2);
   }
-  const shard = /^[1-9]\d*$/.test(shardArg!) ? Number(shardArg) : Number.NaN;
+  const whole = (text: string | undefined) =>
+    /^[1-9]\d*$/.test(text ?? "") ? Number(text) : Number.NaN;
+  const shard = whole(shardArg);
+  let shards = job.shards;
   let owned: string[];
   try {
-    owned = shardFiles(
-      assigned.get(job.domain)!,
-      job.shards,
-      shard,
-      job.weights,
-    );
+    const all = assigned.get(job.domain)!;
+    if (options.only) {
+      // The plan cut the matrix to these shards; a job that counts otherwise
+      // would split the picked files differently from its siblings.
+      const picked = pickedOf(
+        job.domain,
+        all,
+        JSON.parse(readFileSync(options.only, "utf8")),
+      );
+      shards = whole(options.shards);
+      const planned = pickedShards(job, all, picked);
+      if (shards !== planned) {
+        throw new Error(
+          `the matrix gives ${options.shards} shards for ${picked.length} picked files, not ${planned}`,
+        );
+      }
+      owned = pickedShardFiles(job, all, picked, shards, shard);
+    } else {
+      owned = shardFiles(all, job.shards, shard, job.weights);
+    }
+    if (owned.length === 0) throw new Error(`shard ${shard} has no files`);
   } catch (error) {
     console.error(`${domain}: ${(error as Error).message}`);
     process.exit(2);
   }
-  const name =
-    job.shards === 1 ? job.domain : `${job.domain} ${shard}/${job.shards}`;
+  const name = shards === 1 ? job.domain : `${job.domain} ${shard}/${shards}`;
   const scoped = forShard(job, owned);
 
   if (command === "files") {

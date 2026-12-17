@@ -71,6 +71,10 @@ jobs:
       helm: ${{ steps.reuse.outputs.helm == 'true' && 'false' || steps.plan.outputs.helm }}
       k8s: ${{ steps.reuse.outputs.k8s == 'true' && 'false' || steps.plan.outputs.k8s }}
       domains: ${{ steps.plan.outputs.domains }}
+      # A pull request's picked test files of the domains it runs only some of
+      # (`{domain: [files]}`, select-observe.ts pickedFiles); empty runs every
+      # file of the planned domains.
+      test_files: ${{ steps.plan.outputs.test_files }}
       sdk_pack: ${{ steps.reuse.outputs.sdk_pack == 'true' && 'false' || steps.sdk.outputs.run }}
       reused: ${{ steps.reuse.outputs.reused }}
       # The newest earlier main commit whose push run passed, when it is not
@@ -124,6 +128,12 @@ jobs:
       # push of the same tree reads a PR run's narrowed choice here
       # (ci-reuse.sh).
       - name: Planned domains ${{ steps.plan.outputs.domains }}
+        run: "true"
+      # Whether the planned domains run all their test files, in a step name
+      # the jobs API shows: a main push reuses only a PR run that did
+      # (ci-reuse.sh), since main runs every file as the net for what a pull
+      # request's selection missed.
+      - name: Test files of the planned domains ${{ steps.plan.outputs.test_files == '' && 'all' || 'only some' }}
         run: "true"
       - id: sdk
         name: Plan SDK consumer check
@@ -209,15 +219,20 @@ jobs:
         if: steps.plan.outputs.tests == 'true'
         run: bun .github/scripts/integration-jobs.ts check
       # The integration-domain matrix, one entry per shard: only the planned
-      # domains start a job. ci-reuse.sh holds a reused run to these job names
-      # too. An assignment, so a planner failure fails the step.
+      # domains start a job, and a domain that runs only some of its files
+      # fewer shards (ci-plan.sh wrote the picked files). ci-reuse.sh holds a
+      # reused run to these job names too. An assignment, so a planner failure
+      # fails the step.
       - id: domains
         name: Integration matrix of the planned domains
         if: steps.plan.outputs.tests == 'true'
         env:
           DOMAINS: ${{ steps.plan.outputs.domains }}
+          PICKED: ${{ steps.plan.outputs.test_files != '' }}
         run: |
-          matrix=$(bun .github/scripts/integration-jobs.ts matrix "$DOMAINS")
+          only=()
+          [ "$PICKED" != true ] || only=(--only "$RUNNER_TEMP/ci-test-files")
+          matrix=$(bun .github/scripts/integration-jobs.ts matrix "$DOMAINS" "${only[@]}")
           echo "matrix=$matrix" >>"$GITHUB_OUTPUT"
       - id: units
         if: github.event.inputs.only == 'check' || steps.plan.outputs.domains == '["surface"]'
@@ -604,6 +619,11 @@ jobs:
         env:
           DOMAIN: ${{ matrix.domain }}
           SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ matrix.shards }}
+          # This domain's picked files where the plan runs only some of them
+          # (a JSON array), else null. Only its own share: the whole list can
+          # outgrow what one variable holds.
+          PICKED: ${{ toJSON(fromJSON(needs.changes.outputs.test_files || '{}')[matrix.domain]) }}
         # An assignment, not process substitution, so a failed assignment
         # fails the step instead of handing `bun test` an empty list — which it
         # would read as the whole suite.
@@ -613,10 +633,15 @@ jobs:
         # none), and `verify` names every test of a passing job that ran past
         # the 5 s it still has on a developer's machine.
         run: |
-          files=$(bun .github/scripts/integration-jobs.ts files "$DOMAIN" "$SHARD")
+          only=()
+          if [ "$PICKED" != null ]; then
+            printf '%s' "$PICKED" >"$RUNNER_TEMP/picked.json"
+            only=(--shards "$SHARDS" --only "$RUNNER_TEMP/picked.json")
+          fi
+          files=$(bun .github/scripts/integration-jobs.ts files "$DOMAIN" "$SHARD" "${only[@]}")
           mapfile -t files <<<"$files"
           bun test --timeout=15000 --reporter=junit --reporter-outfile="$RUNNER_TEMP/junit.xml" "${files[@]}"
-          bun .github/scripts/integration-jobs.ts verify "$DOMAIN" "$SHARD" "$RUNNER_TEMP/junit.xml"
+          bun .github/scripts/integration-jobs.ts verify "$DOMAIN" "$SHARD" "$RUNNER_TEMP/junit.xml" "${only[@]}"
       # select-observe counts the files a job failed from this report; a
       # failed job never reaches `verify`. The attempt is in the name, which
       # must differ in a re-run of the same run. An upload that fails must not
@@ -776,6 +801,7 @@ jobs:
         run: >-
           bun .github/scripts/select-observe.ts observe
           --paths "$RUNNER_TEMP/ci-code-paths" --domains "$DOMAINS"
+          --files "$RUNNER_TEMP/ci-test-files"
           --junit junit --e2e e2e --out select-observe.json
       - if: '!cancelled()'
         uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1

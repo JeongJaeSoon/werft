@@ -15,6 +15,7 @@ import {
   assign,
   readJobs,
   selectDomains,
+  treeReaders,
   WORKSPACE_QUOTA_SUITES,
 } from "../.github/scripts/integration-jobs.ts";
 import {
@@ -1463,7 +1464,14 @@ describe("a pull request runs the integration domains its changed paths reach", 
     expect(push.selected).toBe(
       '["api","surface","storage","docker","egress","worker","policy"]',
     );
-    expect(selected(["apps/worker/src/a.ts"]).selected).toBe("");
+    // and runs every file of every domain: the net for what a pull request's
+    // selection missed.
+    expect(push.output).not.toHaveProperty("test_files");
+    const pr = selected(["apps/worker/src/a.ts"]);
+    expect(pr.selected).toBe("");
+    expect(
+      Object.keys(JSON.parse(pr.output.test_files!)).length,
+    ).toBeGreaterThan(0);
     // images.yml: no PLAN_DOMAINS, no bun needed.
     expect(
       plan(fixture(undefined, ["apps/worker/src/a.ts"])).output,
@@ -1499,6 +1507,7 @@ describe("a pull request runs the integration domains its changed paths reach", 
     expect(pr.stderr).not.toContain("declared domain rules");
     // The push names what the pull request with its diff runs.
     expect(push.selected).toBe('["api","surface","docker","worker","policy"]');
+    expect(push.output).not.toHaveProperty("test_files");
   });
 
   test("a path the checkout has runs the domains owning a test file it reaches", () => {
@@ -1512,6 +1521,27 @@ describe("a pull request runs the integration domains its changed paths reach", 
     });
     expect(result.stderr).toContain("domains: what the changed paths reach");
     expect(result.stderr).not.toContain("declared domain rules");
+    // Of the domains that run beside policy, only some files, among them
+    // those that list the tree: policy, covered whole, is left out and runs
+    // as declared.
+    const repo = join(import.meta.dir, "..");
+    const owned = assign(suiteFiles(repo), readJobs(declaration));
+    const readers = treeReaders(declaration);
+    const picked = JSON.parse(result.output.test_files!) as Record<
+      string,
+      string[]
+    >;
+    expect(Object.keys(picked)).toEqual(["api", "surface", "docker", "worker"]);
+    for (const [domain, files] of Object.entries(picked)) {
+      const mine = owned.get(domain)!;
+      expect(files.length).toBeLessThan(mine.length);
+      expect(files.filter((file) => !mine.includes(file))).toEqual([]);
+      expect(files).toEqual(
+        expect.arrayContaining(
+          mine.filter((file) => readers.some((p) => file.startsWith(p))),
+        ),
+      );
+    }
   }, 120_000);
 
   test("where selecting by what a path reaches fails, a pull request and a push both keep the declared rules' domains", () => {
@@ -1521,6 +1551,8 @@ describe("a pull request runs the integration domains its changed paths reach", 
     expect(pr.output).toMatchObject({
       domains: '["api","storage","docker","egress","worker","policy"]',
     });
+    // Whole domains: the declared rules pick no files.
+    expect(pr.output).not.toHaveProperty("test_files");
     const push = selected(["packages/storage/src/a.ts"], "push", declaredRules);
     expect(push.exitCode).toBe(0);
     expect(push.selected).toBe(
