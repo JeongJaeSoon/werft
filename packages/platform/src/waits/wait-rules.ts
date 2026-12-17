@@ -5,7 +5,7 @@ import {
   type WaitEndReason,
   type WaitHeldReason,
   type WaitTargetKind,
-} from "@werft-ai/contracts/waits";
+} from "@werft-ai/contracts";
 import {
   BOT_TALK_SAME_SHAPE_TIMES,
   repeatTimes,

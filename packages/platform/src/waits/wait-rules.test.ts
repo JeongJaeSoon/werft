@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import {
   WAIT_TARGET_KIND_VALUES,
   type WaitTargetKind,
-} from "@werft-ai/contracts/waits";
+} from "@werft-ai/contracts";
 import {
   checksFailureShape,
   nextFailureShapes,
