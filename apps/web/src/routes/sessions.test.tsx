@@ -16,6 +16,7 @@ import {
   RECEIPT_ID,
 } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
+import { pageCost } from "./session-overview.tsx";
 import type { SessionsSearch } from "./sessions.tsx";
 
 const { cleanup, renderAt, screen, waitFor, act, within, fireEvent } =
@@ -570,9 +571,10 @@ describe("sessions list", () => {
 
     const link = await screen.findByRole("link", { name: opener(SESSION_ID) });
     expect(link.getAttribute("href")).toBe(`/sessions/${SESSION_ID}`);
-    const row = link.closest('[role="row"]') as HTMLElement;
-    // Untitled: the row shows the id's head, the link keeps the whole id.
-    expect(within(row).getByText(SESSION_ID.slice(0, 8))).toBeTruthy();
+    const row = link.closest("tr") as HTMLElement;
+    // Untitled: the title and ID cells show the id's head, the link keeps
+    // the whole id.
+    expect(within(row).getAllByText(SESSION_ID.slice(0, 8))).toHaveLength(2);
     expect(row.textContent).toContain("작업 상태: 쉬는 중");
     // Idle after a 30-second turn: its run time, not "in progress".
     expect(within(row).getByText("1분 미만")).toBeTruthy();
@@ -703,7 +705,7 @@ describe("sessions list", () => {
     expect(
       screen.queryByRole("navigation", { name: "페이지 이동" }),
     ).toBeNull();
-    expect(screen.getByText("15개 표시")).toBeTruthy();
+    expect(screen.getByText("이 쪽 15개")).toBeTruthy();
     // Read at the page size: fifteen rows, and nothing past them.
     expect(listReads(api.calls)).toEqual(["?limit=15"]);
   });
@@ -730,7 +732,7 @@ describe("sessions list", () => {
       "GET /v1/sessions/counts": () => json(200, sessionCounts(3)),
     });
     await screen.findByRole("link", { name: opener("세션 3") });
-    await screen.findByText("3개 표시");
+    await screen.findByText("이 쪽 3개");
     expect(screen.queryByText("비공개 채널 확인 중…")).toBeNull();
   });
 
@@ -1070,15 +1072,31 @@ describe("sessions list", () => {
     const link = await screen.findByRole("link", {
       name: `Open session: ${SESSION_ID}`,
     });
-    const row = link.closest('[role="row"]') as HTMLElement;
+    const row = link.closest("tr") as HTMLElement;
     expect(screen.getByRole("table", { name: "Sessions table" })).toBeTruthy();
-    expect(within(row).getByText("Working")).toBeTruthy();
+    // The status cell and the phone's line under the title.
+    expect(within(row).getAllByText("Working")).toHaveLength(2);
     expect(within(row).getByText("In progress")).toBeTruthy();
     expect(screen.getByRole("searchbox", { name: "Find by title or ID" }));
     expect(screen.queryByText(/세션/)).toBeNull();
     expect(
       screen.getAllByRole("columnheader").map((head) => head.textContent),
-    ).toEqual(["Title", "Agent", "Channel", "Status", "Started", "Duration"]);
+    ).toEqual([
+      "Title",
+      "Agent",
+      "Status",
+      "Requested by",
+      "Started from",
+      "ID",
+      "Started",
+      "Duration",
+      "Cost",
+      "Admin stop",
+    ]);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+      "Sessions",
+    );
+    expect(screen.getByText("1 on this page")).toBeTruthy();
     // The start reads without its year; hovering it says how long ago.
     const time = row.querySelector("time") as HTMLElement;
     expect(time.textContent).toMatch(/^Oct \d+, \d+:\d\d [AP]M$/);
@@ -1119,16 +1137,17 @@ describe("sessions list", () => {
     const titled = await screen.findByRole("link", {
       name: opener("hello.txt 만들고 commit"),
     });
-    const row = titled.closest('[role="row"]') as HTMLElement;
+    const row = titled.closest("tr") as HTMLElement;
     expect(within(row).getByText(SESSION_ID.slice(0, 8))).toBeTruthy();
     const untitled = screen.getByRole("link", { name: opener(OTHER_ID) });
-    const bare = untitled.closest('[role="row"]') as HTMLElement;
-    // No agent and no channel in the summary: what is known, not guesses.
+    const bare = untitled.closest("tr") as HTMLElement;
+    // No agent, requester, channel or cost in the summary: what is known,
+    // not guesses.
     expect(within(bare).getByText("에이전트 없음")).toBeTruthy();
-    expect(within(bare).getAllByText("—")).toHaveLength(1);
+    expect(within(bare).getAllByText("—")).toHaveLength(3);
   });
 
-  test("a row shows its agent and its channel, not who started it", async () => {
+  test("a row shows its agent, who asked, where it started, its id, time and cost", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/sessions": () =>
@@ -1147,6 +1166,14 @@ describe("sessions list", () => {
               },
               created_by: { user_id: OTHER_ID, display_name: "김하나" },
               channel: "slack",
+              cost_usd: "0.25",
+            }),
+            summary(OTHER_ID, {
+              status: "stopped",
+              title: "문서 정리",
+              channel: "web",
+              turn_time_ms: 125_000,
+              cost_usd: "1.1",
             }),
           ],
           next_cursor: null,
@@ -1155,27 +1182,129 @@ describe("sessions list", () => {
     const link = await screen.findByRole("link", {
       name: "세션 열기: 배포 점검",
     });
+    expect(link.getAttribute("href")).toBe(`/sessions/${SESSION_ID}`);
+    expect(screen.getByRole("heading", { level: 1 }).textContent).toBe(
+      "세션 관리",
+    );
     const table = screen.getByRole("table", { name: "세션 표" });
     expect(
       within(table)
         .getAllByRole("columnheader")
         .map((head) => head.textContent),
-    ).toEqual(["제목", "에이전트", "채널", "상태", "시작 시각", "소요 시간"]);
-    const row = link.closest('[role="row"]') as HTMLElement;
+    ).toEqual([
+      "제목",
+      "에이전트",
+      "상태",
+      "요청자",
+      "시작한 곳",
+      "ID",
+      "시작",
+      "걸린 시간",
+      "비용",
+      "관리자 종료",
+    ]);
+    const row = link.closest("tr") as HTMLElement;
     const cells = within(row).getAllByRole("cell");
     expect(cells.map((cell) => cell.textContent)).toEqual([
-      expect.stringContaining("배포 점검"),
-      "Release helper",
-      "",
+      // The phone's line under the title: status · agent · requester.
+      "배포 점검작업 중 · Release helper · 김하나",
+      "RHRelease helper",
       "작업 상태: 작업 중",
+      "김하나",
+      "Slack",
+      SESSION_ID.slice(0, 8),
       // The absolute time, then its relative hover text.
       expect.stringMatching(/^\d+월 \d+일 오[전후] \d\d:\d\d./),
       "진행 중",
+      "$0.25",
+      "",
     ]);
     expect(
-      within(cells[2] as HTMLElement).getByRole("img", { name: "Slack" }),
-    ).toBeTruthy();
-    expect(row.textContent).not.toContain("김하나");
+      row.querySelector("[data-slot=status-text]")?.getAttribute("data-status"),
+    ).toBe("run");
+    const stopped = screen
+      .getByRole("link", { name: "세션 열기: 문서 정리" })
+      .closest("tr") as HTMLElement;
+    const other = within(stopped).getAllByRole("cell");
+    expect(other[1]?.textContent).toBe("에이전트 없음");
+    expect(other[3]?.textContent).toBe("—");
+    expect(other[4]?.textContent).toBe("웹 콘솔");
+    expect(other[7]?.textContent).toBe("2분");
+    expect(other[8]?.textContent).toBe("$1.10");
+    expect(
+      stopped
+        .querySelector("[data-slot=status-text]")
+        ?.getAttribute("data-status"),
+    ).toBe("done");
+    // The sum line: the page's count, the cost sum under the cost column.
+    const foot = table.querySelector("tfoot tr") as HTMLElement;
+    expect(
+      Array.from(foot.querySelectorAll("td")).map((cell) => cell.textContent),
+    ).toEqual([
+      "이 쪽 2개",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "",
+      "비용 합계",
+      "비용 합계 $1.35",
+      "",
+    ]);
+  });
+
+  test("a page none of whose rows says its cost sums to —", async () => {
+    renderAt("/sessions", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/sessions": () =>
+        json(200, { items: [summary(SESSION_ID)], next_cursor: null }),
+    });
+    const link = await screen.findByRole("link", { name: opener(SESSION_ID) });
+    const cells = within(link.closest("tr") as HTMLElement).getAllByRole(
+      "cell",
+    );
+    expect(cells[8]?.textContent).toBe("—");
+    expect(document.querySelector("[data-slot=table-sum]")?.textContent).toBe(
+      "—",
+    );
+  });
+
+  test("pageCost adds the rows that say their cost, and is null with none", () => {
+    expect(
+      pageCost([
+        summary(SESSION_ID, { cost_usd: "0.5" }),
+        summary(OTHER_ID),
+        summary(OTHER_ID, { cost_usd: "2.25" }),
+      ]),
+    ).toBe(2.75);
+    expect(pageCost([summary(SESSION_ID)])).toBeNull();
+    expect(pageCost([])).toBeNull();
+  });
+
+  test("a waiting row's dot is the wait's, and a cut-off idle row's is the failure's", async () => {
+    renderAt("/sessions", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/sessions": () =>
+        json(200, {
+          items: [
+            summary(SESSION_ID, { status: "needs_input", title: "기다림" }),
+            summary(OTHER_ID, {
+              status: "idle",
+              last_turn_cut_off: true,
+              title: "끊김",
+            }),
+          ],
+          next_cursor: null,
+        }),
+    });
+    const dot = async (title: string) =>
+      (await screen.findByRole("link", { name: opener(title) }))
+        .closest("tr")
+        ?.querySelector("[data-slot=status-text]")
+        ?.getAttribute("data-status");
+    expect(await dot("기다림")).toBe("wait");
+    expect(await dot("끊김")).toBe("failed");
   });
 
   test("the search box asks the API with the trimmed text, and an empty box sends none", async () => {
@@ -1197,11 +1326,11 @@ describe("sessions list", () => {
       name: "제목이나 ID로 찾기",
     });
     await screen.findByRole("link", { name: "세션 열기: README 정리" });
-    expect(screen.getByText("2개 표시")).toBeTruthy();
+    expect(screen.getByText("이 쪽 2개")).toBeTruthy();
     expect((search as HTMLInputElement).maxLength).toBe(200);
 
     await user.type(search, "  readme ");
-    expect(await screen.findByText("1개 표시")).toBeTruthy();
+    expect(await screen.findByText("이 쪽 1개")).toBeTruthy();
     expect(
       screen.queryByRole("link", { name: "세션 열기: api6.txt 쓰고 push" }),
     ).toBeNull();
@@ -1855,7 +1984,7 @@ describe("sessions list", () => {
     });
     const cutOff = await screen.findByRole("link", { name: opener(OTHER_ID) });
     const row = (link: HTMLElement) =>
-      link.closest<HTMLElement>("[data-slot=session-overview-row]");
+      link.closest<HTMLElement>("[data-slot=session-admin-row]");
     expect(row(cutOff)?.textContent).toContain("중단됨");
     const running = screen.getByRole("link", { name: opener(SESSION_ID) });
     expect(row(running)?.textContent).not.toContain("중단됨");

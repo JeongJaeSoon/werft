@@ -196,7 +196,7 @@ describe("세션 목록: 관리자 종료 단추", () => {
     const link = await screen.findByRole("link", {
       name: "세션 열기: 멈춘 세션",
     });
-    const row = link.closest('[role="row"]') as HTMLElement;
+    const row = link.closest("tr") as HTMLElement;
     expect(within(row).getByText("관리자 종료")).toBeDefined();
     expect(within(row).queryByRole("button")).toBeNull();
   });

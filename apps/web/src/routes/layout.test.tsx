@@ -125,7 +125,7 @@ describe("app shell", () => {
       const { history } = renderAt("/sessions", {
         "GET /v1/auth/me": () => json(200, signedInAs),
       });
-      await screen.findByRole("heading", { level: 1, name: "세션" });
+      await screen.findByRole("heading", { level: 1, name: "세션 관리" });
       const user = await setupUser();
       await user.click(screen.getByRole("button", { name: "업무" }));
       await waitFor(() => expect(history.location.pathname).toBe("/dm"));
@@ -228,7 +228,7 @@ describe("app shell", () => {
 
   test("the menu line holds only its button: no trail, nothing to make", async () => {
     renderAt("/sessions", signedIn);
-    await screen.findByRole("heading", { level: 1, name: "세션" });
+    await screen.findByRole("heading", { level: 1, name: "세션 관리" });
     // The page head is a <header> too; the menu line comes first.
     const [line] = screen.getAllByRole("banner");
     expect(line?.textContent).toBe("메뉴 열기");
@@ -240,7 +240,7 @@ describe("app shell", () => {
 
   for (const [path, title] of [
     ["/", "홈"],
-    ["/sessions", "세션"],
+    ["/sessions", "세션 관리"],
     ["/agents", "에이전트"],
     ["/operations", "사용량·한도"],
     ["/operations/limits", "사용량·한도"],
@@ -374,7 +374,7 @@ describe("app shell", () => {
   // shared frame like settings and forms.
   for (const [path, title] of [
     ["/", "홈"],
-    ["/sessions", "세션"],
+    ["/sessions", "세션 관리"],
     ["/operations/tools", "사용량·한도"],
     ["/settings/api-keys", "API 키"],
     ["/settings/workspace", "일반"],
@@ -399,7 +399,7 @@ describe("app shell", () => {
   // Settings tabs and forms run to the frame's edge like the lists: nothing
   // between the frame and the page caps its width.
   for (const [path, title] of [
-    ["/sessions", "세션"],
+    ["/sessions", "세션 관리"],
     ["/settings/api-keys", "API 키"],
     ["/settings/workspace", "일반"],
     ["/settings/workspace/integrations/slack", "연동"],
@@ -1188,7 +1188,7 @@ describe("focus after a page change", () => {
 
   test("a status tab, a change of search alone, keeps focus on the tab", async () => {
     const { history } = renderAt("/sessions", signedIn);
-    await screen.findByRole("heading", { level: 1, name: "세션" });
+    await screen.findByRole("heading", { level: 1, name: "세션 관리" });
     const user = await setupUser();
     const failed = screen.getByRole("button", { name: "실패" });
     await user.click(failed);
