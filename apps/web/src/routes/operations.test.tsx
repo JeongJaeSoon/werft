@@ -2223,6 +2223,7 @@ describe("사용량·한도", () => {
     revision: null,
     usage: {
       period_start: "2026-10-01",
+      time_zone: "UTC",
       agent_stop_percent: 80,
       estimated_call_count: 0,
       cost_usd: {

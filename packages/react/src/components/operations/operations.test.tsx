@@ -1131,6 +1131,7 @@ function agentBudget(
     revision: null,
     usage: {
       period_start: periodStart,
+      time_zone: "UTC",
       agent_stop_percent: 80,
       estimated_call_count: 0,
       cost_usd: part(cost),
