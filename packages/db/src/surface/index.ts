@@ -27,9 +27,11 @@ export {
   syncDmRowModes,
   tellDmTurnedOff,
 } from "./dm-rows.ts";
+export { reportsTurns } from "./link-posting.ts";
 export { repliesJudgedOnTopic } from "./m1-judgments.ts";
 export { noticeLocale, sessionNoticeLocale } from "./notice-locale.ts";
 export { threadLinkSession } from "./session-links.ts";
+export { destroyAgentSlackAppSecrets } from "./slack-apps.ts";
 export { endCarriedEvent } from "./slack-inbound-events.ts";
 export { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
 export {

@@ -21,11 +21,9 @@ import {
 import {
   agentsAdministeredBy,
   insideAgent,
-} from "../access-control/administers.ts";
-import {
   sessionVisibleTo,
   turnPlacesWithoutChannels,
-} from "../access-control/session-shares.ts";
+} from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentAdmins,
@@ -44,8 +42,11 @@ import {
   surfaceBindings,
   users,
 } from "../schema.ts";
-import { parkedGroupWaits, sessionCleanedUp } from "../sessions/index.ts";
-import { actionableOfSession } from "../sessions/pending-status.ts";
+import {
+  actionableOfSession,
+  parkedGroupWaits,
+  sessionCleanedUp,
+} from "../sessions/index.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 
 // Postgres `left` counts code points; the contract counts UTF-16 units.
