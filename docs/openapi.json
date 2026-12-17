@@ -7165,7 +7165,8 @@
                         "type": "string",
                         "enum": [
                           "user",
-                          "team"
+                          "team",
+                          "agent"
                         ]
                       },
                       "budget_reserve_cost_usd": {

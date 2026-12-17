@@ -2211,19 +2211,114 @@ describe("session detail", () => {
     ).toBeNull();
   });
 
+  for (const [budget_owner, locale, words] of [
+    [
+      "agent",
+      "ko",
+      "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+    ],
+    [
+      "agent",
+      "en",
+      "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit.",
+    ],
+    [
+      "agent",
+      "ja",
+      "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
+    ],
+    [
+      "team",
+      "ko",
+      "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+    ],
+    [
+      "team",
+      "en",
+      "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit.",
+    ],
+    [
+      "team",
+      "ja",
+      "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
+    ],
+    [
+      "user",
+      "en",
+      "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit.",
+    ],
+    [
+      "user",
+      "ja",
+      "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
+    ],
+  ] as const) {
+    test(`a ${budget_owner} budget account's refusal names that account (${locale})`, async () => {
+      const refused = {
+        ...detail,
+        attention: {
+          code: "BUDGET_EXCEEDED",
+          reason: "refused",
+          budget_owner,
+        },
+      };
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        {
+          ...detailRoutes,
+          [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, refused),
+          [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
+            json(200, { ...usage, budget_exceeded: false }),
+        },
+        locale,
+      );
+      expect(await screen.findByText(words)).toBeTruthy();
+    });
+  }
+
+  // The console only warns of a response its contract does not know, so a
+  // newer api's owner reaches the screen as it is.
+  for (const budget_owner of ["workspace", "toString"]) {
+    test(`a budget owner this web does not know (${budget_owner}) keeps the session on screen`, async () => {
+      const refused = {
+        ...detail,
+        attention: {
+          code: "BUDGET_EXCEEDED",
+          reason: "refused",
+          budget_owner,
+        },
+      };
+      renderAt(
+        `/sessions/${SESSION_ID}`,
+        {
+          ...detailRoutes,
+          [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, refused),
+          [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
+            json(200, { ...usage, budget_exceeded: false }),
+        },
+        "ko",
+        "warn",
+      );
+      const heading = await screen.findByRole("heading", { level: 1 });
+      expect(heading.textContent).not.toBe("");
+      expect(screen.queryByText(/이번 달 예산 한도에 닿아/)).toBeNull();
+    });
+  }
+
   test("a budget account's refusal names the budget time zone its month lifts in, in each language; UTC keeps the UTC words", async () => {
-    const refusedIn = (budget_time_zone: string) => ({
+    const refusedIn = (budget_time_zone: string, budget_owner = "team") => ({
       ...detail,
       attention: {
         code: "BUDGET_EXCEEDED",
         reason: "The agent team's monthly budget account refused a model call",
-        budget_owner: "team",
+        budget_owner,
         budget_time_zone,
       },
     });
-    const routesIn = (zone: string) => ({
+    const routesIn = (zone: string, owner?: string) => ({
       ...detailRoutes,
-      [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, refusedIn(zone)),
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, refusedIn(zone, owner)),
       [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
         json(200, { ...usage, budget_exceeded: false }),
     });
@@ -2249,6 +2344,13 @@ describe("session detail", () => {
     expect(
       await screen.findByText(
         "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+      ),
+    ).toBeTruthy();
+    cleanup();
+    renderAt(`/sessions/${SESSION_ID}`, routesIn("Asia/Seoul", "agent"));
+    expect(
+      await screen.findByText(
+        "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(Asia/Seoul)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
       ),
     ).toBeTruthy();
   });

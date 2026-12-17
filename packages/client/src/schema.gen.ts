@@ -8653,7 +8653,7 @@ export interface components {
                 code: "BUDGET_EXCEEDED";
                 reason: string;
                 /** @enum {string} */
-                budget_owner?: "user" | "team";
+                budget_owner?: "user" | "team" | "agent";
                 budget_reserve_cost_usd?: string;
                 budget_time_zone?: string;
                 /** @enum {string} */

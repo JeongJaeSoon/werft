@@ -1,4 +1,5 @@
 import {
+  BUDGET_ACCOUNT_NOTICE,
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   BUDGET_OWNER_KIND_VALUES,
   type BudgetAccountKind,
@@ -239,9 +240,7 @@ export async function recordBudgetAccountRefusal(
     message:
       reserve === undefined
         ? inBudgetTimeZone(
-            SLACK_NOTICE_MESSAGES.en[
-              owner === "user" ? "budgetAccountUser" : "budgetAccountTeam"
-            ],
+            SLACK_NOTICE_MESSAGES.en[BUDGET_ACCOUNT_NOTICE[owner]],
             timeZone,
           )
         : slackNoticeText("en", { message: "budgetReserve", cost: reserve }),
