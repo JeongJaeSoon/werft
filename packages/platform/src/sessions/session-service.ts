@@ -123,6 +123,7 @@ import {
   targetsHidden,
 } from "./receipt-agent-refs.ts";
 import { forkExtensionsChanged, forkNotCopied } from "./session-forks.ts";
+import { renameAccess } from "./session-rename-access.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
 import { startShareOf } from "./session-share-service.ts";
 import { deriveSessionTitle } from "./session-title.ts";
@@ -657,11 +658,8 @@ export function createSessionService(deps: {
     actor: Caller,
     sessionId: string,
   ): Promise<SessionDetail> {
-    const record = await reader.getSession(
-      actor.ownerId,
-      sessionId,
-      viewerOf(actor),
-    );
+    const { viewer, pending } = await viewerFor(authorization, actor);
+    const record = await reader.getSession(actor.ownerId, sessionId, viewer);
     if (!record) {
       throw NOT_FOUND();
     }
@@ -695,7 +693,9 @@ export function createSessionService(deps: {
     const mismatch = detail.attention == null ? catalogMismatch(record) : null;
     return {
       ...detail,
+      ...pendingField(pending),
       ...(await egressDenialsAccess(authorization, actor, detail)),
+      ...(await renameAccess(authorization, actor, sessionId)),
       ...(attached === undefined ? {} : { attached_repositories: attached }),
       attention:
         detail.attention ??

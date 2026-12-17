@@ -265,6 +265,11 @@ import { restorePlanOnWire } from "./restore-plan-wire.ts";
 import { sessionRuntimeConfig } from "./runtime-config-of-spec.ts";
 import { type TurnSettingOptions, turnSettingsOf } from "./turn-settings.ts";
 import {
+  type EgressAccessWriter,
+  type EgressGrant,
+  egressAccessRecorder,
+} from "./worker-gateway-egress-record.ts";
+import {
   fenceOf,
   heartbeatCall,
   rejected,
@@ -419,23 +424,6 @@ export function generateLaunchNonce(): string {
 function generateSessionToken(): string {
   return `wsc_${randomBytes(32).toString("base64url")}`;
 }
-
-/** What the egress proxy is told to do with one authorized request. */
-export type EgressGrant = {
-  session_id: string;
-  attempt_id: string;
-  upstream: EgressUpstream;
-  /**
-   * A public registry's grant: the proxy holds back releases younger than
-   * this many days. A proxy from before ignores it.
-   */
-  min_release_age_days?: number;
-  /**
-   * The one request the grant covers, which the proxy holds the body to: a
-   * title call's path, model and output cap. A proxy from before ignores it.
-   */
-  request_limits?: { path: string; model: string; max_tokens: number };
-};
 
 /**
  * The judgment route's grant: no session or attempt, so a proxy from before
@@ -629,6 +617,8 @@ export function createWorkerGateway(deps: {
   // every request so a switch turned off holds at the next one. Absent,
   // every session reaches them.
   packagesSwitch?: (sessionId: string) => Promise<PackagesSwitch>;
+  // Absent, no access log row is written.
+  recordEgressAccess?: EgressAccessWriter;
   // Absent, the GitHub Packages registries refuse every request and a
   // claim names no GitHub owners.
   githubPackages?: {
@@ -1383,6 +1373,8 @@ export function createWorkerGateway(deps: {
       error.reasonCode,
     );
   }
+
+  const accessed = egressAccessRecorder(deps.recordEgressAccess);
 
   // Another repository is reached only with the gate's own token: the gate
   // decides whether the session's release still lets it, so a
@@ -2396,12 +2388,12 @@ export function createWorkerGateway(deps: {
         });
       }
       const days = (await deps.packagesMinReleaseAgeDays?.()) ?? 0;
-      return {
+      return accessed("packages", request.registry, "public", {
         session_id: result.sessionId,
         attempt_id: result.attemptId,
         upstream,
         ...(days > 0 ? { min_release_age_days: days } : {}),
-      };
+      });
     },
 
     async authorizeEgress(
@@ -2476,19 +2468,24 @@ export function createWorkerGateway(deps: {
       }
       // A git host is held to its network's rules by a proxy that keeps to
       // the marks on every route; an older one keeps to its own lists.
-      const repositoryGrant = async ({
-        upstream,
-        network,
-      }: NetworkedUpstream) => {
+      const repositoryGrant = async (
+        repositoryId: string,
+        { upstream, network }: NetworkedUpstream,
+      ) => {
         const proxy = proxyReads(request);
         const session = {
           sessionId: result.sessionId,
           attemptId: result.attemptId,
         };
-        return grant(
-          proxy.routes
-            ? await marked(upstream, network, proxy, session)
-            : upstream,
+        return accessed(
+          "repository",
+          repositoryId,
+          network === "private" ? "private" : "public",
+          grant(
+            proxy.routes
+              ? await marked(upstream, network, proxy, session)
+              : upstream,
+          ),
         );
       };
       const other = request.repository_id;
@@ -2499,12 +2496,14 @@ export function createWorkerGateway(deps: {
           moved("session's repository");
         }
         return repositoryGrant(
+          other,
           await additionalRepositoryUpstream(result.sessionId, other),
         );
       }
       const { id, url, branch } = result.repository;
       if (other !== undefined && other !== id) {
         return repositoryGrant(
+          other,
           await additionalRepositoryUpstream(result.sessionId, other),
         );
       }
@@ -2538,7 +2537,7 @@ export function createWorkerGateway(deps: {
       if (issued === null) {
         forgeUnavailable();
       }
-      return repositoryGrant({
+      return repositoryGrant(id, {
         upstream: repositoryUpstreamOf(listedRepository, issued.gitCredential),
         network: listedRepository.network,
       });
