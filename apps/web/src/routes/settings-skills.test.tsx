@@ -218,14 +218,14 @@ describe("승인 대기 표시", () => {
     ).toBe("/settings/workspace/skills");
   });
 
-  test("구성원에게는 홈에도 메뉴에도 표시가 없고 목록을 묻지도 않는다", async () => {
+  test("구성원에게는 첫 화면에도 메뉴에도 표시가 없고 목록을 묻지도 않는다", async () => {
     const { api } = renderAt("/", {
       "GET /v1/auth/me": () => json(200, memberMe()),
       ...pendingList,
     });
     const rail = await screen.findByRole("navigation", { name: "주요 메뉴" });
     await within(rail).findByRole("link", { name: "에이전트" });
-    await screen.findByRole("heading", { name: "최근 세션" });
+    await screen.findByText("지금 답할 요청이 없습니다");
     expect(screen.queryByText(/스킬 승인 대기/)).toBe(null);
     expect(screen.queryByText(/승인 대기 2개/)).toBe(null);
     expect(

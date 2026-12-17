@@ -784,7 +784,7 @@ describe("focus after a page change", () => {
       await user.type(screen.getByLabelText("이메일"), "owner@example.com");
       await user.type(screen.getByLabelText("비밀번호"), "pw");
       await user.click(screen.getByRole("button", { name: "로그인" }));
-      await screen.findByRole("heading", { level: 1, name: "홈" });
+      await screen.findByRole("heading", { level: 1, name: "수신함" });
       on = false;
       await logOut();
       await screen.findByRole("button", { name: "Okta 계정으로 로그인" });
@@ -828,7 +828,7 @@ describe("focus after a page change", () => {
       release = () => resolve(json(200, me()));
     });
     const asked = api.calls.length;
-    // A live session on /login goes on to the home page.
+    // A live session on /login goes on to the inbox.
     const going = history.push("/login");
     await waitFor(() =>
       expect(
@@ -839,8 +839,8 @@ describe("focus after a page change", () => {
     toggle.focus();
     release();
     await going;
-    await screen.findByRole("heading", { level: 1, name: "홈" });
-    await waitFor(() => expect(history.location.pathname).toBe("/"));
+    await screen.findByRole("heading", { level: 1, name: "수신함" });
+    await waitFor(() => expect(history.location.pathname).toBe("/inbox"));
     expect(document.activeElement === toggle).toBe(true);
   });
 
@@ -1023,7 +1023,7 @@ describe("who the cache belongs to", () => {
     who = "mate";
     await history.push("/");
     await screen.findByRole("button", { name: /^Mate mate@example\.com · / });
-    await screen.findByRole("heading", { name: "홈" });
+    await screen.findByRole("heading", { name: "수신함" });
     const waitingReads = api.calls.filter(
       (call) =>
         call.path === "/v1/sessions" && call.search === "?status=needs_input",

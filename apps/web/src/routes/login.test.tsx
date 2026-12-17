@@ -277,7 +277,7 @@ describe("공급자 콜백", () => {
         json(200, { outcome: "signed_in", ...signedIn }),
       "GET /v1/auth/me": () => json(200, me()),
     });
-    await waitFor(() => expect(history.location.pathname).toBe("/"));
+    await waitFor(() => expect(history.location.pathname).toBe("/inbox"));
     expect(
       api.calls.find((c) => c.path === "/v1/auth/oidc/callback")?.body,
     ).toEqual({ provider_id: GOOGLE.id, code: "c1", state: "s1" });
@@ -295,14 +295,14 @@ describe("공급자 콜백", () => {
     sessionStorage.removeItem("ap.postLoginPath");
   });
 
-  test("기억한 곳이 다른 origin이면 홈으로 간다", async () => {
+  test("기억한 곳이 다른 origin이면 수신함으로 간다", async () => {
     sessionStorage.setItem("ap.postLoginPath", "//evil.example");
     const { history } = renderAt(`${CALLBACK_PAGE}?code=c1&state=s1`, {
       "POST /v1/auth/oidc/callback": () =>
         json(200, { outcome: "signed_in", ...signedIn }),
       "GET /v1/auth/me": () => json(200, me()),
     });
-    await waitFor(() => expect(history.location.pathname).toBe("/"));
+    await waitFor(() => expect(history.location.pathname).toBe("/inbox"));
   });
 
   test("거절은 이유별 문구와 로그인 링크다", async () => {
@@ -399,12 +399,12 @@ describe("로그인 화면 안내", () => {
     },
   );
 
-  test("이미 로그인했으면 폼 없이 홈으로 바꿔 간다", async () => {
+  test("이미 로그인했으면 폼 없이 수신함으로 바꿔 간다", async () => {
     const { history } = renderAt("/login", {
       ...methods(),
       "GET /v1/auth/me": () => json(200, me()),
     });
-    await waitFor(() => expect(history.location.pathname).toBe("/"));
+    await waitFor(() => expect(history.location.pathname).toBe("/inbox"));
     expect(history.length).toBe(1);
     expect(screen.queryByLabelText("비밀번호")).toBeNull();
   });
@@ -418,7 +418,7 @@ describe("로그인 화면 안내", () => {
     });
     await waitFor(() => expect(history.location.pathname).toBe("/members"));
     history.push("/login");
-    await waitFor(() => expect(history.location.pathname).toBe("/"));
+    await waitFor(() => expect(history.location.pathname).toBe("/inbox"));
     expect(history.length).toBe(2);
     history.back();
     await waitFor(() => expect(history.location.pathname).toBe("/members"));
@@ -457,7 +457,7 @@ describe("로그인 화면 안내", () => {
     expect(screen.getByRole("button", { name: "로그인" })).toBeDefined();
   });
 
-  test("다른 origin을 가리키는 redirect는 홈으로 간다", async () => {
+  test("다른 origin을 가리키는 redirect는 수신함으로 간다", async () => {
     for (const unsafe of [
       "//evil.example",
       "https://evil.example/",
@@ -467,8 +467,8 @@ describe("로그인 화면 안내", () => {
         `/login?redirect=${encodeURIComponent(unsafe)}`,
         { "GET /v1/auth/me": () => json(200, me()) },
       );
-      await waitFor(() => expect(history.location.pathname).toBe("/"));
-      expect(history.location.href).toBe("/");
+      await waitFor(() => expect(history.location.pathname).toBe("/inbox"));
+      expect(history.location.href).toBe("/inbox");
       container.remove();
     }
   });

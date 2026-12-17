@@ -10,7 +10,6 @@ import {
   json,
   keys,
   me,
-  memberMe,
   memberPage,
   SCOPE,
   USER_ID,
@@ -263,61 +262,6 @@ describe("bootstrap checklist", () => {
     });
     const read = await states();
     await waitFor(() => expect(read()).toEqual(expected));
-  });
-
-  test("관리 권한이 없으면 시작하기를 보이지 않고 구성원·초대·에이전트 목록을 묻지 않는다", async () => {
-    // What the server answers a member; the record shows it was never asked.
-    const forbidden = () => apiError(403, "FORBIDDEN", "not allowed");
-    const { api } = renderAt("/", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/members": forbidden,
-      "GET /v1/invites": forbidden,
-      "GET /v1/agents": forbidden,
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
-      ...noSessions,
-    });
-    await screen.findByRole("heading", { name: "홈" });
-    // The member's own cards load after the session list: home has settled.
-    await screen.findAllByText("내 사용량");
-    await waitFor(() =>
-      expect(api.calls.some((c) => c.path === "/v1/sessions")).toBe(true),
-    );
-    expect(
-      api.calls
-        .filter((c) =>
-          ["/v1/members", "/v1/invites", "/v1/agents"].includes(c.path),
-        )
-        .map((c) => `${c.method} ${c.path}`),
-    ).toEqual([]);
-    expect(screen.queryByRole("region", { name: "시작하기" }) === null).toBe(
-      true,
-    );
-  });
-
-  test("내 세션이 있어도 관리 권한이 없으면 시작하기는 없다", async () => {
-    // What the server answers a member; the record shows it was never asked.
-    const forbidden = () => apiError(403, "FORBIDDEN", "not allowed");
-    const { api } = renderAt("/", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/members": forbidden,
-      "GET /v1/invites": forbidden,
-      "GET /v1/agents": forbidden,
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
-      "GET /v1/sessions": () =>
-        json(200, { items: [oneSession], next_cursor: null }),
-    });
-    await screen.findByRole("heading", { name: "홈" });
-    await screen.findByRole("table", { name: "최근 세션" });
-    expect(
-      api.calls
-        .filter((c) =>
-          ["/v1/members", "/v1/invites", "/v1/agents"].includes(c.path),
-        )
-        .map((c) => `${c.method} ${c.path}`),
-    ).toEqual([]);
-    expect(screen.queryByRole("region", { name: "시작하기" }) === null).toBe(
-      true,
-    );
   });
 
   test("빈 설치의 소유자에게는 모델 연결과 모델 단계가 아직이고, 다음 할 일은 연결이다", async () => {
@@ -855,13 +799,6 @@ describe("홈 요약", () => {
         0,
         false,
       ],
-      [
-        "에이전트 관리자인 구성원은 지금 할 일을 불러 승인 대기 행을 본다",
-        "member",
-        [agentServer().detail().agent],
-        1,
-        true,
-      ],
     ] as const)("%s", async (_reader, role, administered, waiting, shown) => {
       const { api } = renderAt("/", {
         ...homeRoutes(),
@@ -937,12 +874,6 @@ describe("홈 요약", () => {
         [],
         0,
       ],
-      [
-        "에이전트 관리자인 구성원은 지금 할 일을 불러 멈춘 세션 행을 본다",
-        "member",
-        [agentServer().detail().agent],
-        1,
-      ],
     ] as const)("%s", async (_reader, role, administered, parked) => {
       const { api } = renderAt("/", {
         ...homeRoutes(),
@@ -994,21 +925,6 @@ describe("홈 요약", () => {
       });
       await screen.findByRole("region", { name: "한눈에 보기" });
       expect(screen.queryByRole("region", { name: "지금 할 일" })).toBeNull();
-    });
-
-    test("에이전트 목록을 볼 수 없는 구성원은 그 목록을 부르지 않는다", async () => {
-      const { api } = renderAt("/", {
-        ...homeRoutes(),
-        "GET /v1/auth/me": () => json(200, memberMe()),
-        "GET /v1/administered-agents": () => json(200, { items: [] }),
-      });
-      await screen.findByRole("region", { name: "한눈에 보기" });
-      expect(screen.queryByRole("region", { name: "지금 할 일" })).toBeNull();
-      expect(
-        api.calls.some(
-          (call) => call.path === "/v1/agents" && !call.search.includes("ids="),
-        ),
-      ).toBe(false);
     });
   });
 
@@ -1090,42 +1006,6 @@ describe("홈 요약", () => {
       ).toBe(false);
     });
   }
-
-  // At 390px a member's line wraps to two; the header holds both candidates
-  // from the first render, so telling the reader apart moves nothing.
-  test("구성원 설명 칸은 관리하는 에이전트를 알기 전부터 두 문장의 자리를 잡는다", async () => {
-    let answer: () => void = () => {};
-    const asked = new Promise<void>((resolve) => {
-      answer = resolve;
-    });
-    let held = false;
-    renderAt("/", {
-      ...homeRoutes(),
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": async () => {
-        held = true;
-        await asked;
-        return json(200, { items: [] });
-      },
-    });
-    await screen.findByRole("heading", { name: "홈" });
-    await waitFor(() => expect(held).toBe(true));
-    const manager = await screen.findByText(/님이 관리하는 에이전트와 내 세션/);
-    const requester = screen.getByText(/님이 시작했거나 공유받은 세션/);
-    for (const line of [manager, requester]) {
-      expect(line.getAttribute("aria-hidden")).toBe("true");
-      expect(line.classList.contains("invisible")).toBe(true);
-      expect(line.classList.contains("[grid-area:1/1]")).toBe(true);
-    }
-    expect(manager.parentElement).toBe(requester.parentElement);
-    act(() => answer());
-    await waitFor(() =>
-      expect(requester.getAttribute("aria-hidden")).toBeNull(),
-    );
-    expect(requester.classList.contains("invisible")).toBe(false);
-    expect(manager.getAttribute("aria-hidden")).toBe("true");
-    expect(manager.classList.contains("invisible")).toBe(true);
-  });
 
   test("단가 미상 호출이 있으면 사용량 카드가 $0.00 대신 금액 미상이나 금액 + 단가 미상 N건을 쓴다", async () => {
     renderAt("/", {
@@ -1682,16 +1562,6 @@ describe("홈 요약", () => {
 
   test.each([
     ["admin", [], "설치 전체 현황과 워크스페이스 점검 항목입니다."],
-    [
-      "member",
-      [agentServer().detail().agent],
-      "Owner 님이 관리하는 에이전트와 내 세션을 기준으로 구성했습니다.",
-    ],
-    [
-      "member",
-      [],
-      "Owner 님이 시작했거나 공유받은 세션을 기준으로 구성했습니다.",
-    ],
   ] as const)(
     "설명은 역할로 고른다: %s, 관리하는 에이전트 %p",
     async (role, administered, intro) => {
@@ -1707,56 +1577,9 @@ describe("홈 요약", () => {
     },
   );
 
-  test("다시 읽기에 실패한 목록은 진행 상황 합계에 옛 값으로 남지 않는다", async () => {
-    const running = {
-      ...oneSession,
-      id: "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
-      status: "running",
-    };
-    let runningFails = false;
-    const { services } = renderAt("/", {
-      ...homeRoutes(),
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
-      "GET /v1/sessions?status=running": () =>
-        runningFails
-          ? json(500, { error: { code: "INTERNAL", message: "boom" } })
-          : json(200, { items: [running], next_cursor: null }),
-      "GET /v1/sessions?status=idle": () =>
-        json(200, { items: [], next_cursor: null }),
-      "GET /v1/linked-accounts": () => json(200, { items: [] }),
-    });
-    const overview = await screen.findByRole("region", { name: "한눈에 보기" });
-    const progress = () => cards(overview)[1];
-    await waitFor(() =>
-      expect(progress()).toMatchObject({
-        value: "2",
-        rows: [
-          ["답변 대기", "1"],
-          ["작업 중", "1"],
-          ["쉬는 중", "0"],
-        ],
-      }),
-    );
-    runningFails = true;
-    await act(() => services.queryClient.refetchQueries());
-    await waitFor(() =>
-      expect(progress()).toMatchObject({
-        value: "—",
-        rows: [
-          ["답변 대기", "1"],
-          ["작업 중", "—"],
-          ["쉬는 중", "0"],
-        ],
-      }),
-    );
-  });
-
   test("비활성으로 알려 온 Slack 계정은 연결로 세지 않고 다시 연결을 보인다", async () => {
     renderAt("/", {
       ...homeRoutes(),
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
       "GET /v1/sessions?status=running": () =>
         json(200, { items: [], next_cursor: null }),
       "GET /v1/sessions?status=idle": () =>
@@ -1793,199 +1616,8 @@ describe("홈 요약", () => {
     );
   });
 
-  test("관리하는 에이전트를 읽지 못하면 카드를 짐작하지 않고 다시 시도를 보인다", async () => {
-    renderAt("/", {
-      ...homeRoutes(),
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": () =>
-        json(500, { error: { code: "INTERNAL", message: "boom" } }),
-    });
-    const overview = await screen.findByRole("region", { name: "한눈에 보기" });
-    expect(
-      await within(overview).findByRole("button", { name: "다시 시도" }),
-    ).toBeTruthy();
-    expect(within(overview).queryAllByRole("listitem")).toEqual([]);
-  });
-
-  test("구성원 홈은 내 사용량, 진행 상황, 연동 계정 카드다", async () => {
-    const running = {
-      ...oneSession,
-      id: "2b3c4d5e-6f7a-4b8c-9d0e-1f2a3b4c5d6e",
-      status: "running",
-    };
-    renderAt("/", {
-      ...homeRoutes(),
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
-      "GET /v1/sessions?status=running": () =>
-        json(200, { items: [running], next_cursor: null }),
-      "GET /v1/sessions?status=idle": () =>
-        json(200, { items: [oneSession], next_cursor: "next" }),
-      "GET /v1/linked-accounts": () => json(200, { items: [] }),
-    });
-    const overview = await screen.findByRole("region", { name: "한눈에 보기" });
-    await waitFor(() =>
-      expect(cards(overview).slice(1)).toEqual([
-        {
-          title: "진행 상황",
-          badge: "지금",
-          value: "3+",
-          rows: [
-            ["답변 대기", "1"],
-            ["작업 중", "1"],
-            ["쉬는 중", "1+"],
-          ],
-        },
-        {
-          title: "연결 상태",
-          badge: "내 계정",
-          value: "0 / 3",
-          rows: [
-            ["GitHub", "연결 안 됨"],
-            ["Slack", "연결 안 됨"],
-            ["Google Workspace", "준비 중"],
-          ],
-        },
-      ]),
-    );
-    expect(cards(overview)[0]?.title).toBe("내가 시작한 세션 기준");
-    expect(
-      [...overview.querySelectorAll("[data-slot=status-dot]")].map((dot) =>
-        dot.getAttribute("data-status"),
-      ),
-    ).toEqual(["wait", "run", "idle", "idle", "idle", "idle"]);
-    // The "last 30 days" basis waits for a usage period; only the owner's shows.
-    expect(
-      screen.queryByText("설치 전체 수치는 설치 운영자에게만 보입니다"),
-    ).toBeNull();
-    expect(
-      within(overview)
-        .getByRole("link", { name: /연동 계정 보기/ })
-        .getAttribute("href"),
-    ).toBe("/settings/linked-accounts");
-  });
-
-  test.each([
-    [
-      "member",
-      ["내가 시작한 세션 기준", "진행 상황", "연결 상태", "AGENT", "AGENT"],
-    ],
-  ] as const)(
-    "%s가 관리하는 에이전트는 카드로 보인다",
-    async (role, titles) => {
-      const agent = agentServer().detail().agent;
-      const other = {
-        ...agent,
-        id: "3c4d5e6f-7a8b-4c9d-8e0f-1a2b3c4d5e6f",
-        name: "Second",
-      };
-      renderAt("/", {
-        ...homeRoutes(),
-        "GET /v1/auth/me": () => json(200, me(undefined, role)),
-        "GET /v1/administered-agents": () =>
-          json(200, {
-            items: [
-              agent,
-              other,
-              { ...other, id: "4d5e6f7a-8b9c-4d0e-9f1a-2b3c4d5e6f7a" },
-            ],
-          }),
-      });
-      const overview = await screen.findByRole("region", {
-        name: "한눈에 보기",
-      });
-      const expected = titles.map((title, index) =>
-        title === "AGENT"
-          ? [agent.name, other.name][index - titles.indexOf("AGENT")]
-          : title,
-      );
-      await waitFor(() =>
-        expect(cards(overview).map((card) => card.title)).toEqual(expected),
-      );
-      // Read for this reader too, not left as unknown.
-      await waitFor(() => expect(cards(overview)[1]?.value).toBe("2"));
-      expect(cards(overview)[2]?.value).toBe("0 / 3");
-      expect(
-        within(overview)
-          .getAllByRole("link", { name: /에이전트 보기/ })[0]
-          ?.getAttribute("href"),
-      ).toBe(`/agents/${agent.id}`);
-    },
-  );
-
-  describe("관리하는 에이전트 카드", () => {
-    const agent = agentServer().detail().agent;
-    const agentCardOf = async (role: "member", agents: () => Response) => {
-      const harness = renderAt("/", {
-        ...homeRoutes(),
-        "GET /v1/auth/me": () => json(200, me(undefined, role)),
-        "GET /v1/administered-agents": () => json(200, { items: [agent] }),
-        "GET /v1/agents": agents,
-      });
-      const overview = await screen.findByRole("region", {
-        name: "한눈에 보기",
-      });
-      await waitFor(() =>
-        expect(cards(overview).some((card) => card.title === agent.name)).toBe(
-          true,
-        ),
-      );
-      return {
-        ...harness,
-        card: () => cards(overview).find((card) => card.title === agent.name),
-      };
-    };
-
-    test.each([
-      ["읽기가 실패하면", () => apiError(500, "INTERNAL", "boom")],
-      [
-        "summary가 없으면",
-        () => json(200, { items: [agent], next_cursor: null }),
-      ],
-      ["항목이 없으면", () => json(200, { items: [], next_cursor: null })],
-    ])(
-      "관리하는 멤버의 카드는 %s 미계측 그대로이고 0을 만들지 않는다",
-      async (_, agents) => {
-        const { card, services } = await agentCardOf("member", agents);
-        await waitFor(() =>
-          expect(
-            services.queryClient.getQueryState(keys.agents)?.status,
-          ).not.toBe("pending"),
-        );
-        expect(card()?.value).toBe("—미계측");
-        expect(card()?.rows).toEqual([
-          ["작업 중", "—미계측"],
-          ["최근 7일 세션", "—미계측"],
-          ["자격 증명", "—미계측"],
-        ]);
-      },
-    );
-
-    test("목록을 읽을 수 없는 구성원 관리자 카드는 미계측이고 목록을 부르지 않는다", async () => {
-      const { card, api } = await agentCardOf("member", () =>
-        apiError(403, "FORBIDDEN", "not allowed"),
-      );
-      await Bun.sleep(50);
-      expect(card()?.value).toBe("—미계측");
-      expect(card()?.rows).toEqual([
-        ["작업 중", "—미계측"],
-        ["최근 7일 세션", "—미계측"],
-        ["자격 증명", "—미계측"],
-      ]);
-      // The cards' read names its agents; the to-do list reads without ids.
-      expect(
-        api.calls.some(
-          (c) => c.path === "/v1/agents" && c.search.includes("ids="),
-        ),
-      ).toBe(false);
-    });
-  });
-
   test("홈에는 새 세션 버튼과 그 사유 문구가 없다", async () => {
-    renderAt("/", {
-      ...homeRoutes(),
-      "GET /v1/auth/me": () => json(200, memberMe()),
-    });
+    renderAt("/", homeRoutes());
     await screen.findByRole("table", { name: "최근 세션" });
     expect(screen.queryByRole("button", { name: "새 세션" })).toBeNull();
     expect(
@@ -2036,29 +1668,6 @@ describe("내가 속한 팀", () => {
     name: "결제팀",
     role: "member",
   };
-  const forbidden = () => apiError(403, "FORBIDDEN", "not allowed");
-
-  test("구성원도 홈에서 속한 팀 이름으로 팀 화면을 연다", async () => {
-    renderAt("/", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/members": forbidden,
-      "GET /v1/invites": forbidden,
-      "GET /v1/agents": forbidden,
-      "GET /v1/my-teams": () => json(200, { items: [TEAM], next_cursor: null }),
-    });
-    const section = await screen.findByRole("region", {
-      name: "내가 속한 팀",
-    });
-    const link = within(section).getByRole("link", { name: "결제팀" });
-    expect(link.getAttribute("href")).toBe(`/members/teams/${TEAM.id}`);
-    // A member has no 구성원 item in the sidebar; this is their way to the list.
-    expect(
-      within(section)
-        .getByRole("link", { name: "모든 팀" })
-        .getAttribute("href"),
-    ).toBe("/members/teams");
-  });
-
   test("팀을 관리하는 사람에게도 팀 화면 링크다", async () => {
     renderAt("/", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -2070,25 +1679,6 @@ describe("내가 속한 팀", () => {
     });
     const link = await screen.findByRole("link", { name: "결제팀" });
     expect(link.getAttribute("href")).toBe(`/members/teams/${TEAM.id}`);
-  });
-
-  test("팀이 없는 구성원에게도 홈에서 팀 목록으로 가는 길이 남는다", async () => {
-    renderAt("/", {
-      "GET /v1/auth/me": () => json(200, memberMe()),
-      "GET /v1/members": forbidden,
-      "GET /v1/invites": forbidden,
-      "GET /v1/agents": forbidden,
-      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
-    });
-    const section = await screen.findByRole("region", {
-      name: "내가 속한 팀",
-    });
-    expect(within(section).getByText("아직 속한 팀이 없습니다.")).toBeDefined();
-    expect(
-      within(section)
-        .getByRole("link", { name: "모든 팀" })
-        .getAttribute("href"),
-    ).toBe("/members/teams");
   });
 
   test("구성원 메뉴가 있는 관리자에게 팀이 없으면 홈에 섹션을 두지 않는다", async () => {
@@ -2111,42 +1701,6 @@ describe("내가 속한 팀", () => {
 });
 
 describe("내가 관리하는 에이전트", () => {
-  const forbidden = () => apiError(403, "FORBIDDEN", "not allowed");
-  const memberRoutes = {
-    "GET /v1/auth/me": () => json(200, memberMe()),
-    "GET /v1/members": forbidden,
-    "GET /v1/invites": forbidden,
-    "GET /v1/agents": forbidden,
-  };
-
-  test("관리자로 지정된 에이전트를 상세 링크로 보인다", async () => {
-    const agent = agentServer().detail().agent;
-    renderAt("/", {
-      ...memberRoutes,
-      "GET /v1/administered-agents": () => json(200, { items: [agent] }),
-    });
-    await screen.findByRole("heading", { name: "내가 관리하는 에이전트" });
-    expect(
-      screen.getByRole("link", { name: agent.name }).getAttribute("href"),
-    ).toBe(`/agents/${AGENT_ID}`);
-  });
-
-  test("관리하는 에이전트가 없으면 섹션을 보이지 않는다", async () => {
-    const { api } = renderAt("/", {
-      ...memberRoutes,
-      "GET /v1/administered-agents": () => json(200, { items: [] }),
-    });
-    await screen.findByRole("heading", { name: "홈" });
-    await waitFor(() =>
-      expect(api.calls.some((c) => c.path === "/v1/administered-agents")).toBe(
-        true,
-      ),
-    );
-    expect(
-      screen.queryByRole("heading", { name: "내가 관리하는 에이전트" }),
-    ).toBeNull();
-  });
-
   test("모든 에이전트를 관리하는 소유자에게는 묻지도 보이지도 않는다", async () => {
     const server = agentServer();
     const { api } = renderAt("/", {

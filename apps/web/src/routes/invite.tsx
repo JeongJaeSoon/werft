@@ -40,7 +40,7 @@ import { StepHeading, useStepMoved } from "../components/step-heading.tsx";
 import { FunnelResetNotice, useFunnel } from "../funnel/tanstack-funnel.tsx";
 import { errorKey, useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
-import { POST_LOGIN_PATH_KEY } from "./login.tsx";
+import { POST_LOGIN_PATH_KEY, SIGNED_IN_PATH } from "./login.tsx";
 
 /**
  * Redeeming an invite link. Whoever opens it may or may not be signed in,
@@ -213,7 +213,7 @@ function AcceptFlow({ token }: { readonly token: string }) {
       ),
     onSuccess: async () => {
       queryClient.clear();
-      await navigate({ to: "/" });
+      await navigate({ to: SIGNED_IN_PATH });
     },
   });
 

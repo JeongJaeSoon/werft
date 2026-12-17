@@ -41,6 +41,7 @@ import {
 } from "./routes/dm.tsx";
 import { ExecutionLimitsScreen } from "./routes/execution-limits.tsx";
 import { HomeScreen } from "./routes/home.tsx";
+import { InboxScreen } from "./routes/inbox.tsx";
 import { InviteScreen } from "./routes/invite.tsx";
 import { AuthedError, AuthedLayout, RootLayout } from "./routes/layout.tsx";
 import {
@@ -54,6 +55,7 @@ import {
   LoginScreen,
   type LoginSearch,
   loginSearch,
+  SIGNED_IN_PATH,
   safeRedirect,
 } from "./routes/login.tsx";
 import {
@@ -136,7 +138,10 @@ const login = createRoute({
     if (!viewer?.user) return;
     // The root route passes the raw query through, so a value loginSearch
     // dropped can still be here.
-    throw redirect({ to: safeRedirect(search.redirect) ?? "/", replace: true });
+    throw redirect({
+      to: safeRedirect(search.redirect) ?? SIGNED_IN_PATH,
+      replace: true,
+    });
   },
   component: LoginScreen,
 });
@@ -189,10 +194,25 @@ const authed = createRoute({
   errorComponent: AuthedError,
 });
 
+// The overview is the workspace admins' page. Anyone else goes to the inbox
+// before it mounts, so none of its reads go out for them.
 const home = createRoute({
   getParentRoute: () => authed,
   path: "/",
+  beforeLoad: async ({ context }) => {
+    const { principal } = await context.queryClient.ensureQueryData(
+      meQuery(context.client),
+    );
+    if (principal.kind === "user" && principal.role === "admin") return;
+    throw redirect({ to: "/inbox", replace: true });
+  },
   component: HomeScreen,
+});
+
+const inbox = createRoute({
+  getParentRoute: () => authed,
+  path: "/inbox",
+  component: InboxScreen,
 });
 
 // 구성원 and 팀 are tabs of one page; a team opens inside the 팀 tab.
@@ -565,6 +585,7 @@ const routeTree = root.addChildren([
   invite,
   authed.addChildren([
     home,
+    inbox,
     members.addChildren([memberList, teams, team, invites]),
     agents,
     newAgent,

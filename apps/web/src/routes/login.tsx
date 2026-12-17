@@ -37,6 +37,9 @@ export function safeRedirect(value: unknown): string | undefined {
   return value;
 }
 
+/** Where a sign-in lands when it was not sent from somewhere: everyone's inbox. */
+export const SIGNED_IN_PATH = "/inbox";
+
 /** On this form a 401 or 429 is about the password just typed. */
 function passwordRefusal(code: string): MessageKey {
   if (code === "UNAUTHORIZED") return "login.wrongCredentials";
@@ -103,7 +106,7 @@ export function LoginScreen() {
       ),
     onSuccess: async () => {
       queryClient.clear();
-      await navigate({ to: redirect ?? "/" });
+      await navigate({ to: redirect ?? SIGNED_IN_PATH });
     },
   });
 
@@ -209,7 +212,7 @@ function ProviderChoices({
           if (redirect) sessionStorage.setItem(POST_LOGIN_PATH_KEY, redirect);
           else sessionStorage.removeItem(POST_LOGIN_PATH_KEY);
         } catch {
-          // Without storage the callback lands on home; the sign-in still works.
+          // Without storage the callback lands on the inbox; the sign-in still works.
         }
         return authorization_url;
       }),
