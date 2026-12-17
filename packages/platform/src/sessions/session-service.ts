@@ -1569,13 +1569,16 @@ export function createSessionService(deps: {
       // whether their titles hold it.
       const outOfView =
         deps.fleet !== undefined &&
-        (query.relation ?? "all") === "all" &&
         query.q === undefined &&
         (await wouldAllow(authorization, actor, "session.admin_list", {
           kind: "workspace",
           id: actor.ownerId,
         }))
-          ? await deps.fleet.outOfViewCounts(actor.ownerId, viewer)
+          ? await deps.fleet.outOfViewCounts(
+              actor.ownerId,
+              query.relation ?? "all",
+              viewer,
+            )
           : undefined;
       return {
         ...(await reader.countSessions(actor.ownerId, query, viewer)),

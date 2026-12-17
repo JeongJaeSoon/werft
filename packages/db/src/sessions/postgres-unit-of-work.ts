@@ -26,7 +26,6 @@ import {
   readStoredEvent,
   receiptReadSchema,
   receiptSchema,
-  SESSION_COUNT_EXACT_UP_TO,
   SESSION_STATUS_VALUES,
   type SessionExtension,
   type SessionStatus,
@@ -88,7 +87,6 @@ import {
   ne,
   not,
   or,
-  type SQL,
   sql,
 } from "drizzle-orm";
 import {
@@ -116,7 +114,6 @@ import {
   lockSessionReach,
   NO_REQUESTER,
   type Requester,
-  sessionVisibilityBranches,
   writeStartShare,
 } from "../access-control/index.ts";
 import {
@@ -1793,27 +1790,10 @@ export function createPostgresSessionReader(
       query: CountSessionsQuery,
       viewer: SessionViewer,
     ): Promise<CountSessionsResponse> {
-      const listed = sessionFilter(db, sources, ownerId, query, viewer);
-      // Live sessions are few (in flight, or with an open request), so they
-      // are counted to the end from the in-flight index and the requests.
-      const all = (where: SQL | undefined) =>
-        sql`(SELECT count(*)::int FROM ${sessions} WHERE ${and(listed, where)})`;
-      // Ended and idle ones pile up: each branch reads one past the figure
-      // shown, so a count costs the same over a million sessions.
-      const branches = sessionVisibilityBranches(db, viewer);
-      const upTo = (where: SQL | undefined) =>
-        sql`(SELECT count(*)::int FROM (${sql.join(
-          branches.map(
-            (branch) =>
-              sql`(${db
-                .select({ id: sessions.id })
-                .from(sessions)
-                .where(and(listed, branch, where))
-                .limit(SESSION_COUNT_EXACT_UP_TO + 1)})`,
-          ),
-          sql` UNION `,
-        )}) AS counted)`;
-      const counts = await statusCounts(db, all, upTo);
+      const counts = await statusCounts(
+        db,
+        sessionFilter(db, sources, ownerId, query, viewer),
+      );
       const total = SESSION_STATUS_VALUES.reduce(
         (sum, status) => sum + counts[status],
         0,
@@ -1886,6 +1866,7 @@ export function createPostgresSessionReader(
             )
             .orderBy(desc(sessions.createdAt), desc(sessions.id))
             .limit(query.limit + 1)
+            .offset(query.offset ?? 0)
             .catch(rethrowCursorCastError);
           const page = rows.slice(0, query.limit);
           const last = page[page.length - 1];

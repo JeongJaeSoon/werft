@@ -2,7 +2,6 @@ import {
   type CountSessionsQuery,
   type CountSessionsResponse,
   FLEET_COST_DAYS,
-  SESSION_COUNT_EXACT_UP_TO,
   type SessionStatus,
 } from "@werft-ai/contracts";
 import {
@@ -94,17 +93,17 @@ function sessionScope(
 }
 
 /**
- * GET /v1/sessions/counts' figures: `all` counts the live statuses to the
- * end, `upTo` the piled-up ones to one past SESSION_COUNT_EXACT_UP_TO.
+ * GET /v1/sessions/counts' figures over the sessions `where` keeps, every
+ * one counted. One pass: each status read apart walked the rows, and the
+ * visibility test on each, once per status.
  */
 export async function statusCounts(
   db: Database,
-  all: (where: SQL | undefined) => SQL,
-  upTo: (where: SQL | undefined) => SQL,
+  where: SQL | undefined,
 ): Promise<CountSessionsResponse["counts"]> {
+  const of = (status: SQL | undefined) =>
+    sql`count(*) FILTER (WHERE ${status})::int`;
   const is = (status: SessionStatus) => publicStatusOfSessionIs(db, status);
-  const piled = (count: number) =>
-    Math.min(count, SESSION_COUNT_EXACT_UP_TO + 1);
   // The per-row visibility and input subqueries push the plan's cost past
   // jit_above_cost: over 50,000 sessions compiling took 296 of 331 ms and
   // the count itself 35 (P-LIST-SCALE), so JIT is off for this read.
@@ -112,27 +111,18 @@ export async function statusCounts(
     await tx.execute(sql`SET LOCAL jit = off`);
     return rowsOf<CountSessionsResponse["counts"]>(
       await tx.execute(sql`SELECT
-        ${all(is("queued"))} AS queued,
-        ${all(is("running"))} AS running,
-        ${all(is("needs_input"))} AS needs_input,
-        ${upTo(and(is("idle"), not(LAST_TURN_CUT_OFF)))} AS idle,
-        ${upTo(and(is("idle"), LAST_TURN_CUT_OFF))} AS cut_off,
-        ${upTo(is("failed"))} AS failed,
-        ${upTo(is("stopped"))} AS stopped`),
+        ${of(is("queued"))} AS queued,
+        ${of(is("running"))} AS running,
+        ${of(is("needs_input"))} AS needs_input,
+        ${of(is("idle"))} AS idle,
+        ${of(and(is("idle"), LAST_TURN_CUT_OFF))} AS cut_off,
+        ${of(is("failed"))} AS failed,
+        ${of(is("stopped"))} AS stopped
+        FROM ${sessions} WHERE ${where ?? sql`true`}`),
     );
   });
   if (row === undefined) throw new Error("The session counts read no row");
-  return {
-    queued: row.queued,
-    running: row.running,
-    needs_input: row.needs_input,
-    // Read as two parts, so the idle tab (idle less cut_off) stays above
-    // the figure shown when its own part is.
-    idle: piled(row.idle) + piled(row.cut_off),
-    cut_off: piled(row.cut_off),
-    failed: piled(row.failed),
-    stopped: piled(row.stopped),
-  };
+  return row;
 }
 
 // From 00:00 UTC FLEET_COST_DAYS back, as the console's usage overview reads.
@@ -188,24 +178,19 @@ export function createPostgresSessionFleet(
       return row?.cost ?? "0";
     },
 
-    outOfViewCounts(ownerId, viewer) {
+    outOfViewCounts(ownerId, relation, viewer) {
       // IS NOT TRUE: a visibility test on a session no person started
       // compares NULL, and that session is out of view too.
-      const unseen = and(
-        eq(sessions.ownerId, ownerId),
-        sql`(${sessionVisibleTo(db, viewer)}) IS NOT TRUE`,
-        not(sessionCleanedUp(sessions.id)),
-      );
       return statusCounts(
         db,
-        (where) =>
-          sql`(SELECT count(*)::int FROM ${sessions} WHERE ${and(unseen, where)})`,
-        (where) =>
-          sql`(SELECT count(*)::int FROM (${db
-            .select({ id: sessions.id })
-            .from(sessions)
-            .where(and(unseen, where))
-            .limit(SESSION_COUNT_EXACT_UP_TO + 1)}) AS counted)`,
+        and(
+          eq(sessions.ownerId, ownerId),
+          sql`(${sessionVisibleTo(db, viewer)}) IS NOT TRUE`,
+          not(sessionCleanedUp(sessions.id)),
+          relation === "all"
+            ? undefined
+            : sessionRelationIs(db, viewer, relation),
+        ),
       );
     },
 

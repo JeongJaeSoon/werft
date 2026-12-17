@@ -3,7 +3,6 @@ import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   type ListSessionsQuery,
-  SESSION_COUNT_EXACT_UP_TO,
   type SessionStatus,
 } from "@werft-ai/contracts";
 import {
@@ -221,7 +220,7 @@ describe("status-filtered session lists (94S-2279)", () => {
   });
 });
 
-describe("session counts read piled-up sessions up to one past 1,000", () => {
+describe("session counts read every piled-up session", () => {
   const ws = randomUUID();
   const creator = randomUUID();
   const member = randomUUID();
@@ -283,7 +282,7 @@ describe("session counts read piled-up sessions up to one past 1,000", () => {
       { userId, apiKeyId: null, privateChannels: [] },
     );
 
-  test("1,000 idle sessions count 1,000; past it the count stops at 1,001", async () => {
+  test("1,000 idle sessions count 1,000; past it every one is counted", async () => {
     await seed(1_000, "idle");
     expect(await countFor(member)).toMatchObject({
       counts: { idle: 1_000, failed: 0 },
@@ -293,11 +292,11 @@ describe("session counts read piled-up sessions up to one past 1,000", () => {
     await seed(1, "idle");
     await seed(1_004, "failed");
     const { counts, total } = await countFor(member);
-    expect(counts).toMatchObject({ idle: 1_001, failed: 1_001 });
-    expect(total).toBe(2_002);
+    expect(counts).toMatchObject({ idle: 1_001, failed: 1_004 });
+    expect(total).toBe(2_005);
   });
 
-  test("the viewer's piled-up count statement limits each branch to one past the figure shown", async () => {
+  test("the viewer's count reads the sessions once for every status, with no stop", async () => {
     const statements: { text: string; params: unknown[] }[] = [];
     const logged = drizzle(client, {
       schema,
@@ -310,9 +309,15 @@ describe("session counts read piled-up sessions up to one past 1,000", () => {
       {},
       { userId: member, apiKeyId: null, privateChannels: [] },
     );
-    const piled = statements.find((statement) => /union/i.test(statement.text));
-    expect(piled?.text).toMatch(/limit \$\d+/i);
-    expect(piled?.params).toContain(SESSION_COUNT_EXACT_UP_TO + 1);
+    const counted = statements.filter((statement) =>
+      /count\(\*\)/i.test(statement.text),
+    );
+    expect(counted).toHaveLength(1);
+    const text = counted[0]?.text ?? "";
+    expect(text.match(/count\(\*\) filter/gi)).toHaveLength(7);
+    expect(text.match(/from "sessions"/gi)).toHaveLength(1);
+    // The only LIMIT is the cut-off test's own LIMIT 1, none a parameter.
+    expect(text).not.toMatch(/\bunion\b|\blimit \$/i);
   });
 
   test("running sessions past 1,000 are counted to the end", async () => {
@@ -327,14 +332,13 @@ describe("session counts read piled-up sessions up to one past 1,000", () => {
     await seed(1_001, "idle", "private");
     await seed(2, "idle");
     expect((await countFor(member)).counts.idle).toBe(2);
-    // Its creator still sees all of them, through the branch of their own.
-    expect((await countFor(creator)).counts.idle).toBe(1_001);
+    // Its creator still sees all of them, every one counted.
+    expect((await countFor(creator)).counts.idle).toBe(1_003);
   });
 });
 
-// The piled-up counts read each visibility branch on its own, so a viewer
-// outside the agent's team who reaches a session only by one branch must
-// still count it, and agree with the list.
+// A viewer outside the agent's team who reaches a session only by one share
+// branch must still count it, and agree with the list.
 describe("session counts reach sessions through each share branch", () => {
   const ws = randomUUID();
   const creator = randomUUID();

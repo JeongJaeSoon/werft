@@ -393,6 +393,7 @@ describe("GET /v1/sessions/counts: the sessions out of an admin's view", () => {
       [
         "outOfViewCounts",
         admin.ownerId,
+        "all",
         {
           userId: admin.actor?.userId,
           apiKeyId: null,
@@ -416,17 +417,37 @@ describe("GET /v1/sessions/counts: the sessions out of an admin's view", () => {
 
   test("an admin's search gets none, since a count of unseen sessions matching it would tell what their titles hold", async () => {
     const { service, outOfViewReads } = counting();
-    const counts = await service.countSessions(as("admin"), { q: "salary" });
-    expect(counts).not.toHaveProperty("out_of_view");
+    for (const query of [
+      { q: "salary" },
+      { q: "salary", relation: "all" as const },
+      { q: "salary", relation: "administered" as const },
+    ]) {
+      const counts = await service.countSessions(as("admin"), query);
+      expect(counts, query.relation).not.toHaveProperty("out_of_view");
+    }
     expect(outOfViewReads()).toEqual([]);
   });
 
-  test("an admin's narrower relation gets none: it lists what relates to the admin", async () => {
-    const { service } = counting();
+  test("an admin's narrower relation with no search gets the unseen ones of that relation", async () => {
+    const { service, outOfViewReads } = counting();
+    const admin = as("admin");
     for (const relation of ["started", "shared", "administered"] as const) {
-      const counts = await service.countSessions(as("admin"), { relation });
-      expect(counts, relation).not.toHaveProperty("out_of_view");
+      const counts = await service.countSessions(admin, { relation });
+      expect(counts.out_of_view, relation).toEqual({
+        queued: 0,
+        running: 1,
+        needs_input: 0,
+        idle: 2,
+        failed: 0,
+        stopped: 1,
+        cut_off: 0,
+      });
     }
+    expect(outOfViewReads().map((read) => (read as unknown[])[2])).toEqual([
+      "started",
+      "shared",
+      "administered",
+    ]);
   });
 });
 

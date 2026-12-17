@@ -210,34 +210,6 @@ function inViewerChannel(viewer: SessionViewer): SQL | null {
 }
 
 /**
- * Candidate sets that together hold every session sessionVisibleTo shows
- * `viewer`, each found from the viewer's side where an index allows: what
- * they made, what names them or one of their teams, their private channels,
- * and the workspace-wide rest. None is a grant: AND each with
- * sessionVisibleTo. A count that stops early reads each one apart, so a
- * viewer who sees few sessions is not left scanning for more.
- */
-export function sessionVisibilityBranches(
-  db: Database,
-  viewer: SessionViewer,
-): SQL[] {
-  const userId = uuidOrNull(viewer.userId);
-  const owned = ownedBy(viewer);
-  const channel = inViewerChannel(viewer);
-  return [
-    ...(owned.length === 0 ? [] : [anyOf(owned)]),
-    ...(userId === null
-      ? []
-      : [
-          sql`${sessions.id} IN (SELECT st.session_id FROM ${sessionShareTargets} st WHERE st.user_id = ${userId})`,
-          sql`${sessions.id} IN (SELECT st.session_id FROM ${sessionShareTargets} st JOIN member_team_members mm ON mm.team_id = st.team_id AND mm.removed_at IS NULL WHERE mm.user_id = ${userId})`,
-        ]),
-    ...(channel === null ? [] : [channel]),
-    workspaceWide(db, viewer),
-  ];
-}
-
-/**
  * How the session relates to `viewer`, to AND with sessionVisibleTo: on its
  * own it is no grant. `administered` follows the admin rows at this read,
  * as every decision does.

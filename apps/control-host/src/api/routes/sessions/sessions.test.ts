@@ -519,6 +519,28 @@ describe("GET /v1/sessions validation", () => {
     ]);
   });
 
+  test("takes an offset to jump to a page, never beside a cursor", async () => {
+    const headers = { Authorization: bearerFor("owner-a") };
+    const seen: unknown[] = [];
+    const reader = app({
+      listSessions: async (_owner, query) => {
+        seen.push(query);
+        return { items: [], next_cursor: null };
+      },
+    });
+    expect(
+      (await reader.request("/v1/sessions?offset=1950&limit=50", { headers }))
+        .status,
+    ).toBe(200);
+    for (const query of ["offset=-1", "offset=2.5", "offset=50&cursor=abc"]) {
+      const response = await reader.request(`/v1/sessions?${query}`, {
+        headers,
+      });
+      expect(response.status, query).toBe(400);
+    }
+    expect(seen).toEqual([{ limit: 50, offset: 1950 }]);
+  });
+
   test("passes relation and q to the reader, trimmed", async () => {
     const seen: unknown[] = [];
     const counts = {

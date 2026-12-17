@@ -1648,7 +1648,7 @@ export interface paths {
         };
         /**
          * Count the sessions a list would return, per status
-         * @description Counts, for each status, the sessions `GET /v1/sessions` would list with that `status` and the same `relation` and `q` when read to its last page; `total` is their sum. A session the caller cannot read is never counted there; to a workspace admin, `out_of_view` gives how many of those there are per status, numbers only. It changes nothing.
+         * @description Counts, for each status, the sessions `GET /v1/sessions` would list with that `status` and the same `relation` and `q` when read to its last page; `total` is their sum. Every session is counted, however many. A session the caller cannot read is never counted there; to a workspace admin, with no `q`, `out_of_view` gives how many of those there are per status, numbers only. It changes nothing.
          *
          *     **Scope:** `sessions:read` (API key or cookie session).
          */
@@ -7010,6 +7010,8 @@ export interface components {
              * @description Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page.
              */
             agent_id?: string;
+            /** @description Skips this many items of the list, newest first, before the page: page n of `limit` items starts at `(n - 1) * limit`, and GET /v1/sessions/counts gives how many pages there are. Not with `cursor`. `next_cursor` goes on from the page as usual. A skip past the last item gives an empty page. */
+            offset?: number;
             /**
              * @description Narrows the sessions the caller can read, never widens them; omitted, `all`. `started`: the caller started it (for an API key, the key or the person who created it). `shared`: someone else's session shared with the caller by name or through a team the caller is a member of; sessions every workspace member sees appear only under `all`. `administered`: a session of an agent the caller administers, directly or through a team.
              * @enum {string}
@@ -8211,7 +8213,7 @@ export interface components {
             private_channels_pending?: true;
         };
         CountSessionsResponse: {
-            /** @description For each status, how many items GET /v1/sessions would list with that `status` and the same `relation` and `q`, read to the last page. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001: one above 1000 means more than 1000, and so does an `idle` above it. */
+            /** @description For each status, how many items GET /v1/sessions would list with that `status` and the same `relation` and `q`, read to the last page. Every one is counted. */
             counts: {
                 queued: number;
                 running: number;
@@ -8225,7 +8227,7 @@ export interface components {
                  */
                 cut_off: number;
             };
-            /** @description For a workspace admin, for each status, how many of the workspace's sessions the caller cannot read and `counts` leaves out: others' private sessions and those of private channels the caller is not in. Numbers only. `queued`, `running` and `needs_input` are counted to the end. `failed`, `stopped`, `cut_off` and the rest of `idle` are each counted up to 1001: one above 1000 means more than 1000, and so does an `idle` above it. Present only to an admin and only with `relation` omitted or `all` and no `q`, since a count of unreadable sessions matching `q` would tell whether their titles hold it. Absent from a server older than the field. */
+            /** @description For a workspace admin, for each status, how many of the workspace's sessions with the same `relation` the caller cannot read and `counts` leaves out: others' private sessions and those of private channels the caller is not in. Numbers only. Present only to an admin and only with no `q`, since a count of unreadable sessions matching `q` would tell whether their titles hold it. Absent from a server older than the field. */
             out_of_view?: {
                 queued: number;
                 running: number;
@@ -8239,7 +8241,7 @@ export interface components {
                  */
                 cut_off: number;
             };
-            /** @description The counts added up, `cut_off` once: above 1000 it means more than 1000. */
+            /** @description The counts added up, `cut_off` once. */
             total: number;
             /** @description What the counted sessions created since 00:00 UTC 30 days ago cost. Absent from a server older than the field. */
             cost_usd?: string;
@@ -30552,6 +30554,7 @@ export interface operations {
                 status?: "queued" | "running" | "needs_input" | "idle" | "failed" | "stopped";
                 last_turn_cut_off?: "true" | "false";
                 agent_id?: string;
+                offset?: number;
                 relation?: "all" | "started" | "shared" | "administered";
                 q?: string;
             };

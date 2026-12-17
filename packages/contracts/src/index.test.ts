@@ -321,6 +321,22 @@ describe("session contracts", () => {
     );
   });
 
+  test("a session list jumps by offset or goes on by cursor, never both", () => {
+    expect(listSessionsQuerySchema.parse({ offset: "1950" })).toEqual({
+      offset: 1950,
+      limit: 50,
+    });
+    expect(listSessionsQuerySchema.parse({ offset: "0" }).offset).toBe(0);
+    for (const offset of ["-1", "1.5", "x"])
+      expect(listSessionsQuerySchema.safeParse({ offset }).success).toBe(false);
+    const both = listSessionsQuerySchema.safeParse({
+      offset: "50",
+      cursor: "abc",
+    });
+    expect(both.success).toBe(false);
+    expect(both.error?.issues.map((issue) => issue.path)).toEqual([["offset"]]);
+  });
+
   test("keeps the queue message payload and the empty assignment signal", () => {
     expect(sessionMessageSchema.parse({ message: "Continue." })).toEqual({
       message: "Continue.",

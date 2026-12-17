@@ -820,6 +820,92 @@ describe("sessions list", () => {
     ).toBeTruthy();
   });
 
+  // As the API: an admin's search gets no out_of_view, since a count of
+  // unseen sessions matching it would tell what their titles hold.
+  async function searchAs(
+    who: () => ReturnType<typeof me>,
+    locale: "ko" | "en" | "ja" = "ko",
+  ) {
+    const user = await setupUser();
+    const { api } = renderAt(
+      "/sessions",
+      {
+        "GET /v1/auth/me": () => json(200, who()),
+        "GET /v1/sessions": sessionPages(3),
+        "GET /v1/sessions/counts": (request) =>
+          json(200, {
+            ...sessionCounts(3),
+            ...(new URL(request.url).searchParams.has("q")
+              ? {}
+              : { out_of_view: outOfView({ idle: 3 }) }),
+          }),
+      },
+      locale,
+    );
+    const name = {
+      ko: "제목이나 ID로 찾기",
+      en: "Find by title or ID",
+      ja: "タイトルやIDで探す",
+    }[locale];
+    await user.type(await screen.findByRole("searchbox", { name }), "salary");
+    await waitFor(() =>
+      expect(
+        api.calls.some(
+          (call) =>
+            call.method === "GET" &&
+            call.path === "/v1/sessions/counts" &&
+            call.search.includes("q=salary"),
+        ),
+      ).toBe(true),
+    );
+  }
+  // The fixture admin's permissions leave the admin list out; a real admin's
+  // carry it.
+  const listingAdmin = () => {
+    const who = me();
+    return {
+      ...who,
+      permissions: [...who.permissions, "session.admin_list" as const],
+    };
+  };
+  const SEARCHING_KO =
+    "검색 중에는 볼 수 없는 세션의 수를 보이지 않습니다. 그 수로 비공개 세션의 제목에 검색어가 있는지 알 수 있기 때문입니다.";
+
+  test("an admin searching gets a line saying why the unseen count is gone, not a blank", async () => {
+    await searchAs(listingAdmin);
+    expect(await screen.findByText(SEARCHING_KO)).toBeTruthy();
+    expect(screen.queryByText(OUT_OF_VIEW_KO)).toBeNull();
+  });
+
+  test("a member searching gets no such line", async () => {
+    await searchAs(memberMe);
+    const tabs = screen.getByRole("group", { name: "상태로 보기" });
+    await waitFor(() =>
+      expect(within(tabs).getAllByRole("button")[0]?.textContent).toBe(
+        "전체 3",
+      ),
+    );
+    expect(screen.queryByText(/볼 수 없는 세션/)).toBeNull();
+  });
+
+  test("the searching line in en", async () => {
+    await searchAs(listingAdmin, "en");
+    expect(
+      await screen.findByText(
+        "While you search, sessions you can't see are not counted: the count would tell whether their titles contain your search.",
+      ),
+    ).toBeTruthy();
+  });
+
+  test("the searching line in ja", async () => {
+    await searchAs(listingAdmin, "ja");
+    expect(
+      await screen.findByText(
+        "検索中は見られないセッションの件数を出しません。件数から非公開セッションのタイトルに検索語があるかが分かってしまうためです。",
+      ),
+    ).toBeTruthy();
+  });
+
   test("a list that fits on one page shows no page links", async () => {
     const { api } = renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),

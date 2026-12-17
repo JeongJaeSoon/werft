@@ -15,6 +15,8 @@ export const sessionListKo = {
   "sessionList.shown": "{count}개 표시",
   "sessionList.outOfView":
     "볼 수 없는 세션 {count}개는 탭의 수에 들어 있고 이 목록에는 없습니다. 남의 비공개 세션과 내가 들어가 있지 않은 비공개 채널의 세션입니다.",
+  "sessionList.outOfViewSearching":
+    "검색 중에는 볼 수 없는 세션의 수를 보이지 않습니다. 그 수로 비공개 세션의 제목에 검색어가 있는지 알 수 있기 때문입니다.",
   "sessionList.column.status": "상태",
   "sessionList.relation.label": "관계",
   "sessionList.status.label": "상태",
@@ -114,6 +116,8 @@ export const sessionListEn: Record<keyof typeof sessionListKo, string> = {
   "sessionList.shown": "{count} shown",
   "sessionList.outOfView":
     "Sessions you can't see: {count}. The tab count includes them; this list does not. They are others' private sessions and sessions in private channels you are not in.",
+  "sessionList.outOfViewSearching":
+    "While you search, sessions you can't see are not counted: the count would tell whether their titles contain your search.",
   "sessionList.column.status": "Status",
   "sessionList.relation.label": "Relation",
   "sessionList.status.label": "Status",
@@ -216,6 +220,8 @@ export const sessionListJa: Record<keyof typeof sessionListKo, string> = {
   "sessionList.shown": "{count}件を表示",
   "sessionList.outOfView":
     "見られないセッション {count}件はタブの件数に含まれ、この一覧には出ません。他の人の非公開セッションと、参加していない非公開チャンネルのセッションです。",
+  "sessionList.outOfViewSearching":
+    "検索中は見られないセッションの件数を出しません。件数から非公開セッションのタイトルに検索語があるかが分かってしまうためです。",
   "sessionList.column.status": "状態",
   "sessionList.relation.label": "関係",
   "sessionList.status.label": "状態",

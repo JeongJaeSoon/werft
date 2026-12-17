@@ -39,7 +39,7 @@ import {
 } from "@werft-ai/ui";
 import { Lock } from "lucide-react";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useCan, useMe } from "../auth/guard.tsx";
+import { useCan, useHasPermission, useMe } from "../auth/guard.tsx";
 import {
   CursorListFailure,
   type GoToPage,
@@ -246,6 +246,7 @@ export function SessionsScreen() {
   const q = useSearchTerm(query);
   const search = useRef<HTMLInputElement>(null);
   const counts = useSessionCounts(relation, q);
+  const listsAll = useHasPermission("session.admin_list");
   // Each relation's count for the tab picked, read only while the filters
   // are open.
   const [filtersOpen, setFiltersOpen] = useState(false);
@@ -431,6 +432,7 @@ export function SessionsScreen() {
                 ? undefined
                 : outOfViewCount(counts.data, tab)
             }
+            searching={listsAll && q !== undefined}
             text={(count) => countText(tab, count)}
           />
           <SessionsView
@@ -460,21 +462,29 @@ export function SessionsScreen() {
 
 /**
  * An admin's line on the sessions the tab counts and the list leaves out:
- * how many, nothing of which. None when there are none.
+ * how many, nothing of which. None when there are none. While an admin
+ * searches the API gives no such count, so the line says why instead of
+ * going blank.
  */
 function OutOfViewNote({
   count,
+  searching,
   text,
 }: {
   readonly count: number | undefined;
+  readonly searching: boolean;
   readonly text: (count: number) => number | string;
 }) {
   const { t } = useI18n();
-  if (!count) return null;
+  if (!searching && !count) return null;
   return (
     <p className="flex items-start gap-2 text-caption text-muted-foreground">
       <Lock aria-hidden="true" className="mt-0.5 size-3.5 shrink-0" />
-      <span>{t("sessionList.outOfView", { count: text(count) })}</span>
+      <span>
+        {searching
+          ? t("sessionList.outOfViewSearching")
+          : t("sessionList.outOfView", { count: text(count ?? 0) })}
+      </span>
     </p>
   );
 }

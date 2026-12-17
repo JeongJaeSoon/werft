@@ -8,11 +8,7 @@ import {
 } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
-import {
-  type ConsoleSessionChange,
-  SESSION_COUNT_EXACT_UP_TO,
-  SESSION_STATUS_VALUES,
-} from "@werft-ai/contracts";
+import type { ConsoleSessionChange } from "@werft-ai/contracts";
 import type { SessionViewer } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq, type SQL, sql } from "drizzle-orm";
@@ -537,17 +533,24 @@ describe("the fleet reads the sessions the list shows", () => {
     viewerOf(member),
     viewerOf(stranger),
   ];
-  const sum = (counts: Record<string, number>) =>
-    SESSION_STATUS_VALUES.reduce((total, status) => total + counts[status], 0);
   async function seenAndUnseen(viewer: SessionViewer) {
     const seen = await createPostgresSessionReader(db).countSessions(
       ws,
       {},
       viewer,
     );
-    const unseen = await fleet().outOfViewCounts(ws, viewer);
+    const unseen = await fleet().outOfViewCounts(ws, "all", viewer);
     return { seen: seen.counts, unseen };
   }
+  const none = {
+    queued: 0,
+    running: 0,
+    needs_input: 0,
+    idle: 0,
+    failed: 0,
+    stopped: 0,
+    cut_off: 0,
+  };
 
   test("out of view is every listed session the viewer cannot see, so seen and unseen add up the same for everyone", async () => {
     const [first, ...rest] = await Promise.all(
@@ -564,20 +567,50 @@ describe("the fleet reads the sessions the list shows", () => {
     for (const other of rest) expect(added(other)).toEqual(added(first));
     // The member outside the channel misses the creator's private session
     // and the channel's; confirmed in the channel, only the private one.
-    const outside = await fleet().outOfViewCounts(ws, viewerOf(member));
-    const inside = await fleet().outOfViewCounts(
-      ws,
-      viewerOf(member, [privConv]),
-    );
-    expect(sum(outside) - sum(inside)).toBe(1);
-    expect(sum(inside)).toBeGreaterThanOrEqual(1);
+    expect(await fleet().outOfViewCounts(ws, "all", viewerOf(member))).toEqual({
+      ...none,
+      needs_input: 2,
+    });
+    expect(
+      await fleet().outOfViewCounts(ws, "all", viewerOf(member, [privConv])),
+    ).toEqual({ ...none, needs_input: 1 });
     // The creator sees its own private session; only the channel's is out.
-    expect(sum(await fleet().outOfViewCounts(ws, viewerOf(requester)))).toBe(
-      sum(inside),
-    );
+    expect(
+      await fleet().outOfViewCounts(ws, "all", viewerOf(requester)),
+    ).toEqual({ ...none, needs_input: 1 });
   });
 
-  test("out of view leaves out what the cleanup hid and stops a piled-up status one past 1,000", async () => {
+  test("what is out of view leaves only numbers: no id or title of it in the counts or the list", async () => {
+    const viewer = viewerOf(member);
+    const reader = createPostgresSessionReader(db);
+    const read = JSON.stringify([
+      await fleet().outOfViewCounts(ws, "all", viewer),
+      await reader.countSessions(ws, {}, viewer),
+      await reader.listSessions(ws, { limit: 100 }, viewer),
+      await reader.listSessions(ws, { limit: 100, offset: 1 }, viewer),
+    ]);
+    expect(read).toContain(ids.open);
+    for (const unseen of [ids.mine, ids.priv]) {
+      expect(read).not.toContain(unseen);
+      expect(read).not.toContain(`task ${unseen.slice(0, 4)}`);
+    }
+  });
+
+  test("out of view narrows by relation as the list does", async () => {
+    // The creator started the channel's session it cannot see; the member
+    // started none of what it cannot see.
+    expect(
+      await fleet().outOfViewCounts(ws, "started", viewerOf(requester)),
+    ).toEqual({ ...none, needs_input: 1 });
+    expect(
+      await fleet().outOfViewCounts(ws, "started", viewerOf(member)),
+    ).toEqual(none);
+    expect(
+      await fleet().outOfViewCounts(ws, "shared", viewerOf(requester)),
+    ).toEqual(none);
+  });
+
+  test("out of view leaves out what the cleanup hid and counts past 1,000 to the last one", async () => {
     const row = (id: string) => ({
       id,
       ownerId: ws,
@@ -598,18 +631,15 @@ describe("the fleet reads the sessions the list shows", () => {
       scope: "private",
     });
     const viewer = viewerOf(member);
-    const before = await fleet().outOfViewCounts(ws, viewer);
+    expect((await fleet().outOfViewCounts(ws, "all", viewer)).failed).toBe(1);
     await seedSessionCleanup(db, {
       sessionId: cleaned,
       workspaceId: ws,
       state: "deleted",
     });
-    const after = await fleet().outOfViewCounts(ws, viewer);
-    expect(after.failed).toBe(before.failed - 1);
+    expect((await fleet().outOfViewCounts(ws, "all", viewer)).failed).toBe(0);
 
-    const many = Array.from({ length: SESSION_COUNT_EXACT_UP_TO + 2 }, () =>
-      randomUUID(),
-    );
+    const many = Array.from({ length: 1_234 }, () => randomUUID());
     await db.insert(sessions).values(many.map(row));
     await db.insert(sessionShares).values(
       many.map((sessionId) => ({
@@ -619,11 +649,26 @@ describe("the fleet reads the sessions the list shows", () => {
         scope: "private" as const,
       })),
     );
-    const piled = await fleet().outOfViewCounts(ws, viewer);
-    expect(piled.failed).toBe(SESSION_COUNT_EXACT_UP_TO + 1);
-    // The creator sees them all: none is out of view for it.
+    expect(await fleet().outOfViewCounts(ws, "all", viewer)).toEqual({
+      ...none,
+      needs_input: 2,
+      failed: 1_234,
+    });
+    // The creator sees them all, every one counted: none is out of view.
+    const reader = createPostgresSessionReader(db);
+    const seen = await reader.countSessions(ws, {}, viewerOf(requester));
+    expect(seen.counts.failed).toBe(1_234);
+    expect(seen.total).toBe(1_240);
     expect(
-      (await fleet().outOfViewCounts(ws, viewerOf(requester))).failed,
+      (await fleet().outOfViewCounts(ws, "all", viewerOf(requester))).failed,
     ).toBe(0);
+    // Page 25 of 50 starts at 1,200, past where the count used to stop.
+    const page = await reader.listSessions(
+      ws,
+      { limit: 50, status: "failed", offset: 1_200 },
+      viewerOf(requester),
+    );
+    expect(page.items).toHaveLength(34);
+    expect(page.next_cursor).toBeNull();
   });
 });

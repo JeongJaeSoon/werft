@@ -933,8 +933,16 @@ export const listSessionsQuerySchema = paginationQuerySchema
       description:
         "Keeps the sessions created for this agent, whichever of its releases they are pinned to. An agent with no session the caller can read, or no such agent, gives an empty page.",
     }),
+    offset: z.coerce.number().int().nonnegative().optional().meta({
+      description:
+        "Skips this many items of the list, newest first, before the page: page n of `limit` items starts at `(n - 1) * limit`, and GET /v1/sessions/counts gives how many pages there are. Not with `cursor`. `next_cursor` goes on from the page as usual. A skip past the last item gives an empty page.",
+    }),
   })
-  .extend(sessionFilterQuerySchema.shape);
+  .extend(sessionFilterQuerySchema.shape)
+  .refine((query) => query.offset === undefined || !query.cursor, {
+    message: "Send offset or cursor, not both",
+    path: ["offset"],
+  });
 export const listSessionsResponseSchema = pageSchema(
   sessionSummarySchema,
 ).extend({ private_channels_pending: privateChannelsPendingSchema });
@@ -942,8 +950,9 @@ export const countSessionsQuerySchema = sessionFilterQuerySchema;
 /** The days back, from 00:00 UTC, an agent's or a count's `cost_usd` sums. */
 export const FLEET_COST_DAYS = 30;
 /**
- * Sessions that pile up (idle, cut off, failed, stopped) are counted one
- * past this and no further: a figure above it reads "more than this".
+ * The installation's figures count sessions that pile up (idle, failed,
+ * stopped) one past this and no further: a figure above it reads "more than
+ * this". GET /v1/sessions/counts counts every one.
  */
 export const SESSION_COUNT_EXACT_UP_TO = 1_000;
 const sessionCountSchema = z.number().int().nonnegative();
@@ -960,16 +969,17 @@ const sessionStatusCountsSchema = z.object({
       "How many of the `idle` items have `last_turn_cut_off` set: GET /v1/sessions with `status=idle&last_turn_cut_off=true`. They are counted in `idle` too. Absent from a server older than the field.",
   }),
 } satisfies Record<SessionStatus | "cut_off", z.ZodType>);
-const PILED_COUNTS = `\`queued\`, \`running\` and \`needs_input\` are counted to the end. \`failed\`, \`stopped\`, \`cut_off\` and the rest of \`idle\` are each counted up to ${SESSION_COUNT_EXACT_UP_TO + 1}: one above ${SESSION_COUNT_EXACT_UP_TO} means more than ${SESSION_COUNT_EXACT_UP_TO}, and so does an \`idle\` above it.`;
 export const countSessionsResponseSchema = z.object({
   counts: sessionStatusCountsSchema.meta({
-    description: `For each status, how many items GET /v1/sessions would list with that \`status\` and the same \`relation\` and \`q\`, read to the last page. ${PILED_COUNTS}`,
+    description:
+      "For each status, how many items GET /v1/sessions would list with that `status` and the same `relation` and `q`, read to the last page. Every one is counted.",
   }),
   out_of_view: sessionStatusCountsSchema.optional().meta({
-    description: `For a workspace admin, for each status, how many of the workspace's sessions the caller cannot read and \`counts\` leaves out: others' private sessions and those of private channels the caller is not in. Numbers only. ${PILED_COUNTS} Present only to an admin and only with \`relation\` omitted or \`all\` and no \`q\`, since a count of unreadable sessions matching \`q\` would tell whether their titles hold it. Absent from a server older than the field.`,
+    description:
+      "For a workspace admin, for each status, how many of the workspace's sessions with the same `relation` the caller cannot read and `counts` leaves out: others' private sessions and those of private channels the caller is not in. Numbers only. Present only to an admin and only with no `q`, since a count of unreadable sessions matching `q` would tell whether their titles hold it. Absent from a server older than the field.",
   }),
   total: sessionCountSchema.meta({
-    description: `The counts added up, \`cut_off\` once: above ${SESSION_COUNT_EXACT_UP_TO} it means more than ${SESSION_COUNT_EXACT_UP_TO}.`,
+    description: "The counts added up, `cut_off` once.",
   }),
   cost_usd: costUsdSchema.optional().meta({
     description: `What the counted sessions created since 00:00 UTC ${FLEET_COST_DAYS} days ago cost. Absent from a server older than the field.`,
