@@ -7,6 +7,10 @@ import { formatElapsed } from "@werft-ai/ui";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import {
   apiError,
+  GITHUB_SETTINGS,
+  githubConnection,
+  githubInstallation,
+  githubSettings,
   json,
   keys,
   me,
@@ -53,10 +57,12 @@ const settingsReads = (connections: readonly SettingsConnection[]) => ({
     }),
 });
 
-// An installation with a connection that lists a model, unless a test says not.
+// An installation with a connection that lists a model and a GitHub App
+// installed nowhere, unless a test says not.
 const renderAt: typeof harness.renderAt = (path, routes) =>
   harness.renderAt(path, {
     ...settingsReads([CONNECTION]),
+    [`GET ${GITHUB_SETTINGS}`]: () => json(200, githubSettings()),
     ...routes,
   });
 
@@ -143,6 +149,8 @@ describe("bootstrap checklist", () => {
         "pending",
         "pending",
         "pending",
+        "pending",
+        "pending",
       ]),
     );
     const order = [...document.querySelectorAll("main section > div h2")].map(
@@ -158,11 +166,15 @@ describe("bootstrap checklist", () => {
       ["모델 연결", "/settings/workspace/model-connections"],
       ["구성원 목록", "/members"],
       ["에이전트 목록", "/agents"],
+      ["에이전트 목록", "/agents"],
+      ["GitHub 연동", "/settings/workspace/integrations/github"],
       ["세션 목록", "/sessions"],
     ]);
     expect(
       links.map((link) => (link?.[2] ?? "").includes("bg-primary")),
-    ).toEqual([false, false, false, true, false, false]);
+    ).toEqual([false, false, false, true, false, false, false, false]);
+    expect(checklistSteps()[5]?.textContent).toContain("Slack 앱 연결하기");
+    expect(checklistSteps()[6]?.textContent).toContain("GitHub App 연결하기");
   });
 
   test("초대를 보냈고 활성 release가 있는 에이전트가 있으면 두 단계가 완료다", async () => {
@@ -201,6 +213,8 @@ describe("bootstrap checklist", () => {
         "done",
         "done",
         "pending",
+        "pending",
+        "pending",
       ]),
     );
     expect(agent.id).toBe(AGENT_ID);
@@ -221,14 +235,32 @@ describe("bootstrap checklist", () => {
           ),
         "GET /v1/agents": agentServer().routes["GET /v1/agents"],
       }),
-      states: ["done", "done", "done", "done", "pending", "pending"],
+      states: [
+        "done",
+        "done",
+        "done",
+        "done",
+        "pending",
+        "pending",
+        "pending",
+        "pending",
+      ],
     },
     {
       name: "구성원은 혼자인데 초대 조회가 실패하면 초대 단계는 모른다",
       routes: () => ({
         "GET /v1/invites": () => apiError(500, "INTERNAL", "boom"),
       }),
-      states: ["done", "done", "done", "unknown", "pending", "pending"],
+      states: [
+        "done",
+        "done",
+        "done",
+        "unknown",
+        "pending",
+        "pending",
+        "pending",
+        "pending",
+      ],
     },
     {
       name: "소유자에게는 내 세션이 하나라도 있으면 세션 단계가 완료다",
@@ -236,19 +268,145 @@ describe("bootstrap checklist", () => {
         "GET /v1/sessions": () =>
           json(200, { items: [oneSession], next_cursor: null }),
       }),
-      states: ["done", "done", "done", "pending", "pending", "done"],
+      states: [
+        "done",
+        "done",
+        "done",
+        "pending",
+        "pending",
+        "pending",
+        "pending",
+        "done",
+      ],
     },
     {
       name: "세션 목록을 읽지 못하면 세션 단계는 모른다",
       routes: () => ({
         "GET /v1/sessions": () => apiError(500, "INTERNAL", "boom"),
       }),
-      states: ["done", "done", "done", "pending", "pending", "unknown"],
+      states: [
+        "done",
+        "done",
+        "done",
+        "pending",
+        "pending",
+        "pending",
+        "pending",
+        "unknown",
+      ],
+    },
+    {
+      name: "Slack 앱이 설치된 에이전트가 하나라도 있으면 Slack 단계가 완료다",
+      routes: () => ({
+        "GET /v1/agents/counts": () =>
+          json(200, {
+            counts: {
+              all: 1,
+              administered: 1,
+              active: 0,
+              draft: 1,
+              inactive: 0,
+              ownerless: 0,
+              slack_installed: 1,
+            },
+          }),
+      }),
+      states: [
+        "done",
+        "done",
+        "done",
+        "pending",
+        "pending",
+        "done",
+        "pending",
+        "pending",
+      ],
+    },
+    {
+      name: "Slack 설치 수를 주지 않는 옛 서버에서는 Slack 단계는 모른다",
+      routes: () => ({
+        "GET /v1/agents/counts": () =>
+          json(200, {
+            counts: {
+              all: 1,
+              administered: 1,
+              active: 0,
+              draft: 1,
+              inactive: 0,
+              ownerless: 0,
+            },
+          }),
+      }),
+      states: [
+        "done",
+        "done",
+        "done",
+        "pending",
+        "pending",
+        "unknown",
+        "pending",
+        "pending",
+      ],
+    },
+    {
+      name: "GitHub App이 어디든 설치되어 있으면 GitHub 단계가 완료다",
+      routes: () => ({
+        [`GET ${GITHUB_SETTINGS}`]: () =>
+          json(200, {
+            ...githubSettings(),
+            connections: [
+              githubConnection({ installations: [githubInstallation()] }),
+            ],
+          }),
+      }),
+      states: [
+        "done",
+        "done",
+        "done",
+        "pending",
+        "pending",
+        "pending",
+        "done",
+        "pending",
+      ],
+    },
+    {
+      name: "App을 등록만 하고 설치하지 않았으면 GitHub 단계는 아직이다",
+      routes: () => ({
+        [`GET ${GITHUB_SETTINGS}`]: () =>
+          json(200, { ...githubSettings(), connections: [githubConnection()] }),
+      }),
+      states: [
+        "done",
+        "done",
+        "done",
+        "pending",
+        "pending",
+        "pending",
+        "pending",
+        "pending",
+      ],
+    },
+    {
+      name: "GitHub 설정을 읽지 못하면 GitHub 단계는 모른다",
+      routes: () => ({
+        [`GET ${GITHUB_SETTINGS}`]: () => apiError(500, "INTERNAL", "boom"),
+      }),
+      states: [
+        "done",
+        "done",
+        "done",
+        "pending",
+        "pending",
+        "pending",
+        "unknown",
+        "pending",
+      ],
     },
   ];
 
-  test("the checklist reads are four rows", () => {
-    expect(CHECKLIST_READS).toHaveLength(4);
+  test("the checklist reads are nine rows", () => {
+    expect(CHECKLIST_READS).toHaveLength(9);
   });
 
   test.each(CHECKLIST_READS)("$name", async ({ routes, states: expected }) => {
@@ -339,6 +497,8 @@ describe("bootstrap checklist", () => {
         "pending",
         "pending",
         "pending",
+        "pending",
+        "pending",
       ]),
     );
     expect(checklistSteps()[1]?.textContent).toContain("모델 연결 추가하기");
@@ -348,7 +508,7 @@ describe("bootstrap checklist", () => {
     const links = stepLinks();
     expect(
       links.map((link) => (link?.[2] ?? "").includes("bg-primary")),
-    ).toEqual([false, true, false, false, false, false]);
+    ).toEqual([false, true, false, false, false, false, false, false]);
     expect(
       api.calls.some((c) => c.path === "/v1/installation/settings/connections"),
     ).toBe(true);
@@ -1653,6 +1813,25 @@ describe("홈 요약", () => {
             next_cursor: null,
           }),
         ),
+      "GET /v1/agents/counts": () =>
+        json(200, {
+          counts: {
+            all: 2,
+            administered: 2,
+            active: 1,
+            draft: 1,
+            inactive: 0,
+            ownerless: 0,
+            slack_installed: 1,
+          },
+        }),
+      [`GET ${GITHUB_SETTINGS}`]: () =>
+        json(200, {
+          ...githubSettings(),
+          connections: [
+            githubConnection({ installations: [githubInstallation()] }),
+          ],
+        }),
     });
     // The recent table reads the same session list the last step does.
     await screen.findByRole("table", { name: "최근 세션" });
@@ -2163,6 +2342,8 @@ describe("내가 관리하는 에이전트", () => {
         "done",
         "done",
         "done",
+        "pending",
+        "pending",
         "pending",
         "pending",
         "pending",

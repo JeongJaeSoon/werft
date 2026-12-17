@@ -106,6 +106,7 @@ import { loadError, useUnavailable } from "./sessions.tsx";
 import { settingsConnectionsQuery } from "./settings-entries.tsx";
 import { usePendingSkillCount } from "./skills-data.ts";
 import { duration, usageSummaryQuery } from "./usage.tsx";
+import { useGitHubSettings } from "./workspace-github-access.tsx";
 
 // GET /v1/agents' cap on `ids` (contracts AGENT_IDS_MAX); this app imports
 // no contracts values.
@@ -121,7 +122,8 @@ interface Step {
     | "/members"
     | "/agents"
     | "/sessions"
-    | "/settings/workspace/model-connections";
+    | "/settings/workspace/model-connections"
+    | "/settings/workspace/integrations/github";
   /** Every step says how it gets done, so every row has the same two lines. */
   readonly hint: MessageKey;
 }
@@ -140,6 +142,7 @@ const STEP_ACTION = {
   "/agents": "home.checklist.toAgents",
   "/sessions": "home.checklist.toSessions",
   "/settings/workspace/model-connections": "home.setup.toConnections",
+  "/settings/workspace/integrations/github": "home.checklist.toGitHub",
 } as const satisfies Record<NonNullable<Step["to"]>, MessageKey>;
 
 const RECENT_LIMIT = 5;
@@ -278,6 +281,25 @@ export function HomeScreen() {
         },
       ]
     : [];
+  // Installing the GitHub App is the workspace managers' alone.
+  const installsGitHub = useHasPermission("workspace.manage");
+  const githubApp = useGitHubSettings(installsGitHub);
+  const githubStep: readonly Step[] = installsGitHub
+    ? [
+        {
+          key: "home.checklist.github",
+          state: stateOf({
+            isSuccess: githubApp.isSuccess,
+            isError: githubApp.isError,
+            data: githubApp.data?.connections.some(
+              (connection) => connection.installations.length > 0,
+            ),
+          }),
+          to: "/settings/workspace/integrations/github",
+          hint: "home.checklist.githubHint",
+        },
+      ]
+    : [];
   const steps: readonly Step[] = [
     {
       key: "home.checklist.admin",
@@ -305,6 +327,21 @@ export function HomeScreen() {
       hint: "home.checklist.agentHint",
     },
     {
+      key: "home.checklist.slack",
+      // A server older than the count does not say; that is not "none".
+      state: stateOf({
+        isSuccess: agentCounts.isSuccess,
+        isError:
+          agentCounts.isError ||
+          (agentCounts.isSuccess &&
+            agentCounts.data.counts.slack_installed === undefined),
+        data: (agentCounts.data?.counts.slack_installed ?? 0) > 0,
+      }),
+      to: "/agents",
+      hint: "home.checklist.slackHint",
+    },
+    ...githubStep,
+    {
       key: "home.checklist.session",
       state: stateOf({
         isSuccess: sessions.isSuccess,
@@ -326,6 +363,7 @@ export function HomeScreen() {
       (query) => !query.isPending,
     ) &&
     (!installs || !connections.isPending) &&
+    (!installsGitHub || !githubApp.isPending) &&
     steps.some((step) => step.state !== "done");
 
   // The oldest request and each session's wait are read from the same

@@ -1,0 +1,182 @@
+import { describe, expect, test } from "bun:test";
+import type { components } from "@werft-ai/client";
+import { setupUser } from "@werft-ai/ui/test-support/dom";
+import { AGENT_ID, agentServer } from "../../test-support/fake-agents.ts";
+import {
+  apiError,
+  GITHUB_SETTINGS,
+  githubConnection,
+  githubInstallation,
+  githubSettings,
+  json,
+  me,
+  memberMe,
+} from "../../test-support/fake-api.ts";
+import { appHarness } from "../../test-support/render-app.tsx";
+
+const { renderAt, screen, waitFor, within } = await appHarness();
+
+const PATH = `/v1/agents/${AGENT_ID}`;
+const DETAIL = `/agents/${AGENT_ID}`;
+const AT = "2026-12-01T00:00:00.000Z";
+const open = { available: true, reason: null } as const;
+
+// The agent's GitHub tab with its switch on or off and nothing chosen yet.
+function githubTab(
+  enabled: boolean,
+): components["schemas"]["AgentGitHubResponse"] {
+  return {
+    enabled,
+    active_release_id: null,
+    github: null,
+    settings_revision: null,
+    selected_repositories: [],
+    start_repository_id: null,
+    push_attached: "deny",
+    legacy_defaults: null,
+    options: {
+      repository_ceiling_unset: false,
+      repositories: [],
+      features: {
+        workflows: open,
+        actions: open,
+        checks: open,
+        issues: open,
+        review: open,
+        merge: open,
+      },
+    },
+  };
+}
+
+const BOT = {
+  id: "00000000-0000-4000-8000-0000000000b1",
+  agent_id: AGENT_ID,
+  provider: "slack_bot",
+  app_id: "A123",
+  team_id: "T123",
+  bot_user_id: "U123",
+  credential_ref: "slack/bot",
+  status: "active",
+  revision: 0,
+  created_by: null,
+  created_at: AT,
+  revoked_at: null,
+} as const;
+
+const NO_APP = githubSettings();
+const APP_INSTALLED = {
+  ...githubSettings(),
+  connections: [githubConnection({ installations: [githubInstallation()] })],
+};
+
+function routes({
+  bot = false,
+  github = true,
+  settings = NO_APP,
+}: {
+  readonly bot?: boolean;
+  readonly github?: boolean;
+  readonly settings?: typeof NO_APP;
+} = {}) {
+  return {
+    ...agentServer().routes,
+    "GET /v1/auth/me": () => json(200, me()),
+    [`GET ${PATH}/identities`]: () => json(200, { items: bot ? [BOT] : [] }),
+    [`GET ${PATH}/github`]: () => json(200, githubTab(github)),
+    [`GET ${GITHUB_SETTINGS}`]: () => json(200, settings),
+  };
+}
+
+const box = () => screen.queryByText("빠진 연결");
+const lines = async () => {
+  const title = await screen.findByText("빠진 연결");
+  const alert = title.closest("[data-slot=missing-connections]") as HTMLElement;
+  return within(alert)
+    .getAllByRole("listitem")
+    .map((line) => line.textContent);
+};
+
+describe("에이전트 상세의 빠진 연결 칸", () => {
+  test("Slack 앱이 없고, GitHub를 켰는데 워크스페이스에 App이 없으면 두 줄이 보인다", async () => {
+    renderAt(DETAIL, routes());
+    await waitFor(async () =>
+      expect(await lines()).toEqual([
+        "Slack이 아직 연결되지 않았어요연결하기: Slack",
+        "GitHub가 아직 연결되지 않았어요연결하기: GitHub",
+      ]),
+    );
+    expect(
+      screen
+        .getByRole("link", { name: /^연결하기 ?: GitHub$/ })
+        .getAttribute("href"),
+    ).toBe("/settings/workspace/integrations/github");
+  });
+
+  test("Slack의 연결하기는 그 에이전트의 Slack 탭을 연다", async () => {
+    const user = await setupUser();
+    const { history } = renderAt(DETAIL, routes());
+    await user.click(
+      await screen.findByRole("button", { name: /^연결하기 ?: Slack$/ }),
+    );
+    await waitFor(() =>
+      expect(new URLSearchParams(history.location.search).get("tab")).toBe(
+        "slack",
+      ),
+    );
+  });
+
+  test("GitHub를 꺼 둔 에이전트에는 GitHub 줄이 없다", async () => {
+    renderAt(DETAIL, routes({ github: false }));
+    await waitFor(async () =>
+      expect(await lines()).toEqual([
+        "Slack이 아직 연결되지 않았어요연결하기: Slack",
+      ]),
+    );
+  });
+
+  test("App이 어디든 설치되어 있으면 GitHub 줄이 없다", async () => {
+    renderAt(DETAIL, routes({ settings: APP_INSTALLED }));
+    await waitFor(async () =>
+      expect(await lines()).toEqual([
+        "Slack이 아직 연결되지 않았어요연결하기: Slack",
+      ]),
+    );
+  });
+
+  test("Slack 봇이 설치되어 있고 GitHub도 이어져 있으면 칸이 없다", async () => {
+    const { api } = renderAt(
+      DETAIL,
+      routes({ bot: true, settings: APP_INSTALLED }),
+    );
+    await screen.findByRole("tablist", { name: "에이전트 상세" });
+    await waitFor(() =>
+      expect(api.calls.some((c) => c.path === GITHUB_SETTINGS)).toBe(true),
+    );
+    expect(box()).toBeNull();
+  });
+
+  test("읽지 못한 연결은 빠졌다고 하지 않는다", async () => {
+    const { api } = renderAt(DETAIL, {
+      ...routes(),
+      [`GET ${PATH}/identities`]: () => apiError(500, "INTERNAL", "boom"),
+      [`GET ${GITHUB_SETTINGS}`]: () => apiError(500, "INTERNAL", "boom"),
+    });
+    await screen.findByRole("tablist", { name: "에이전트 상세" });
+    await waitFor(() =>
+      expect(api.calls.some((c) => c.path === GITHUB_SETTINGS)).toBe(true),
+    );
+    expect(box()).toBeNull();
+  });
+
+  test("이 에이전트를 관리하지 않는 구성원에게는 칸이 없다", async () => {
+    renderAt(DETAIL, {
+      ...routes(),
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/administered-agents": () => json(200, { items: [] }),
+      "GET /v1/my-teams": () => json(200, { items: [], next_cursor: null }),
+    });
+    await screen.findByText(/볼 수만 있습니다/);
+    expect(box()).toBeNull();
+  });
+});

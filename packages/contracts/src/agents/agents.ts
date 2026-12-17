@@ -1303,6 +1303,10 @@ export const countAgentsResponseSchema = z.object({
         description:
           "How many of `all` no one live administers now (`ownerless` true).",
       }),
+      slack_installed: agentCountSchema.optional().meta({
+        description:
+          "How many of `all`, archived ones aside, have their Slack app installed now, a hand-made app included: those whose summary `channels` has `slack`. Absent from a server older than the field.",
+      }),
     })
     .strict(),
 });
