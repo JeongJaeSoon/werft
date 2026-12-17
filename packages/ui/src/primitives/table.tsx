@@ -26,7 +26,9 @@ import { cn } from "../foundations/cn.ts";
  * its own width, so one very long title cannot push the other columns out.
  * When the table is too narrow for what it holds, the long-text columns give
  * way first, down to LONG_FLOOR, then the other columns with a ratio, down to
- * COLUMN_FLOOR. Pixels, as measured.
+ * COLUMN_FLOOR, and last those columns down to their heading. No column goes
+ * under its heading's width: a cut cell carries its whole text, a heading does
+ * not. Pixels, as measured.
  */
 const LONG_OWN = 280;
 const LONG_FLOOR = 160;
@@ -34,12 +36,13 @@ const COLUMN_FLOOR = 88;
 
 /**
  * Column widths in px for a table `room` wide, from each column's measured
- * width (its widest cell) and its ratio.
+ * width (its widest cell), its ratio and the width its heading needs.
  */
 export function fitColumnWidths(
   measured: readonly number[],
   ratios: readonly number[],
   room: number,
+  headings: readonly number[] = [],
 ): number[] {
   const own = measured.map((w, i) =>
     (ratios[i] ?? 0) >= 2 ? Math.min(w, LONG_OWN) : w,
@@ -55,7 +58,9 @@ export function fitColumnWidths(
   let need = sum - room;
   let widths = own;
   const giveWay = (pick: (i: number) => boolean, floor: number) => {
-    const give = widths.map((w, i) => (pick(i) ? Math.max(0, w - floor) : 0));
+    const give = widths.map((w, i) =>
+      pick(i) ? Math.max(0, w - Math.max(floor, headings[i] ?? 0)) : 0,
+    );
     const can = give.reduce((a, b) => a + b, 0);
     if (!can || need <= 0) return;
     const take = Math.min(need, can);
@@ -64,6 +69,7 @@ export function fitColumnWidths(
   };
   giveWay((i) => (ratios[i] ?? 0) >= 2, LONG_FLOOR);
   giveWay((i) => (ratios[i] ?? 0) > 0, COLUMN_FLOOR);
+  giveWay((i) => (ratios[i] ?? 0) > 0, 0);
   return widths;
 }
 
@@ -168,10 +174,17 @@ function fitTable(table: HTMLTableElement): void {
   const measured = heads.map((th) =>
     Math.ceil(th.getBoundingClientRect().width),
   );
+  const headings = heads.map((th) => Math.ceil(headingWidth(th)));
   table.removeAttribute("data-measuring");
+  // Laid out by content, a table of uncut cells is wider than its place;
+  // fixed, it is as wide as its place.
+  table.setAttribute("data-fitted", "");
   const room = table.getBoundingClientRect().width;
-  if (room <= 0) return;
-  const widths = fitColumnWidths(measured, ratios, room);
+  if (room <= 0) {
+    table.removeAttribute("data-fitted");
+    return;
+  }
+  const widths = fitColumnWidths(measured, ratios, room, headings);
   const all = widths.reduce((a, b) => a + b, 0);
   const group = document.createElement("colgroup");
   group.setAttribute("data-fit", "");
@@ -181,7 +194,19 @@ function fitTable(table: HTMLTableElement): void {
     group.append(col);
   }
   table.prepend(group);
-  table.setAttribute("data-fitted", "");
+}
+
+/** A header cell's words and its padding: the least it can be without "…". */
+function headingWidth(th: HTMLElement): number {
+  const words = document.createRange();
+  words.selectNodeContents(th);
+  const style = getComputedStyle(th);
+  const px = (value: string) => Number.parseFloat(value) || 0;
+  return (
+    (words.getBoundingClientRect?.().width ?? 0) +
+    px(style.paddingLeft) +
+    px(style.paddingRight)
+  );
 }
 
 /** Fits the table and marks its cut cells, again whenever its place, faces or content change. */
@@ -276,8 +301,7 @@ export type TableProps = ComponentProps<"table"> & {
 
 interface Tip {
   readonly text: string;
-  readonly left: number;
-  readonly top: number;
+  readonly cell: HTMLElement;
 }
 
 export function Table({
@@ -302,15 +326,28 @@ export function Table({
   const tipRef = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     if (!tip) return;
-    // Kept inside the window: its width is known only once drawn.
-    const drawn = tipRef.current;
-    if (drawn) {
+    // Under its cell, kept inside the window: its width is known only once
+    // drawn. It follows the cell when anything scrolls, for focus itself
+    // scrolls a cell below the fold into view.
+    const place = () => {
+      const drawn = tipRef.current;
+      if (!drawn) return;
+      const box = tip.cell.getBoundingClientRect();
       const room = window.innerWidth - drawn.offsetWidth - 8;
-      drawn.style.left = `${Math.max(8, Math.min(tip.left, room))}px`;
-    }
-    const hide = () => setTip(null);
-    window.addEventListener("scroll", hide, { capture: true, passive: true });
-    return () => window.removeEventListener("scroll", hide, { capture: true });
+      drawn.style.left = `${Math.max(8, Math.min(box.left, room))}px`;
+      drawn.style.top = `${box.bottom + 4}px`;
+    };
+    // Escape hides it without moving focus (WCAG 1.4.13).
+    const dismiss = (event: KeyboardEvent) => {
+      if (event.key === "Escape") setTip(null);
+    };
+    place();
+    window.addEventListener("scroll", place, { capture: true, passive: true });
+    window.addEventListener("keydown", dismiss);
+    return () => {
+      window.removeEventListener("scroll", place, { capture: true });
+      window.removeEventListener("keydown", dismiss);
+    };
   }, [tip]);
   // The mouse reads a cut cell's title; the keyboard gets the same words here.
   const showTip = (event: FocusEvent<HTMLTableElement>) => {
@@ -319,12 +356,7 @@ export function Table({
     const target = event.target as HTMLElement;
     const cell = target.closest<HTMLElement>("[data-cut]");
     if (!cell || !target.matches(":focus-visible")) return;
-    const box = cell.getBoundingClientRect();
-    setTip({
-      text: cell.title,
-      left: Math.max(8, box.left),
-      top: box.bottom + 4,
-    });
+    setTip({ text: cell.title, cell });
   };
   const hideTip = (event: FocusEvent<HTMLTableElement>) => {
     onBlur?.(event);
@@ -350,7 +382,6 @@ export function Table({
           ref={tipRef}
           role="tooltip"
           data-slot="table-tip"
-          style={{ left: tip.left, top: tip.top }}
           className="pointer-events-none fixed z-50 max-w-[min(35rem,calc(100vw-2rem))] break-words rounded-control bg-popover px-2.5 py-1.5 text-control text-popover-foreground leading-[var(--werft-leading-bubble)] shadow-pop"
         >
           {tip.text}

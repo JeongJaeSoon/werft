@@ -159,4 +159,36 @@ describe("Pagination", () => {
       getByRole("navigation").parentElement?.classList.contains("gap-x-3"),
     ).toBe(true);
   });
+
+  test("쪽 글자는 12이고, '…'은 28 칸 자리에 쪽 번호와 같은 색으로 선다", () => {
+    const { getByRole, getAllByRole } = render(
+      <Pagination
+        page={5}
+        pageCount={10}
+        onPageChange={() => {}}
+        messages={messages}
+      />,
+    );
+    for (const button of getAllByRole("button")) {
+      expect(button.classList.contains("text-caption")).toBe(true);
+      // Button's own 13px must not survive the merge.
+      expect(button.classList.contains("text-control")).toBe(false);
+    }
+    const gaps = Array.from(
+      getByRole("navigation").querySelectorAll("[data-slot=pagination-gap]"),
+    );
+    expect(gaps.map((gap) => gap.textContent)).toEqual(["…", "…"]);
+    for (const gap of gaps) {
+      expect(gap.getAttribute("aria-hidden")).toBe("true");
+      for (const name of [
+        "size-[var(--werft-control-height-sm)]",
+        "grid",
+        "place-items-center",
+        "text-caption",
+        "text-muted-foreground",
+      ])
+        expect(gap.classList.contains(name)).toBe(true);
+      expect(gap.classList.contains("text-subtle-foreground")).toBe(false);
+    }
+  });
 });

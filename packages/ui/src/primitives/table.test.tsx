@@ -19,7 +19,7 @@ import {
   TableSum,
 } from "./table.tsx";
 
-const { render, fireEvent } = await setupDom();
+const { render, fireEvent, act } = await setupDom();
 
 const TOKENS = await Bun.file(
   `${import.meta.dir}/../foundations/tokens.css`,
@@ -111,6 +111,29 @@ describe("fitColumnWidths", () => {
       200, 200, 100,
     ]);
   });
+
+  test("양보해도 머리글 폭 밑으로는 줄이지 않는다", () => {
+    // Without headings the ratio-1 column would go to 99.1, under its 110.
+    const widths = fitColumnWidths([300, 150], [3, 1], 200, [40, 110]);
+    expect(widths[0]).toBeCloseTo(89.2857, 3);
+    expect(widths[1]).toBeCloseTo(110.7143, 3);
+  });
+
+  test("88 하한까지 줄여도 모자라면 비율 있는 열이 머리글 폭까지 더 줄고, 비율 0 열은 그대로다", () => {
+    // The achievements "by agent" table at 1280 en: 470 measured, 466.5 room.
+    expect(
+      fitColumnWidths(
+        [84, 74, 102, 94, 116],
+        [3, 0, 0, 0, 0],
+        466.5,
+        [57, 74, 102, 94, 116],
+      ),
+    ).toEqual([80.5, 74, 102, 94, 116]);
+    // The heading still bounds it: what is left over stays a shortfall.
+    expect(fitColumnWidths([84, 400], [3, 0], 466.5, [70, 400])).toEqual([
+      70, 400,
+    ]);
+  });
 });
 
 describe("columnRatio", () => {
@@ -173,6 +196,30 @@ describe("Table 맞추기", () => {
     expect(table.hasAttribute("data-measuring")).toBe(false);
     expect(table.className).toContain("data-[fitted]:table-fixed");
     expect(table.className).toContain("data-[measuring]:table-auto");
+  });
+
+  test("내용이 틀보다 넓으면 내용 폭이 아니라 고정 배치의 표 폭(틀 폭)에 맞춘다", () => {
+    stubLayout(true);
+    const widths: Record<string, number> = { 제목: 400, 상태: 200, 비용: 100 };
+    HTMLElement.prototype.getBoundingClientRect = function (this: HTMLElement) {
+      if (this.tagName !== "TABLE")
+        return { width: widths[this.textContent ?? ""] ?? 0 } as DOMRect;
+      // Laid out by content the table spills to 700; fixed it is its place's 400.
+      return {
+        width: this.hasAttribute("data-fitted") ? 400 : 700,
+      } as DOMRect;
+    };
+    const { container } = render(<SessionsTable />);
+    const table = container.querySelector("table") as HTMLTableElement;
+    const cols = [
+      ...table.querySelectorAll(":scope > colgroup[data-fit] > col"),
+    ];
+    // fitColumnWidths([400, 200, 100], [3, 1, 0], 400): 136.52, 163.48, 100
+    expect(cols.map((col) => (col as HTMLElement).style.width)).toEqual([
+      "34.130%",
+      "40.870%",
+      "25.000%",
+    ]);
   });
 
   test("768 미만에서는 열을 정하지 않는다", () => {
@@ -601,6 +648,65 @@ describe("markCutCells", () => {
     expect(queryByRole("tooltip")?.textContent).toBe("배포 점검 전체 제목");
     fireEvent.blur(cell);
     expect(queryByRole("tooltip")).toBeNull();
+  });
+
+  test("마우스로 초점이 간 잘린 칸에는 말풍선이 없다", () => {
+    const { container, queryByRole } = render(<SessionsTable />);
+    const cell = container.querySelector("td") as HTMLElement;
+    cell.setAttribute("data-cut", "");
+    cell.title = "배포 점검 전체 제목";
+    cell.matches = () => false;
+    fireEvent.focus(cell);
+    expect(queryByRole("tooltip")).toBeNull();
+  });
+
+  test("키보드로 닿아도 잘리지 않은 칸에는 말풍선이 없다", () => {
+    const { container, queryByRole } = render(
+      <Table>
+        <TableBody>
+          <TableRow>
+            <TableCell>
+              <a href="#s1">짧은 제목</a>
+            </TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>,
+    );
+    const link = container.querySelector("a") as HTMLAnchorElement;
+    link.matches = (selector: string) => selector === ":focus-visible";
+    fireEvent.focus(link);
+    expect(queryByRole("tooltip")).toBeNull();
+  });
+
+  test("말풍선은 Escape로 닫히고 초점은 칸에 남는다", () => {
+    const { container, queryByRole } = render(<SessionsTable />);
+    const cell = container.querySelector("td") as HTMLElement;
+    cell.setAttribute("data-cut", "");
+    cell.title = "배포 점검 전체 제목";
+    cell.tabIndex = 0;
+    cell.matches = (selector: string) => selector === ":focus-visible";
+    act(() => cell.focus());
+    fireEvent.keyDown(cell, { key: "ArrowDown" });
+    expect(queryByRole("tooltip")?.textContent).toBe("배포 점검 전체 제목");
+    fireEvent.keyDown(cell, { key: "Escape" });
+    expect(queryByRole("tooltip")).toBeNull();
+    expect(document.activeElement).toBe(cell);
+  });
+
+  test("초점이 칸을 화면 안으로 끌어올린 스크롤에도 말풍선은 남아 칸을 따라간다", () => {
+    const { container, getByRole } = render(<SessionsTable />);
+    const cell = container.querySelector("td") as HTMLElement;
+    cell.setAttribute("data-cut", "");
+    cell.title = "배포 점검 전체 제목";
+    cell.matches = (selector: string) => selector === ":focus-visible";
+    cell.getBoundingClientRect = () => new DOMRect(40, 1200, 120, 48);
+    fireEvent.focus(cell);
+    expect(getByRole("tooltip").style.top).toBe("1252px");
+    // The browser scrolls the focused cell into view a frame later.
+    cell.getBoundingClientRect = () => new DOMRect(40, 600, 120, 48);
+    fireEvent.scroll(window);
+    expect(getByRole("tooltip").style.top).toBe("652px");
+    expect(getByRole("tooltip").style.left).toBe("40px");
   });
 
   test("잘린 칸 안의 링크에 키보드로 닿아도 칸의 전체 글을 말풍선으로 보인다", () => {

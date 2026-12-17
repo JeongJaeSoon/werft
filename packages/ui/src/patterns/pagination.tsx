@@ -56,10 +56,11 @@ export function paginationItems(
  * Page links under a list. The edge buttons are aria-disabled, not disabled,
  * so the keyboard stays on "next" when it reaches the last page. Every control
  * is a 28px rounded rectangle, a number as wide as its digits need; only the
- * page shown has a line round it.
+ * page shown has a line round it. A gap takes a control's place, so the
+ * controls after it do not move.
  */
 const PAGE_CONTROL =
-  "rounded-[var(--werft-radius-sm)] font-normal aria-disabled:opacity-40";
+  "rounded-[var(--werft-radius-sm)] text-caption font-normal aria-disabled:opacity-40";
 export function Pagination({
   page,
   pageCount,
@@ -122,10 +123,13 @@ export function Pagination({
                 </Button>
               </li>
             ) : (
-              <li key={item} aria-hidden="true">
-                <Text as="span" variant="meta" className="px-1">
-                  …
-                </Text>
+              <li
+                key={item}
+                aria-hidden="true"
+                data-slot="pagination-gap"
+                className="grid size-[var(--werft-control-height-sm)] place-items-center text-caption text-muted-foreground"
+              >
+                …
               </li>
             ),
           )}
