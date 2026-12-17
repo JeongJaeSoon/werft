@@ -175,6 +175,10 @@ Replace API_CONTAINER with the API container id identified from this installatio
 | grants revoke | Revokes the specified session's execution grant and credentials and requests execution termination |
 | grants restore | Restores the execution grant after execution is confirmed absent. It does not revive a revoked API key |
 
+A workspace admin does the same revoke and restore from a signed-in web session, without entering a container: send `{"reason": "<text>"}` to `POST /v1/admin/sessions/{id}/execution-revocation` and `POST /v1/admin/sessions/{id}/execution-restore`. It reaches only that workspace's sessions, and only by a session id already known. It works whatever the session's share scope or private channel, and neither the answer nor the records carry the session's content. An API key cannot call it.
+
+A session the host operator revoked with `grants revoke` is restored only by the operator with `grants restore`. An admin's restore of it is refused with 409 `REQUEST_STALE` (`details.reason_code` is `operator_revoked`) and changes nothing. A revocation with no record of who made it counts as the operator's. The `reason` stays on the session's events, where anyone who can see the session, members included, reads it.
+
 <a id="4-개인-key" />
 ### 4. Personal keys
 
@@ -204,7 +208,7 @@ An admin calls `POST /v1/members/{user_id}/disable` (body `{}` or `{"reason": "�
 
 Authorization decisions record denials and the allows of management actions, approvals and Slack input in the audit log. Records cannot be changed. A row's `request_id` is the response's `X-Request-Id` and matches the receipt that request left.
 
-- **Reading.** An admin filters by period, kind and person, follows the rows of one request, and exports an NDJSON file under Settings > Workspace > Audit log in the console. The same content is read from a sign-in session with `GET /v1/audit/events` (`limit` default 50, max 200). Members and API keys get `403`.
+- **Reading.** An admin filters by period, kind, person and agent, follows the rows of one request, and exports an NDJSON file under Settings > Workspace > Audit log in the console. An MCP call's row shows its server and tool. A link can carry the filters too (`?agent_id=`, `action=`, `period=day|week|month`, `kind=`, `actor_user_id=`). The same content is read from a sign-in session with `GET /v1/audit/events` (`limit` default 50, max 200). Members and API keys get `403`.
 - **Export.** With `Accept: application/x-ndjson`, every filtered row is sent one per line, and the last line is `{"kind":"end","rows":N}`. It is not cut for its row count or the time it takes: it reads page by page and sends every matching row. Each API process runs one per workspace at a time, and a second in the same process is not refused but waits its turn. While it waits, its response carries only `{"kind":"waiting","ahead":N}` lines (`N` is how many exports go first, sent when it changes and every 15 seconds). A file without the end line is incomplete, so call again with the `cursor` of the last line received.
 - **Retention.** 90 days by default. An admin changes it from a sign-in session with `POST /v1/workspaces/{id}/audit-retention` (`{"audit_retention_days": …}`, 30 to 3650). The current value is in `workspace.settings` of `GET /v1/auth/me`. The reconciler deletes decision rows past the period. Receipts are not deleted, but the audit log shows only those inside the retention period.
 

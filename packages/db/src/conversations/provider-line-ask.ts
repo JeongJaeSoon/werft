@@ -17,10 +17,12 @@ import type { Database } from "../queries.ts";
 import { conversationTurnPermits, conversationTurnQueue } from "../schema.ts";
 import {
   createJudgmentExchangeLedger,
-  runningTurnPersonFlags,
   sessionCallTargetOf,
 } from "../sessions/index.ts";
-import { providerCallGradeOf } from "./provider-call-grade.ts";
+import {
+  providerCallGradeOf,
+  sessionCallGrade,
+} from "./provider-call-grade.ts";
 
 /**
  * Whose model call asks the line: a session's attempt, a turn's permit, or
@@ -90,8 +92,7 @@ export async function askProviderLineFor(
   if ("sessionId" in asker) {
     const target = await sessionCallTargetOf(db, asker.sessionId);
     if (!target?.connectionId || !target.model) return { go: true };
-    const turn = await runningTurnPersonFlags(db, asker);
-    const grade = providerCallGrade({ call: "session", turn });
+    const { turn, grade } = await sessionCallGrade(db, asker);
     const answer = await askProviderLine(db, {
       connectionId: target.connectionId,
       model: target.model,

@@ -168,6 +168,10 @@ API_CONTAINER는 이 설치의 status와 Docker project label로 확인한 API �
 | grants revoke | 지정한 세션의 실행 권한과 자격 증명을 회수하고 실행 종료를 요청한다 |
 | grants restore | execution 부재가 확인된 뒤 실행 권한을 복원한다. 폐기한 API key를 되살리지 않는다 |
 
+workspace admin은 컨테이너에 들어가지 않고 웹 로그인 세션으로 같은 회수와 복원을 한다: `POST /v1/admin/sessions/{id}/execution-revocation`과 `POST /v1/admin/sessions/{id}/execution-restore`에 `{"reason": "<text>"}`를 보낸다. 그 workspace의 세션만, 세션 id를 알 때만 된다. 공유 범위와 비공개 채널에 상관없이 되며, 응답과 기록에는 세션 내용이 담기지 않는다. API key로는 부를 수 없다.
+
+호스트 운영자가 `grants revoke`로 회수한 세션은 운영자만 `grants restore`로 복원한다. admin이 복원을 부르면 409 `REQUEST_STALE`(`details.reason_code`는 `operator_revoked`)로 거절되고 아무것도 바뀌지 않는다. 누가 회수했는지 기록되지 않은 회수도 운영자의 회수로 본다. `reason`은 세션 이벤트에 남아, 그 세션을 볼 수 있는 사람(member 포함)이 읽는다.
+
 ### 4. 개인 key
 
 `keys create <owner_id>`로 만든 key는 운영자 key다. 웹 콘솔의 workspace 밖에서 그 owner를 묶음으로 쓴다. 멤버가 웹에서 만든 세션을 API에서도 같은 목록으로 보려면 그 멤버의 개인 key를 만든다.
@@ -194,7 +198,7 @@ admin이 로그인 세션으로 `POST /v1/members/{user_id}/disable`(본문 `{}`
 
 권한 판정은 거절과, 관리 동작·승인·Slack 입력의 허용을 감사 기록으로 남긴다. 기록은 고칠 수 없다. 행의 `request_id`는 응답의 `X-Request-Id`이고, 그 요청이 남긴 receipt와 같다.
 
-- **읽기.** admin은 콘솔의 설정 > 워크스페이스 > 감사 기록에서 기간·종류·사람으로 거르고, 같은 요청의 행을 이어 보고, NDJSON 파일로 내보낸다. 같은 내용을 로그인 세션으로 `GET /v1/audit/events`(`limit` 기본 50, 최대 200)로 읽는다. member와 API key는 `403`이다.
+- **읽기.** admin은 콘솔의 설정 > 워크스페이스 > 감사 기록에서 기간·종류·사람·에이전트로 거르고, 같은 요청의 행을 이어 보고, NDJSON 파일로 내보낸다. MCP 호출 행에는 서버와 도구가 보인다. 거르기는 주소에도 실린다(`?agent_id=`, `action=`, `period=day|week|month`, `kind=`, `actor_user_id=`). 같은 내용을 로그인 세션으로 `GET /v1/audit/events`(`limit` 기본 50, 최대 200)로 읽는다. member와 API key는 `403`이다.
 - **내보내기.** `Accept: application/x-ndjson`을 주면 거른 행 전체를 한 줄씩 보내고, 마지막 줄은 `{"kind":"end","rows":N}`이다. 행 수나 걸린 시간으로 끊지 않고, 쪽씩 읽어 맞는 행을 끝까지 보낸다. API 프로세스마다 한 workspace에서 한 번에 하나만 돌고, 같은 프로세스에 온 둘째는 거절하지 않고 차례를 기다린다. 기다리는 동안 그 응답에는 `{"kind":"waiting","ahead":N}` 줄만 온다(`N`은 앞선 내보내기 수, 바뀔 때와 15초마다). 끝 줄이 없는 파일은 완전하지 않으므로 받은 마지막 줄의 `cursor`로 다시 부른다.
 - **보존 기간.** 기본 90일이다. admin이 로그인 세션으로 `POST /v1/workspaces/{id}/audit-retention`(`{"audit_retention_days": …}`, 30~3650)으로 바꾼다. 지금 값은 `GET /v1/auth/me`의 `workspace.settings`에 있다. 기간이 지난 판정 행은 reconciler가 지운다. receipt는 지우지 않지만 감사 기록에는 보존 기간 안의 것만 나온다.
 

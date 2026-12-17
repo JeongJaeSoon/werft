@@ -772,6 +772,7 @@ integration(
         outcome: "done",
         failed_steps: [],
         message: null,
+        bot_token_unreadable: false,
       });
       expect(
         slack.calls.filter((call) => call.method === "auth.revoke").length -
@@ -795,6 +796,7 @@ integration(
       expect(receipt?.result).toMatchObject({
         slack_app_id: slackAppId,
         closed: { installations: 1, identities: 1 },
+        bot_token_unreadable: false,
         slack_cleanup: { outcome: "done" },
       });
 

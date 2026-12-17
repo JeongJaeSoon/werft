@@ -10,6 +10,7 @@ import {
 } from "@werft-ai/contracts";
 import * as schema from "@werft-ai/db";
 import {
+  catalogRepositories,
   createDatabaseAgentAuthority,
   createDatabaseIdentityReader,
   createPostgresDecisionLog,
@@ -62,6 +63,10 @@ const NAMES: Record<string, string[]> = {
   "api.example.com": ["93.184.216.34"],
   "docs.example.com": ["93.184.216.35"],
   "db.corp": ["10.0.3.15"],
+  "alias.corp": ["10.0.3.15"],
+  "nat64-alias.corp": ["64:ff9b::a00:30f"],
+  "cdn-alias.example": ["93.184.216.40"],
+  "files.corp": ["10.0.3.30"],
   "collector.corp": ["10.0.3.20"],
   "rebound.corp": ["169.254.169.254"],
   "local.corp": ["127.0.0.1"],
@@ -71,11 +76,29 @@ const NAMES: Record<string, string[]> = {
   "llm.example.com": ["93.184.216.40"],
   "mcp.example.com": ["93.184.216.41"],
   "registry.npmjs.org": ["104.16.0.35"],
+  "objects.example.com": ["93.184.216.42"],
+  "git.gone.example": ["93.184.216.43"],
 };
+
+/**
+ * A name that answers by how often it was asked, the last answer from then
+ * on; an Error is a lookup that fails. Reset before each test.
+ */
+let sequences: Record<string, (string[] | Error)[]> = {};
+const asked: Record<string, number> = {};
 
 /** A name from the table; an IP address answers itself, as the resolver does. */
 const lookup = async (host: string) => {
-  const answer = isIP(host) === 0 ? NAMES[host] : [host];
+  const sequence = sequences[host];
+  let scripted: string[] | undefined;
+  if (sequence !== undefined) {
+    const nth = asked[host] ?? 0;
+    asked[host] = nth + 1;
+    const step = sequence[Math.min(nth, sequence.length - 1)];
+    if (step instanceof Error) throw step;
+    scripted = step;
+  }
+  const answer = scripted ?? (isIP(host) === 0 ? NAMES[host] : [host]);
   if (answer === undefined) throw new Error("ENOTFOUND");
   return answer.map((address) => ({
     address,
@@ -175,6 +198,8 @@ async function rowCount(): Promise<number> {
 }
 
 beforeEach(async () => {
+  sequences = {};
+  for (const host of Object.keys(asked)) delete asked[host];
   pool = await migratedPGlite();
   db = drizzle(pool, { schema }) as unknown as schema.Database;
   ws.a = crypto.randomUUID();
@@ -226,12 +251,28 @@ beforeEach(async () => {
     credentialSource: "stored",
     origin: "import",
   });
+  // A repository's git host is a credential host; a removed one's is not.
+  for (const [url, removedAt] of [
+    ["https://github.com/acme/app.git", null],
+    ["https://git.gone.example/acme/old.git", new Date()],
+  ] as const) {
+    await db.insert(catalogRepositories).values({
+      id: `repo_${crypto.randomUUID().slice(0, 8)}`,
+      owner: "acme",
+      name: crypto.randomUUID().slice(0, 8),
+      url,
+      branch: "main",
+      source: "seed",
+      removedAt,
+    });
+  }
   store = createPostgresEgressDestinationStore(db);
   mcpServersOfA = ["https://mcp.example.com/v1/mcp"];
   redirectHosts = [];
   const sources = {
-    listed: { credential: ["github.com:443"], private: [] },
+    objectStoreUrl: "https://objects.example.com",
     connectionEndpoints: () => store.connectionEndpoints(),
+    repositoryUrls: () => store.repositoryUrls(),
     mcpServerUrls: async (workspaceId: string) =>
       workspaceId === ws.a ? mcpServersOfA : [],
   };
@@ -300,6 +341,87 @@ describe("adding an allowed address", () => {
     expect((await receipts(ws.a)).length).toBe(1);
   });
 
+  test("allowed for some methods and paths: its own row beside the whole address's, listed and removed like it, each with a receipt of what it names", async () => {
+    const narrowed = await service.add(admin(), {
+      host: "api.example.com",
+      methods: ["POST", "GET", "POST"],
+      path_patterns: ["^/v1/", "^/v1/"],
+    });
+    expect(narrowed.created).toBe(true);
+    expect(narrowed.destination).toMatchObject({
+      agent_id: null,
+      host: "api.example.com",
+      port: 443,
+      network: "public",
+      methods: ["GET", "POST"],
+      path_patterns: ["^/v1/"],
+    });
+    // Written another way, the same methods and patterns are the same row.
+    expect(
+      await service.add(admin(), {
+        host: "API.example.com",
+        methods: ["GET", "POST"],
+        path_patterns: ["^/v1/"],
+      }),
+    ).toEqual({ destination: narrowed.destination, created: false });
+    const whole = await service.add(admin(), { host: "api.example.com" });
+    expect(whole.created).toBe(true);
+    expect(whole.destination).toMatchObject({
+      methods: null,
+      path_patterns: [],
+    });
+    const named = async () =>
+      (await service.list(admin())).items.map((item) => [
+        item.methods,
+        item.path_patterns,
+      ]);
+    expect(await named()).toEqual([
+      [["GET", "POST"], ["^/v1/"]],
+      [null, []],
+    ]);
+    expect(await service.remove(admin(), narrowed.destination.id)).toEqual({
+      id: narrowed.destination.id,
+      deleted: true,
+    });
+    expect(await named()).toEqual([[null, []]]);
+    expect(
+      (await receipts(ws.a)).map(({ operation, result }) => [
+        operation,
+        (result as { methods: unknown }).methods,
+        (result as { path_patterns: unknown }).path_patterns,
+      ]),
+    ).toEqual([
+      ["allow_egress_destination", ["GET", "POST"], ["^/v1/"]],
+      ["allow_egress_destination", null, []],
+      ["remove_egress_destination", ["GET", "POST"], ["^/v1/"]],
+    ]);
+  });
+
+  test("[보안] a path pattern the proxy could not hold to, or patterns too long together, are refused before the name is resolved, and nothing is saved", async () => {
+    const before = { ...asked };
+    expect(
+      await refusal(
+        service.add(admin(), {
+          host: "api.example.com",
+          path_patterns: ["^/v1/", "^/a(?=b)"],
+        }),
+      ),
+    ).toEqual({ code: "BAD_REQUEST", reason: "path_pattern_invalid" });
+    expect(
+      await refusal(
+        service.add(admin(), {
+          host: "api.example.com",
+          path_patterns: ["a", "b", "c", "d", "e"].map((letter) =>
+            letter.repeat(400),
+          ),
+        }),
+      ),
+    ).toEqual({ code: "BAD_REQUEST", reason: "path_patterns_too_long" });
+    expect(asked).toEqual(before);
+    expect(await rowCount()).toBe(0);
+    expect(await receipts(ws.a)).toEqual([]);
+  });
+
   test("another workspace's agent is no agent of this one", async () => {
     expect(
       await refusal(
@@ -325,8 +447,8 @@ describe("adding an allowed address", () => {
 });
 
 describe("addresses on the internal network", () => {
-  test("a private name or IP address needs acknowledge_private", async () => {
-    for (const host of ["db.corp", "10.0.3.15", "fd00::15"]) {
+  test("a private IP address needs acknowledge_private", async () => {
+    for (const host of ["10.0.3.15", "fd00::15"]) {
       expect(await refusal(service.add(admin(), { host, port: 5432 }))).toEqual(
         { code: "BAD_REQUEST", reason: "private_address_unacknowledged" },
       );
@@ -357,9 +479,129 @@ describe("addresses on the internal network", () => {
           agent_id: null,
           network: "private",
           private_acknowledged: true,
+          methods: null,
+          path_patterns: [],
         },
       },
     ]);
+  });
+
+  test("[보안] a name that resolves to a private address is refused, acknowledged or not (resolves_to_private); the same address written as an IP is kept", async () => {
+    for (const acknowledge_private of [false, true]) {
+      expect(
+        await refusal(
+          service.add(admin(), {
+            host: "db.corp",
+            port: 5432,
+            acknowledge_private,
+          }),
+        ),
+      ).toEqual({ code: "BAD_REQUEST", reason: "resolves_to_private" });
+    }
+    expect(await rowCount()).toBe(0);
+    const { destination } = await service.add(admin(), {
+      host: "10.0.3.15",
+      port: 5432,
+      acknowledge_private: true,
+    });
+    expect(destination).toMatchObject({
+      host: "10.0.3.15",
+      network: "private",
+    });
+  });
+
+  test("[보안] another name for a model connection's endpoint: refused when it resolves to that endpoint's private address, in any form (credential_route_host), left to the TLS name binding when to its public one", async () => {
+    for (const endpoint of [
+      "https://db.corp:5432",
+      "https://llm.example.com",
+    ]) {
+      await db.insert(providerConnections).values({
+        id: `conn_${crypto.randomUUID().slice(0, 8)}`,
+        definition: {
+          kind: "anthropic",
+          endpoint,
+          auth: { kind: "api_key", stored: "connection:db" },
+        },
+        credentialSource: "stored",
+        origin: "import",
+      });
+    }
+    for (const host of ["alias.corp", "nat64-alias.corp"]) {
+      expect([
+        host,
+        await refusal(
+          service.add(admin(), { host, port: 5432, acknowledge_private: true }),
+        ),
+      ]).toEqual([
+        host,
+        { code: "BAD_REQUEST", reason: "credential_route_host" },
+      ]);
+    }
+    const { destination } = await service.add(admin(), {
+      host: "cdn-alias.example",
+    });
+    expect(destination).toMatchObject({
+      host: "cdn-alias.example",
+      network: "public",
+    });
+  });
+
+  // The refusal and the network judgment each resolve the name; an answer
+  // that changes between them must not save a private row under a name.
+  test("[보안] a name public at the refusal and private at the network judgment is refused (resolves_to_private), acknowledged or not; nothing is saved", async () => {
+    sequences["flip.corp"] = [["93.184.216.34"], ["10.0.3.15"]];
+    for (const acknowledge_private of [false, true]) {
+      asked["flip.corp"] = 0;
+      expect(
+        await refusal(
+          service.add(admin(), {
+            host: "flip.corp",
+            port: 5432,
+            acknowledge_private,
+          }),
+        ),
+      ).toEqual({ code: "BAD_REQUEST", reason: "resolves_to_private" });
+      expect(asked["flip.corp"]).toBe(2);
+    }
+    expect(await rowCount()).toBe(0);
+  });
+
+  test("[보안] a name whose first lookup failed and whose second is private is refused (resolves_to_private); nothing is saved", async () => {
+    sequences["late.corp"] = [new Error("ETIMEDOUT"), ["10.0.3.15"]];
+    expect(
+      await refusal(
+        service.add(admin(), {
+          host: "late.corp",
+          port: 5432,
+          acknowledge_private: true,
+        }),
+      ),
+    ).toEqual({ code: "BAD_REQUEST", reason: "resolves_to_private" });
+    expect(asked["late.corp"]).toBe(2);
+    expect(await rowCount()).toBe(0);
+  });
+
+  test("a name public at both lookups is kept as public", async () => {
+    sequences["steady.example"] = [["93.184.216.34"], ["93.184.216.35"]];
+    const { destination } = await service.add(admin(), {
+      host: "steady.example",
+    });
+    expect(destination).toMatchObject({
+      host: "steady.example",
+      network: "public",
+    });
+  });
+
+  test("a name that does not resolve is unreachable, as before, not refused as private", async () => {
+    expect(
+      await refusal(
+        service.add(admin(), {
+          host: "nowhere.corp",
+          port: 5432,
+          acknowledge_private: true,
+        }),
+      ),
+    ).toEqual({ code: "BACKEND_UNAVAILABLE", reason: "unreachable" });
   });
 
   test("a public IP address is added like a name", async () => {
@@ -431,7 +673,7 @@ describe("what is never an allowed address", () => {
         db,
         authorization: deps.authorization,
         network: deps.network,
-        listed: null,
+        objectStoreUrl: null,
         redirectHosts: deps.redirectHosts,
       }),
     });
@@ -454,9 +696,12 @@ describe("what is never an allowed address", () => {
     expect(await rowCount()).toBe(0);
   });
 
-  test("an address a credential is carried to", async () => {
+  // No operator's list names them: the repository's git host and the object
+  // store come from their settings, as the connection and the MCP server do.
+  test("[보안] an address a credential is carried to: a repository's git host, the object store, a model connection, an MCP server, a registry", async () => {
     for (const host of [
       "github.com",
+      "objects.example.com",
       "llm.example.com",
       "mcp.example.com",
       "registry.npmjs.org",
@@ -466,11 +711,49 @@ describe("what is never an allowed address", () => {
         { code: "BAD_REQUEST", reason: "credential_route_host" },
       ]);
     }
-    // Another port of the same name carries none.
+    expect(await rowCount()).toBe(0);
+    // Another port of the same name carries none, nor a removed repository.
     expect(
       (await service.add(admin(), { host: "github.com", port: 8443 }))
         .destination.port,
     ).toBe(8443);
+    expect(
+      (await service.add(admin(), { host: "git.gone.example" })).destination
+        .host,
+    ).toBe("git.gone.example");
+  });
+
+  // Lists left from an older release change nothing here: the check reads
+  // the settings alone.
+  test("[보안] the credential lists left set in this process open no credential host and close no other", async () => {
+    const saved = [
+      "EGRESS_CREDENTIAL_ALLOWLIST",
+      "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST",
+    ].map((name) => [name, process.env[name]] as const);
+    process.env.EGRESS_CREDENTIAL_ALLOWLIST = "api.example.com:443";
+    process.env.EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST = "10.0.3.15:5432";
+    try {
+      expect(
+        await refusal(service.add(admin(), { host: "github.com" })),
+      ).toEqual({ code: "BAD_REQUEST", reason: "credential_route_host" });
+      expect(
+        (await service.add(admin(), { host: "api.example.com" })).created,
+      ).toBe(true);
+      expect(
+        (
+          await service.add(admin(), {
+            host: "10.0.3.15",
+            port: 5432,
+            acknowledge_private: true,
+          })
+        ).created,
+      ).toBe(true);
+    } finally {
+      for (const [name, value] of saved) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    }
   });
 
   test("the trace collector's host, on any port", async () => {
@@ -507,7 +790,7 @@ describe("what is never an allowed address", () => {
         db,
         authorization: deps.authorization,
         network: deps.network,
-        listed: null,
+        objectStoreUrl: null,
         redirectHosts: deps.redirectHosts,
       });
     } finally {
@@ -838,6 +1121,8 @@ describe("removing an allowed address", () => {
       agent_id: agentsOf.a,
       network: "public",
       private_acknowledged: false,
+      methods: null,
+      path_patterns: [],
     });
     expect(await refusal(service.remove(admin(), destination.id))).toEqual({
       code: "NOT_FOUND",
@@ -991,7 +1276,7 @@ describe("carrying the installation's EGRESS_ALLOWLIST", () => {
   /** Migrate's carry over the real store and the console's judgment. */
   const carried = (value: string) =>
     carryEgressAllowlist({ EGRESS_ALLOWLIST: value }, store, {
-      listed: { credential: ["github.com:443"], private: [] },
+      objectStoreUrl: "https://objects.example.com",
       resolve: deps.resolve,
     });
 
@@ -1011,22 +1296,27 @@ describe("carrying the installation's EGRESS_ALLOWLIST", () => {
     ]);
   });
 
-  test("[보안] a model connection's endpoint, by name or by the address its name answers, and a host on the operator's credential list are carried into no workspace, as the console refuses them (credential_route_host)", async () => {
-    for (const host of ["llm.example.com", "93.184.216.40", "github.com"]) {
+  test("[보안] a model connection's endpoint, by name or by the address its name answers, a repository's git host and the object store are carried into no workspace, as the console refuses them (credential_route_host)", async () => {
+    for (const host of [
+      "llm.example.com",
+      "93.184.216.40",
+      "github.com",
+      "objects.example.com",
+    ]) {
       expect(await refusal(service.add(admin(), { host }))).toEqual({
         code: "BAD_REQUEST",
         reason: "credential_route_host",
       });
     }
     const notes = await carried(
-      "llm.example.com:443,93.184.216.40:443,docs.example.com:443,github.com:443",
+      "llm.example.com:443,93.184.216.40:443,docs.example.com:443,github.com:443,objects.example.com:443",
     );
     expect(await rows()).toMatchObject([
       { workspace_id: [ws.a, ws.b].sort()[0], host: "docs.example.com" },
       { workspace_id: [ws.a, ws.b].sort()[1], host: "docs.example.com" },
     ]);
     expect(notes).toEqual([
-      "EGRESS_ALLOWLIST entries 1, 2, 4 were not carried into the allowed addresses of the workspaces whose console refuses them (credential_route_host)",
+      "EGRESS_ALLOWLIST entries 1, 2, 4, 5 were not carried into the allowed addresses of the workspaces whose console refuses them (credential_route_host)",
       "EGRESS_ALLOWLIST was carried into the allowed addresses of 2 workspaces (2 added) and is no longer read; remove it",
     ]);
   });
@@ -1057,7 +1347,8 @@ describe("carrying the installation's EGRESS_ALLOWLIST", () => {
     ]);
   });
 
-  test("[보안] as migrate runs it, from its settings alone: the console's refusals, the credential list among them, are carried into no workspace", async () => {
+  // Migrate reads no credential list: docs.example.com on one is carried.
+  test("[보안] as migrate runs it, from the database alone: the console's refusals, a repository's git host among them, are carried into no workspace, and a credential list left set closes nothing", async () => {
     await pool.query(
       "INSERT INTO installation_config (key, value) VALUES ('packages_redirect_hosts', $1)",
       [JSON.stringify(["api.example.com:443"])],
@@ -1065,7 +1356,7 @@ describe("carrying the installation's EGRESS_ALLOWLIST", () => {
     const notes = await carryEgressAllowlistOnMigrate(db, {
       EGRESS_ALLOWLIST:
         "api.example.com:443,llm.example.com:443,github.com:443,docs.example.com:443",
-      EGRESS_CREDENTIAL_ALLOWLIST: "github.com:443",
+      EGRESS_CREDENTIAL_ALLOWLIST: "docs.example.com:443",
     });
     expect((await rows()).map((row) => `${row.host}:${row.port}`)).toEqual([
       "docs.example.com:443",
@@ -1084,7 +1375,7 @@ describe("saved allowed addresses the console would refuse now", () => {
   async function refusals() {
     const asked: string[] = [];
     const found = await savedAddressRefusals(db, {
-      listed: { credential: ["github.com:443"], private: [] },
+      objectStoreUrl: "https://objects.example.com",
       resolve: (host) => {
         asked.push(host);
         return deps.resolve(host);
@@ -1111,6 +1402,21 @@ describe("saved allowed addresses the console would refuse now", () => {
       { host: "github.com:443", reason: "credential_route_host" },
     ]);
     expect(await rowCount()).toBe(8);
+  });
+
+  test("[보안] a row allowed for some methods or paths only is named like any other", async () => {
+    await service.add(admin(), {
+      host: "api.example.com",
+      methods: ["GET"],
+      path_patterns: ["^/v1/"],
+    });
+    await pool.query(
+      "INSERT INTO installation_config (key, value) VALUES ('packages_redirect_hosts', $1)",
+      [JSON.stringify(["api.example.com:443"])],
+    );
+    expect((await refusals()).found).toEqual([
+      { host: "api.example.com:443", reason: "packages_redirect_host" },
+    ]);
   });
 
   test("[보안] private rows: a model connection's endpoint by name and by address, and a package download host; two address rows of one name resolve it once", async () => {
@@ -1149,24 +1455,32 @@ describe("saved allowed addresses the console would refuse now", () => {
     expect(await rowCount()).toBe(8);
   });
 
-  test("[보안] as the API's settings read it: the store server.ts builds names a model connection's endpoint and a host on the operator's credential list", async () => {
+  test("[보안] as the API's settings read it: the store server.ts builds names a model connection's endpoint and the object store, and no host for a credential list left set", async () => {
     await store.carryEnvAllowlist([
       { host: "llm.example.com", port: 443 },
       { host: "docs.example.com", port: 443 },
       { host: "api.example.com", port: 443 },
+      { host: "objects.example.com", port: 443 },
     ]);
     const saved = process.env.EGRESS_CREDENTIAL_ALLOWLIST;
     process.env.EGRESS_CREDENTIAL_ALLOWLIST = "docs.example.com:443";
-    let settings: ReturnType<typeof installationConfigStoreOf>;
+    let found: Awaited<
+      ReturnType<
+        ReturnType<typeof installationConfigStoreOf>["savedAddressRefusals"]
+      >
+    >;
     try {
-      settings = installationConfigStoreOf(db);
+      found = await installationConfigStoreOf(
+        db,
+        "https://objects.example.com",
+      ).savedAddressRefusals();
     } finally {
       if (saved === undefined) delete process.env.EGRESS_CREDENTIAL_ALLOWLIST;
       else process.env.EGRESS_CREDENTIAL_ALLOWLIST = saved;
     }
-    expect(await settings.savedAddressRefusals()).toEqual([
-      { host: "docs.example.com:443", reason: "credential_route_host" },
+    expect(found).toEqual([
       { host: "llm.example.com:443", reason: "credential_route_host" },
+      { host: "objects.example.com:443", reason: "credential_route_host" },
     ]);
   });
 
@@ -1178,7 +1492,7 @@ describe("saved allowed addresses the console would refuse now", () => {
             "[::ffff:10.0.3.15]:443,[::ffff:a00:30f]:443,[::FFFF:A00:30F]:443,[64:ff9b::a00:30f]:443,[::ffff:a00:310]:443",
         },
         store,
-        { listed: null, resolve: deps.resolve },
+        { objectStoreUrl: null, resolve: deps.resolve },
       ),
     ).toContain(
       "EGRESS_ALLOWLIST was carried into the allowed addresses of 2 workspaces (6 added) and is no longer read; remove it",
@@ -1200,9 +1514,28 @@ describe("saved allowed addresses the console would refuse now", () => {
     expect(await rowCount()).toBe(6);
   });
 
-  test("with no row the console refuses, nothing is named", async () => {
-    await store.carryEnvAllowlist([{ host: "docs.example.com", port: 443 }]);
-    expect(await refusals()).toEqual({ found: [], asked: [] });
+  test("[보안] a private row by a name that resolves to a private address is named (resolves_to_private); the row stays, and the same address as an IP is not named", async () => {
+    await store.carryEnvAllowlist(
+      [
+        { host: "db.corp", port: 5432 },
+        { host: "10.0.3.15", port: 5432 },
+      ],
+      "private",
+    );
+    expect((await refusals()).found).toEqual([
+      { host: "db.corp:5432", reason: "resolves_to_private" },
+    ]);
+    expect(await rowCount()).toBe(4);
+  });
+
+  test("with no row the console refuses, nothing is named; a name is resolved for its answers, and one that does not resolve now is not named", async () => {
+    await store.carryEnvAllowlist([
+      { host: "docs.example.com", port: 443 },
+      { host: "nowhere.corp", port: 443 },
+    ]);
+    const { found, asked } = await refusals();
+    expect(found).toEqual([]);
+    expect(asked.sort()).toEqual(["docs.example.com", "nowhere.corp"]);
   });
 });
 
@@ -1227,7 +1560,7 @@ describe("carrying the installation's EGRESS_PRIVATE_ALLOWLIST at the API's star
         return network(endpoint);
       },
       judge: consoleCarryJudge({
-        listed: { credential: ["github.com:443"], private: [] },
+        objectStoreUrl: null,
         resolve: deps.resolve,
         collectorHost: "collector.corp",
       }),
@@ -1361,12 +1694,12 @@ describe("carrying the installation's EGRESS_PRIVATE_ALLOWLIST at the API's star
   test("[보안] a package download host, as saved when the carry holds its lock, is carried into no workspace, as the console refuses it (packages_redirect_host)", async () => {
     await pool.query(
       "INSERT INTO installation_config (key, value) VALUES ('packages_redirect_hosts', $1)",
-      [JSON.stringify(["DB.Corp:5432"])],
+      [JSON.stringify(["DB.Corp:5432", "10.0.3.15:5432"])],
     );
     expect(
       await refusal(
         service.add(admin(), {
-          host: "db.corp",
+          host: "10.0.3.15",
           port: 5432,
           acknowledge_private: true,
         }),
@@ -1408,6 +1741,68 @@ describe("carrying the installation's EGRESS_PRIVATE_ALLOWLIST at the API's star
       "EGRESS_PRIVATE_ALLOWLIST entries 1, 2 were not carried into the allowed addresses of the workspaces whose console refuses them (credential_route_host)",
       "EGRESS_PRIVATE_ALLOWLIST was carried into the allowed addresses of 2 workspaces (0 added) as private ones and is no longer read; remove it",
     ]);
+  });
+
+  test("[보안] another name that resolves to that endpoint's private address is carried into no workspace (credential_route_host); a name on another private address is carried, and warned of", async () => {
+    await db.insert(providerConnections).values({
+      id: `conn_${crypto.randomUUID().slice(0, 8)}`,
+      definition: {
+        kind: "anthropic",
+        endpoint: "https://db.corp:5432",
+        auth: { kind: "api_key", stored: "connection:db" },
+      },
+      credentialSource: "stored",
+      origin: "import",
+    });
+    const { notes } = await carried({
+      EGRESS_PRIVATE_ALLOWLIST: "alias.corp:5432,files.corp:5432",
+    });
+    expect((await privateRows()).map((row) => row.host)).toEqual([
+      "files.corp",
+      "files.corp",
+    ]);
+    expect(notes).toEqual([
+      "EGRESS_PRIVATE_ALLOWLIST entries 1 were not carried into the allowed addresses of the workspaces whose console refuses them (credential_route_host)",
+      "EGRESS_PRIVATE_ALLOWLIST was carried into the allowed addresses of 2 workspaces (2 added) as private ones and is no longer read; remove it",
+    ]);
+    expect(
+      await savedAddressRefusals(db, {
+        objectStoreUrl: null,
+        resolve: deps.resolve,
+        collectorHost: null,
+      }),
+    ).toEqual([{ host: "files.corp:5432", reason: "resolves_to_private" }]);
+  });
+
+  test("[보안] a name that resolves to different private addresses at each lookup is still carried, and warned of; the console would refuse it as new", async () => {
+    sequences["flip.corp"] = [["10.0.3.30"], ["10.0.3.31"]];
+    const { notes } = await carried({
+      EGRESS_PRIVATE_ALLOWLIST: "flip.corp:5432",
+    });
+    expect(asked["flip.corp"]).toBeGreaterThanOrEqual(2);
+    expect((await privateRows()).map((row) => row.host)).toEqual([
+      "flip.corp",
+      "flip.corp",
+    ]);
+    expect(notes).toEqual([
+      "EGRESS_PRIVATE_ALLOWLIST was carried into the allowed addresses of 2 workspaces (2 added) as private ones and is no longer read; remove it",
+    ]);
+    expect(
+      await savedAddressRefusals(db, {
+        objectStoreUrl: null,
+        resolve: deps.resolve,
+        collectorHost: null,
+      }),
+    ).toEqual([{ host: "flip.corp:5432", reason: "resolves_to_private" }]);
+    expect(
+      await refusal(
+        service.add(admin(), {
+          host: "flip.corp",
+          port: 5433,
+          acknowledge_private: true,
+        }),
+      ),
+    ).toEqual({ code: "BAD_REQUEST", reason: "resolves_to_private" });
   });
 
   test("[보안] that endpoint's address written IPv4-mapped or NAT64 is refused by the console and carried into no workspace (credential_route_host); another IPv6 address is not", async () => {
@@ -1455,7 +1850,7 @@ describe("carrying the installation's EGRESS_PRIVATE_ALLOWLIST at the API's star
         ],
         "private",
         consoleCarryJudge({
-          listed: { credential: ["github.com:443"], private: [] },
+          objectStoreUrl: "https://objects.example.com",
           resolve: deps.resolve,
           collectorHost: "collector.corp",
         }),
@@ -1540,20 +1935,15 @@ describe("carrying the installation's EGRESS_PRIVATE_ALLOWLIST at the API's star
     const saved = process.env.EGRESS_PRIVATE_ALLOWLIST;
     process.env.EGRESS_PRIVATE_ALLOWLIST = LIST;
     try {
-      carryAllowlist(
-        db,
-        { credential: ["github.com:443"], private: [] },
-        deps.network,
-        {
-          logger: {
-            warn: (note) => {
-              warned.push(note);
-              logged();
-            },
+      carryAllowlist(db, null, deps.network, {
+        logger: {
+          warn: (note) => {
+            warned.push(note);
+            logged();
           },
-          stop: new AbortController().signal,
         },
-      );
+        stop: new AbortController().signal,
+      });
       // PGlite has one connection: a judge reading beside the carry's locked
       // transaction instead of on it waits behind that transaction forever.
       expect(await Promise.race([done, late])).toBe("logged");

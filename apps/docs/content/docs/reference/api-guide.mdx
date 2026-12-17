@@ -173,7 +173,7 @@ curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${AUTH[@]}" \
 
 - **transcript 크기 경고·도달**: 누적 크기가 최대치의 80% 이상이면 `attention: { code: "TRANSCRIPT_LIMIT", reason: "transcript_near_limit", transcript_bytes, limit_bytes }`와 SSE `system`(`subtype: "transcript_near_limit"`, `warn_bytes`, `checkpoint_revision`)이 온다. 최대치를 넘으면 `durability.checkpoint_pending_reason`·`attention.reason`이 `transcript_too_large`(단일 part 초과는 `transcript_part_too_large`)가 되고 SSE `system`(`subtype: "transcript_limit_reached"`, `reason`, `limit_bytes`)이 발행되며, 새 메시지와 `close`는 `409 CHECKPOINT_UNAVAILABLE`다(새 세션 시작 또는 `terminate` + recovery `close`/`start_fresh`).
 - **배경 작업과 idle 종료**: 턴 종료 시 배경 작업이 살아 있으면 `durability.checkpoint_pending_reason: "background_writer"`가 되고 종료 뒤 자동 checkpoint가 찍힌다(이후 엔진 출력은 `data.after_turn: true`). idle 만료 시 30분 대기(종료 신호 시 즉시) 후 멈추고 최대 1분 엔진 답을 기다려 checkpoint를 저장하며 SSE `system`(`subtype: "background_tasks_stopped"`, `commands`)이 온다. 자리를 기다리는 사람에게 넘기려고 대기 전에 멈췄으면 `reason: "seat_handover"`가 붙는다. idle checkpoint 실패 시 worker는 내려가지 않고 붙어 있다가 다음 idle에 재시도하고, 일시 오류 `publish_failed`는 최대 2분 재시도한다.
-- **복원 누락·슬롯 양보·장시간 턴**: `.gitignore` 누락 경로는 SSE `system`(`subtype: "workspace_paths_not_restored"`, `restored_revision`, 최대 20개 128자 이하 안전 이름 `paths`, 전체 `count`)으로 알린다. 슬롯 양보는 `interrupted`(`slot_yielded`, `turn_yielded`의 `continued_by`, 재개 시 `turn_yield_resumed`의 `yielded_turn`), `MAX_TURN_SECONDS` 초과는 `interrupted`(`ran_long`, `turn_ran_long`의 `continued_by`)으로 이어지며, 실행되지 않은 도구 호출의 `tool_result`에는 `data.tool_result.not_run: true`(`is_error: true`)가 붙는다.
+- **복원 누락·슬롯 양보·장시간 턴**: `.gitignore` 누락 경로는 SSE `system`(`subtype: "workspace_paths_not_restored"`, `restored_revision`, 최대 20개 128자 이하 안전 이름 `paths`, 전체 `count`)으로 알린다. 슬롯 양보는 `interrupted`(`slot_yielded`, `turn_yielded`의 `continued_by`, 재개 시 `turn_yield_resumed`의 `yielded_turn`), 실행 설정 `max_turn_seconds` 초과는 `interrupted`(`ran_long`, `turn_ran_long`의 `continued_by`)으로 이어지며, 실행되지 않은 도구 호출의 `tool_result`에는 `data.tool_result.not_run: true`(`is_error: true`)가 붙는다.
 
 ## 5. SSE로 진행 보기와 Last-Event-ID 재연결
 
@@ -323,7 +323,7 @@ receipt의 `result.resumable`이 `true`면 `resume`으로 이어 갈 수 있다.
 
 OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`getUsageSummary`](/reference/http-api/limits-and-receipts/getUsageSummary), [`getInstallationLimits`](/reference/http-api/limits-and-receipts/getInstallationLimits)
 
-세션별 `/usage`, 기간 합계 `/v1/usage/summary`(`scope=me`, `scope=agent&agent_id=…`, `scope=installation`), 사람별 대화 비용 `GET /v1/usage/people`(admin 전체 또는 `agent_id`, 에이전트 관리자는 본인 `agent_id`만, 메타데이터만 반환하며 `resolved` 미보고 호출은 0과 `cost_complete: false` 후 추후 보고 시 조정), 설치 설정 `/v1/limits`(로그인한 workspace admin 전용, API 키 `403`, `usage.outputs.used_bytes`·`outputs.complete`·`session_token_limit` 포함; `GET /v1/limits?scope=me`는 로그인 구성원용 세션 값)를 읽는다.
+세션별 `/usage`, 기간 합계 `/v1/usage/summary`(`scope=me`, `scope=agent&agent_id=…`, `scope=installation`; summary·outcomes·series·breakdown·people은 `team_id`·`agent_id`로 그 workspace 에이전트의 세션과 대화 호출만 좁히고, 없는 id는 빈 답이지만 `scope=agent`와 people의 `agent_id`는 없는 에이전트에 `404`), 사람별 대화 비용 `GET /v1/usage/people`(admin 전체 또는 `agent_id`, 에이전트 관리자는 본인 `agent_id`만, 메타데이터만 반환하며 `resolved` 미보고 호출은 0과 `cost_complete: false` 후 추후 보고 시 조정), 설치 설정 `/v1/limits`(로그인한 workspace admin 전용, API 키 `403`, `usage.outputs.used_bytes`·`outputs.complete`·`session_token_limit` 포함; `GET /v1/limits?scope=me`는 로그인 구성원용 세션 값)를 읽는다.
 
 ```bash
 usage=$(curl -sS "$API/v1/sessions/$SID/usage" "${AUTH[@]}")

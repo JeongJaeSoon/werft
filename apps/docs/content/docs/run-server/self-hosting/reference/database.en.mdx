@@ -37,12 +37,28 @@ The password is `POSTGRES_APP_PASSWORD`. Migrate refuses a value equal to `POSTG
 
 When `werft_app` is a member of another role (`pg_read_server_files`, for example), migrate stops and names that role. Revoke the membership, then bring the stack up again. A backup carries no grants (`pg_dump --no-privileges`); the migrate that a restore ends with creates the role and its grants again.
 
-**Kubernetes (chart).** The chart gives the migrate Job and the apps the same Secret key, `DATABASE_URL`, so one role both migrates and serves the apps' connections. The recommended setup:
+**Kubernetes (chart).** The Secret holds two database URLs. `DATABASE_URL` is the URL of the role that owns the tables; only the migrate Job and the pre-upgrade check use it. `APP_DATABASE_URL` is the URL of `werft_app`; every other workload (api, scheduler, reconciler, slack, metrics, the CronJobs, and the hook that reruns cut-off turns) receives it as its own `DATABASE_URL`. After applying the migrations, the migrate Job grants `werft_app` the privileges in the table above every time. So, as on Compose, the apps cannot alter or drop tables, and cannot delete audit rows. When the Secret has no `APP_DATABASE_URL`, the migrate Job fails with `APP_DATABASE_URL is required` and the install or upgrade stops. For an upgrade, the previous release keeps running.
 
 1. Make the role in `DATABASE_URL` a dedicated one that is not a superuser (`NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS`) and owns only this installation's database. Only the DBA uses the superuser account; keep it out of the Secret.
-2. Do not grant that role `pg_read_server_files`. With a database outside the installation (a managed one, for example), [the function that reads the database server's addresses](#db-서버의-주소를-읽는-함수) is not called, so there is no reason to. Where it is called, use that section's second way (the DBA changes the function's owner to a superuser). The first way lets the role the apps connect as read server files.
+2. Do not grant that role `pg_read_server_files`. With a database outside the installation (a managed one, for example), [the function that reads the database server's addresses](#db-서버의-주소를-읽는-함수) is not called, so there is no reason to. Where it is called, use that section's second way (the DBA changes the function's owner to a superuser). The first way lets the role that owns the tables read server files.
+3. That role cannot create roles, so the DBA creates `werft_app` once before the install (for a running installation, before the upgrade that first adds `APP_DATABASE_URL`). Give it no attribute beyond login, make it a member of no other role, and store no settings for it (`ALTER ROLE werft_app SET …`).
 
-In this setup the role the apps connect as owns the tables, so it can alter or drop them. `DELETE` on the audit tables and `UPDATE` on every column of `receipts` stay as well (they cannot be revoked from a table's owner). Rows past retention are deleted by the same functions as on Compose. Reading server files and creating roles are refused.
+```sql
+CREATE ROLE werft_app LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOREPLICATION NOBYPASSRLS PASSWORD '<app-password>';
+```
+
+4. Put `postgresql://werft_app:<app-password>@<host>:5432/<db>` in the Secret's `APP_DATABASE_URL`, with the same host and database as `DATABASE_URL`. Use only letters, digits, and `.` `_` `~` `-` in the password (`openssl rand -hex 16`), and make it differ from the password in `DATABASE_URL`; migrate refuses an equal one. To change the password, the DBA runs `ALTER ROLE werft_app PASSWORD …` and you update this value to match.
+
+When the role in `DATABASE_URL` is not a superuser, migrate neither creates nor alters `werft_app`; it only grants privileges. Before that it checks the role and stops, naming the cause, in any of these cases (a setting is named, its value is not shown). Run the upgrade again once the DBA has fixed it.
+
+- `werft_app` does not exist.
+- It holds one of `SUPERUSER`, `CREATEROLE`, `CREATEDB`, `REPLICATION`, `BYPASSRLS`. Turn it off with `ALTER ROLE werft_app NO<attribute>`.
+- It is a member of another role. Revoke that membership.
+- It has stored settings. A compromised app can store settings on its own role, and they then apply to every later app connection. Clear them with `ALTER ROLE werft_app RESET ALL`, and those stored per database with `ALTER ROLE werft_app IN DATABASE <db> RESET ALL`.
+
+When the role in `DATABASE_URL` is a superuser (a local test cluster), migrate creates or adjusts `werft_app` as on Compose, with the password from `APP_DATABASE_URL`.
+
+After granting, migrate asks the server what `werft_app` actually holds. If anything is outside the table above, it stops, naming the object, the privilege and the `REVOKE` statement for the DBA to run (no privilege is changed). Outside the table: `TRUNCATE`, `TRIGGER` and `REFERENCES` on an ordinary or partitioned table of the `public` or `drizzle` schema (`REFERENCES` given on a single column included), `DELETE` on an audit table, writes to a `drizzle` table (`INSERT` or `UPDATE` given on a single column included), `CREATE` on the `public` or `drizzle` schema or on the database, and any object `werft_app` owns. Privileges in other schemas, on views and foreign tables, and on large objects are not looked at. What migrate takes back is what it gave itself on the tables and sequences of `public` and on the `public` schema, so of a hand-given privilege, one given by another role and one on `drizzle` or the database are the DBA's to revoke. A privilege another role gave is revoked only by running `REVOKE` after `SET ROLE` to that role (one that role gave on a single column is revoked by naming the column), and the message gives that order. If `PUBLIC` holds the privilege rather than `werft_app`, the message's statement does not take it back; revoke it with `REVOKE … FROM PUBLIC`. Hand an owned object back with `REASSIGN OWNED BY werft_app TO <table-owner role>`.
 
 <a id="역할별-연결-수" />
 ## Connections by role

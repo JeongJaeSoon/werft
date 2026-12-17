@@ -111,6 +111,11 @@ export type SetSessionShareResult =
   | { outcome: "preview_fixed" }
   /** A private_channel session, whose channel alone says who sees it. */
   | { outcome: "channel_fixed" }
+  /**
+   * A private session, which goes on with the team in a new session, never
+   * by widening this one.
+   */
+  | { outcome: "private_fixed" }
   | { outcome: "revision_conflict"; currentRevision: number };
 
 /** A session as a manager lists it: metadata only, never content. */

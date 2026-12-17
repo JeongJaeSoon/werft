@@ -23,6 +23,13 @@ export type Admission = {
   taken(): boolean;
   /** How many stand waiting, in all. */
   waiting(): number;
+  /**
+   * More of the bytes for a slot already held, now or once they free, ahead
+   * of connections waiting for a slot: its release, or null when `waitRoom`
+   * already wait or once `gone` aborts. Where bytes are not counted it is
+   * given at once.
+   */
+  more(bytes: number, gone: AbortSignal): Promise<(() => void) | null>;
 };
 
 /**
@@ -66,7 +73,12 @@ export function createAdmission(options: {
   const waiting = new Map<string, Waiter[]>();
   let waitingCount = 0;
   const full = (client: string) => (perClient.get(client) ?? 0) >= perClientMax;
-  const free = () => open < total && held + each <= byteRoom;
+  /** Slots held that wait for more bytes, in arrival order. */
+  const wanting: { bytes: number; settle: (release: () => void) => void }[] =
+    [];
+  // A slot given while one already held waits for bytes would take them.
+  const free = () =>
+    wanting.length === 0 && open < total && held + each <= byteRoom;
 
   function take(client: string): () => void {
     open += 1;
@@ -95,7 +107,24 @@ export function createAdmission(options: {
     if (queue.length === 0) waiting.delete(waiter.client);
   }
 
+  function takeMore(bytes: number): () => void {
+    held += bytes;
+    let released = false;
+    return () => {
+      if (released) return;
+      released = true;
+      held -= bytes;
+      serveWaiting();
+    };
+  }
+
   function serveWaiting(): void {
+    for (let next = wanting[0]; next !== undefined; next = wanting[0]) {
+      if (held + next.bytes > byteRoom) break;
+      wanting.shift();
+      room.waiting -= 1;
+      next.settle(takeMore(next.bytes));
+    }
     while (free()) {
       let next: Waiter | undefined;
       for (const [client, queue] of waiting) {
@@ -118,6 +147,34 @@ export function createAdmission(options: {
     full,
     taken: () => !free(),
     waiting: () => waitingCount,
+    more(bytes, gone) {
+      if (wanting.length === 0 && held + bytes <= byteRoom) {
+        return Promise.resolve(takeMore(bytes));
+      }
+      if (gone.aborted || room.waiting >= room.size) {
+        return Promise.resolve(null);
+      }
+      return new Promise((resolve) => {
+        const hungUp = () => {
+          const at = wanting.indexOf(want);
+          if (at < 0) return;
+          wanting.splice(at, 1);
+          room.waiting -= 1;
+          resolve(null);
+          serveWaiting();
+        };
+        const want = {
+          bytes,
+          settle: (release: () => void) => {
+            gone.removeEventListener("abort", hungUp);
+            resolve(release);
+          },
+        };
+        gone.addEventListener("abort", hungUp, { once: true });
+        wanting.push(want);
+        room.waiting += 1;
+      });
+    },
     admit(client, gone) {
       if (free() && !full(client)) return Promise.resolve(take(client));
       if (gone.aborted || room.waiting >= room.size) {

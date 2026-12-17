@@ -1,8 +1,10 @@
 import {
+  BUDGET_ACCOUNT_NOTICE,
   costUsdSchema,
   DEFAULT_USER_LOCALE,
   eventText,
   eventToolCall,
+  inBudgetTimeZone,
   isLostWorkerTurnReason,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
@@ -225,9 +227,10 @@ function budgetRefusalText(
         message: "budgetReserve",
         cost: Number(reserve.data),
       })
-    : SLACK_NOTICE_MESSAGES[locale][
-        refusal.owner === "user" ? "budgetAccountUser" : "budgetAccountTeam"
-      ];
+    : inBudgetTimeZone(
+        SLACK_NOTICE_MESSAGES[locale][BUDGET_ACCOUNT_NOTICE[refusal.owner]],
+        refusal.timeZone,
+      );
 }
 
 export function slackPromptDedupeKey(

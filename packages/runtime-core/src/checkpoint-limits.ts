@@ -37,3 +37,87 @@ export const DEFAULT_MAX_MANIFEST_OBJECTS = 20_000;
  * a bundle that stands alone.
  */
 export const MAX_WORKSPACE_BUNDLE_CHAIN = 32;
+
+/**
+ * What a size refusal's detail says, read back so the session's thread can be
+ * told in its own language. `value` is absent where the measure stops at the
+ * bound (a bundle git stops writing, files no longer read), since measuring
+ * on would cost what the bound is there to spare.
+ */
+export type CheckpointSizeRefusal = {
+  kind:
+    | "transcript"
+    | "transcript_part"
+    | "workspace"
+    | "bundle"
+    | "untracked_files"
+    | "file"
+    | "tracked_changes";
+  value?: number;
+  allowed: number;
+};
+
+// The details the worker and the transcript check write, word for word; one
+// that matches none is told as it was before (a worker of another release).
+const SIZE_REFUSALS: ReadonlyArray<
+  [RegExp, CheckpointSizeRefusal["kind"], "value-first" | "allowed-only"]
+> = [
+  [
+    /^the transcript is (\d+) bytes, over the (\d+)-byte limit$/,
+    "transcript",
+    "value-first",
+  ],
+  [
+    /^transcript part .+ is (\d+) bytes, over the (\d+)-byte part limit$/,
+    "transcript_part",
+    "value-first",
+  ],
+  [
+    /^the checkpoint would pin (\d+) bytes of the workspace, over the (\d+) one checkpoint may$/,
+    "workspace",
+    "value-first",
+  ],
+  [
+    /^the untracked files are over the (\d+) bytes this checkpoint has left$/,
+    "workspace",
+    "allowed-only",
+  ],
+  [
+    /^the workspace bundle is over the (\d+) bytes the control plane verifies$/,
+    "bundle",
+    "allowed-only",
+  ],
+  [
+    /^(\d+) untracked files, over the (\d+) a checkpoint carries$/,
+    "untracked_files",
+    "value-first",
+  ],
+  [
+    /^more untracked files than the (\d+) a checkpoint carries$/,
+    "untracked_files",
+    "allowed-only",
+  ],
+  [
+    /^.+ is (\d+) bytes, over the (\d+) a checkpoint restores$/s,
+    "file",
+    "value-first",
+  ],
+  [
+    /^the tracked changes are over the (\d+) bytes a checkpoint stages$/,
+    "tracked_changes",
+    "allowed-only",
+  ],
+];
+
+export function readCheckpointSizeRefusal(
+  detail: string,
+): CheckpointSizeRefusal | undefined {
+  for (const [pattern, kind, shape] of SIZE_REFUSALS) {
+    const found = pattern.exec(detail);
+    if (found === null) continue;
+    return shape === "allowed-only"
+      ? { kind, allowed: Number(found[1]) }
+      : { kind, value: Number(found[1]), allowed: Number(found[2]) };
+  }
+  return undefined;
+}

@@ -5,6 +5,7 @@ import { agentAccessJa } from "./agent-access.ts";
 import { agentAdminsJa } from "./agent-admins.ts";
 import { agentConversationsJa } from "./agent-conversations.ts";
 import { agentCredentialsJa } from "./agent-credentials.ts";
+import { agentEmergencyStopJa } from "./agent-emergency-stop.ts";
 import { agentFollowUpsJa } from "./agent-follow-ups.ts";
 import { agentGitHubJa } from "./agent-github.ts";
 import { agentListJa } from "./agent-list.ts";
@@ -12,11 +13,13 @@ import { agentMemoryJa } from "./agent-memory.ts";
 import { agentNewJa } from "./agent-new.ts";
 import { agentOverviewJa } from "./agent-overview.ts";
 import { agentReleasesJa } from "./agent-releases.ts";
+import { agentRoutinesJa } from "./agent-routines.ts";
 import { agentSettingsJa } from "./agent-settings.ts";
 import { agentSkillsJa } from "./agent-skills.ts";
 import { apiKeysJa } from "./api-keys.ts";
 import { auditLogJa } from "./audit-log.ts";
 import { authJa } from "./auth.ts";
+import { budgetTimeZoneJa } from "./budget-time-zone.ts";
 import { commonJa } from "./common.ts";
 import { dmJa } from "./dm.ts";
 import { errorsJa } from "./errors.ts";
@@ -140,16 +143,16 @@ export const slackJa = {
     "Slack がこのアプリの設定の更新に応答しませんでした。新しく加わったイベントを受け取れないことがあります。「再確認」を押してください。押さない場合は、サーバーの次の起動時にもう一度試します。",
   "slack.repositoryRequired.title": "Slack からはセッションを開始できません",
   "slack.repositoryRequired.body":
-    "有効なリリース（{release}）では Slack のセッションを開始できません。リリースのリポジトリがカタログから外れているかワークスペースの上限が許可していない、またはエージェントの GitHub 設定を読み取れないためです。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。接続はできます。GitHub 設定を確認し、「詳細設定」で保存し直すと、新しいリリースが作成されます。",
+    "現在の設定（{release}）では Slack のセッションを開始できません。その設定のリポジトリがカタログから外れているかワークスペースの上限が許可していない、またはエージェントの GitHub 設定を読み取れないためです。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。接続はできます。GitHub 設定を確認し、「詳細設定」で保存し直すと、新しい設定が作成されます。",
   "slack.issuerChanged.title": "別の Slack ユーザーが作成したアプリです",
   "slack.issuerChanged.body":
     "アプリを作成した Slack ユーザー（{previous}）と、現在の App Configuration Token のユーザー（{user}）が異なります。このトークンではアプリのインストールや変更ができない場合があります。インストールに失敗したら、{previous} のトークンを登録し直すか、{user} をアプリのコラボレーターに追加してください。Slack でアプリを削除済みの場合は、危険な操作でアプリを削除して、もう一度インストールしてください。",
   "slack.releaseUnavailable.title": "Slack からはセッションを開始できません",
   "slack.releaseUnavailable.body":
-    "現在の設定（{release}）のモデル接続が無効になったか、そのモデルが接続のモデル一覧から外れました。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「詳細設定」で使える接続とモデルを選んで保存すると、新しいリリースが作成されます。",
+    "現在の設定（{release}）のモデル接続が無効になったか、そのモデルが接続のモデル一覧から外れました。Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「詳細設定」で使える接続とモデルを選んで保存すると、新しい設定が作成されます。",
   "slack.noActiveRelease.title": "現在の設定がありません",
   "slack.noActiveRelease.body":
-    "最初の設定を使い始めるまで、Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「詳細設定」で接続とモデルを選んで保存すると、最初のリリースが作成されます。",
+    "最初の設定を使い始めるまで、Slack のメンションと DM は拒否され、スレッドに案内だけが残ります。「詳細設定」で接続とモデルを選んで保存すると、最初の設定が作成されます。",
   "slack.state.error": "エラー",
   "slack.createInstall": "Slack アプリを作成してインストール",
   "slack.configToken.unset":
@@ -169,6 +172,8 @@ export const slackJa = {
   "slack.deleted": "Slack アプリを削除しました。",
   "slack.deletedCleanupFailed":
     "Werft では Slack アプリを削除しましたが、Slack 側の後片付けに失敗しました。Slack のアプリ管理画面（api.slack.com/apps）でアプリを削除してください。",
+  "slack.deletedTokenUnreadable":
+    "Werft では Slack アプリを削除しましたが、ボットトークンをこのサーバーで開けなかった（キーが異なるか、保存された値が壊れている）ため、Slack で失効させていません。アプリの設定画面（api.slack.com/apps の OAuth & Permissions）でご自身で失効させ、アプリがまだ残っていれば削除してください。",
   "slack.revoke": "接続を解除",
   "slack.revokeTitle": "Slack の接続を解除",
   "slack.revokeWarning":
@@ -310,15 +315,14 @@ export const slackJa = {
   "slack.judgments.noRelease":
     "現在の設定がないため、判断に使うエージェント指示はありません。",
   "slack.judgments.noSnapshot":
-    "現在の設定は指示を残す前に作られたため、判断は固定の基準だけを使います。新しいリリースを作るとリポジトリの指示が反映されます。",
+    "現在の設定は指示を残す前に作られたため、判断は固定の基準だけを使います。設定を変更して保存するとリポジトリの指示が反映されます。",
   "slack.judgments.noRepository":
     "判断の指示はリポジトリのAGENTS.mdで決めます。リポジトリを接続すると使えます。",
-  "slack.judgments.instructions":
-    "M1の指示: リリース {release}、commit {commit}",
+  "slack.judgments.instructions": "M1の指示: 設定 {release}、commit {commit}",
   "slack.judgments.instructionsAbsent":
-    "M1の指示: リリース {release}、commit {commit}には指示ファイルがないため、固定の基準だけを使います。",
+    "M1の指示: 設定 {release}、commit {commit}には指示ファイルがないため、固定の基準だけを使います。",
   "slack.judgments.instructionsNewer":
-    "リポジトリにより新しい指示があります。新しいリリースを作ると反映されます。",
+    "リポジトリにより新しい指示があります。設定を変更して保存すると反映されます。",
   "slack.judgments.headRefused":
     "GitHub がリポジトリの読み取り要求を拒否したため、より新しい指示があるか分かりません。再試行しても解決しません。GitHub App の権限、リポジトリの状態、GitHub の IP allow list などを確認してください。",
   "slack.judgments.headApiBase":
@@ -485,9 +489,11 @@ export const ja: Record<MessageKey, string> = {
   ...loginSessionsJa,
   ...dmJa,
   ...executionLimitsJa,
+  ...budgetTimeZoneJa,
   ...auditLogJa,
   ...outputsJa,
   ...sessionTaskJa,
+  ...agentEmergencyStopJa,
   ...sessionCleanupsJa,
   ...runtimePackagesJa,
   ...apiKeysJa,
@@ -507,6 +513,7 @@ export const ja: Record<MessageKey, string> = {
   ...agentAccessJa,
   ...agentConversationsJa,
   ...agentFollowUpsJa,
+  ...agentRoutinesJa,
   ...agentMemoryJa,
   ...memoryAccessJa,
   ...usageJa,

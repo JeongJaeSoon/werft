@@ -64,11 +64,14 @@ export function useSlackApp(agentId: string) {
       );
     },
     onSuccess: async (deleted) => {
+      const cleanup = deleted?.slack_cleanup;
       setNotice(
         t(
-          deleted?.slack_cleanup?.outcome === "failed"
-            ? "slack.deletedCleanupFailed"
-            : "slack.deleted",
+          cleanup?.bot_token_unreadable
+            ? "slack.deletedTokenUnreadable"
+            : cleanup?.outcome === "failed"
+              ? "slack.deletedCleanupFailed"
+              : "slack.deleted",
         ),
       );
       await refresh();

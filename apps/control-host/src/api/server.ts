@@ -211,7 +211,7 @@ import {
 import { installedDescriptors } from "@werft-ai/runtime-codecs";
 import { isObjectStoreUnreachable } from "@werft-ai/storage";
 import { requiredDatabaseUrl } from "../database-url.ts";
-import { installationProfileFromEnv } from "../installation-profile.ts";
+import { apiInstallationProfile } from "../installation-profile.ts";
 import { onStopSignals } from "../role-start.ts";
 import { wireAuthorization } from "../wiring/authorization.ts";
 import {
@@ -320,6 +320,7 @@ import {
   routePackageHolds,
 } from "./egress/package-holds.ts";
 import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
+import { egressTrustSource, toolAuditLogger } from "./gateway-wiring.ts";
 import {
   githubApiEnvWarnings,
   githubAppApiBaseFrom,
@@ -377,7 +378,7 @@ import {
   packagesMinReleaseAgeDaysOf,
 } from "./packages-config.ts";
 import { PasswordChecks } from "./password-checks.ts";
-import { createApiPool, createProbePool } from "./pool.ts";
+import { API_POOL_TIMEOUTS, createApiPool, createProbePool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
 import { githubWebhookGateOf, slackEventsGateOf } from "./rate-limit.ts";
@@ -415,11 +416,10 @@ import {
 import { werftMcpParts } from "./routes/extensions/builtin/werft-mcp.ts";
 import { registerAgentWorkspaceMcpRoutes } from "./routes/extensions/mcp/agent-mcp.ts";
 import {
+  carriedPrivateHostsFromEnv,
   connectionEndpointProblem,
-  connectionModelsOutbound,
+  credentialListNotes,
   publicConnectionOutbound,
-  workspaceMcpHostsFromEnv,
-  workspaceMcpListed,
   workspaceMcpOutbound,
   workspaceMcpPolicy,
   workspaceMcpRedirectUri,
@@ -534,7 +534,7 @@ const secretKey = loadSecretKey(process.env);
 const checkpointStorage = checkpointStorageConfigFromEnv(process.env);
 const checkpointGitMemoryBytes = checkpointGitMemoryBytesFromEnv(process.env);
 const internalRouteOrigin = internalRouteOriginFromEnv(process.env);
-const installationProfile = installationProfileFromEnv(process.env);
+const installationProfile = apiInstallationProfile(process.env);
 const noDiskQuota = noDiskQuotaFromEnv(process.env);
 for (const warning of slackEnvWarnings(process.env)) logger.warn(warning, {});
 for (const warning of githubApiEnvWarnings(process.env)) {
@@ -579,8 +579,14 @@ if (checkpointStorage !== "disabled") {
     isObjectStoreUnreachable,
   );
 }
+// Where the object store route sends, which no allowed address may name.
+const objectStoreUrl =
+  checkpointStorage === "disabled"
+    ? null
+    : (checkpointStorage.endpoint ??
+      `https://${checkpointObjectStoreHost(checkpointStorage)}`);
 
-const pool = createApiPool(databaseUrl, logger);
+const pool = createApiPool(databaseUrl, logger, API_POOL_TIMEOUTS, tracer);
 // Before anything below reads it: the passes that run once per start leave
 // what they could not read to the next start.
 await startupWait(
@@ -590,7 +596,7 @@ await startupWait(
 );
 const databases = apiDatabases(databaseUrl, logger, pool);
 const { db, heartbeatDb, beats, storagePressure, rollouts } = databases;
-const installationConfigStore = installationConfigStoreOf(db);
+const installationConfigStore = installationConfigStoreOf(db, objectStoreUrl);
 const installationConfig = createInstallationConfigSource({
   store: installationConfigStore,
   warn: (message, fields) => logger.warn(message, fields ?? {}),
@@ -884,7 +890,7 @@ const conversationConsole = conversationConsoleRoutes({
   postTexts: createThreadPostTexts({ threads: slackThreads, logger }),
 });
 const agentSettings = agentSettingRoutes(
-  { db, authorization, agents: agentStore },
+  { db, authorization, agents: agentStore, routineThreads: slackThreads },
   logger,
 );
 const slackInstructionsHead = createInstructionsHeadService({
@@ -1024,7 +1030,7 @@ const envVariableService = createEnvVariableService({
   authorization,
   store: createPostgresEnvVariableStore(db),
 });
-const workspaceMcpHosts = workspaceMcpHostsFromEnv(process.env);
+for (const note of credentialListNotes(process.env)) logger.warn(note);
 // The egress proxy's authorizer, on a port of its own that no worker
 // allowlist names. Read before anything listens, so a half-set pair stops the
 // process instead of starting an API whose workers cannot reach their provider.
@@ -1324,12 +1330,9 @@ const workspaceMcp = createWorkspaceMcpService({
   store: workspaceMcpStore,
   secretStoreOn: secretKey !== null,
   remote: {
-    // A host on the operator's private list is held off the installation's
-    // own too: a private server's authorization server on another origin,
-    // and a server from before the network column, are sent to under this.
-    http: workspaceMcpOutbound(workspaceMcpHosts, undefined, installationOwn),
-    allowsUrl: (url) =>
-      endpointProblem(url, workspaceMcpPolicy(workspaceMcpHosts)) === null,
+    // A server from before the network column: public rules.
+    http: workspaceMcpOutbound(),
+    allowsUrl: (url) => endpointProblem(url, workspaceMcpPolicy()) === null,
   },
   serverUrlProblem: workspaceMcpServerUrlProblem,
   // The one judgment a model connection's endpoint has too.
@@ -1392,37 +1395,33 @@ const settingsDocument = createSettingsDocumentService({
   authorization,
   store: settingsDocumentStore,
   reread: rereadSettings,
+  repositoryNetwork: connectionNetwork,
 });
 const settingsConsole = createSettingsConsoleService({
   authorization,
   store: settingsDocumentStore,
   leftOut: () => catalogRegistry.settings?.left_out ?? [],
   secretStoreOn: true,
-  credentialHosts: workspaceMcpHosts?.credential ?? null,
   reread: rereadSettings,
   endpointNetwork: connectionNetwork,
   discovery: {
     connection: (id) => catalogRegistry.settings?.connections[id],
-    urlProblem: (url) => connectionEndpointProblem(workspaceMcpHosts, url),
-    // A connection from before its network was written down: its host on
-    // the operator's private list is held off the installation's own too.
-    http: connectionModelsOutbound(
-      workspaceMcpHosts,
-      undefined,
-      installationOwn,
-    ),
+    urlProblem: connectionEndpointProblem,
+    // A connection from before its network was written down is held as a
+    // public one.
+    http: publicConnectionOutbound(installationOwn),
     publicHttp: publicConnectionOutbound(installationOwn),
     privateHttp: privateConnectionOutbound(installationHosts),
     log: (fields) => logger.info("Connection model list read", fields),
     caughtUp: () => catalogRegistry.caughtUp(),
   },
 });
-// Not awaited: each name is resolved, and until a row is carried the proxy's
-// own lists hold it as they did. Both passes end on shutdown (wired below).
+// Not awaited: each name is resolved, and until a row is carried it is held
+// as a public one. Both passes end on shutdown (wired below).
 const carryStop = new AbortController();
 carryOperatorPrivateOnStart({
   logger,
-  privateHosts: workspaceMcpHosts?.private ?? [],
+  privateHosts: carriedPrivateHostsFromEnv(process.env),
   // Unlogged: the pass asks again until the hosts can be told.
   network: connectionNetworkJudged,
   stop: carryStop.signal,
@@ -1439,7 +1438,7 @@ carryOperatorPrivateOnStart({
   // The same for repositories' git hosts.
   repositories: createRepositoryNetworkCarry(db),
 });
-carryAllowlist(db, workspaceMcpHosts, connectionNetworkJudged, {
+carryAllowlist(db, objectStoreUrl, connectionNetworkJudged, {
   logger,
   stop: carryStop.signal,
 });
@@ -1936,6 +1935,7 @@ const workers = createWorkerGateway({
   ...installedGatewayRuntimes,
   wakeup: notifier,
   telemetry: createTelemetryPolicy(tracingSettings, installationConfig),
+  egressTrust: egressTrustSource(db, logger),
   authorization,
   catalog,
   restorableRuntimes: restorableRuntimesFromEnv(process.env),
@@ -1974,14 +1974,11 @@ const workers = createWorkerGateway({
   workspaceMcp: {
     store: createPostgresWorkspaceMcpEgressStore(db),
     credentialFor: workspaceMcp.credentialFor,
-    operatorListed: (url) => workspaceMcpListed(workspaceMcpHosts, url),
     publicUpstream: { judge: publicUpstreamJudge(connectionNetwork) },
     observePlace: sessionPlace,
   },
   privateUpstream: {
     deny: installationHosts,
-    operatorListed: (url) =>
-      workspaceMcpListed(workspaceMcpHosts, url) === "private",
   },
   publicUpstream: {
     judge: publicUpstreamJudge(connectionNetwork),
@@ -2004,17 +2001,7 @@ const workers = createWorkerGateway({
     logger.error("MCP refusal receipt not recorded", {
       error: error instanceof Error ? error.name : "error",
     }),
-  onToolAudit: ({ dropped, conflicts, unverified, sessionId, attemptId }) => {
-    // Counts only: what the worker sent is never put in a log.
-    const fields = { session_id: sessionId, attempt_id: attemptId };
-    if (dropped > 0) logger.warn("tool_audit.dropped", { ...fields, dropped });
-    if (conflicts > 0) {
-      logger.warn("tool_audit.conflict", { ...fields, conflicts });
-    }
-    if (unverified > 0) {
-      logger.warn("tool_audit.unverified", { ...fields, unverified });
-    }
-  },
+  onToolAudit: toolAuditLogger(logger),
   onTurnStopped: (refused) =>
     logger.info("Egress refused: turn stopped", {
       session_id: refused.sessionId,
@@ -2109,7 +2096,7 @@ const authorizerListener =
                 db,
                 logger,
                 installationHosts: () => installationHosts(),
-                listed: workspaceMcpHosts,
+                objectStoreUrl,
                 token: egressAuthorizer.token,
               },
               routeComponentAddresses(
@@ -2417,7 +2404,7 @@ const app = createApiApp({
       db,
       authorization,
       network: connectionNetwork,
-      listed: workspaceMcpHosts,
+      objectStoreUrl,
     })(router);
     if (skills !== undefined) registerSkillRoutes(router, skills);
     if (skillRepositories !== undefined) {

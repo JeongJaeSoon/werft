@@ -4,6 +4,7 @@ import {
   type InstallationConfig,
   type InstallationConfigKey,
 } from "@werft-ai/contracts";
+import { formatTimestamp } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   executionLimitsEn,
@@ -93,6 +94,7 @@ const DEFAULTS: InstallationConfig = {
   slack_input_hold_sec: entry(3600),
   slack_task_reply_wait_sec: entry(30),
   packages_min_release_age_days: entry(7),
+  budget_time_zone: entry("UTC"),
   session_archive: { available: true, reason: null },
 };
 
@@ -534,6 +536,71 @@ describe("설정 › 실행 설정의 작업 공간 용량", () => {
     });
     expect(select.value).toBe("fail");
     within(area).getByRole("button", { name: "기본값으로" });
+  });
+});
+
+describe("설정 › 실행 설정의 예산의 달 시간대", () => {
+  test("고른 시간대를 그 키만 보내 저장하고, 다음 달 1일부터라는 것과 그때까지의 기준을 보인다", async () => {
+    let current = DEFAULTS;
+    const { api } = renderAt(PAGE, {
+      ...routes(() => current),
+      [`PATCH ${API}`]: () => {
+        current = {
+          ...DEFAULTS,
+          budget_time_zone: { ...entry("Asia/Seoul", true), default: "UTC" },
+          budget_time_zone_change: {
+            previous: "UTC",
+            applies_from: "2027-01-01T00:00:00.000Z",
+          },
+        };
+        return json(200, { ...current, receipt_id: RECEIPT });
+      },
+    });
+    const user = await setupUser();
+    const area = await sectionOf("예산의 달 시간대");
+    const select = within(area).getByRole("combobox", {
+      name: "예산의 달을 나누는 시간대",
+    }) as HTMLSelectElement;
+    expect(select.value).toBe("UTC");
+    expect(area.textContent).toContain(
+      "바꾸면 다음 달 1일부터 적용됩니다. 이번 달은 지금 경계 그대로 셉니다.",
+    );
+    expect(area.textContent).not.toContain("그 전까지는");
+    await user.selectOptions(select, "Asia/Seoul");
+    await user.click(saveButton());
+    await screen.findByText("예산의 달 시간대를 저장했습니다.");
+    expect(api.calls.find((call) => call.method === "PATCH")?.body).toEqual({
+      budget_time_zone: "Asia/Seoul",
+    });
+    expect(select.value).toBe("Asia/Seoul");
+    expect(area.textContent).toContain(
+      `Asia/Seoul은 ${formatTimestamp("2027-01-01T00:00:00.000Z", "ko")}부터 달을 나눕니다. 그 전까지는 UTC 기준입니다.`,
+    );
+  });
+
+  test("서버가 시간대를 거절하면 그 칸에 까닭을 적고 아무것도 바뀌지 않는다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes(() => DEFAULTS),
+      [`PATCH ${API}`]: () =>
+        apiError(400, "BAD_REQUEST", "unknown", false, {
+          reason_code: "unknown_time_zone",
+          issues: [{ path: "budget_time_zone", message: "unknown" }],
+        }),
+    });
+    const user = await setupUser();
+    const area = await sectionOf("예산의 달 시간대");
+    const select = within(area).getByRole("combobox", {
+      name: "예산의 달을 나누는 시간대",
+    }) as HTMLSelectElement;
+    await user.selectOptions(select, "Asia/Seoul");
+    await user.click(saveButton());
+    expect(
+      await within(area).findByText(
+        "이 서버가 아는 IANA 시간대 이름을 골라 주세요.",
+      ),
+    ).toBeDefined();
+    expect(select.getAttribute("aria-invalid")).toBe("true");
+    expect(api.calls.filter((call) => call.method === "PATCH")).toHaveLength(1);
   });
 });
 
@@ -1894,12 +1961,13 @@ describe("설정 › 실행 설정의 패키지 다운로드 주소", () => {
         allowed_address_refusals: [
           { host: "cdn.example.com:443", reason: "packages_redirect_host" },
           { host: "github.com:443", reason: "credential_route_host" },
+          { host: "db.corp:5432", reason: "resolves_to_private" },
         ],
       })),
     );
     const area = await hostsSection();
     const warning =
-      "지금은 허용 주소로 받지 않는 주소가 워크스페이스의 허용 주소에 저장되어 있습니다: cdn.example.com:443 (패키지 다운로드 주소), github.com:443 (자격 증명이 실려 가는 주소). 예전 목록에서 옮겨졌거나 그렇게 되기 전에 더한 주소라 그대로 남아 있습니다. 그 워크스페이스의 허용 주소에서 지우세요. 패키지 다운로드 주소는 이 목록에서 빼도 됩니다.";
+      "지금은 허용 주소로 받지 않는 주소가 워크스페이스의 허용 주소에 저장되어 있습니다: cdn.example.com:443 (패키지 다운로드 주소), github.com:443 (자격 증명이 실려 가는 주소), db.corp:5432 (사설 주소로 풀리는 이름, IP 주소로 다시 더하세요). 예전 목록에서 옮겨졌거나 그렇게 되기 전에 더한 주소라 그대로 남아 있습니다. 그 워크스페이스의 허용 주소에서 지우세요. 패키지 다운로드 주소는 이 목록에서 빼도 됩니다.";
     expect(within(area).getByRole("status").textContent).toBe(warning);
     expect(area.textContent).not.toContain("두 목록 중 한쪽에서 지우세요");
     const described = (hosts(area).getAttribute("aria-describedby") ?? "")
@@ -2113,6 +2181,7 @@ describe("limitValueOf", () => {
         "turn_yield_enabled",
         "packages_redirect_hosts",
         "trace_content_mode",
+        "budget_time_zone",
         // Taken and read by nothing: off this screen, dropped two releases on.
         "queue_long_session_sec",
         "turn_yield_after_sec",
@@ -2136,9 +2205,11 @@ describe("limitValueOf", () => {
       );
     }
     const archive = INSTALLATION_CONFIG.session_archive_after_days;
-    expect(ARCHIVE_DAYS.env).toBe(archive.env);
-    expect(ARCHIVE_DRY_RUN_ENV).toBe(
-      INSTALLATION_CONFIG.session_archive_dry_run.env,
+    expect<string | undefined>(ARCHIVE_DAYS.env).toBe(
+      nameOf("session_archive_after_days"),
+    );
+    expect<string | undefined>(ARCHIVE_DRY_RUN_ENV).toBe(
+      nameOf("session_archive_dry_run"),
     );
     for (const probe of [
       0,
@@ -2220,7 +2291,7 @@ describe("limitValueOf", () => {
       ]);
     }
     const enforce = INSTALLATION_CONFIG.workspace_enforce;
-    expect(ENFORCE_ENV).toBe(enforce.env);
+    expect<string | undefined>(ENFORCE_ENV).toBe(nameOf("workspace_enforce"));
     for (const value of ENFORCE_VALUES) {
       expect(enforce.schema.safeParse(value).success).toBe(true);
     }

@@ -9,6 +9,7 @@ import {
   usageAchievementsResponseSchema,
   usageBreakdownQuerySchema,
   usageBreakdownResponseSchema,
+  usageOutcomesQuerySchema,
   usagePeopleQuerySchema,
   usagePeopleResponseSchema,
   usageSeriesQuerySchema,
@@ -45,6 +46,7 @@ import type {
 import type {
   AdminZeroedUsageRecord,
   SessionUsageRecord,
+  UsageNarrow,
   UsageToolCallsFilter,
   UsageTotalsFilter,
 } from "./ports/usage-reader.ts";
@@ -120,7 +122,8 @@ let adminZeroed: AdminZeroedUsageRecord = {
   models: [],
 };
 const adminZeroedAsked: unknown[] = [];
-const peopleAsked: { ownerId: string; agentId?: string }[] = [];
+const peopleAsked: UsageNarrow[] = [];
+const unitsAsked: string[] = [];
 // What the reader says of the execution queue, and the windows asked for.
 const queueHistory: ExecutionQueueFlowRecord["history"] = {
   from: new Date("2026-10-01T23:57:00.000Z"),
@@ -227,14 +230,18 @@ function service(
           ],
         };
       },
-      usageSeries: async (filter, period) => {
+      usageSeries: async (filter, period, unit) => {
         asked.push(filter);
+        unitsAsked.push(unit);
         return {
           readAt,
           until: period.until ?? readAt,
           buckets: [
             {
               date: "2026-10-01",
+              since: new Date("2026-10-01T00:00:00.000Z"),
+              until: new Date("2026-10-02T00:00:00.000Z"),
+              days: 1,
               sessionCount: 2,
               costUsd: "1.000000",
               providerTokens: 40,
@@ -245,6 +252,9 @@ function service(
             },
             {
               date: "2026-10-02",
+              since: new Date("2026-10-02T00:00:00.000Z"),
+              until: new Date("2026-10-03T00:00:00.000Z"),
+              days: 1,
               sessionCount: 0,
               costUsd: "0",
               providerTokens: 0,
@@ -375,8 +385,35 @@ function service(
         };
       },
       usageToolDays: async () => [{ date: "2026-10-01", calls: 1 }],
-      usageOutcomes: async () => {
-        throw new Error("not read");
+      usageOutcomes: async (filter, period) => {
+        asked.push(filter);
+        const figures = {
+          sessionCount: 0,
+          costUsd: "0.000000",
+          providerTokens: 0,
+          incompleteTurnCount: 0,
+          sessionsWithPr: 0,
+          sessionsWithMergedPr: 0,
+          prCount: 0,
+          mergedPrCount: 0,
+          closedPrCount: 0,
+          costOfMergedSessionsUsd: "0.000000",
+          mergedPrFileChanges: {
+            added: 0,
+            modified: 0,
+            removed: 0,
+            recordedPrCount: 0,
+          },
+          costPerMergedPrUsd: null,
+          conversationCostUsd: "0.000000",
+          conversationIncompleteCallCount: 0,
+        };
+        return {
+          ...figures,
+          readAt,
+          until: period.until ?? readAt,
+          groups: [],
+        };
       },
       usageAchievements: async () => {
         throw new Error("not read");
@@ -828,17 +865,113 @@ describe("usage service", () => {
     ]);
   });
 
-  test("scope=agent needs agent_id and no group_by; agent_id needs scope=agent", () => {
+  test("scope=agent needs agent_id and no group_by; the other scopes take agent_id as a narrowing", () => {
     for (const input of [
       { scope: "agent" },
       { scope: "agent", agent_id: AGENT, group_by: "user" },
-      { scope: "me", agent_id: AGENT },
     ]) {
       expect(
         usageSummaryQuerySchema.safeParse({ ...input, since: "2026-10-01" })
           .success,
       ).toBe(false);
     }
+    expect(
+      usageSummaryQuerySchema.safeParse({
+        scope: "me",
+        agent_id: AGENT,
+        since: "2026-10-01",
+      }).success,
+    ).toBe(true);
+  });
+
+  test("team_id and agent_id narrow each read to the caller's workspace, and ask for no standing of their own", async () => {
+    const team = crypto.randomUUID();
+    const since = "2026-10-01";
+    const narrow = { ownerId: WORKSPACE, teamId: team, agentId: AGENT };
+    asked.length = 0;
+    peopleAsked.length = 0;
+    // A member reads its own sessions narrowed, though it manages no agent.
+    await service().getUsageSummary(
+      user("member"),
+      usageSummaryQuerySchema.parse({
+        scope: "me",
+        team_id: team,
+        agent_id: AGENT,
+        since,
+      }),
+    );
+    await service().getUsageSeries(
+      user("member"),
+      usageSeriesQuerySchema.parse({ scope: "me", team_id: team, since }),
+    );
+    await service().getUsageBreakdown(
+      user("admin"),
+      usageBreakdownQuerySchema.parse({
+        scope: "installation",
+        by: "agent",
+        agent_id: AGENT,
+        since,
+      }),
+    );
+    // Omitted, the read is the one it was.
+    await service().getUsageSeries(
+      user("member"),
+      usageSeriesQuerySchema.parse({ scope: "me", since }),
+    );
+    // With scope=agent, agent_id is the scope and team_id narrows it.
+    await service().getUsageSummary(
+      user("admin"),
+      usageSummaryQuerySchema.parse({
+        scope: "agent",
+        agent_id: AGENT,
+        team_id: team,
+        since,
+      }),
+    );
+    await service().getUsageOutcomes(
+      user("member"),
+      usageOutcomesQuerySchema.parse({ scope: "me", team_id: team, since }),
+    );
+    expect(asked).toEqual([
+      { kind: "user", ownerId: WORKSPACE, userId: USER, narrow },
+      {
+        kind: "user",
+        ownerId: WORKSPACE,
+        userId: USER,
+        narrow: { ownerId: WORKSPACE, teamId: team },
+      },
+      {
+        kind: "installation",
+        narrow: { ownerId: WORKSPACE, agentId: AGENT },
+      },
+      { kind: "user", ownerId: WORKSPACE, userId: USER },
+      {
+        kind: "agent",
+        ownerId: WORKSPACE,
+        agentId: AGENT,
+        narrow: { ownerId: WORKSPACE, teamId: team },
+      },
+      {
+        kind: "user",
+        ownerId: WORKSPACE,
+        userId: USER,
+        narrow: { ownerId: WORKSPACE, teamId: team },
+      },
+    ]);
+    // A team id the workspace may not have is the reader's to find empty.
+    await service().getUsagePeople(
+      user("admin"),
+      usagePeopleQuerySchema.parse({ team_id: team, since }),
+    );
+    expect(peopleAsked).toEqual([{ ownerId: WORKSPACE, teamId: team }]);
+    // Narrowing gives a member no people of the workspace.
+    const error = await service()
+      .getUsagePeople(
+        user("member"),
+        usagePeopleQuerySchema.parse({ team_id: team, since }),
+      )
+      .catch((caught: unknown) => caught);
+    expect((error as SessionServiceError).code).toBe("FORBIDDEN");
   });
 
   // The rule GET /v1/sessions applies: a key bound to an agent reaches that
@@ -1532,10 +1665,14 @@ describe("usage service", () => {
         until: readAt.toISOString(),
       },
       refreshed_at: readAt.toISOString(),
+      bucket: "day",
       unknown_price: { call_count: 2, token_count: 900 },
       buckets: [
         {
           date: "2026-10-01",
+          since: "2026-10-01T00:00:00.000Z",
+          until: "2026-10-02T00:00:00.000Z",
+          days: 1,
           session_count: 2,
           cost_usd: "1.000000",
           cost_complete: false,
@@ -1546,6 +1683,9 @@ describe("usage service", () => {
         },
         {
           date: "2026-10-02",
+          since: "2026-10-02T00:00:00.000Z",
+          until: "2026-10-03T00:00:00.000Z",
+          days: 1,
           session_count: 0,
           cost_usd: "0",
           cost_complete: true,
@@ -1556,6 +1696,47 @@ describe("usage service", () => {
         },
       ],
     });
+  });
+
+  test("bucket=auto reads hours up to a day, days up to 31 days and weeks past that, and says which", async () => {
+    unitsAsked.length = 0;
+    const DAY = 86_400_000;
+    const since = new Date("2026-10-01T00:00:00.000Z");
+    const read = async (bucket: string, ms?: number) =>
+      (
+        await service().getUsageSeries(
+          user("admin"),
+          usageSeriesQuerySchema.parse({
+            scope: "me",
+            since: since.toISOString(),
+            ...(ms === undefined
+              ? {}
+              : { until: new Date(since.getTime() + ms).toISOString() }),
+            bucket,
+          }),
+        )
+      ).bucket;
+    expect([
+      await read("auto", DAY),
+      await read("auto", DAY + 1),
+      await read("auto", 31 * DAY),
+      await read("auto", 31 * DAY + 1),
+      await read("auto", 90 * DAY),
+      // No until: the period runs to now, months past since.
+      await read("auto"),
+      await read("hour", 2 * DAY),
+      await read("week", DAY),
+    ]).toEqual(["hour", "day", "day", "week", "week", "week", "hour", "week"]);
+    expect(unitsAsked).toEqual([
+      "hour",
+      "day",
+      "day",
+      "week",
+      "week",
+      "week",
+      "hour",
+      "week",
+    ]);
   });
   test("a hidden recent achievement has no session, title or link fields, and its pull request's address and file changes when it has them", async () => {
     const notRead = async () => {

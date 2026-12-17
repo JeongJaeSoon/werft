@@ -92,10 +92,79 @@ describe("demo fetch", () => {
       expires_at: "2026-11-09T12:00:00.000Z",
       day: "2026-11-06",
     });
-    expect(shiftTimes('"2026-10-27T00:00:00+09:00"', DAY)).toBe(
+    expect(shiftTimes('"2026-10-27T00:00:00+09:00"', DAY, 1)).toBe(
       '"2026-10-27T15:00:00.000Z"',
     );
-    expect(shiftTimes('"not-2026-10-27"', DAY)).toBe('"not-2026-10-27"');
+    expect(shiftTimes('"not-2026-10-27"', DAY, 1)).toBe('"not-2026-10-27"');
+  });
+
+  test("a date moves by the UTC days since the recording, not by the time rounded", async () => {
+    const recorded = "2026-12-16T05:06:00.000Z";
+    const answer = { day: "2026-12-16", at: "2026-12-16T04:54:00.000Z" };
+    const read = async (now: string) =>
+      (
+        await createDemoFetch(
+          {
+            recorded_at: recorded,
+            responses: { "/v1/x": { status: 200, json: answer } },
+          },
+          { now: at(Date.parse(now)) },
+        )("https://d.test/v1/x")
+      ).json();
+
+    // Past 17:06 the time since rounds to a day; the UTC date is the same.
+    expect(await read("2026-12-16T17:07:00.000Z")).toEqual({
+      day: "2026-12-16",
+      at: "2026-12-16T16:55:00.000Z",
+    });
+    expect(await read("2026-12-17T00:00:01.000Z")).toEqual({
+      day: "2026-12-17",
+      at: "2026-12-16T23:48:01.000Z",
+    });
+  });
+
+  test("a stream body moves its dates and times like a JSON answer", async () => {
+    const frame = (day: string, time: string) =>
+      `id: 1\ndata: {"day":"${day}","at":"${time}"}\n\n`;
+    const demoFetch = createDemoFetch(
+      {
+        recorded_at: RECORDED,
+        responses: {
+          "/v1/live": {
+            status: 200,
+            sse: frame("2026-10-27", "2026-10-27T12:00:00.000Z"),
+          },
+        },
+      },
+      { now: at(Date.parse(RECORDED) + 10 * DAY) },
+    );
+    const stop = new AbortController();
+
+    const response = await demoFetch("https://d.test/v1/live", {
+      signal: stop.signal,
+    });
+    const first = await response.body?.getReader().read();
+    stop.abort();
+
+    expect(new TextDecoder().decode(first?.value)).toBe(
+      frame("2026-11-06", "2026-11-06T12:00:00.000Z"),
+    );
+  });
+
+  test("an unreadable recorded_at leaves dates and times where they were", async () => {
+    const answer = { day: "2026-10-27", at: "2026-10-27T12:00:00.000Z" };
+    const demoFetch = createDemoFetch(
+      {
+        recorded_at: "not a date",
+        responses: { "/v1/x": { status: 200, json: answer } },
+      },
+      { now: at(Date.parse(RECORDED) + 10 * DAY) },
+    );
+
+    const response = await demoFetch("https://d.test/v1/x");
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual(answer);
   });
 
   test("a stream replays after Last-Event-ID, stays open, and ends on abort", async () => {

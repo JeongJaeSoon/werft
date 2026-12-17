@@ -6,6 +6,8 @@ import {
   timestampSchema,
   userIdSchema,
 } from "../shared/index.ts";
+import { egressDenialMethodSchema } from "./egress-denials.ts";
+import { egressEntryMethodsSchema } from "./egress-destinations.ts";
 import { isStorableIdentifier } from "./workspace-mcp.ts";
 
 // Requests to allow an address an agent was refused. An agent's admins ask
@@ -59,6 +61,11 @@ export const egressAllowRequestAgentSchema = z
      * turns that were refused.
      */
     recorded_denied_turns: z.number().int().min(1),
+    /**
+     * The methods those refusals were refused for, each once, by name. Left
+     * out when none was read, and on an ask from before it was kept.
+     */
+    denied_methods: z.array(egressDenialMethodSchema).optional(),
     requested_at: timestampSchema,
   })
   .strict();
@@ -134,6 +141,8 @@ export const decideEgressAllowRequestSchema = z.discriminatedUnion("decision", [
       /** `agent`: one allowed address for each agent that asked. */
       scope: egressAllowRequestScopeSchema,
       acknowledge_private: z.boolean().optional(),
+      /** Left out or null: every method. */
+      methods: egressEntryMethodsSchema.optional(),
     })
     .strict(),
   z.object({ decision: z.literal("return"), reason: lineSchema }).strict(),

@@ -25,7 +25,8 @@ export interface AgentEmergencyStopStore {
   /**
    * In one transaction, with the acting person's right read again: the
    * agent is `paused` with who stopped it, when and why, each of its open
-   * sessions is stopped, its conversation turns end, its unsent posts are
+   * sessions is stopped, the approvals and questions they wait on are
+   * cancelled for good, its conversation turns end, its unsent posts are
    * cancelled, and an `emergency_stop_agent` receipt is written.
    */
   stop(input: AgentStopInput): Promise<EmergencyStopAgentResult>;
