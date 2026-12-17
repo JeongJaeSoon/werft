@@ -93,6 +93,7 @@ Once resolved (in Slack or on the web), buttons are replaced with the outcome (`
 
 - **Sender display name**: Messages in session threads use `chat:write.customize` to show `Agent name [Session title]` (up to 80 characters).
 - **Retries and queueing**: Conversation turns retry on external errors at 10s, 30s, 1m, 2m, and 5m (then every 5m up to 30m), or up to 3 times on model-side endings. Queued mentions post wait notices at 10s and 2m, and fail if no runtime appears for 30m.
+- **Slow-response notice on the web**: When sending a message or answering an approval takes more than 3 seconds on the web session screen, it shows "Working through earlier requests." The server has queued the request; it has not failed. This 3-second notice appears only on the web screen.
 
 ## Task reports
 

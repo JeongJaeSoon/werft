@@ -231,7 +231,7 @@ Reference: [`GET /v1/sessions`](/reference/http-api/sessions/listSessions), [`GE
 | `agent_id` | Filter to sessions of a specific agent |
 | `last_turn_cut_off` | With `status=idle`, split sessions cut off by lease loss (`true`) from normal idle (`false`) |
 
-`GET /v1/sessions/counts` (HTTP API only) returns per-status counts, `total`, and `cut_off` (idle sessions whose last turn lost its worker lease). Each session includes `agent` (agent and release info), `created_by` (unchanged after takeover), `channel` (`web`, `api`, `slack`), and `slack_permalink` for Slack-originated sessions. `repository` snapshots `id`, `full_name`, and the cloned `branch` at creation time and never exposes the repository URL.
+`GET /v1/sessions/counts` (HTTP API only) returns per-status counts, `total`, and `cut_off` (idle sessions whose last turn lost its worker lease). In the console session list, the **All**, **Idle**, **Cut off**, **Stopped**, and **Failed** tabs show `1,000+` once their count passes 1,000. Each session includes `agent` (agent and release info), `created_by` (unchanged after takeover), `channel` (`web`, `api`, `slack`), and `slack_permalink` for Slack-originated sessions. `repository` snapshots `id`, `full_name`, and the cloned `branch` at creation time and never exposes the repository URL.
 
 ## Share scope [#공유-범위]
 
