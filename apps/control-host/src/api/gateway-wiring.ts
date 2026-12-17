@@ -1,4 +1,4 @@
-import type { Database } from "@werft-ai/db";
+import { type Database, recordInstallationHostsHeld } from "@werft-ai/db";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type { createWorkerGateway } from "@werft-ai/platform";
 import { egressCaStoreOf } from "./egress/egress-ca.ts";
@@ -18,6 +18,21 @@ export function egressTrustSource(
         reason: failure.reason,
       }),
   };
+}
+
+/** A held model call noted on its session; a note not written is logged. */
+export function installationHostsHeldRecorder(
+  db: Database,
+  logger: StructuredLogger,
+): NonNullable<GatewayDeps["onInstallationHostsHeld"]> {
+  return (held) =>
+    recordInstallationHostsHeld(db, held).catch((error: unknown) =>
+      logger.warn("A held model call was not recorded on its session", {
+        session_id: held.sessionId,
+        attempt_id: held.attemptId,
+        error: error instanceof Error ? error.name : "error",
+      }),
+    );
 }
 
 /** Counts only: what the worker sent is never put in a log. */

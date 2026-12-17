@@ -245,12 +245,15 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // cost took it over. budget_time_zone, beside budget_owner, is the
   // installation's budget time zone whose next 1st lifts the refusal;
   // absent for a refusal kept before it was recorded, which lifts in UTC.
+  // budget_lifts_on is that 1st, as a date in budget_time_zone; absent for
+  // a refusal kept before it was recorded.
   z.object({
     code: z.literal("BUDGET_EXCEEDED"),
     reason: z.string().min(1),
     budget_owner: z.enum(BUDGET_OWNER_KIND_VALUES).optional(),
     budget_reserve_cost_usd: costUsdSchema.optional(),
     budget_time_zone: z.string().min(1).optional(),
+    budget_lifts_on: z.iso.date().optional(),
     session_limit: z.enum(SESSION_REFUSED_LIMIT_VALUES).optional(),
   }),
   // A turn ran that no trusted checkpoint covers, so the next worker could
@@ -740,6 +743,24 @@ export const sessionTaskSchema = z.object({
 export type SessionTask = z.infer<typeof sessionTaskSchema>;
 export type TaskClosedBy = (typeof TASK_CLOSED_BY_VALUES)[number];
 
+/** The most recent forks a session detail lists. */
+export const SESSION_FORKS_SHOWN = 20;
+export const sessionForkedFromSchema = z.object({
+  session_id: sessionIdSchema.nullable(),
+  title: z.string().min(1).nullable(),
+  revision: revisionSchema,
+  readable: z.boolean(),
+});
+export type SessionForkedFrom = z.infer<typeof sessionForkedFromSchema>;
+export const sessionForkSchema = z.object({
+  id: sessionIdSchema,
+  title: z.string().min(1).nullable(),
+  status: sessionStatusSchema,
+  created_at: timestampSchema,
+  revision: revisionSchema,
+});
+export type SessionFork = z.infer<typeof sessionForkSchema>;
+
 export const sessionDetailSchema = sessionSummarySchema.extend({
   workspace_retained_until: timestampSchema.nullable().optional().meta({
     description:
@@ -792,6 +813,22 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
   worker_runtime: sessionWorkerRuntimeSchema.optional().meta({
     description:
       "What the session's worker images ran, as recorded at launch and checkpoint; `runtime.version` is instead the version its agent release pinned. Absent from a server older than the field.",
+  }),
+  forked_from: sessionForkedFromSchema.nullable().optional().meta({
+    description:
+      "The session this one was forked from and the checkpoint `revision` of it that became this session's first checkpoint. `readable` is false when the caller may not read that session now, cleaned up included: its `session_id` and `title` are then null. `title` is null also for a session with no title or one withheld for its deleted Slack message. Null for a session that was not forked. Absent from a server older than the field.",
+  }),
+  forks: z
+    .array(sessionForkSchema)
+    .max(SESSION_FORKS_SHOWN)
+    .optional()
+    .meta({
+      description: `The sessions forked from this one that the caller may read, newest first, at most ${SESSION_FORKS_SHOWN}; one the caller may not read is neither listed nor counted. \`revision\` is the checkpoint of this session each started from. Absent from a server older than the field.`,
+    }),
+  private_channels_pending: privateChannelsPendingSchema,
+  renamable: z.boolean().optional().meta({
+    description:
+      "Whether `PATCH /v1/sessions/{id}` would rename the session for the caller now, as its policy judges it: in a workspace, with `sessions:write`, the person who started it or an admin of the workspace or of its agent. Absent from a server older than the field.",
   }),
 });
 

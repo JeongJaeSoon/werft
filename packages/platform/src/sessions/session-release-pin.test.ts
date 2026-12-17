@@ -16,6 +16,7 @@ import {
   callerFor,
   createAuthorizationPolicy,
   noAgentAuthority,
+  workspaceWideSessions,
 } from "../access-control/policy.ts";
 import type { CallerLimitGate } from "../access-control/ports/agent-caller-limits-store.ts";
 import type { AgentContact } from "../access-control/ports/credential-binding-store.ts";
@@ -36,6 +37,7 @@ import {
   attachmentContext,
   memoryAttachmentStore,
 } from "../testing/repository-attachment-fakes.ts";
+import type { SessionViewer } from "./ports/session-share-store.ts";
 import {
   type AcceptSessionInput,
   type AcceptSessionResult,
@@ -115,8 +117,13 @@ function setup(
     agentAdmin?: boolean;
     /** Where the caller comes from; absent, the console. */
     surface?: "web" | "api";
+    /** The private channels the policy finds the caller a member of. */
+    privateChannels?: { conversationIds: string[]; pending: boolean };
+    /** Who started the session, which then names AGENT's; absent, unread. */
+    origin?: string;
   } = {},
 ) {
+  const viewers: (SessionViewer | undefined)[] = [];
   const accepted: AcceptSessionInput[] = [];
   const appended: string[] = [];
   const asked: AuthorizationRequest[] = [];
@@ -127,10 +134,25 @@ function setup(
     // The caller is on the agent's managing team.
     agents: {
       ...noAgentAuthority,
+      ...(options.origin !== undefined && {
+        agentOf: async (workspaceId, resource) =>
+          resource.kind === "session"
+            ? AGENT
+            : noAgentAuthority.agentOf(workspaceId, resource),
+      }),
       isInside: async () => true,
       isAdmin: async () => options.agentAdmin ?? false,
     },
     credentials: { unboundRefs: async () => options.unbound ?? [] },
+    ...(options.origin !== undefined && {
+      sessions: {
+        ...workspaceWideSessions,
+        originOf: async () => ({
+          creatorUserId: options.origin ?? null,
+          creatorApiKeyId: null,
+        }),
+      },
+    }),
   });
   const service = createSessionService({
     place: { observe: async () => {} },
@@ -140,6 +162,10 @@ function setup(
         if (authorizeOptions?.record === false) unrecorded.push(request.action);
         return policy.authorize(request, authorizeOptions);
       },
+      ...(options.privateChannels && {
+        privateChannelsOf: async () =>
+          options.privateChannels ?? { conversationIds: [], pending: false },
+      }),
     },
     catalog: options.catalog ?? catalog,
     callerLimits: {
@@ -258,7 +284,10 @@ function setup(
         next_cursor: null,
       }),
       countSessions: unreached,
-      getSession: async () => options.session ?? null,
+      getSession: async (_ownerId, _sessionId, viewer) => {
+        viewers.push(viewer);
+        return options.session ?? null;
+      },
       listTurns: unreached,
       getTurn: unreached,
       getReceipt: unreached,
@@ -288,6 +317,7 @@ function setup(
   return {
     service,
     caller,
+    viewers,
     accepted,
     appended,
     asked,
@@ -340,6 +370,38 @@ describe("a session pinned to an agent release", () => {
     );
   });
 
+  test("a detail reads other sessions, its forks, with the private channels the policy found its caller a member of, and says while some are still being confirmed", async () => {
+    const channel = crypto.randomUUID();
+    const confirming = setup({
+      session: sessionOn(),
+      privateChannels: { conversationIds: [channel], pending: true },
+    });
+    const detail = await confirming.service.getSession(
+      confirming.caller,
+      SESSION,
+    );
+    expect(confirming.viewers).toEqual([
+      {
+        userId: MEMBER,
+        apiKeyId: null,
+        keyAgentId: null,
+        privateChannels: [channel],
+      },
+    ]);
+    expect(detail.private_channels_pending).toBe(true);
+
+    const confirmed = setup({
+      session: sessionOn(),
+      privateChannels: { conversationIds: [], pending: false },
+    });
+    expect(
+      Object.hasOwn(
+        await confirmed.service.getSession(confirmed.caller, SESSION),
+        "private_channels_pending",
+      ),
+    ).toBe(false);
+  });
+
   test("a detail says whether its reader may read the refused destinations, without a record", async () => {
     const session = {
       ...sessionOn(),
@@ -363,7 +425,23 @@ describe("a session pinned to an agent release", () => {
       (await admin.service.getSession(admin.caller, SESSION))
         .egress_denials_readable,
     ).toBe(true);
-    expect(admin.unrecorded).toEqual(["egress_denial.read"]);
+    expect(admin.unrecorded).toEqual(["egress_denial.read", "session.rename"]);
+  });
+
+  test("a detail says whether its reader may rename the session, by the rule the rename is judged by, without a record", async () => {
+    const renamable = async (
+      options: Parameters<typeof setup>[0],
+    ): Promise<boolean | undefined> => {
+      const s = setup({ session: sessionOn(), ...options });
+      return (await s.service.getSession(s.caller, SESSION)).renamable;
+    };
+    const someoneElse = crypto.randomUUID();
+
+    expect(await renamable({ origin: someoneElse })).toBe(false);
+    expect(await renamable({ origin: someoneElse, agentAdmin: true })).toBe(
+      true,
+    );
+    expect(await renamable({ origin: MEMBER })).toBe(true);
   });
 
   test("limits that cannot be read still answer a replay of an input already taken", async () => {
@@ -824,6 +902,23 @@ describe("a session pinned to an agent release", () => {
       reason: "The requester's monthly budget account refused a model call",
       budget_owner: "user",
       budget_time_zone: "Asia/Seoul",
+    });
+    // And the day it lifts on there.
+    expect(
+      await attentionOf({
+        budget_account_refused: {
+          owner: "team",
+          reserveCostUsd: null,
+          timeZone: "UTC",
+          liftsOn: "2027-02-01",
+        },
+      }),
+    ).toEqual({
+      code: "BUDGET_EXCEEDED",
+      reason: "The agent team's monthly budget account refused a model call",
+      budget_owner: "team",
+      budget_time_zone: "UTC",
+      budget_lifts_on: "2027-02-01",
     });
     // The session's own limit keeps its words and says nothing of an account.
     const spent = await attentionOf({
