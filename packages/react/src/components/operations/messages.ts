@@ -1362,7 +1362,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         },
         out: "Runs out at this pace",
         outShort: "Runs out",
-        day: (month, day) => `${EN_MONTHS[month - 1]} ${day}`,
+        day: (month, day) => `${EN_MONTHS[month - 1]?.slice(0, 3)} ${day}`,
         notThisMonth: "Not within this month",
         spentAll: "Used up",
         ownWorkOff: "Own work is off",
