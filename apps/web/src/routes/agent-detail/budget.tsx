@@ -188,7 +188,7 @@ function Spent({
   const percent =
     limit === null ? null : (budgetPercentOf(part, spent, limit) ?? 100);
   return (
-    <span className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+    <span className="flex flex-wrap items-center gap-x-3 gap-y-1 sm:justify-end">
       {limit === null || percent === null ? null : (
         <span className="inline-flex items-center gap-2">
           <Meter
@@ -332,6 +332,19 @@ export function AgentBudget({ agentId }: { readonly agentId: string }) {
         })}
       </Text>
     );
+  // Beside the title and badge a phone has no room: the figures go under them.
+  const spentSlots = (part: BudgetPart) => {
+    const figures = <Spent part={part} usage={usage} limit={saved[part]} />;
+    return {
+      meta: (
+        <>
+          <span className="block sm:hidden">{figures}</span>
+          {reserved(part)}
+        </>
+      ),
+      actions: <span className="hidden sm:contents">{figures}</span>,
+    };
+  };
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
@@ -457,16 +470,12 @@ export function AgentBudget({ agentId }: { readonly agentId: string }) {
             </Badge>
           }
           description={t("agentBudget.spent.period", period)}
-          meta={reserved("cost_usd")}
-          actions={
-            <Spent part="cost_usd" usage={usage} limit={saved.cost_usd} />
-          }
+          {...spentSlots("cost_usd")}
         />
         <SettingRow
           title={t(COPY.tokens.spent)}
           description={t("agentBudget.spent.tokensHint")}
-          meta={reserved("tokens")}
-          actions={<Spent part="tokens" usage={usage} limit={saved.tokens} />}
+          {...spentSlots("tokens")}
         />
         {PARTS.map(limitRow)}
       </RowList>
