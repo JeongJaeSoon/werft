@@ -76,6 +76,7 @@ export function createTaskProposalListService(deps: {
       const page = await deps.proposals.openPage({
         workspaceId: caller.ownerId,
         userId,
+        ...(query.agent_id === undefined ? {} : { agentId: query.agent_id }),
         ...(query.cursor === undefined ? {} : { cursor: query.cursor }),
         limit: query.limit,
       });

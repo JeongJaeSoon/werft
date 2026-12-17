@@ -312,6 +312,26 @@ describe("open task proposals across agents", () => {
     expect(two.nextCursor).toBe(null);
   });
 
+  test("narrowed to one agent, it lists that agent's proposals and none of another's", async () => {
+    const w = await world();
+    const { proposalId } = await w.propose();
+    const admin = await w.person("admin");
+    const page = (agentId: string) =>
+      store().openPage({
+        workspaceId: w.workspaceId,
+        userId: admin,
+        agentId,
+        limit: 50,
+      });
+
+    expect(ids(await page(w.agentId))).toEqual([proposalId]);
+    expect(await page(randomUUID())).toEqual({ items: [], nextCursor: null });
+    expect(await page("not-an-agent")).toEqual({
+      items: [],
+      nextCursor: null,
+    });
+  });
+
   test("a cursor that does not decode is refused as one", async () => {
     const w = await world();
     const member = await w.person("member", true);

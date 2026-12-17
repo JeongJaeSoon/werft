@@ -110,6 +110,8 @@ export interface TaskProposalStore {
   openPage(input: {
     workspaceId: string;
     userId: string;
+    /** Only this agent's proposals. */
+    agentId?: string;
     cursor?: string;
     limit: number;
   }): Promise<{ items: OpenTaskProposal[]; nextCursor: string | null }>;
