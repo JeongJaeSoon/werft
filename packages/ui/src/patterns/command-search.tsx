@@ -89,8 +89,8 @@ export function CommandSearch({
         data-slot="command-search"
         aria-describedby={undefined}
         // Under the top of the screen rather than centred, so the box stays
-        // put while its list grows and shrinks.
-        className="top-[12vh] translate-y-0 gap-0 overflow-hidden p-0 sm:max-w-[var(--werft-layout-command-width)]"
+        // put while its list grows and shrinks. Its shadow alone sets it off.
+        className="top-[12vh] translate-y-0 gap-0 overflow-hidden border-0 p-0 sm:max-w-[var(--werft-layout-command-width)]"
         onOpenAutoFocus={() => {
           chosen.current = false;
           returnTo.current =
@@ -223,7 +223,10 @@ function CommandSearchBody({
             setActive(0);
           }}
           onKeyDown={onKeyDown}
-          className="h-full min-w-0 flex-1 border-0 bg-transparent text-control text-foreground outline-none placeholder:text-muted-foreground"
+          // No ring: it is the dialog's one place for focus, which opens in
+          // it and never leaves it, and its caret shows where typing goes.
+          // `!` over an app's own rule for every focused input.
+          className="h-full min-w-0 flex-1 border-0 bg-transparent text-control text-foreground outline-none! placeholder:text-muted-foreground"
         />
       </div>
       {/* Kept when empty, so aria-controls always names the list. */}
@@ -275,7 +278,7 @@ function CommandSearchBody({
                 <span className="min-w-0 flex-1 truncate">
                   {item.label}
                   {item.sub === undefined ? null : (
-                    <span className="ml-1 text-caption text-muted-foreground">
+                    <span className="ml-1 text-caption text-subtle-foreground">
                       {item.sub}
                     </span>
                   )}
