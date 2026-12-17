@@ -1,13 +1,12 @@
 import { randomUUID } from "node:crypto";
-import {
-  type ConversationId,
-  type ConversationRoutineProposalEffect,
-  type ConversationTopicId,
-  type ConversationTurnId,
-  type RoutineSchedule,
-  type RoutineTimeZone,
-  TASK_PROPOSAL_OPEN_FOR_MS,
-  type UserLocale,
+import type {
+  ConversationId,
+  ConversationRoutineProposalEffect,
+  ConversationTopicId,
+  ConversationTurnId,
+  RoutineSchedule,
+  RoutineTimeZone,
+  UserLocale,
 } from "@werft-ai/contracts";
 import {
   type ConversationRoutineDraft,
@@ -33,16 +32,18 @@ export const routineProposalDedupeKey = (turnId: ConversationTurnId) =>
  * and thread, the message the person asked in, and the turn's sources
  * (checked for deletes at send). Asked inside a thread, the routine's runs go
  * on in that thread; asked at the top of the channel, each run goes under a
- * new notice. Open as long as a task proposal is.
+ * new notice. `openForMs`: how long a proposal opened now stays open, as the
+ * installation says of a task proposal.
  */
 export function createPostgresConversationRoutineProposals(
   db: Database,
-  options: { now?: () => number } = {},
+  options: { openForMs: () => Promise<number>; now?: () => number },
 ): ConversationRoutineProposalStore {
   const now = options.now ?? Date.now;
   return {
-    propose: (turnId) =>
-      db.transaction(async (tx) => {
+    propose: async (turnId) => {
+      const openForMs = await options.openForMs();
+      return db.transaction(async (tx) => {
         const [turn] = rowsOf<{
           workspace_id: string;
           agent_id: string;
@@ -148,7 +149,7 @@ export function createPostgresConversationRoutineProposals(
             ${turn.installation_id}::uuid, ${turn.channel_id},
             ${runThreadTs}, ${JSON.stringify(draft)}::jsonb, 'open',
             ${new Date(nowMs).toISOString()}::timestamptz,
-            ${new Date(nowMs + TASK_PROPOSAL_OPEN_FOR_MS).toISOString()}::timestamptz)`);
+            ${new Date(nowMs + openForMs).toISOString()}::timestamptz)`);
         await createPostgresSlackOutboxStore(tx).enqueue({
           workspaceId: turn.workspace_id,
           agentId: turn.agent_id,
@@ -182,6 +183,7 @@ export function createPostgresConversationRoutineProposals(
           conversationTurnId: turnId,
         });
         return settle("proposed");
-      }),
+      });
+    },
   };
 }

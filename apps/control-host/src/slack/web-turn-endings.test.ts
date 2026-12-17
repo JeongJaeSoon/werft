@@ -224,7 +224,9 @@ function harness(
         schema.createPostgresConversationProposals(db, {
           openForMs: async () => TASK_PROPOSAL_OPEN_FOR_MS,
         }),
-        schema.createPostgresConversationRoutineProposals(db),
+        schema.createPostgresConversationRoutineProposals(db, {
+          openForMs: async () => TASK_PROPOSAL_OPEN_FOR_MS,
+        }),
       ),
       reactions: { react: noSlack("react") },
       tasks: { spawn: noSlack("spawn"), route: noSlack("route") },

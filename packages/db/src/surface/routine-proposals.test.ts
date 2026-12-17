@@ -1,9 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import {
-  type ConversationTurnId,
-  TASK_PROPOSAL_OPEN_FOR_MS,
-} from "@werft-ai/contracts";
+import type { ConversationTurnId } from "@werft-ai/contracts";
 import type { ConversationRoutineDraft } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -134,8 +131,13 @@ async function turnOf(input: {
   return turn;
 }
 
+// Not the default: the proposal stays open as long as the installation says.
+const OPEN_MS = 2 * 60 * 60 * 1000;
 const routines = () =>
-  createPostgresConversationRoutineProposals(db, { now: () => NOW });
+  createPostgresConversationRoutineProposals(db, {
+    openForMs: async () => OPEN_MS,
+    now: () => NOW,
+  });
 
 const effectOf = async (turnId: string) =>
   (
@@ -191,7 +193,7 @@ describe("a person's propose_routine decision, as its effect runs", () => {
       channel_id: ROOM,
       thread_ts: null,
       draft: DRAFT,
-      open_ms: TASK_PROPOSAL_OPEN_FOR_MS,
+      open_ms: OPEN_MS,
     });
     expect(proposal?.opened_at.getTime()).toBe(NOW);
     expect(await cardsOf(turn)).toEqual([

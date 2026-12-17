@@ -124,7 +124,10 @@ async function turnOf(input: {
 }
 
 const outbox = () => createPostgresSlackOutboxStore(db);
-const routineProposals = () => createPostgresConversationRoutineProposals(db);
+const routineProposals = () =>
+  createPostgresConversationRoutineProposals(db, {
+    openForMs: async () => TASK_PROPOSAL_OPEN_FOR_MS,
+  });
 const replies = () =>
   createPostgresConversationReplies(
     db,

@@ -811,7 +811,9 @@ export function slackMentionTurnEndings(deps: {
       createPostgresConversationProposals(db, {
         openForMs: taskProposalOpenForMs(db, deps.logger),
       }),
-      createPostgresConversationRoutineProposals(db),
+      createPostgresConversationRoutineProposals(db, {
+        openForMs: taskProposalOpenForMs(db, deps.logger),
+      }),
     ),
     tasks: deps.tasks,
     calls,
