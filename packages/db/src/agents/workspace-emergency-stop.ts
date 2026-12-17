@@ -22,19 +22,19 @@ type StopInput = Parameters<WorkspaceEmergencyStopStore["stop"]>[0];
 
 const STOP = "emergency_stop_workspace";
 
-// Whether the workspace is stopped, its row held: shared for the stop, which
-// takes its sessions before it writes the row, and for the write of a turn-on.
+// Whether the workspace is stopped, its row held for the write that follows:
+// a stop and a turn-on, or two stops, wait for each other and the later
+// reads what the earlier committed. Not KEY SHARE, which neither waits on.
 async function readStopped(
   tx: Database,
   workspaceId: string,
-  lock: "KEY SHARE" | "NO KEY UPDATE",
 ): Promise<boolean | null> {
   const [row] = rowsOf<{ stopped: boolean }>(
     await tx.execute(sql`
       SELECT ${workspaceStopped(sql`w.settings`)} AS stopped
       FROM workspaces w
       WHERE w.id = ${workspaceId}::uuid
-      FOR ${sql.raw(lock)}`),
+      FOR NO KEY UPDATE`),
   );
   return row?.stopped ?? null;
 }
@@ -46,13 +46,14 @@ const setStopped = (tx: Database, workspaceId: string, stopped: boolean) =>
     WHERE id = ${workspaceId}::uuid`);
 
 /**
- * The stop, in one transaction, in the order an agent's stop takes: the
- * workspace's sessions first, each under its own lock before the
- * workspace's row is written, as an input's acceptance holds its session
- * and then reads the workspace. The row's write then waits for a session
- * start that read the workspace on, and the sessions that start made are
- * stopped after it; a start after it reads the stop. Its conversation turns
- * after the row, as a turn's start reads the workspace before the queue.
+ * The stop, in one transaction. The workspace's row first, held as a
+ * turn-on holds it: the read waits for a session start that holds the row
+ * shared, so that start's session is among those stopped, and a start after
+ * it reads the stop. Then the workspace's sessions, each under its own lock
+ * (an input's acceptance reads the workspace with no lock), the row's write,
+ * and a second pass for a session that joined the workspace meanwhile. Its
+ * conversation turns after the row, as a turn's start reads the workspace
+ * before the queue.
  */
 async function stop(
   db: Database,
@@ -70,7 +71,7 @@ async function stop(
     ) {
       return { outcome: "not_found" };
     }
-    const before = await readStopped(tx, workspaceId, "KEY SHARE");
+    const before = await readStopped(tx, workspaceId);
     if (before === null) return { outcome: "not_found" };
     if (before) return { outcome: "already_stopped" };
     const now = await dbNow(tx);
@@ -131,7 +132,7 @@ async function reenable(
     ) {
       return { outcome: "not_found" };
     }
-    const stopped = await readStopped(tx, workspaceId, "NO KEY UPDATE");
+    const stopped = await readStopped(tx, workspaceId);
     if (stopped === null) return { outcome: "not_found" };
     if (!stopped) return { outcome: "reenabled", receiptId: null };
     // The stop it ends, by its receipt: who stopped it, when and why.
