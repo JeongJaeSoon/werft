@@ -46,6 +46,7 @@ import {
   conversationTurnLeaseIdSchema,
   DEFAULT_SURFACE_CEILING,
   GITHUB_CEILING_NONE,
+  inBudgetTimeZone,
   SESSION_SCOPE_VALUES,
   SLACK_INBOUND_MAX_ATTEMPTS,
   SLACK_INTERACTION_ACTIONS,
@@ -7466,6 +7467,15 @@ describe.each(ENGINES)(
     const answerLine = (text: string) => `${text}\n\nAI agent · Werft`;
     // Werft's own line is a grey notice: its text carries no AI line.
     const line = (text: string) => text;
+    /** A budget line as sent now: on the 1st of the next UTC month. */
+    const datedLine = async (text: string) => {
+      const { rows } = (await db.execute(sql`
+        SELECT (date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC')
+          + interval '1 month')::date::text AS day`)) as unknown as {
+        rows: { day: string }[];
+      };
+      return inBudgetTimeZone(text, "UTC", rows[0]?.day);
+    };
 
     test("a model that fails twice and answers the third time: one retry line and the answer, three tries of one input, three ledger rows, the thread active", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
@@ -7653,7 +7663,7 @@ describe.each(ENGINES)(
       slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.budgetAccountUser),
+        await datedLine(SLACK_NOTICE_MESSAGES.en.budgetAccountUser),
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
       // Unanswered: its kept input stays 7 days from that pass, for no try
@@ -8569,7 +8579,7 @@ describe.each(ENGINES)(
       await sendOutbox();
       const texts = postsIn("100.000100").map((post) => post.text);
       expect(texts).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.unknownPriceTokens),
+        await datedLine(SLACK_NOTICE_MESSAGES.en.unknownPriceTokens),
       ]);
       expect(texts[0]).not.toContain("raises the limit");
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
@@ -8609,7 +8619,9 @@ describe.each(ENGINES)(
         expect(texts).toHaveLength(1);
         expect(
           texts[0]?.startsWith(
-            SLACK_NOTICE_MESSAGES[locale].budgetAccountUserAndUnknownPrice,
+            await datedLine(
+              SLACK_NOTICE_MESSAGES[locale].budgetAccountUserAndUnknownPrice,
+            ),
           ),
         ).toBe(true);
       });

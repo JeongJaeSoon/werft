@@ -1,5 +1,11 @@
 import type { BudgetOwnerKind, SessionAttention } from "@werft-ai/contracts";
 
+const WHOSE: Readonly<Record<BudgetOwnerKind, string>> = {
+  user: "requester's",
+  team: "agent team's",
+  agent: "agent's",
+};
+
 /**
  * A session's attention after a budget account refused one of its calls.
  * With `reserveCostUsd` only the call's reserve took the account over its
@@ -13,7 +19,7 @@ export function budgetAccountAttention(refused: {
   timeZone?: string | null;
   liftsOn?: string | null;
 }): SessionAttention {
-  const whose = refused.owner === "user" ? "requester's" : "agent team's";
+  const whose = WHOSE[refused.owner];
   const reserve = refused.reserveCostUsd;
   return {
     code: "BUDGET_EXCEEDED",

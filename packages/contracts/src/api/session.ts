@@ -233,7 +233,8 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // tokens, so no further turn is
   // dispatched; input is still queued. With budget_owner, the session's own
   // limit was not reached: the monthly budget account its calls are charged
-  // to refused one (the requester's, `user`, or the agent team's, `team`).
+  // to refused one (the requester's, `user`, the agent team's, `team`, or
+  // the agent's own, `agent`).
   // With session_limit, what is stored is still under the session's limits:
   // a call's expected usage would have passed one (`spend`, its cost or
   // token limit), or the call named a model of unknown price, or an earlier

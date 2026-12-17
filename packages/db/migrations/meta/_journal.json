@@ -3165,6 +3165,13 @@
       "when": 1797507398364,
       "tag": "0547_egress_denial_reasons",
       "breakpoints": true
+    },
+    {
+      "idx": 548,
+      "version": "7",
+      "when": 1797510614532,
+      "tag": "0548_egress_allow_request_denied_methods",
+      "breakpoints": true
     }
   ]
 }

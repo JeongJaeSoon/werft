@@ -21,6 +21,7 @@ import type {
   ClaimedRoutine,
   OpenRoutineRun,
   RoutineClaimDecision,
+  RoutineJoinedSession,
   RoutineRecord,
   RoutineRunRecord,
   RoutineRunSession,
@@ -32,7 +33,6 @@ import {
   routineRunChoice,
   routineRunNext,
 } from "./routine-run-queue.ts";
-import { countsTowardStop } from "./routine-stop.ts";
 import { routineTick } from "./routine-tick.ts";
 
 // The pass that opens a routine's runs: holds each routine whose time has
@@ -50,8 +50,27 @@ export type RoutineRunBlock = Extract<
   | "no_agent_admin"
   | "place_unreachable"
   | "membership_unconfirmed"
+  | "thread_work_stopped"
   | "budget_refused"
 >;
+
+/**
+ * Whether the work in a thread takes no turn from a routine: its session is
+ * stopped or paused, a turn of it waits on a person, or its last turn was
+ * cut off. A routine wakes none of these; a person does. A turn queued or
+ * running is busy, not stopped, and the run's turn takes its place behind it.
+ */
+export function threadWorkStopped(work: {
+  stopped: boolean;
+  session: Pick<RoutineJoinedSession, "lastTurn" | "awaitsInput">;
+}): boolean {
+  return (
+    work.stopped ||
+    work.session.awaitsInput ||
+    work.session.lastTurn === "interrupted" ||
+    work.session.lastTurn === "outcome_unknown"
+  );
+}
 
 /**
  * What the pass records for the routine it holds. A down server and an open
@@ -82,7 +101,6 @@ export function routineRunDecision(
     start: skipped === null ? tick.start : null,
     skipped,
     nextRunAt: tick.nextRunAt,
-    countsAsMiss: skipped !== null && countsTowardStop(skipped.reason),
   };
 }
 
@@ -184,22 +202,27 @@ export type RoutinePassDeps = {
     { block: RoutineRunBlock } | { block: null; place: RoutineRunPlace }
   >;
   /**
-   * The run's first line in the routine's channel, written once however
-   * often it is asked for.
+   * The run's first line, at the top of the routine's channel or in the
+   * thread it was made in, written once however often it is asked for.
    */
   notice(
     open: Pick<OpenRoutineRun, "routine" | "run" | "createdByName">,
     place: RoutineRunPlace,
   ): Promise<RoutineRunNotice>;
   /**
-   * One grey line under the run's first line at `ts`, written once: the run
-   * did not go while the server was down.
+   * One grey line in the run's thread at `ts`, written once: the run did
+   * not go while the server was down.
    */
   serverDown(
     open: Pick<OpenRoutineRun, "routine" | "run">,
     place: RoutineRunPlace,
     ts: string,
   ): Promise<void>;
+  /**
+   * One line where the routine's runs go, written once per run that paused
+   * it for misses in a row: it stopped itself, and who should know.
+   */
+  pausedMissed(routine: RoutineRecord, run: RoutineRunRecord): Promise<void>;
   /** The run's turns in its thread's line. */
   turns: RoutineRunTurns;
   threads: Pick<
@@ -275,12 +298,14 @@ export type RoutinePassResult = {
  * One pass over the routines. Each scheduled time gets at most one run, and
  * each run one line and one session or turn, however often the pass runs
  * and wherever one before it stopped: the run's row keys its line and its
- * tries in the thread's line, the line's thread keys its link, the link its
- * session, and the run the turn it hands to another's. A run's try waits
- * behind what was asked in the thread before it; one the line ended untaken
- * queues again while the run is in time, and past that the run is skipped
- * as the server's down time. A run whose session or turn is refused is
- * recorded failed and not tried again.
+ * tries in the thread's line, the thread keys its link, the link its
+ * session, and the run the turn it hands to another's. A routine made in a
+ * channel works in its line's thread; one made in a thread, in that thread,
+ * where it joins the session the thread holds or opens one when it holds
+ * none. A run's try waits behind what was asked in the thread before it;
+ * one the line ended untaken queues again while the run is in time, and past
+ * that the run is skipped as the server's down time. A run whose session or
+ * turn is refused is recorded failed and not tried again.
  */
 export async function runRoutinePass(
   deps: RoutinePassDeps,
@@ -294,13 +319,25 @@ export async function runRoutinePass(
     ended: 0,
     failed: 0,
   };
+  const paused = async (
+    routine: RoutineRecord | null,
+    run: RoutineRunRecord,
+  ) => {
+    if (routine === null) return;
+    deps.logger.info("Routine paused for misses in a row", {
+      routine_id: routine.id,
+      run_id: run.id,
+      misses: routine.consecutiveMisses,
+    });
+    await deps.pausedMissed(routine, run);
+  };
   // `why` is logged; the run keeps `reason`, a value its API answers with.
   const fail = async (
     run: RoutineRunRecord,
     why: string,
     reason: RoutineSkipReason = "failed",
   ) => {
-    await deps.store.finishRun(run.id, "failed", reason);
+    const { stopped } = await deps.store.finishRun(run.id, "failed", reason);
     result.failed += 1;
     deps.logger.info("Routine run failed", {
       routine_id: run.routineId,
@@ -308,6 +345,7 @@ export async function runRoutinePass(
       reason: why,
       run_reason: reason,
     });
+    await paused(stopped, run);
   };
 
   for (const routine of await deps.store.due(options.limit)) {
@@ -326,6 +364,7 @@ export async function runRoutinePass(
           run_id: claim.run.id,
           reason: claim.run.reason,
         });
+        await paused(claim.stopped ? claim.routine : null, claim.run);
       } else {
         result.opened += 1;
       }
@@ -357,7 +396,9 @@ export async function runRoutinePass(
     const notice = await deps.notice(open, place);
     if (notice === "pending") return;
     if (notice === "lost") return failOpen("notice_lost");
-    const surfaceRef = formatSurfaceRef(routine.channelId, notice.ts);
+    // A channel's run works under its line; a thread's, in its thread.
+    const threadId = routine.threadTs ?? notice.ts;
+    const surfaceRef = formatSurfaceRef(routine.channelId, threadId);
     const message = async () =>
       routineRunInput(routine.instructions, await deps.store.skipsBefore(run));
     const channel = {
@@ -377,7 +418,7 @@ export async function runRoutinePass(
     };
     // Not the routine's doing: one grey line, and no miss counted.
     const skipAsDown = async () => {
-      await deps.serverDown(open, place, notice.ts);
+      await deps.serverDown(open, place, threadId);
       await deps.store.skipRun(run.id);
       result.skipped += 1;
       deps.logger.info("Routine run skipped", {
@@ -416,7 +457,7 @@ export async function runRoutinePass(
         topicId: await deps.threads.topicOf(
           channel,
           place.teamId,
-          notice.ts,
+          threadId,
           routine,
           conversation,
         ),
@@ -433,7 +474,7 @@ export async function runRoutinePass(
         surfaceBindingId: place.bindingId,
         surfaceRef,
         channelId: routine.channelId,
-        threadId: notice.ts,
+        threadId,
         openedByTs: notice.ts,
         agentId: routine.agentId,
         releaseId: place.releaseId,
@@ -591,16 +632,18 @@ export async function runRoutinePass(
         }
         const end = routineRunEnd(open.turns);
         if (end === "open") continue;
-        if (end === "ended") await deps.store.finishRun(run.id, "ended");
-        else {
-          const budget = await deps.store.runBudgetRefused(run);
-          await deps.store.finishRun(
-            run.id,
-            "failed",
-            budget ? "budget_refused" : "failed",
-          );
-        }
+        const { stopped } =
+          end === "ended"
+            ? await deps.store.finishRun(run.id, "ended")
+            : await deps.store.finishRun(
+                run.id,
+                "failed",
+                (await deps.store.runBudgetRefused(run))
+                  ? "budget_refused"
+                  : "failed",
+              );
         result[end] += 1;
+        await paused(stopped, run);
       } catch (error) {
         // The run stays open for a pass that can read the settings.
         if (error instanceof InstallationConfigUnavailableError) {

@@ -8,7 +8,10 @@ import type {
   SessionShareView,
   SessionUsageResponse,
 } from "@werft-ai/contracts";
-import { isCutOffTurnReason } from "@werft-ai/contracts";
+import {
+  BUDGET_ACCOUNT_EVENT_MESSAGES,
+  isCutOffTurnReason,
+} from "@werft-ai/contracts";
 import {
   Badge,
   Button,
@@ -1263,29 +1266,21 @@ function BudgetExceeded({
       ? t("session.event.error.budgetReserve", {
           cost: OPERATIONS_MESSAGES[locale].format.usd(reserve),
         })
-      : owner !== undefined && date !== undefined
-        ? t(
-            owner === "user"
-              ? "session.event.error.budgetAccountUserDated"
-              : "session.event.error.budgetAccountTeamDated",
-            { date, zone: zone ?? "UTC" },
-          )
-        : owner !== undefined && zone !== undefined
-          ? t(
-              owner === "user"
-                ? "session.event.error.budgetAccountUserZoned"
-                : "session.event.error.budgetAccountTeamZoned",
-              { zone },
-            )
-          : owner === "user"
-            ? t("session.event.error.budgetAccountUser")
-            : owner === "team"
-              ? t("session.event.error.budgetAccountTeam")
-              : refused?.session_limit === "spend"
-                ? t("session.event.error.sessionSpend")
-                : refused?.session_limit === "unknown_price_tokens"
-                  ? t("session.event.error.sessionUnknownPriceTokens")
-                  : null;
+      : owner !== undefined &&
+          Object.hasOwn(BUDGET_ACCOUNT_EVENT_MESSAGES, owner)
+        ? date !== undefined
+          ? t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].dated, {
+              date,
+              zone: zone ?? "UTC",
+            })
+          : zone === undefined
+            ? t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].plain)
+            : t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].zoned, { zone })
+        : refused?.session_limit === "spend"
+          ? t("session.event.error.sessionSpend")
+          : refused?.session_limit === "unknown_price_tokens"
+            ? t("session.event.error.sessionUnknownPriceTokens")
+            : null;
   return text === null ? null : (
     <output className="rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-2 text-body">
       {text}

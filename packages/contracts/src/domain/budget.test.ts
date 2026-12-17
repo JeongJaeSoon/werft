@@ -22,7 +22,7 @@ test("a budget notice keeps its UTC words byte for byte in UTC or with no zone, 
   const named = Object.values(SLACK_NOTICE_MESSAGES)
     .flatMap((messages) => Object.values(messages))
     .filter((text) => text.includes("UTC"));
-  expect(named.length).toBe(15);
+  expect(named.length).toBe(18);
   for (const text of named) {
     expect(inBudgetTimeZone(text, "America/New_York")).not.toContain("UTC");
   }
