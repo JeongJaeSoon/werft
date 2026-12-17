@@ -122,11 +122,8 @@ async function inLine(
   return sessionId;
 }
 
-/**
- * The session's long turn `YIELDED_TURN` yielded in its last launch, which
- * gave its slot back `back` seconds ago.
- */
-async function yieldedSlot(sessionId: string, back: number): Promise<void> {
+/** A launch of the session that gave its slot back `back` seconds ago. */
+async function gaveSlotBack(sessionId: string, back: number) {
   const launch = await launchSession(db, { sessionId });
   await confirmExecutionGone(db, launch.executionId);
   await db
@@ -135,6 +132,26 @@ async function yieldedSlot(sessionId: string, back: number): Promise<void> {
       slotReleasedAt: sql`clock_timestamp() - make_interval(secs => ${back})`,
     })
     .where(eq(workerLaunches.executionId, launch.executionId));
+  return launch;
+}
+
+/**
+ * The session's turn `YIELDED_TURN` yielded in a launch that gave its slot
+ * back `back` seconds ago. It ran long work's time, or with `short` less:
+ * then the session carries no yield on. With `relaunched`, a launch after
+ * that one gave the slot back `back` seconds ago some other way, and the
+ * yield's launch before it.
+ */
+async function yieldedSlot(
+  sessionId: string,
+  back: number,
+  how: { short?: boolean; relaunched?: boolean } = {},
+): Promise<void> {
+  const launch = await gaveSlotBack(
+    sessionId,
+    how.relaunched ? back + 60 : back,
+  );
+  const ranS = SEAT_RULES.longTurnSec + (how.short ? -120 : 120);
   const attemptId = `yielded-${sessionId}`;
   await db.insert(attempts).values({
     id: attemptId,
@@ -154,9 +171,10 @@ async function yieldedSlot(sessionId: string, back: number): Promise<void> {
     status: "interrupted",
     terminalReason: TURN_SLOT_YIELDED_REASON,
     attemptId,
-    startedAt: new Date(endedMs - (SEAT_RULES.longTurnSec + 120) * 1_000),
+    startedAt: new Date(endedMs - ranS * 1_000),
     endedAt: new Date(endedMs),
   });
+  if (how.relaunched) await gaveSlotBack(sessionId, back);
 }
 
 const lineOf = (ids: Iterable<string>) =>
@@ -209,8 +227,15 @@ describe("a line read a few of each owner's source at a time", () => {
         let returned = "";
         if (yielded) {
           const back = yieldedS();
-          await yieldedSlot(sessionId, back);
-          returned = `, yielded its slot ${back} s ago`;
+          const plain = { told: "", short: false, relaunched: false };
+          const how = one([
+            plain,
+            plain,
+            { ...plain, told: " from a short turn", short: true },
+            { ...plain, told: ", a launch since gave it", relaunched: true },
+          ]);
+          await yieldedSlot(sessionId, back, how);
+          returned = `, yielded its slot ${back} s ago${how.told}`;
         }
         if (fate < 0.2) {
           // Its last launch gave its slot back for room `back` seconds ago.
