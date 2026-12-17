@@ -705,14 +705,15 @@ describe("a pull request that runs only the picked files of a domain", () => {
   test("at the declared count each shard keeps its picked files of the full run, so none runs longer", () => {
     const sessions = job("sessions", [""], [], 2);
     // By position: shard 1 runs a, c, e and shard 2 b, d, f in the full run.
-    const picked = ["a.test.ts", "b.test.ts", "c.test.ts", "f.test.ts"];
+    // Dealt anew, a and d would share shard 1.
+    const picked = ["a.test.ts", "b.test.ts", "d.test.ts", "e.test.ts"];
     expect(
       [1, 2].map((shard) =>
         pickedShardFiles(sessions, owned, picked, 2, shard),
       ),
     ).toEqual([
-      ["a.test.ts", "c.test.ts"],
-      ["b.test.ts", "f.test.ts"],
+      ["a.test.ts", "e.test.ts"],
+      ["b.test.ts", "d.test.ts"],
     ]);
     // Keeping them would leave shard 2 none: the picked files are dealt anew.
     expect(
