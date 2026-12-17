@@ -73,20 +73,55 @@ const isoText = (at: SQL) =>
 export const budgetMonthStart = (at: SQL) =>
   atInZone(at, sql`cut.first_day::date::text`) as SQL<string>;
 
+// The earliest instant `budgetMonthStart` names the month whose 1st is
+// `firstDay`. Around a change the month can begin under an earlier zone's
+// cut, so each zone's stretch gives the part of the month it cut, and the
+// earliest of those begins it.
+const monthStartOf = (firstDay: SQL) =>
+  sql`(SELECT min(greatest(span.since, ${firstDay} AT TIME ZONE span.name))
+      FROM ${zoneSpans} AS span
+      WHERE greatest(span.since, ${firstDay} AT TIME ZONE span.name)
+        < least(span.until, (${firstDay} + interval '1 month') AT TIME ZONE span.name))`;
+
+// The zone whose 1st a month's first instant is: the one cutting just before
+// it. Either its own 1st turns the month there, or a change takes over there,
+// and a change always takes over at the 1st of the zone it ends. In the
+// month a change takes over, that is the previous zone when the saved one
+// lies east of it.
+const zoneOfStart = (start: SQL) =>
+  zoneAt(sql`${start} - interval '1 microsecond'`);
+
+/**
+ * The budget month `at` falls in as a FROM item: `start` as
+ * budgetMonthStart gives it, and the `time_zone` whose 1st began it.
+ */
+export const budgetMonthRow = (at: SQL) =>
+  sql`(SELECT this_month.start, ${zoneOfStart(sql`this_month.at`)} AS time_zone
+  FROM ${atInZone(
+    at,
+    sql`cut.first_day::date::text AS start, ${monthStartOf(sql`cut.first_day`)} AS at`,
+  )} AS this_month)`;
+
 /**
  * The first instant of the budget month `at` falls in: the earliest instant
- * `budgetMonthStart` names that month. Around a change the month can begin
- * under an earlier zone's cut, so each zone's stretch gives the part of the
- * month it cut, and the earliest of those begins it.
+ * `budgetMonthStart` names that month.
  */
 export const budgetMonthStartInstant = (at: SQL) =>
-  atInZone(
+  atInZone(at, monthStartOf(sql`cut.first_day`));
+
+/**
+ * When the budget month `at` falls in gives way to the next, as a FROM item:
+ * `starts_at`, the first instant `budgetMonthStart` names the next month, and
+ * `time_zone`, the zone whose 1st that is. The zone cutting at `at` names its
+ * next 1st; when a change takes over there and the zone it brings reaches
+ * that 1st later (west), the month runs on to the later one.
+ */
+export const budgetNextMonthStart = (at: SQL) =>
+  sql`(SELECT month_end.at AS starts_at, ${zoneOfStart(sql`month_end.at`)} AS time_zone
+  FROM ${atInZone(
     at,
-    sql`(SELECT min(greatest(span.since, cut.first_day AT TIME ZONE span.name))
-      FROM ${zoneSpans} AS span
-      WHERE greatest(span.since, cut.first_day AT TIME ZONE span.name)
-        < least(span.until, (cut.first_day + interval '1 month') AT TIME ZONE span.name))`,
-  );
+    sql`${monthStartOf(sql`(cut.first_day + interval '1 month')`)} AS at`,
+  )} AS month_end)`;
 
 // The zone in force now, and the 1st of the next month as that zone counts
 // it. A second save in the same month keeps the first's `previous`, since
@@ -140,6 +175,15 @@ export async function recordBudgetTimeZoneChangeIn(
         set: { value, updatedAt: DB_NOW },
       });
   }
+}
+
+/** The zone whose 1st ends the month under way: the one its refusals lift in. */
+export async function budgetTimeZoneNow(tx: Database): Promise<string> {
+  const [row] = await tx
+    .select({ zone: sql<string>`next_month.time_zone` })
+    .from(sql`${budgetNextMonthStart(sql`clock_timestamp()`)} AS next_month`);
+  if (!row) throw new Error("clock_timestamp() unreadable");
+  return row.zone;
 }
 
 /** Whether the database can cut months in the zone. */

@@ -40,10 +40,15 @@ import {
 } from "../primitives/native-select.tsx";
 import { RadioGroup, RadioGroupItem } from "../primitives/radio-group.tsx";
 import { RemoveButton } from "../primitives/remove-button.tsx";
+import {
+  SegmentedControl,
+  SegmentedControlItem,
+} from "../primitives/segmented-control.tsx";
 import { Skeleton } from "../primitives/skeleton.tsx";
 import { Switch } from "../primitives/switch.tsx";
 import { Tabs, TabsList, TabsTrigger } from "../primitives/tabs.tsx";
 import { Textarea } from "../primitives/textarea.tsx";
+import { AppNavExamples } from "./app-nav-examples.tsx";
 
 /*
  * One render that touches every token and every component state, so a
@@ -262,6 +267,14 @@ export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
         </Tabs>
       ))}
 
+      <h2>SegmentedControl</h2>
+      {/* The prototype's language choice (settings, preferences). */}
+      <SegmentedControl aria-label="언어" value="ko" onValueChange={noop}>
+        <SegmentedControlItem value="ko">한국어</SegmentedControlItem>
+        <SegmentedControlItem value="en">English</SegmentedControlItem>
+        <SegmentedControlItem value="ja">日本語</SegmentedControlItem>
+      </SegmentedControl>
+
       <h2>MenuItem · RemoveButton · Combobox</h2>
       <div className="w-56 rounded-card border bg-popover p-1 shadow-pop">
         <MenuItem>
@@ -334,6 +347,9 @@ export function Gallery({ openDialog }: GalleryProps = {}): JSX.Element {
           </Button>
         </CardFooter>
       </Card>
+
+      <h2>AppNav</h2>
+      <AppNavExamples />
 
       <h2>Dialog</h2>
       <ConfirmDialog

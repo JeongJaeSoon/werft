@@ -201,6 +201,10 @@ export function forwardAnswerOf(
   };
 }
 
+/** The grant's entry rules as one string, to tell whether they changed. */
+const rulesKey = (grant: ForwardGrant): string =>
+  JSON.stringify(grant.rules ?? null);
+
 // The peer is part of the key: a question from another address shares no
 // answer in flight and no recheck, so the API sees every address that asks.
 const keyOf = (question: ForwardQuestion): string =>
@@ -245,6 +249,7 @@ export function createForwardAllow(options: {
       question: ForwardQuestion;
       members: Set<{
         network: string;
+        rules: string;
         address: string;
         end: (r: string) => void;
         alive: () => boolean;
@@ -519,13 +524,17 @@ export function createForwardAllow(options: {
     group.lastAllow = now();
     const judged = await judge(group.question, answer.grant);
     if (watched.get(key) !== group || !prune(key, group)) return;
+    const rules = rulesKey(answer.grant);
     for (const member of [...group.members]) {
       const reason =
         member.network !== answer.grant.network
           ? "its row's network changed"
-          : judged === null
-            ? "the authorizer's addresses are unknown"
-            : judged(member.address);
+          : // Opened under other rules, or under none: it is judged anew.
+            member.rules !== rules
+            ? "its entries' rules changed"
+            : judged === null
+              ? "the authorizer's addresses are unknown"
+              : judged(member.address);
       if (reason === null) continue;
       group.members.delete(member);
       member.end(reason);
@@ -556,7 +565,13 @@ export function createForwardAllow(options: {
       watched.set(key, group);
       schedule(key);
     }
-    const member = { network: grant.network, address, end, alive };
+    const member = {
+      network: grant.network,
+      rules: rulesKey(grant),
+      address,
+      end,
+      alive,
+    };
     group.members.add(member);
     const mine = group;
     return () => {

@@ -803,6 +803,21 @@ describe("a session pinned to an agent release", () => {
       budget_owner: "team",
       budget_reserve_cost_usd: "2.867200",
     });
+    // The budget time zone its month lifts in, as the refusal kept it.
+    expect(
+      await attentionOf({
+        budget_account_refused: {
+          owner: "user",
+          reserveCostUsd: null,
+          timeZone: "Asia/Seoul",
+        },
+      }),
+    ).toEqual({
+      code: "BUDGET_EXCEEDED",
+      reason: "The requester's monthly budget account refused a model call",
+      budget_owner: "user",
+      budget_time_zone: "Asia/Seoul",
+    });
     // The session's own limit keeps its words and says nothing of an account.
     const spent = await attentionOf({
       budget_account_refused: spentTo("user"),
