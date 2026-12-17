@@ -1,12 +1,12 @@
 import {
+  BUDGET_ACCOUNT_KIND_VALUES,
   BUDGET_LIMIT_SUBJECT_VALUES,
-  BUDGET_OWNER_KIND_VALUES,
   BUDGET_RESERVATION_STATE_VALUES,
   BUDGET_ROOT_KIND_VALUES,
   BUDGET_UNKNOWN_RESOLUTION_VALUES,
   type BudgetAccountId,
+  type BudgetAccountKind,
   type BudgetLimitSubject,
-  type BudgetOwnerKind,
   type BudgetReservationState,
   type BudgetRootKind,
   type BudgetUnknownResolution,
@@ -209,8 +209,8 @@ const budgetTokensOk = (column: AnyPgColumn) =>
   sql`${column} BETWEEN 0 AND ${sql.raw(String(Number.MAX_SAFE_INTEGER))}`;
 
 // Budget limits an organization admin sets: one for every person in the
-// workspace, one person's own in its place, one per agent team. An absent row
-// is no limit, and so is a row with neither limit.
+// workspace, one person's own in its place, one per agent team, one per
+// agent. An absent row is no limit, and so is a row with neither limit.
 export const budgetLimits = pgTable(
   "budget_limits",
   {
@@ -218,8 +218,8 @@ export const budgetLimits = pgTable(
       .notNull()
       .references(() => workspaces.id),
     subject: text().$type<BudgetLimitSubject>().notNull(),
-    // The user or the member team; null for `person_default`. No foreign
-    // key: the two kinds are different tables.
+    // The user, the member team or the agent; null for `person_default`. No
+    // foreign key: the kinds are different tables.
     subjectId: uuid("subject_id"),
     costUsd: numeric("cost_usd", { precision: 14, scale: 6, mode: "number" }),
     tokens: bigint({ mode: "number" }),
@@ -246,10 +246,10 @@ export const budgetLimits = pgTable(
   ],
 );
 
-// One account's month: a person's in a workspace, or an agent team's. Rows
-// are made by the first reservation of the month (UTC), so a new month
-// starts at zero. Spent and reserved are counted here alone, apart from
-// provider_usage and its rollups.
+// One account's month: a person's in a workspace, an agent team's, or an
+// agent's. Rows are made by the first reservation of the month (UTC), so a
+// new month starts at zero. Spent and reserved are counted here alone, apart
+// from provider_usage and its rollups.
 export const budgetAccounts = pgTable(
   "budget_accounts",
   {
@@ -257,8 +257,8 @@ export const budgetAccounts = pgTable(
     workspaceId: uuid("workspace_id")
       .notNull()
       .references(() => workspaces.id),
-    ownerKind: text("owner_kind").$type<BudgetOwnerKind>().notNull(),
-    // The user or the member team. No foreign key, as above.
+    ownerKind: text("owner_kind").$type<BudgetAccountKind>().notNull(),
+    // The user, the member team or the agent. No foreign key, as above.
     ownerId: uuid("owner_id").notNull(),
     // The first day of the month, UTC.
     periodStart: date("period_start", { mode: "string" }).notNull(),
@@ -295,7 +295,7 @@ export const budgetAccounts = pgTable(
     ),
     check(
       "budget_accounts_owner_kind_check",
-      sql`${table.ownerKind} IN (${sql.raw(sqlList(BUDGET_OWNER_KIND_VALUES))})`,
+      sql`${table.ownerKind} IN (${sql.raw(sqlList(BUDGET_ACCOUNT_KIND_VALUES))})`,
     ),
     check(
       "budget_accounts_period_check",
