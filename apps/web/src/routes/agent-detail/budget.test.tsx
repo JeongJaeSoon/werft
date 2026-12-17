@@ -20,7 +20,7 @@ import {
 } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
 import { usagePeriod } from "../operations.tsx";
-import { budgetStateOf } from "./budget.tsx";
+import { budgetPercentOf, budgetStateOf } from "./budget.tsx";
 
 const { cleanup, renderAt, screen, waitFor, within } = await appHarness();
 
@@ -193,14 +193,23 @@ describe("에이전트 월 예산", () => {
     }
   });
 
-  test("알약은 넷을 글로 말하고, 색은 멈췄을 때만 쓴다", async () => {
+  test("서버의 micros 정수 비교와 같다: 한도 $5.65에 $4.52는 80%라 스스로 하는 일 멈춤", () => {
+    const limit = { cost_usd: 5.65, tokens: null };
+    expect(
+      budgetStateOf(limit, usageOf(limit, { cost: 4.52 })),
+      "소수 식은 79%라 여유로 읽는다",
+    ).toBe("own");
+    expect(budgetPercentOf("cost_usd", 4.52, 5.65)).toBe(80);
+  });
+
+  test("상태는 알약이 아니라 점과 글로 말하고, 점 색은 멈췄을 때만 다르다", async () => {
     const limit = { cost_usd: 100, tokens: null };
     const none = { cost_usd: null, tokens: null };
     for (const each of [
-      { limit, cost: 79, text: "여유 있음", tone: "neutral" },
-      { limit, cost: 80, text: "스스로 하는 일 멈춤", tone: "caution" },
-      { limit, cost: 100, text: "멈춤", tone: "danger" },
-      { limit: none, cost: 0, text: "예산 없음", tone: "neutral" },
+      { limit, cost: 79, text: "여유 있음", status: "done" },
+      { limit, cost: 80, text: "스스로 하는 일 멈춤", status: "idle" },
+      { limit, cost: 100, text: "멈춤", status: "failed" },
+      { limit: none, cost: 0, text: "예산 없음", status: "wait" },
     ]) {
       renderAt(
         CARD,
@@ -210,11 +219,14 @@ describe("에이전트 월 예산", () => {
         }).routes,
       );
       const box = await section();
-      const badge = box.querySelector('[data-slot="badge"]') as HTMLElement;
-      expect(badge.textContent, each.text).toBe(`예산 상태: ${each.text}`);
-      expect(badge.className, each.text).toContain(
-        `bg-(color:--werft-tone-${each.tone}-bg)`,
+      expect(box.querySelector('[data-slot="badge"]'), each.text).toBeNull();
+      const text = box.querySelector(
+        '[data-slot="status-text"]',
+      ) as HTMLElement;
+      expect(text.parentElement?.textContent, each.text).toBe(
+        `예산 상태: ${each.text}`,
       );
+      expect(text.getAttribute("data-status"), each.text).toBe(each.status);
       cleanup();
     }
   });
@@ -327,12 +339,39 @@ describe("에이전트 월 예산", () => {
       { cost_usd: 25.5, tokens: null, expected_revision: null },
     ]);
     expect(puts[0]?.headers?.get("Idempotency-Key")).toMatch(/^[0-9a-f-]{36}$/);
-    // Read back: the badge leaves "no budget".
+    // Read back: the state leaves "no budget".
     await waitFor(() =>
-      expect(box.querySelector('[data-slot="badge"]')?.textContent).toBe(
-        "예산 상태: 여유 있음",
-      ),
+      expect(
+        box.querySelector('[data-slot="status-text"]')?.parentElement
+          ?.textContent,
+      ).toBe("예산 상태: 여유 있음"),
     );
+  });
+
+  test("저장 중 두 번째 제출은 PUT을 또 보내지 않는다", async () => {
+    const user = await setupUser();
+    const server = budgetServer();
+    let release: () => void = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const put = server.routes[`PUT ${BUDGET}`];
+    const { api } = renderAt(CARD, {
+      ...server.routes,
+      [`PUT ${BUDGET}`]: async (request: Request) => {
+        await gate;
+        return put(request);
+      },
+    });
+    const box = await section();
+    const cost = within(box).getByRole("textbox", { name: COST });
+    await user.type(cost, "25.5");
+    await user.click(within(box).getByRole("button", { name: "저장" }));
+    await user.type(cost, "{Enter}");
+    await user.click(within(box).getByRole("button", { name: "저장하는 중…" }));
+    release();
+    await said(box, "notice");
+    expect(budgetCalls(api, "PUT").length).toBe(1);
   });
 
   test("다른 곳에서 바뀌어 저장이 409면 적은 값을 버리고 새 값을 불러와 알린다", async () => {

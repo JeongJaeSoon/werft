@@ -11,7 +11,6 @@ import { OPERATIONS_MESSAGES } from "@werft-ai/react/components";
 import {
   Alert,
   AlertDescription,
-  Badge,
   Button,
   FieldError,
   Input,
@@ -20,6 +19,7 @@ import {
   SettingRow,
   SettingsSection,
   Skeleton,
+  StatusText,
   Text,
 } from "@werft-ai/ui";
 import { type FormEvent, useId, useRef, useState } from "react";
@@ -89,10 +89,10 @@ export function budgetPercentOf(
 
 export type BudgetState = "ok" | "own" | "stop" | "none";
 const STATE = {
-  ok: { key: "agentBudget.state.ok", variant: "gray" },
-  own: { key: "agentBudget.state.own", variant: "amber" },
-  stop: { key: "agentBudget.state.stop", variant: "red" },
-  none: { key: "agentBudget.state.none", variant: "gray" },
+  ok: { key: "agentBudget.state.ok", status: "done" },
+  own: { key: "agentBudget.state.own", status: "idle" },
+  stop: { key: "agentBudget.state.stop", status: "failed" },
+  none: { key: "agentBudget.state.none", status: "wait" },
 } as const;
 
 /**
@@ -464,10 +464,12 @@ export function AgentBudget({ agentId }: { readonly agentId: string }) {
         <SettingRow
           title={t(COPY.cost_usd.spent)}
           badge={
-            <Badge variant={STATE[state].variant}>
+            <Text as="span" variant="meta">
               <span className="sr-only">{t("agentBudget.state.label")}: </span>
-              {t(STATE[state].key)}
-            </Badge>
+              <StatusText status={STATE[state].status}>
+                {t(STATE[state].key)}
+              </StatusText>
+            </Text>
           }
           description={t("agentBudget.spent.period", {
             ...period,
