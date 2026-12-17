@@ -319,7 +319,7 @@ export interface paths {
         };
         /**
          * List or export the workspace's audit log (admin only)
-         * @description Lists the caller's workspace's access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace's retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt's `result` and `error` are not listed: read them with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.
+         * @description Lists the caller's workspace's access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace's retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt's `result` and `error` are not listed, except the server and tool of an MCP call (`mcp`): read them with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.
          *
          *     With `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{"kind":"end","rows":N}`; a stream without it was cut short (the admin signed out, lost the role, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{"kind":"waiting","ahead":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.
          *
@@ -7700,6 +7700,11 @@ export interface components {
              * @description Keeps the rows of what this person did or tried to do.
              */
             actor_user_id?: string;
+            /**
+             * Format: uuid
+             * @description Keeps the rows whose `actor.agent_id` is this agent.
+             */
+            agent_id?: string;
             /** @description Keeps one action: a decision's `action` or a receipt's operation. */
             action?: string;
             /** @description Keeps one outcome: a decision's (`allow`, `deny`, `redact`, `require_approval`) or a receipt's status. */
@@ -7729,6 +7734,11 @@ export interface components {
              * @description Keeps the rows of what this person did or tried to do.
              */
             actor_user_id?: string;
+            /**
+             * Format: uuid
+             * @description Keeps the rows whose `actor.agent_id` is this agent.
+             */
+            agent_id?: string;
             /** @description Keeps one action: a decision's `action` or a receipt's operation. */
             action?: string;
             /** @description Keeps one outcome: a decision's (`allow`, `deny`, `redact`, `require_approval`) or a receipt's status. */
@@ -11254,6 +11264,11 @@ export interface components {
                 reason_code: string | null;
                 /** @description Where a decision's request came from (`web`, `api`, `slack`, …); null on receipts. */
                 surface: string | null;
+                /** @description The server and tool a `call_mcp` receipt names (`tool` null when the call named none); null on every other row. */
+                mcp: {
+                    server: string;
+                    tool: string | null;
+                } | null;
             }[];
             next_cursor: string | null;
             /**
@@ -11314,6 +11329,11 @@ export interface components {
             reason_code: string | null;
             /** @description Where a decision's request came from (`web`, `api`, `slack`, …); null on receipts. */
             surface: string | null;
+            /** @description The server and tool a `call_mcp` receipt names (`tool` null when the call named none); null on every other row. */
+            mcp: {
+                server: string;
+                tool: string | null;
+            } | null;
             /** @description Send as `cursor` to continue after this row. */
             cursor: string;
         } | {
@@ -20517,6 +20537,7 @@ export interface operations {
                 to?: string;
                 kind?: "decision" | "receipt";
                 actor_user_id?: string;
+                agent_id?: string;
                 action?: string;
                 outcome?: string;
                 /** @description The `next_cursor` of the page before; omit it for the first page. */
@@ -20558,7 +20579,8 @@ export interface operations {
                      *           },
                      *           "outcome": "deny",
                      *           "reason_code": "last_admin",
-                     *           "surface": "web"
+                     *           "surface": "web",
+                     *           "mcp": null
                      *         }
                      *       ],
                      *       "next_cursor": null,
@@ -20640,6 +20662,7 @@ export interface operations {
                 to?: string;
                 kind?: "decision" | "receipt";
                 actor_user_id?: string;
+                agent_id?: string;
                 action?: string;
                 outcome?: string;
             };

@@ -18,6 +18,8 @@ import { useWerft } from "@werft-ai/react";
 import { ListToolbar } from "@werft-ai/react/components";
 import {
   AppliedFilters,
+  Badge,
+  type BadgeProps,
   Button,
   Code,
   EmptyState,
@@ -31,14 +33,11 @@ import {
   type ListFilterFacet,
   ListFilters,
   Page,
-  RowLines,
-  type StatusDotStatus,
-  StatusText,
   TableTime,
   Text,
 } from "@werft-ai/ui";
 import { useEffect, useRef, useState } from "react";
-import { scopedKey } from "../api/queries.ts";
+import { agentsQuery, scopedKey } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
 import {
   CursorListFailure,
@@ -76,6 +75,7 @@ export type Filter = {
   readonly from: string | undefined;
   readonly kind: AuditEventKind | undefined;
   readonly actor: string | undefined;
+  readonly agent: string | undefined;
 };
 
 const ALL: Filter = {
@@ -83,6 +83,7 @@ const ALL: Filter = {
   from: undefined,
   kind: undefined,
   actor: undefined,
+  agent: undefined,
 };
 
 /** The filters the screen sends; the rest of the query is the server's. */
@@ -90,6 +91,7 @@ type AuditQuery = {
   from?: string;
   kind?: AuditEventKind;
   actor_user_id?: string;
+  agent_id?: string;
 };
 
 export function queryOf(filter: Filter): AuditQuery {
@@ -97,6 +99,7 @@ export function queryOf(filter: Filter): AuditQuery {
     ...(filter.from ? { from: filter.from } : {}),
     ...(filter.kind ? { kind: filter.kind } : {}),
     ...(filter.actor ? { actor_user_id: filter.actor } : {}),
+    ...(filter.agent ? { agent_id: filter.agent } : {}),
   };
 }
 
@@ -227,6 +230,11 @@ function AuditLog() {
   const nameOf = new Map(
     (people.data ?? []).map((member) => [member.user_id, member.display_name]),
   );
+  // A deleted agent is shown by id, as a person who left is.
+  const agents = useQuery(agentsQuery(client));
+  const agentNameOf = new Map(
+    (agents.data?.items ?? []).map((agent) => [agent.id, agent.name]),
+  );
   const pick = (next: Partial<Filter>) => {
     setFilter((current) => ({ ...current, ...next }));
     setPage(1);
@@ -312,6 +320,19 @@ function AuditLog() {
         })),
       ],
     },
+    {
+      // No count per agent, as per person.
+      id: "agent",
+      label: t("auditLog.agent.label"),
+      value: filter.agent ?? "all",
+      choices: [
+        { value: "all", label: t("auditLog.agent.all") },
+        ...(agents.data?.items ?? []).map((agent) => ({
+          value: agent.id,
+          label: agent.name,
+        })),
+      ],
+    },
   ];
   const pickFacet = (facet: string, value: string) => {
     if (facet === "period") {
@@ -321,6 +342,8 @@ function AuditLog() {
       pick({
         kind: value === "decision" || value === "receipt" ? value : undefined,
       });
+    } else if (facet === "agent") {
+      pick({ agent: value === "all" ? undefined : value });
     } else {
       pick({ actor: value === "all" ? undefined : value });
     }
@@ -396,7 +419,11 @@ function AuditLog() {
           data-busy={listed.busy}
           className="flex flex-col gap-4 transition-opacity data-[busy=true]:opacity-60 data-[busy=true]:delay-150"
         >
-          <AuditTable rows={listed.items} nameOf={nameOf} />
+          <AuditTable
+            rows={listed.items}
+            nameOf={nameOf}
+            agentNameOf={agentNameOf}
+          />
           <CursorListFailure list={pages} page={listed} />
           <ListPagination list={listed} />
         </div>
@@ -405,14 +432,14 @@ function AuditLog() {
   );
 }
 
-const OUTCOME_DOT: Record<string, StatusDotStatus> = {
-  allow: "done",
-  succeeded: "done",
-  deny: "failed",
-  failed: "failed",
-  require_approval: "wait",
-  accepted: "wait",
-  redact: "idle",
+const OUTCOME_TONE: Record<string, BadgeProps["variant"]> = {
+  allow: "green",
+  succeeded: "green",
+  deny: "red",
+  failed: "red",
+  require_approval: "amber",
+  accepted: "blue",
+  redact: "gray",
 };
 
 const OUTCOME_LABEL: Readonly<Record<string, MessageKey>> = {
@@ -437,15 +464,39 @@ function actorLabel(
   t: Translate,
   row: AuditEvent,
   nameOf: ReadonlyMap<string, string>,
+  agentNameOf: ReadonlyMap<string, string>,
 ): string {
   const { actor } = row;
   if (actor.user_id) return nameOf.get(actor.user_id) ?? actor.user_id;
   if (actor.principal_kind === "api_key" && actor.principal_id) {
     return t("auditLog.actor.apiKey", { id: short(actor.principal_id) });
   }
-  if (actor.agent_id)
-    return t("auditLog.actor.agent", { id: short(actor.agent_id) });
+  if (actor.agent_id) {
+    return (
+      agentNameOf.get(actor.agent_id) ??
+      t("auditLog.actor.agent", { id: short(actor.agent_id) })
+    );
+  }
   return t("auditLog.actor.unknown");
+}
+
+/** One line of a cell: cut with "…" at the column's edge, whole on hover. */
+function Line({
+  text,
+  code = false,
+}: {
+  readonly text: string;
+  readonly code?: boolean;
+}) {
+  return code ? (
+    <Code className="block min-w-0 truncate" title={text}>
+      {text}
+    </Code>
+  ) : (
+    <Text as="span" className="block min-w-0 truncate" title={text}>
+      {text}
+    </Text>
+  );
 }
 
 /** Whether a row belongs to the same request as the row above it. */
@@ -460,14 +511,19 @@ export function continuesRequest(
 function AuditTable({
   rows,
   nameOf,
+  agentNameOf,
 }: {
   readonly rows: readonly AuditEvent[];
   readonly nameOf: ReadonlyMap<string, string>;
+  readonly agentNameOf: ReadonlyMap<string, string>;
 }) {
   const { t, locale } = useI18n();
   const column = {
     actor: t("auditLog.column.actor"),
     action: t("auditLog.column.action"),
+    target: t("auditLog.column.target"),
+    server: t("auditLog.column.server"),
+    tool: t("auditLog.column.tool"),
     outcome: t("auditLog.column.outcome"),
     request: t("auditLog.column.request"),
   };
@@ -486,66 +542,68 @@ function AuditTable({
         <GridTableColumnHeader>{t("auditLog.column.at")}</GridTableColumnHeader>
         <GridTableColumnHeader>{column.actor}</GridTableColumnHeader>
         <GridTableColumnHeader>{column.action}</GridTableColumnHeader>
+        <GridTableColumnHeader>{column.target}</GridTableColumnHeader>
+        <GridTableColumnHeader>{column.server}</GridTableColumnHeader>
+        <GridTableColumnHeader>{column.tool}</GridTableColumnHeader>
         <GridTableColumnHeader>{column.outcome}</GridTableColumnHeader>
         <GridTableColumnHeader>{column.request}</GridTableColumnHeader>
       </GridTableHeader>
       {rows.map((row, index) => {
         const grouped = continuesRequest(rows, index);
-        // A code with words of its own, said under the action so that the
-        // sentence wraps instead of widening the outcome column.
-        const moreRefusals = row.reason_code === "more_refusals";
+        const actor = actorLabel(t, row, nameOf, agentNameOf);
+        // An allow's reason is always "ok"; only a refusal's says why, and
+        // the one summary of a turn's refusals past the cap says so in words.
+        const reason =
+          row.reason_code === "more_refusals"
+            ? t("auditLog.moreRefusals")
+            : row.reason_code && row.outcome !== "allow"
+              ? row.reason_code
+              : null;
         return (
           <GridTableRow
             key={`${row.kind}:${row.id}`}
             data-same-request={grouped || undefined}
             className={grouped ? "border-t-0" : undefined}
           >
-            <GridTableCell>
+            <GridTableCell className="min-w-0">
               <TableTime value={row.at} locale={locale} />
             </GridTableCell>
             <GridTableCell cardLabel={column.actor} className="min-w-0">
-              <RowLines>
-                <Text
-                  as="span"
-                  className="min-w-0 truncate"
-                  title={actorLabel(t, row, nameOf)}
-                >
-                  {actorLabel(t, row, nameOf)}
-                </Text>
-                {row.surface ? <Text variant="meta">{row.surface}</Text> : null}
-              </RowLines>
+              <Line text={row.surface ? `${actor} · ${row.surface}` : actor} />
             </GridTableCell>
             <GridTableCell cardLabel={column.action} className="min-w-0">
-              <RowLines>
-                <Code className="min-w-0 truncate" title={row.action}>
-                  {row.action}
-                </Code>
+              <Line text={row.action} code={true} />
+            </GridTableCell>
+            <GridTableCell cardLabel={column.target} className="min-w-0">
+              <Line
+                text={
+                  row.target.id
+                    ? `${row.target.kind} ${short(row.target.id)}`
+                    : row.target.kind
+                }
+              />
+            </GridTableCell>
+            <GridTableCell cardLabel={column.server} className="min-w-0">
+              {row.mcp ? <Line text={row.mcp.server} code={true} /> : null}
+            </GridTableCell>
+            <GridTableCell cardLabel={column.tool} className="min-w-0">
+              {row.mcp?.tool ? <Line text={row.mcp.tool} code={true} /> : null}
+            </GridTableCell>
+            <GridTableCell cardLabel={column.outcome}>
+              <Badge variant={OUTCOME_TONE[row.outcome] ?? "gray"}>
+                {outcomeLabel(t, row.outcome)}
+              </Badge>
+              {reason ? (
                 <Text
                   variant="meta"
                   className="min-w-0 truncate"
-                  title={row.target.id ?? row.target.kind}
+                  title={reason}
                 >
-                  {row.target.id
-                    ? `${row.target.kind} ${short(row.target.id)}`
-                    : row.target.kind}
+                  {reason}
                 </Text>
-                {moreRefusals ? (
-                  <Text variant="meta">{t("auditLog.moreRefusals")}</Text>
-                ) : null}
-              </RowLines>
+              ) : null}
             </GridTableCell>
-            <GridTableCell cardLabel={column.outcome}>
-              <RowLines>
-                <StatusText status={OUTCOME_DOT[row.outcome] ?? "idle"}>
-                  {outcomeLabel(t, row.outcome)}
-                </StatusText>
-                {/* An allow's reason is always "ok"; only a refusal's says why. */}
-                {row.reason_code && row.outcome !== "allow" && !moreRefusals ? (
-                  <Text variant="meta">{row.reason_code}</Text>
-                ) : null}
-              </RowLines>
-            </GridTableCell>
-            <GridTableCell cardLabel={column.request}>
+            <GridTableCell cardLabel={column.request} className="min-w-0">
               {row.request_id === null ? null : grouped ? (
                 <Text variant="meta">{t("auditLog.sameRequest")}</Text>
               ) : (
@@ -559,10 +617,13 @@ function AuditTable({
   );
 }
 
-// Time | who | what | outcome | request; one card per row at 640px or less.
-const COLUMNS =
-  "max-content minmax(0,1fr) minmax(0,1.4fr) max-content max-content";
-const ALIGN = ["start", "start", "start", "start", "start"] as const;
+// Time | who | what | target | server | tool | outcome | request, each a
+// share of the width, so the table fills it however short the rows are; one
+// card per row at 640px or less.
+const COLUMNS = [1.1, 1.3, 1.4, 1.1, 1, 1.2, 1.2, 0.8]
+  .map((share) => `minmax(0,${share}fr)`)
+  .join(" ");
+const ALIGN = Array.from({ length: 8 }, () => "start" as const);
 
 /** The export's last line, or null when the stream stopped before it. */
 export async function exportEnd(file: Blob): Promise<AuditExportEnd | null> {

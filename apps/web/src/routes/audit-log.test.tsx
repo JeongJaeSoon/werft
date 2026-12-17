@@ -6,6 +6,7 @@ import {
 } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { auditLogEn, auditLogJa, auditLogKo } from "../i18n/audit-log.ts";
+import { agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me, USER_ID } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
@@ -42,6 +43,7 @@ const row = (over: Partial<AuditEvent>): AuditEvent => ({
   outcome: "allow",
   reason_code: null,
   surface: "web",
+  mcp: null,
   ...over,
 });
 
@@ -74,12 +76,24 @@ const members = () =>
     assignable_roles: ["admin", "member"],
   });
 
+const AGENT_ID = crypto.randomUUID();
+const OTHER_AGENT_ID = crypto.randomUUID();
+const agents = () =>
+  json(200, {
+    items: [
+      { ...agentServer().detail().agent, id: AGENT_ID, name: "배포 지기" },
+      { ...agentServer().detail().agent, id: OTHER_AGENT_ID, name: "리뷰어" },
+    ],
+    next_cursor: null,
+  });
+
 const routes = (
   events: (request?: Request) => Response,
   role: "admin" | "member" = "admin",
 ) => ({
   "GET /v1/auth/me": () => json(200, me(undefined, role)),
   "GET /v1/members": members,
+  "GET /v1/agents": agents,
   [API]: events,
 });
 
@@ -234,7 +248,7 @@ describe("설정 › 감사 기록", () => {
       within(panel)
         .getAllByRole("button", { expanded: false })
         .map((header) => header.textContent),
-    ).toEqual(["종류", "사람"]);
+    ).toEqual(["종류", "사람", "에이전트"]);
   });
 
   test("기간·종류 값마다 개수 API가 같은 조건으로 센 수가 붙고, 고른 기간은 목록과 같은 창을 센다", async () => {
@@ -471,6 +485,153 @@ describe("설정 › 감사 기록", () => {
     expect(screen.queryByRole("group", { name: "적용한 필터" })).toBeNull();
   });
 
+  test("에이전트를 고르면 목록·개수·내보내기가 모두 그 agent_id로 읽고, 칩은 에이전트 이름을 말한다", async () => {
+    const asked: URLSearchParams[] = [];
+    const one = { count: 1, more: false };
+    const { api } = renderAt(PAGE, {
+      ...routes((request?: Request) =>
+        request?.headers.get("accept") === CONTRACT_MEDIA_TYPE
+          ? new Response(`{"kind":"end","rows":0}\n`, {
+              headers: { "content-type": CONTRACT_MEDIA_TYPE },
+            })
+          : page([row({})]),
+      ),
+      [COUNTS]: (request?: Request) => {
+        asked.push(new URL(request?.url ?? "http://x").searchParams);
+        return json(200, {
+          counts: { decision: one, receipt: one },
+          total: one,
+        });
+      },
+    });
+    await table();
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "필터" }));
+    const panel = await screen.findByRole("dialog", { name: "필터" });
+    await user.click(within(panel).getByRole("button", { name: "에이전트" }));
+    const choices = within(panel).getByRole("list", { name: "에이전트" });
+    expect(
+      within(choices)
+        .getAllByRole("button")
+        .map((choice) => choice.textContent),
+    ).toEqual(["모든 에이전트", "배포 지기", "리뷰어"]);
+    await user.click(
+      within(choices).getByRole("button", { name: "배포 지기" }),
+    );
+    await waitFor(() => expect(asked.at(-1)?.get("agent_id")).toBe(AGENT_ID));
+    await user.keyboard("{Escape}");
+    const chips = await screen.findByRole("group", { name: "적용한 필터" });
+    expect(
+      within(chips)
+        .getAllByRole("listitem")
+        .map((chip) => chip.textContent),
+    ).toEqual(["에이전트 배포 지기"]);
+    const reads = () =>
+      api.calls.filter((call) => call.path === "/v1/audit/events");
+    await waitFor(() =>
+      expect(new URLSearchParams(reads().at(-1)?.search).get("agent_id")).toBe(
+        AGENT_ID,
+      ),
+    );
+
+    await user.click(screen.getByRole("button", { name: "내보내기" }));
+    expect(await screen.findByText("0행을 내보냈습니다.")).toBeTruthy();
+    const exported = reads().filter(
+      (call) => call.headers.get("accept") === CONTRACT_MEDIA_TYPE,
+    );
+    expect(
+      exported.map((call) => new URLSearchParams(call.search).get("agent_id")),
+    ).toEqual([AGENT_ID]);
+  });
+
+  test("MCP 호출 줄은 서버와 도구를 제 열에 보이고, 다른 줄의 두 칸은 비어 있다", async () => {
+    renderAt(
+      PAGE,
+      routes(() =>
+        page([
+          row({
+            kind: "receipt",
+            action: "call_mcp",
+            outcome: "accepted",
+            reason_code: null,
+            surface: null,
+            actor: {
+              principal_kind: null,
+              principal_id: null,
+              user_id: null,
+              agent_id: AGENT_ID,
+            },
+            target: { kind: "session", id: crypto.randomUUID() },
+            mcp: { server: "linear", tool: "create_issue" },
+          }),
+          row({}),
+        ]),
+      ),
+    );
+    const grid = await table();
+    expect(
+      within(grid)
+        .getAllByRole("columnheader")
+        .map((header) => header.textContent),
+    ).toEqual([
+      "시각",
+      "누가",
+      "무엇을",
+      "대상",
+      "MCP 서버",
+      "도구",
+      "결과",
+      "요청",
+    ]);
+    const [, call, other] = within(grid).getAllByRole("row");
+    // What each cell shows, without the label a narrow card puts before it.
+    const cells = (line: HTMLElement | undefined) =>
+      within(line as HTMLElement)
+        .getAllByRole("cell")
+        .map((cell) =>
+          [...cell.children]
+            .filter((part) => part.getAttribute("aria-hidden") !== "true")
+            .map((part) => part.textContent)
+            .join(""),
+        );
+    await waitFor(() => expect(cells(call)[1]).toBe("배포 지기"));
+    expect(cells(call).slice(4, 7)).toEqual(["linear", "create_issue", "접수"]);
+    expect(cells(other).slice(4, 6)).toEqual(["", ""]);
+  });
+
+  test("한 줄에 한 값: 칸마다 두 줄째가 없고 긴 값은 줄인 채 전체를 title에 두며, 결과는 알약이다", async () => {
+    renderAt(
+      PAGE,
+      routes(() =>
+        page([
+          row({ outcome: "deny", reason_code: "role", surface: "slack" }),
+          row({
+            kind: "receipt",
+            action: "call_mcp",
+            outcome: "failed",
+            reason_code: "more_refusals",
+            surface: null,
+            mcp: { server: "linear", tool: null },
+          }),
+        ]),
+      ),
+    );
+    const grid = await table();
+    expect(grid.querySelector("[data-slot=row-lines]")).toBeNull();
+    const [, denied, summary] = within(grid).getAllByRole("row");
+    expect(
+      (await within(denied as HTMLElement).findByTitle("Owner · slack"))
+        .className,
+    ).toContain("truncate");
+    const pill = within(denied as HTMLElement).getByText("거절");
+    expect(pill.getAttribute("data-slot")).toBe("badge");
+    expect(
+      within(summary as HTMLElement).getByTitle(
+        auditLogKo["auditLog.moreRefusals"],
+      ).className,
+    ).toContain("truncate");
+  });
+
   test("owner의 설정 메뉴에 감사 기록이 있다", async () => {
     renderAt(
       PAGE,
@@ -661,7 +822,7 @@ describe("설정 › 감사 기록", () => {
             }),
     });
     const grid = await table();
-    await within(grid).findByText("Late");
+    await within(grid).findByText("Late · web");
     expect(
       api.calls
         .filter((call) => call.path === "/v1/members")
@@ -723,6 +884,7 @@ describe("exportEnd", () => {
         from: undefined,
         kind: undefined,
         actor: undefined,
+        agent: undefined,
       }),
     ).toEqual({});
     expect(
@@ -731,11 +893,13 @@ describe("exportEnd", () => {
         from: "2026-11-13T00:00:00.000Z",
         kind: "decision",
         actor: MEMBER_ID,
+        agent: AGENT_ID,
       }),
     ).toEqual({
       from: "2026-11-13T00:00:00.000Z",
       kind: "decision",
       actor_user_id: MEMBER_ID,
+      agent_id: AGENT_ID,
     });
   });
 

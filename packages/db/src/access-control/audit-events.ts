@@ -110,9 +110,19 @@ const notPairedGitHubStart = sql`NOT (
   )
 )`;
 
+// A receipt's agent: its actor's, else the one an MCP call's result names,
+// since the egress proxy records a call of a session nobody created with no
+// actor at all.
+const receiptAgentId = sql<string | null>`coalesce(
+  ${receipts.actor} ->> 'agent_id',
+  CASE WHEN ${receipts.operation} = 'call_mcp'
+    THEN ${receipts.result} ->> 'agent_id' END
+)`;
+
 // What a filter keeps of each table, so a count reads the rows a page lists.
 function matching(ownerId: string, filter: AuditLogFilter, start: string) {
   const userId = filter.actor_user_id?.toLowerCase();
+  const agentId = filter.agent_id?.toLowerCase();
   const window = (at: PgColumn) =>
     and(
       sql`${at} >= ${start}::timestamptz`,
@@ -127,6 +137,7 @@ function matching(ownerId: string, filter: AuditLogFilter, start: string) {
             eq(authzDecisions.ownerId, ownerId),
             window(authzDecisions.at),
             userId ? eq(authzDecisions.actorUserId, userId) : undefined,
+            agentId ? eq(authzDecisions.agentId, agentId) : undefined,
             filter.action
               ? eq(authzDecisions.action, filter.action)
               : undefined,
@@ -143,6 +154,7 @@ function matching(ownerId: string, filter: AuditLogFilter, start: string) {
             userId
               ? sql`${receipts.actor} ->> 'actor_user_id' = ${userId}`
               : undefined,
+            agentId ? sql`${receiptAgentId} = ${agentId}` : undefined,
             filter.action ? eq(receipts.operation, filter.action) : undefined,
             // Text, so an outcome that is no receipt status matches nothing
             // instead of failing the enum cast.
@@ -231,6 +243,11 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
                 at: atText(receipts.createdAt),
                 requestId: receipts.requestId,
                 actor: receipts.actor,
+                agentId: receiptAgentId,
+                mcpServer: sql<string | null>`CASE
+                  WHEN ${receipts.operation} = 'call_mcp'
+                  THEN ${receipts.result} ->> 'server_id' END`,
+                mcpTool: sql<string | null>`${receipts.result} ->> 'tool'`,
                 operation: receipts.operation,
                 targetRef: receipts.targetRef,
                 status: receipts.status,
@@ -270,6 +287,7 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
             outcome: row.outcome,
             reason_code: row.reasonCode,
             surface: row.surface,
+            mcp: null,
           }),
         ),
         ...receiptRows.map((row): AuditEvent => {
@@ -283,13 +301,17 @@ export function createPostgresAuditLogReader(db: Database): AuditLogReader {
               principal_kind: actor?.principal?.kind ?? null,
               principal_id: actor?.principal?.id ?? null,
               user_id: actor?.actor_user_id ?? null,
-              agent_id: actor?.agent_id ?? null,
+              agent_id: row.agentId,
             },
             action: row.operation,
             target: receiptTarget(row.targetRef as TargetRef),
             outcome: row.status,
             reason_code: row.reasonCode,
             surface: null,
+            mcp:
+              row.mcpServer === null
+                ? null
+                : { server: row.mcpServer, tool: row.mcpTool },
           };
         }),
       ].sort(newerFirst);
