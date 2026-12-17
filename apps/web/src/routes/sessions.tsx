@@ -201,11 +201,13 @@ export function sessionsSearch(
 
 export interface SessionSearch {
   /** Absent for the chat, so a plain session link opens it. */
-  readonly tab?: "outputs";
+  readonly tab?: "outputs" | "info";
 }
 
 export function sessionSearch(search: Record<string, unknown>): SessionSearch {
-  return search.tab === "outputs" ? { tab: "outputs" } : {};
+  return search.tab === "outputs" || search.tab === "info"
+    ? { tab: search.tab }
+    : {};
 }
 
 export function SessionsScreen() {
