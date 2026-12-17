@@ -1,4 +1,12 @@
 export {
+  agentOf,
+  audienceLimited,
+  emergencyStopperName,
+  lockAgentToChange,
+  managingTeamName,
+  releaseSuperseded,
+} from "./agents.ts";
+export {
   type ConversationGate,
   conversationGate,
   rolloutOf,

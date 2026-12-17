@@ -141,20 +141,6 @@ export const skillIssueSchema = z
   .object({ path: z.string(), code: z.string(), message: z.string() })
   .strict();
 
-export const SKILL_AUTO_APPROVAL_REASON_VALUES = [
-  // The version failed a fixed-rule check; `checks` says which.
-  "checks_failed",
-  // Another version was approved while the checks ran; the next check
-  // judges it again.
-  "baseline_changed",
-] as const;
-export const skillAutoApprovalReasonSchema = z.enum(
-  SKILL_AUTO_APPROVAL_REASON_VALUES,
-);
-export type SkillAutoApprovalReason = z.infer<
-  typeof skillAutoApprovalReasonSchema
->;
-
 export const SKILL_CHECK_RULE_VALUES = [
   // A file under `scripts/`, with the execute bit or not a document, that the approved version did not run.
   "scripts_added",
@@ -186,18 +172,6 @@ export const skillCheckFindingSchema = z
   .strict();
 export type SkillCheckFinding = z.infer<typeof skillCheckFindingSchema>;
 
-export const skillAutoApprovalSchema = z
-  .object({
-    result: z.enum(["approved", "pending"]),
-    /** Why it stayed `pending`; null once approved. */
-    reason: skillAutoApprovalReasonSchema.nullable(),
-    checks: z.array(skillCheckFindingSchema).meta({
-      description:
-        "The fixed-rule checks the version failed against the approved version before it; empty when it failed none or was not checked.",
-    }),
-  })
-  .strict();
-
 export const skillSyncCheckSchema = z
   .object({
     at: timestampSchema,
@@ -209,10 +183,6 @@ export const skillSyncCheckSchema = z
     version_id: skillVersionIdSchema.nullable(),
     issues: z.array(skillIssueSchema).meta({
       description: "Why the checker refused the tree; empty otherwise.",
-    }),
-    auto_approval: skillAutoApprovalSchema.nullable().meta({
-      description:
-        "How auto-approve judged the version this content is, while it is on: a new version (`created`) or one still `pending` (`unchanged`); null otherwise.",
     }),
   })
   .strict();
