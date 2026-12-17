@@ -933,7 +933,8 @@ export function createPostgresCallLedger(
  * for all its calls and a call of no turn for itself, leaving out the turns
  * `counted` is true of. Each holds a conversation cell until its calls are
  * settled by a late report, resolved by an operator, or settled by the
- * reconciler once a turn ended (settleDeadUnknownBudget).
+ * reconciler once a turn ended, or for a sized call of no turn once it is
+ * past its lease and PROVIDER_CALL_MAX_MS (settleDeadUnknownBudget).
  */
 export const unknownCallHolders = (counted: (turnId: SQL) => SQL) => sql`(
   SELECT count(DISTINCT COALESCE(u.conversation_turn_id, u.id))::int
