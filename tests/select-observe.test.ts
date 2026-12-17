@@ -567,7 +567,7 @@ describe("observe", () => {
         "::warning::select-observe: no junit report was read for db-2, db-3: a lost upload or download, or a job that never ran",
         "::warning::select-observe: the tests of db-2, db-3 did not run, which is not a pass: run those jobs again, whatever the new rule selects",
       ]);
-      const line = lines.at(-1);
+      const line = lines.at(-1) ?? "";
 
       const record = JSON.parse(
         await readFile(join(root, "out.json"), "utf8"),
