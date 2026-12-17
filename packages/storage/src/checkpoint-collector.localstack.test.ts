@@ -130,6 +130,9 @@ function memoryStore(
     async readPushPinnedRevisions() {
       return [];
     },
+    async readRetiredRevisions() {
+      return [];
+    },
     async markCollected() {
       return 0;
     },

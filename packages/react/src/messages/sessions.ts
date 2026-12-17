@@ -1,3 +1,9 @@
+import {
+  budgetRefusalsEn,
+  budgetRefusalsJa,
+  budgetRefusalsKo,
+} from "./budget-refusals.ts";
+
 /**
  * The session module's default messages. The web console spreads them into
  * its own catalogs until its session screens move into this package.
@@ -387,12 +393,7 @@ export const sessionsKo = {
     "{model}이(가) 연결의 모델 목록에서 제외되어 이 세션의 모델 요청이 차단되었습니다. 관리자에게 모델 목록 복원을 요청하거나, 다른 모델로 새 세션을 시작하세요.",
   "session.event.error.modelRemoved":
     "이 세션이 쓰던 모델 {model}이(가) 연결 {connection}의 사용할 모델에서 빠져 멈췄습니다. 보낸 메시지는 지워지지 않고 기다립니다. 관리자가 워크스페이스 설정 > 에이전트 연결 > 모델 연결에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 실행됩니다. 에이전트의 모델을 다른 모델로 바꿔 저장했을 때도 메시지를 한 번 더 보내면 새 모델로 이어서 실행됩니다.",
-  "session.event.error.budgetAccountUser":
-    "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
-  "session.event.error.budgetAccountTeam":
-    "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
-  "session.event.error.budgetReserve":
-    "이번 호출의 최대 예상 비용({cost})이 남은 예산 기준을 넘어 모델을 부르지 않았습니다.",
+  ...budgetRefusalsKo,
   "session.event.error.sessionSpend":
     "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 관리자가 실행 설정의 '세션 비용 한도 (USD)'나 '세션 토큰 한도'를 올리면 풀립니다.",
   "session.event.error.sessionUnknownPriceTokens":
@@ -881,12 +882,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Model requests for this session were blocked because {model} is no longer on its connection's model list. Ask an administrator to restore access, or start a new session with another model.",
   "session.event.error.modelRemoved":
     "This session stopped: its model {model} was taken off the models in use of connection {connection}. The messages you sent are kept and wait. After an admin turns the model back on under Workspace settings > Agent connections > Model connections, send one more message: only then does the session run again, starting with the ones that waited. If the agent was saved with another model instead, one more message runs them on that model.",
-  "session.event.error.budgetAccountUser":
-    "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit.",
-  "session.event.error.budgetAccountTeam":
-    "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit.",
-  "session.event.error.budgetReserve":
-    "This call's highest expected cost ({cost}) goes past what is left of the budget, so the model was not called.",
+  ...budgetRefusalsEn,
   "session.event.error.sessionSpend":
     "With this call's expected usage, this session would pass its cost or token limit, so the model could not be called. An admin can raise “Session cost limit (USD)” or “Session token limit” under Execution settings.",
   "session.event.error.sessionUnknownPriceTokens":
@@ -1366,12 +1362,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "{model} が接続のモデル一覧から外れたため、このセッションのモデルリクエストがブロックされました。管理者に許可の復元を依頼するか、別のモデルで新しいセッションを開始してください。",
   "session.event.error.modelRemoved":
     "このセッションが使っていたモデル {model} が接続 {connection} の「使用するモデル」から外れたため、止まりました。送ったメッセージは消えずに待機します。管理者が「ワークスペース設定 > エージェント接続 > モデル接続」でそのモデルをもう一度オンにしたあと、メッセージをもう一度送ったときに、待機していたメッセージから順に再開します。エージェントのモデルを別のモデルに変えて保存した場合も、メッセージをもう一度送ると新しいモデルで続きから再開します。",
-  "session.event.error.budgetAccountUser":
-    "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
-  "session.event.error.budgetAccountTeam":
-    "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
-  "session.event.error.budgetReserve":
-    "この呼び出しの最大見込み費用（{cost}）が予算の残りの基準を超えるため、モデルを呼び出しませんでした。",
+  ...budgetRefusalsJa,
   "session.event.error.sessionSpend":
     "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限を超えるため、モデルを呼び出せませんでした。管理者が「実行の設定」の「セッションの費用上限 (USD)」または「セッションのトークン上限」を上げると解除されます。",
   "session.event.error.sessionUnknownPriceTokens":

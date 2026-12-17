@@ -57,6 +57,12 @@ export type RuntimeStartConfig = RuntimeMode & {
    * claim at every start, so never part of a checkpoint's fingerprint.
    */
   egressReportToken?: string;
+  /**
+   * Where the claim's inspected-HTTPS authorities were written: `authorities`
+   * alone, and `bundle` with the system roots before them. Read from the
+   * claim at every start, so never part of a checkpoint's fingerprint.
+   */
+  egressTrust?: { authorities: string; bundle: string };
   home: string;
   /**
    * The most this run may spend, in USD, as the engine estimates it. The

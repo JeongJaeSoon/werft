@@ -2427,6 +2427,115 @@ describe("egress authorizer: remote MCP", () => {
   });
 });
 
+describe("egress authorizer: an MCP server's own refusal", () => {
+  function withRecorder(
+    record?: (report: unknown) => Promise<unknown>,
+  ): (request: Request) => Promise<Response> {
+    const refuse = async () => {
+      throw new Error("not this route");
+    };
+    return createEgressAuthorizer({
+      gateway: {
+        authorizeEgress: refuse,
+        authorizeObjectAccess: refuse,
+        authorizeMeteredCallEgress: async () => null,
+        recordMeteredCallUsage: refuse,
+        authorizePackagesEgress: refuse,
+        recordProviderUsage: refuse,
+        authorizeJudgmentEgress: refuse,
+        recordJudgmentUsage: refuse,
+        authorizeMcpEgress: refuse,
+        ...(record === undefined
+          ? {}
+          : { recordMcpServerRefusal: record as never }),
+      },
+      logger: createLogger({ sinks: [] }),
+      token: proxyBearer,
+    });
+  }
+  const proxyBearer = `${crypto.randomUUID()}${crypto.randomUUID()}`;
+  const PATH = "/mcp-server-refusals";
+  const post = (body: unknown, bearer: string | null = proxyBearer) =>
+    ask(body, { path: PATH, bearer });
+  const report = (token: string) => ({
+    token,
+    server: "linear",
+    method: "tools/call",
+    tool: "create_issue",
+    status: 401,
+  });
+
+  test("hands the report to the gateway as sent and answers its outcome", async () => {
+    const token = `wet_${crypto.randomUUID()}`;
+    const seen: unknown[] = [];
+    authorize = withRecorder(async (asked) => {
+      seen.push(asked);
+      return "recorded";
+    });
+    const forbidden = { ...report(token), status: 403, tool: null };
+    for (const sent of [report(token), forbidden]) {
+      const response = await post(sent);
+      expect(response.status).toBe(200);
+      expect(await response.json()).toEqual({ outcome: "recorded" });
+    }
+    expect(seen).toEqual([report(token), forbidden]);
+  });
+
+  test("a report that is not one of a 401 or 403, or not the proxy's, never reaches the gateway", async () => {
+    const token = `wet_${crypto.randomUUID()}`;
+    const seen: unknown[] = [];
+    authorize = withRecorder(async (asked) => {
+      seen.push(asked);
+      return "recorded";
+    });
+    for (const bad of [
+      { ...report(token), status: 500 },
+      { ...report(token), status: 200 },
+      { ...report(token), server: "a__b" },
+      { ...report(token), session_id: crypto.randomUUID() },
+      { ...report(token), tool: undefined },
+      "not json",
+    ]) {
+      expect([bad, (await post(bad)).status]).toEqual([bad, 400]);
+    }
+    expect((await post(report(token), crypto.randomUUID())).status).toBe(401);
+    expect((await post(report(token), null)).status).toBe(401);
+    expect(seen).toEqual([]);
+  });
+
+  test("a token the gateway refuses is answered with its refusal", async () => {
+    authorize = withRecorder(async () => {
+      throw new WorkerGatewayError(
+        403,
+        "FORBIDDEN",
+        "The attempt this token belongs to no longer owns its session",
+      );
+    });
+    const response = await post(report(`wet_${crypto.randomUUID()}`));
+    expect(response.status).toBe(403);
+    expect((await errorOf(response)).code).toBe("FORBIDDEN");
+  });
+
+  test("an API without the recorder answers 404, as an older one does", async () => {
+    authorize = withRecorder();
+    const response = await post(report(`wet_${crypto.randomUUID()}`));
+    expect(response.status).toBe(404);
+  });
+
+  test("on the gateway, a token no attempt holds is refused and nothing is kept", async () => {
+    // The suite's own authorizer, over the real gateway and its bearer.
+    const response = await ask(report(`wet_${crypto.randomUUID()}`), {
+      path: PATH,
+    });
+    expect(response.status).toBe(401);
+    const [kept] = await db
+      .select({ n: sql<number>`count(*)::int` })
+      .from(schema.receipts)
+      .where(eq(schema.receipts.operation, "call_mcp"));
+    expect(kept?.n).toBe(0);
+  });
+});
+
 describe("the budget account an open holds its call on", () => {
   const reserve = {
     model: "claude-opus-5",

@@ -223,13 +223,24 @@ async function teamOf(
   db: Database,
   row: typeof memberTeams.$inferSelect,
 ): Promise<Team> {
+  // The active people only, as list() counts them.
   const [counted] = await db
     .select({ n: count() })
     .from(memberTeamMembers)
+    .innerJoin(
+      memberships,
+      and(
+        eq(memberships.workspaceId, memberTeamMembers.workspaceId),
+        eq(memberships.userId, memberTeamMembers.userId),
+      ),
+    )
+    .innerJoin(users, eq(users.id, memberTeamMembers.userId))
     .where(
       and(
         eq(memberTeamMembers.teamId, row.id),
         isNull(memberTeamMembers.removedAt),
+        isNull(memberships.disabledAt),
+        isNull(users.disabledAt),
       ),
     );
   return {
@@ -517,13 +528,20 @@ export function createPostgresTeamStore(db: Database): TeamStore {
       // Inside a select list drizzle renders a column without its table, so a
       // bare "id" here would bind to member_team_members.id.
       const outerTeamId = sql`${memberTeams}.${sql.identifier(memberTeams.id.name)}`;
+      // A disabled member belongs to nothing, so is not counted either; the
+      // aliases keep the three tables' columns apart for the same reason.
       const rows = await db
         .select({
           team: memberTeams,
           memberCount: sql<number>`(
-            SELECT count(*)::int FROM ${memberTeamMembers}
-            WHERE ${memberTeamMembers.teamId} = ${outerTeamId}
-              AND ${memberTeamMembers.removedAt} IS NULL
+            SELECT count(*)::int FROM ${memberTeamMembers} AS m
+            JOIN ${memberships} AS ms
+              ON ms.workspace_id = m.workspace_id AND ms.user_id = m.user_id
+            JOIN ${users} AS u ON u.id = m.user_id
+            WHERE m.team_id = ${outerTeamId}
+              AND m.removed_at IS NULL
+              AND ms.disabled_at IS NULL
+              AND u.disabled_at IS NULL
           )`,
         })
         .from(memberTeams)
