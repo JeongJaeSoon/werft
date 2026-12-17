@@ -117,6 +117,12 @@ export {
   type SegmentedControlItemProps,
   type SegmentedControlProps,
 } from "./segmented-control.tsx";
+export {
+  Sheet,
+  SheetContent,
+  type SheetContentProps,
+  SheetTrigger,
+} from "./sheet.tsx";
 export { Skeleton, type SkeletonProps } from "./skeleton.tsx";
 export { Sparkline, type SparklineProps } from "./sparkline.tsx";
 export { StatValue, type StatValueProps } from "./stat-value.tsx";

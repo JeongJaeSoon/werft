@@ -286,7 +286,7 @@ async function refusedFor(who: { sessionId: string; attemptId: string }) {
 const refuse = (
   who: { sessionId: string; attemptId: string },
   turnId: string | null,
-  owner: "user" | "team" | null = "user",
+  owner: "user" | "team" | "agent" | null = "user",
 ) =>
   recordBudgetAccountRefusal(db, {
     sessionId: who.sessionId,
@@ -414,6 +414,34 @@ describe("a budget account's refusal on its session", () => {
         timeZone: "UTC",
       });
     }
+  });
+
+  test("the agent's own account is named as the agent's, to the attention and the thread", async () => {
+    const who = await threaded();
+    await who.run();
+    expect(await refuse(who, "1", "agent")).toBe("recorded");
+    expect((await refusalEvents(who.sessionId)).map((e) => e.payload)).toEqual([
+      {
+        code: "BUDGET_EXCEEDED",
+        message:
+          "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
+        budget_owner: "agent",
+        budget_time_zone: "UTC",
+      },
+    ]);
+    expect(await budgetAccountRefused(db, who.sessionId)).toEqual({
+      owner: "agent",
+      reserveCostUsd: null,
+      timeZone: "UTC",
+    });
+    await who.run();
+    expect(await owed(who.sessionId)).toEqual([
+      {
+        turnId: 1,
+        state: "failed",
+        budgetRefusal: { owner: "agent", first: true, timeZone: "UTC" },
+      },
+    ]);
   });
 
   test("a refusal keeps the budget time zone its month was cut in, and its words, the thread's and the attention's, name it", async () => {
