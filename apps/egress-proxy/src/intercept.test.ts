@@ -19,6 +19,7 @@ import {
 } from "./credential.ts";
 import type { EgressDenial } from "./denial-report.ts";
 import { createForwardAllow } from "./forward-allow.ts";
+import { dialVerified } from "./intercept.ts";
 import { createLeafCerts } from "./leaf-certs.ts";
 import type { ProxyLogger } from "./logger.ts";
 import { TUNNEL_BYTES } from "./open-files.ts";
@@ -98,6 +99,8 @@ let authorizer: ReturnType<typeof Bun.serve>;
 let upstream: ReturnType<typeof Bun.serve>;
 let proxy: EgressProxyServer;
 const dialled: string[] = [];
+/** The TLS options the proxy asked its upstream dial for, before the test adds its root. */
+const dialledTls: unknown[] = [];
 const reported: EgressDenial[] = [];
 /** Each request the upstream was sent: its line's method and target. */
 const received: string[] = [];
@@ -115,6 +118,7 @@ const startProxy = (
     resolve,
     connect: (options) => {
       dialled.push(options.hostname);
+      dialledTls.push(options.tls);
       return Bun.connect({
         hostname: "127.0.0.1",
         port: upstream.port ?? 0,
@@ -221,6 +225,7 @@ beforeEach(() => {
   authority.leaf = null;
   authority.leafAsked.length = 0;
   dialled.length = 0;
+  dialledTls.length = 0;
   reported.length = 0;
   received.length = 0;
   receivedHosts.length = 0;
@@ -482,6 +487,56 @@ describe("a tunnel to an address whose entries name methods or paths", () => {
       "upstream connection failed: the upstream's certificate could not be verified\n",
     );
     expect(received).toEqual([]);
+  });
+
+  test("[보안] the upstream is dialled with TLS that keeps its default verification and no root of its own", async () => {
+    expect(await ask(get("/"))).toStartWith("HTTP/1.1 200 OK\r\n");
+    expect(dialledTls).toEqual([{ serverName: "api.example.com" }]);
+  });
+
+  test("[보안] the dial the proxy makes by default trusts the public roots: an upstream chained to no public root is refused", async () => {
+    const to = {
+      hostname: "127.0.0.1",
+      port: upstream.port ?? 0,
+      socket: { data() {} },
+    };
+    // The same upstream is reached when its root is trusted, so the refusal is
+    // the verification's and not the address's.
+    const trusted = await dialVerified(
+      (options) =>
+        Bun.connect({
+          ...options,
+          ...(options.tls === undefined
+            ? {}
+            : { tls: { ...options.tls, ca: roots.pem } }),
+        }),
+      to,
+      "api.example.com",
+    );
+    trusted.end();
+    await expect(
+      dialVerified(Bun.connect, to, "api.example.com"),
+    ).rejects.toThrow(/^the upstream/);
+  });
+
+  test("[보안] a path written with an unreserved character encoded is judged as the upstream reads it, inside the TLS too", async () => {
+    authority.rules["api.example.com"] = [
+      { kind: "block", methods: null, path_patterns: ["^/admin"] },
+      { kind: "allow", methods: ["GET"], path_patterns: ["^/"] },
+    ];
+    expect(await ask(get("/%61dmin"))).toBe(
+      refusal("method GET is blocked on this path (api.example.com:443)"),
+    );
+    expect(await ask(get("/admin"))).toBe(
+      refusal("method GET is blocked on this path (api.example.com:443)"),
+    );
+    expect(received).toEqual([]);
+    expect(reported.map((denial) => denial.reason)).toEqual([
+      "blocked",
+      "blocked",
+    ]);
+    expect(await ask(get("/open"))).toStartWith("HTTP/1.1 200 OK\r\n");
+    expect(received).toEqual(["GET /open"]);
   });
 
   test("[보안] a ClientHello for another name is dropped before any certificate is shown", async () => {
