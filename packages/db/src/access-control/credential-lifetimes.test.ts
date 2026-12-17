@@ -379,9 +379,9 @@ describe("an admin's apply gives the keys with no expiry one 30 days out", () =>
     class AheadDate extends RealDate {
       constructor(...args: unknown[]) {
         super(
-          ...((args.length === 0
-            ? [RealDate.now() + 10 * DAY_MS]
-            : args) as [number]),
+          ...((args.length === 0 ? [RealDate.now() + 10 * DAY_MS] : args) as [
+            number,
+          ]),
         );
       }
     }
