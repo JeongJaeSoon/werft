@@ -2622,20 +2622,49 @@ describe("사용량 탭: 팀·에이전트 필터", () => {
     }
   });
 
-  // The support team's agents answer only once `release` is called.
+  // The support team's agent list answers only once `release` is called; a
+  // team with an agent outside it has no sessions, at once.
   const heldSupport = () => {
     let release = () => {};
     const held = new Promise<void>((resolve) => {
       release = resolve;
     });
+    const apart = (query: URLSearchParams) => {
+      const agent = query.get("agent_id");
+      const team = query.get("team_id");
+      return agent !== null && team !== null && teamOf[agent] !== team;
+    };
     return {
       release: () => release(),
       routes: {
         ...routes,
         "GET /v1/usage/breakdown": async (request: Request) => {
-          if (new URL(request.url).searchParams.get("team_id") === SUPPORT)
+          const query = new URL(request.url).searchParams;
+          if (
+            query.get("team_id") === SUPPORT &&
+            query.get("by") === "agent" &&
+            query.get("agent_id") === null
+          )
             await held;
           return routes["GET /v1/usage/breakdown"](request);
+        },
+        "GET /v1/usage/series": (request: Request) => {
+          const query = new URL(request.url).searchParams;
+          if (!apart(query)) return routes["GET /v1/usage/series"](request);
+          const answer =
+            query.get("bucket") === "auto"
+              ? autoSeries("installation", 30)
+              : series("installation", 30);
+          return json(200, {
+            ...answer,
+            buckets: answer.buckets.map((bucket) => ({
+              ...bucket,
+              session_count: 0,
+              cost_usd: "0",
+              token_count: 0,
+              run_seconds: 0,
+            })),
+          });
         },
       },
     };
@@ -2644,7 +2673,7 @@ describe("사용량 탭: 팀·에이전트 필터", () => {
   test("팀을 바꾸면 고르기가 바로 새 팀이 되고, 그 팀 에이전트가 오면 팀 밖의 에이전트 고름만 지워진다", async () => {
     setSystemTime(NOW);
     const support = heldSupport();
-    const { history } = renderAt(`/operations/usage?agent_id=${WRITER}`, {
+    const { api, history } = renderAt(`/operations/usage?agent_id=${WRITER}`, {
       "GET /v1/auth/me": () => json(200, me()),
       ...support.routes,
     });
@@ -2668,10 +2697,24 @@ describe("사용량 탭: 팀·에이전트 필터", () => {
     );
     await user.selectOptions(await select("팀"), SUPPORT);
     // While the team's agents are read, the pick shows and the old team's
-    // agents are not offered.
+    // other agents are not offered.
     await waitFor(async () => expect((await select("팀")).value).toBe(SUPPORT));
     expect(search()).toEqual({ team_id: SUPPORT, agent_id: WRITER });
-    expect(await options()).toEqual(["모든 에이전트", "목록에 없는 에이전트"]);
+    expect(await options()).toEqual(["모든 에이전트", "release-notes-writer"]);
+    // The pair's reads answered with nothing; the agent may yet go, so the
+    // period is not called empty.
+    await waitFor(() =>
+      expect(
+        usageCalls(api).filter(
+          (call) =>
+            call.path === "/v1/usage/series" &&
+            call.query.get("team_id") === SUPPORT &&
+            call.query.get("agent_id") === WRITER,
+        ),
+      ).toHaveLength(2),
+    );
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByText("이 기간에 시작한 세션이 없습니다.")).toBeNull();
     support.release();
     await waitFor(() => expect(search()).toEqual({ team_id: SUPPORT }));
     await waitFor(async () =>

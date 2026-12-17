@@ -188,16 +188,12 @@ function useUsageNarrow(
     });
   // The team the reader just picked, until its own agents answer: an agent
   // outside it then goes. An address opened as it is keeps both.
-  const pickedTeam = useRef<string>(undefined);
+  const [pickedTeam, setPickedTeam] = useState<string>();
   const teamAgents = agents.isPlaceholderData ? undefined : agents.data;
+  const settling = pickedTeam !== undefined && pickedTeam === teamId;
   useEffect(() => {
-    if (
-      teamId === undefined ||
-      pickedTeam.current !== teamId ||
-      teamAgents === undefined
-    )
-      return;
-    pickedTeam.current = undefined;
+    if (!settling || teamAgents === undefined) return;
+    setPickedTeam(undefined);
     if (!teamAgents.rows.some((row) => row.key === agentId))
       go({ agent_id: undefined }, true);
   });
@@ -206,6 +202,8 @@ function useUsageNarrow(
       ...(teamId === undefined ? {} : { team_id: teamId }),
       ...(agentId === undefined ? {} : { agent_id: agentId }),
     } satisfies UsageNarrow,
+    /** The agent may yet go: the figures for the pair are not shown. */
+    settling,
     team: listsTeams
       ? {
           value: teamId,
@@ -214,22 +212,25 @@ function useUsageNarrow(
             label: team.name,
           })),
           onChange: (next: string | undefined) => {
-            pickedTeam.current = agentId === undefined ? undefined : next;
+            setPickedTeam(agentId === undefined ? undefined : next);
             go({ team_id: next });
           },
         }
       : undefined,
     agent: {
       value: agentId,
-      // The previous team's agents are not offered while the new one's load.
-      options: agentOptions(teamAgents),
+      // While the list loads, the previous one names the pick and offers
+      // nothing else: those agents may not be the team's.
+      options:
+        agentOptions(teamAgents) ??
+        agentOptions(agents.data)?.filter((option) => option.id === agentId),
       onChange: (next: string | undefined) => {
-        pickedTeam.current = undefined;
+        setPickedTeam(undefined);
         go({ agent_id: next });
       },
     },
     onClear: () => {
-      pickedTeam.current = undefined;
+      setPickedTeam(undefined);
       go({ team_id: undefined, agent_id: undefined });
     },
   };
@@ -643,10 +644,12 @@ export function OperationsUsageScreen() {
     ? [series, trends, models, agents, outcomes, people]
     : [series, trends, models, agents, outcomes];
   const key = `${filters.scope} ${since} ${until} ${narrow.team_id} ${narrow.agent_id}`;
-  const answered = queries.every(
-    (query) => !query.isPlaceholderData && (query.isSuccess || query.isError),
-  );
-  const fetching = queries.some((query) => query.isFetching);
+  const answered =
+    !picks.settling &&
+    queries.every(
+      (query) => !query.isPlaceholderData && (query.isSuccess || query.isError),
+    );
+  const fetching = picks.settling || queries.some((query) => query.isFetching);
   const set = useRef<UsageSet | undefined>(undefined);
   if (answered && (!fetching || set.current?.key !== key))
     set.current = {
