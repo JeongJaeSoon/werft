@@ -325,6 +325,14 @@ OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`ge
 
 Read per-session `/usage`, period totals `/v1/usage/summary` (`scope=me`, `scope=agent&agent_id=…`, `scope=installation`; summary, outcomes, series, breakdown and people narrow to the workspace agents' sessions and conversation calls with `team_id` and `agent_id`, an unknown id reading empty, except that `scope=agent` and the `agent_id` of people return `404` for an agent that does not exist), per-person conversation spend `GET /v1/usage/people` (workspace admin or agent admin with own `agent_id`, metadata only; unreported `resolved` calls add 0 with `cost_complete: false` until a late report adjusts them), and installation settings `/v1/limits` (signed-in workspace admin only, `403` for API keys, including `usage.outputs.used_bytes`, `outputs.complete`, `session_token_limit`; `GET /v1/limits?scope=me` returns per-session values for signed-in members).
 
+The cost trend `GET /v1/usage/series` picks a bucket size so that a long period still draws a readable number of points.
+
+- `bucket` is `hour`, `day`, `week`, or `auto`. Omitted, it is `day`.
+- `auto` groups by `hour` for a period of a day or less, by `day` for 31 days or less, and by `week` beyond that. Without `until`, the period runs to now.
+- `week` counts back 7 days at a time from the period's last UTC day, so the first bucket can be shorter than 7 days.
+- `hour` works only for periods of 31 days or less. A longer period returns `400 BAD_REQUEST`.
+- The top-level `bucket` in the response is the size actually used. Each bucket carries `since`, `until`, and `days`, the number of UTC days it touches. It combines with the `team_id` and `agent_id` filters.
+
 ```bash
 usage=$(curl -sS "$API/v1/sessions/$SID/usage" "${AUTH[@]}")
 echo "$usage" | jq .
