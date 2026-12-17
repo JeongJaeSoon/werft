@@ -951,7 +951,11 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
             bound,
             preparation,
             context,
-            { manifestRef: answer.manifest_ref, revision: answer.revision },
+            {
+              manifestRef: answer.manifest_ref,
+              revision: answer.revision,
+              workspaceLimitBytes: answer.checkpoint_workspace_limit_bytes,
+            },
             timer,
           );
           outcome = "succeeded";
@@ -1290,7 +1294,11 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     bound: Bound,
     preparation: ReadyCheckpoint,
     context: CheckpointCaptureContext,
-    request: { manifestRef: string; revision: number },
+    request: {
+      manifestRef: string;
+      revision: number;
+      workspaceLimitBytes: number | undefined;
+    },
     timer: StageTimer,
   ): Promise<CheckpointRef> {
     const { manifestRef } = request;
@@ -1363,6 +1371,7 @@ export class SessionCheckpoints implements WorkerCheckpointPort {
     const limits = this.#options.limits ?? DEFAULT_WORKSPACE_CAPTURE_LIMITS;
     const maxBundleBytes = limits.maxBundleBytes;
     const workspaceLimit =
+      request.workspaceLimitBytes ??
       bound.claim.checkpoint_workspace_limit_bytes ??
       CHECKPOINT_WORKSPACE_LIMIT_BYTES_DEFAULT;
     const previousChainBytes =

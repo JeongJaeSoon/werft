@@ -1885,6 +1885,71 @@ describe("a publish that fails for a reason other than the mirror", () => {
     expect(keys.filter((key) => !key.includes("/transcripts/"))).toEqual([]);
   });
 
+  // The bundle is 12 bytes and the untracked file 10: 22 pinned. Past the
+  // size check the publish reads the untracked file back, which needs procfs,
+  // so only whether the size refused it is asserted.
+  test.each([
+    ["raised", 20, 40, false],
+    ["lowered", 40, 20, true],
+  ] as const)(
+    "the limit the ready answer carries, %s since the claim, is the one a capture is held to",
+    async (_, claimed, answered, refusedForSize) => {
+      const h = harness({
+        captureWorkspace: captured([
+          {
+            bytes: new TextEncoder().encode("0123456789"),
+            executable: false,
+            path: "big.bin",
+          },
+        ]),
+        gateway: new FakeWorkerGateway({
+          checkpoints: {
+            commit: async () => {},
+            requestCheckpoint: async (request) =>
+              request.preparation.status === "rejected"
+                ? {
+                    status: "blocked",
+                    reason: request.preparation.reason,
+                    detail: request.preparation.detail,
+                  }
+                : {
+                    status: "ready",
+                    revision: 0,
+                    manifest_ref: manifestRef,
+                    checkpoint_workspace_limit_bytes: answered,
+                  },
+            restorePlan: async () => ({ status: "none" }),
+          },
+        }),
+      });
+      const claim = {
+        ...(await claimOf(h.gateway)),
+        checkpoint_workspace_limit_bytes: claimed,
+      };
+      const plan = await h.port.restorePlan(
+        claim,
+        new AbortController().signal,
+      );
+      if (plan.mode !== "new" || plan.sessionStore === undefined) {
+        throw new Error("expected a fresh plan with a mirror");
+      }
+      await (plan.sessionStore as TranscriptMirror).append(root, [
+        { type: "user", uuid: "u1", message: "hi" },
+      ]);
+
+      const refusals: CaptureRefusal[] = [];
+      await h.port.capture(ready, {
+        scope: scopeOf(claim),
+        recheck: async () => ready,
+        refused: (refusal) => refusals.push(refusal),
+      });
+
+      expect(
+        refusals.some((refusal) => refusal.reason === "workspace_too_large"),
+      ).toBe(refusedForSize);
+    },
+  );
+
   test.each([
     [true, "workspace_too_large"],
     [false, "publish_failed"],

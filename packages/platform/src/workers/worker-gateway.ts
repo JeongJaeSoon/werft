@@ -3469,6 +3469,7 @@ export function createWorkerGateway(deps: {
         status: "ready",
         revision: decision.request.revision,
         manifest_ref: decision.request.manifestRef,
+        checkpoint_workspace_limit_bytes: await checkpointWorkspaceLimitNow(),
       };
     },
 
