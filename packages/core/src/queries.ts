@@ -13,6 +13,7 @@ import type {
   AgentDetail,
   AuthMeResponse,
   CountAgentsResponse,
+  CountSessionsResponse,
   ListAdministeredAgentsResponse,
   ListAgentsResponse,
   ListAnswerablePendingRequestsResponse,
@@ -40,6 +41,7 @@ import type {
   UsageBreakdownResponse,
   UsageOutcomesResponse,
   UsagePeopleResponse,
+  UsageSeriesQuery,
   UsageSeriesResponse,
   UsageSummaryScope,
 } from "@werft-ai/contracts";
@@ -236,6 +238,9 @@ export function queryKeysOf(client: ApiClient) {
     waitingSessions: [s, "sessions", { status: "needs_input" }] as const,
     waitingSessionsBy: (relation: SessionRelation) =>
       [s, "sessions", { status: "needs_input", relation }] as const,
+    startedSessions: (status: StartedSessionStatus | null) =>
+      [s, "sessions", { list: "started", status }] as const,
+    startedSessionCounts: [s, "sessions", { counts: "started" }] as const,
     // Every agent's list matches agentSessionLists, so a session change
     // refreshes them all without knowing which agent it belongs to.
     agentSessionLists: [s, "sessions", { list: "agent" }] as const,
@@ -270,7 +275,11 @@ export function queryKeysOf(client: ApiClient) {
       scope: UsageSummaryScope,
       since: string,
       until: string | null,
-    ) => [s, "usage-series", scope, since, until] as const,
+      bucket?: UsageSeriesQuery["bucket"],
+    ) =>
+      bucket === undefined
+        ? ([s, "usage-series", scope, since, until] as const)
+        : ([s, "usage-series", scope, since, until, bucket] as const),
     usageBreakdown: (
       scope: UsageSummaryScope,
       since: string,
@@ -849,6 +858,54 @@ export function waitingSessionsByQuery(
   });
 }
 
+/** The statuses the sidebar reads the caller's own sessions by. */
+export type StartedSessionStatus = "needs_input" | "running";
+
+/** How many of the caller's sessions the sidebar lists at most. */
+export const SIDEBAR_SESSION_ROWS = 6;
+
+/**
+ * The first few sessions the caller started, newest first: those of
+ * `status`, or of any status. The sidebar puts the lists together.
+ */
+export function startedSessionsQuery(
+  client: ApiClient,
+  status: StartedSessionStatus | null,
+) {
+  return queryOptions({
+    queryKey: queryKeysOf(client).startedSessions(status),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/sessions", {
+          params: {
+            query: {
+              relation: "started",
+              limit: SIDEBAR_SESSION_ROWS,
+              ...(status ? { status } : {}),
+            },
+          },
+        }),
+      ) as Promise<ListSessionsResponse>,
+    retry: false,
+    refetchInterval: refetchWhilePending(30_000),
+  });
+}
+
+/** How many sessions the caller started, by status and in all. */
+export function startedSessionCountsQuery(client: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeysOf(client).startedSessionCounts,
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/sessions/counts", {
+          params: { query: { relation: "started" } },
+        }),
+      ) as Promise<CountSessionsResponse>,
+    retry: false,
+    refetchInterval: refetchWhilePending(30_000),
+  });
+}
+
 /**
  * Matches the agent list reads (every list, page, count and summary under
  * "agents") but no single agent's detail, so a mutation that just wrote
@@ -1033,14 +1090,21 @@ export function usageSeriesQuery(
   scope: UsageSummaryScope,
   since: string,
   until: string | null = null,
+  /** Left out, the API reads days. */
+  bucket?: UsageSeriesQuery["bucket"],
 ) {
   return queryOptions({
-    queryKey: queryKeysOf(client).usageSeries(scope, since, until),
+    queryKey: queryKeysOf(client).usageSeries(scope, since, until, bucket),
     queryFn: () =>
       unwrap(
         client.GET("/v1/usage/series", {
           params: {
-            query: { scope, since, ...(until === null ? {} : { until }) },
+            query: {
+              scope,
+              since,
+              ...(until === null ? {} : { until }),
+              ...(bucket === undefined ? {} : { bucket }),
+            },
           },
         }),
       ) as Promise<UsageSeriesResponse>,

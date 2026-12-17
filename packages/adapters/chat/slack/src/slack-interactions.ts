@@ -85,7 +85,6 @@ import {
 } from "./slack-outbox-render.ts";
 import {
   SLACK_PROMPT_MESSAGES,
-  type SlackPromptResult,
   slackNoticeView,
   slackOptionAnswer,
   slackOwnershipLostNotice,
@@ -94,6 +93,7 @@ import {
   slackSettledCard,
   slackStartFreshNotice,
 } from "./slack-prompts.ts";
+import type { SlackPromptResult } from "./slack-settled-result.ts";
 
 /** Redraws the card; `via` is "slack" when this press settled it. */
 type SettleCard = () => Promise<void>;
