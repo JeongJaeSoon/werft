@@ -36,10 +36,52 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
       ["v1.0.0", month],
       ["v1.0.1", twoDays],
     ];
+    // go's latest is v1.1.1 (a release beside an older release candidate, or
+    // beside a +incompatible major with no go.mod); its go.mod retracts v1.1.0.
+    const latestRetracts = (version: string) =>
+      new Response(
+        version === "v1.1.1"
+          ? "module example.com/m\n\nretract v1.1.0\n"
+          : "module example.com/m\n",
+      );
+    const hotfix = (above: string): Array<[string, Date]> => [
+      ["v1.1.0", month],
+      ["v1.1.1", twoDays],
+      [above, month],
+    ];
     const modules: Record<
       string,
-      { list: Array<[string, Date]>; mod: () => Response | Promise<Response> }
+      {
+        list: Array<[string, Date]>;
+        mod: (version: string) => Response | Promise<Response>;
+      }
     > = {
+      candidate: { list: hotfix("v1.2.0-rc.1"), mod: latestRetracts },
+      incompatible: {
+        list: hotfix("v2.0.0+incompatible"),
+        mod: latestRetracts,
+      },
+      // Past go's own 16 MiB bound on a go.mod, and compressed: unread.
+      huge: {
+        list: young,
+        mod: () =>
+          new Response(`${retracting}${"/".repeat(16 * 1024 * 1024)}\n`),
+      },
+      gzipped: {
+        list: young,
+        mod: () =>
+          new Response(Bun.gzipSync(retracting), {
+            headers: { "content-encoding": "gzip" },
+          }),
+      },
+      // Every version left is retracted: go then asks @latest, still held.
+      emptied: {
+        list: [
+          ["v1.0.0", month],
+          ["v1.0.1", twoDays],
+        ],
+        mod: () => new Response(retracting),
+      },
       retract: { list: young, mod: () => new Response(retracting) },
       old: {
         list: [
@@ -66,13 +108,15 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
         const file = {
           headers: { "last-modified": today.toUTCString() },
         };
-        const [, name = "", version, ext] =
-          /^\/example\.com\/([a-z]+)\/mod\/@v\/(?:list|(.+)\.(info|mod))$/.exec(
+        const [, name = "", latest, version = "", ext] =
+          /^\/example\.com\/([a-z]+)\/mod\/(?:(@latest)|@v\/(?:list|(.+)\.(info|mod)))$/.exec(
             path,
           ) ?? [];
         const module = modules[name];
         if (module !== undefined) {
-          if (ext === "mod") return module.mod();
+          const last = module.list.at(-1);
+          if (latest !== undefined && last !== undefined) return info(...last);
+          if (ext === "mod") return module.mod(version);
           const at = module.list.find(([v]) => v === version)?.[1];
           if (at !== undefined) return info(version ?? "", at);
           return new Response(module.list.map(([v]) => `${v}\n`).join(""));
@@ -279,10 +323,47 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
     ]);
   });
 
-  test("a Go list whose held-back go.mod fails, is garbled or stalls is answered with only the young versions out, and a warning", async () => {
+  test("a Go list reads the retractions of go's latest, the highest release, when an older release candidate tops it", async () => {
+    const go = registry();
+    const { get } = proxy(go.port);
+    const response = await get("/go/example.com/candidate/mod/@v/list");
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("v1.2.0-rc.1\n");
+    expect(
+      go.seen.filter((seen) => seen.path.endsWith(".mod")).map((s) => s.path),
+    ).toEqual(["/example.com/candidate/mod/@v/v1.1.1.mod"]);
+  });
+
+  test("a Go list reads the retractions of the highest module-aware release when a +incompatible major tops it", async () => {
+    const go = registry();
+    const { get } = proxy(go.port);
+    const response = await get("/go/example.com/incompatible/mod/@v/list");
+    expect(response.status).toBe(200);
+    expect(await response.text()).toBe("v2.0.0+incompatible\n");
+    expect(
+      go.seen.filter((seen) => seen.path.endsWith(".mod")).map((s) => s.path),
+    ).toEqual(["/example.com/incompatible/mod/@v/v1.1.1.mod"]);
+  });
+
+  test("a Go list its retractions empty sends go to @latest, refused while held with the day it is taken and how to name an older version", async () => {
+    const go = registry();
+    const { get } = proxy(go.port);
+    const list = await get("/go/example.com/emptied/mod/@v/list");
+    expect(list.status).toBe(200);
+    expect(await list.text()).toBe("");
+    const latest = await get("/go/example.com/emptied/mod/@latest");
+    expect(latest.status).toBe(403);
+    const text = await latest.text();
+    expect(text).toContain("example.com/emptied/mod@v1.0.1 was published ");
+    expect(text).toMatch(
+      /this installation takes a release once it is 7 days old \(from \d{4}-\d\d-\d\dT[^)]+\); a version that has waited is still taken when named, as in go get example\.com\/emptied\/mod@<version>\n$/,
+    );
+  });
+
+  test("a Go list whose held-back go.mod fails, is garbled, stalls, is past 16 MiB or compressed is answered with only the young versions out, and a warning", async () => {
     const go = registry();
     const { get, logged } = proxy(go.port, 200);
-    for (const name of ["failing", "garbled", "stalled"]) {
+    for (const name of ["failing", "garbled", "stalled", "huge", "gzipped"]) {
       const response = await get(`/go/example.com/${name}/mod/@v/list`);
       expect(response.status).toBe(200);
       expect(await response.text()).toBe("v0.9.0\nv1.0.0\n");
@@ -297,6 +378,8 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
       ["warn", "example.com/failing/mod", "v1.0.1"],
       ["warn", "example.com/garbled/mod", "v1.0.1"],
       ["warn", "example.com/stalled/mod", "v1.0.1"],
+      ["warn", "example.com/huge/mod", "v1.0.1"],
+      ["warn", "example.com/gzipped/mod", "v1.0.1"],
     ]);
   });
 

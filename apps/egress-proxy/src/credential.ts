@@ -110,7 +110,6 @@ import {
   agedReadOf,
   goEncode,
   goInfoOf,
-  goRetractionsOf,
   infoTimesOf,
   unjudgedPackagePath,
 } from "./package-age-registries.ts";
@@ -749,11 +748,17 @@ export function startCredentialProxy(
   const {
     listingForWorker,
     pypiForWorker,
-    registryReadAt,
+    registryReader,
     refusedYoung,
     manifestForWorker,
     datedForWorker,
-  } = createPackageReads({ logger, releaseTimes, reply, send });
+  } = createPackageReads({
+    goRetractionsMs,
+    logger,
+    releaseTimes,
+    reply,
+    send,
+  });
 
   async function exchange(
     request: Request,
@@ -1174,28 +1179,14 @@ export function startCredentialProxy(
       // Where a version's release time is read: the same registry, at the
       // address the request went to.
       const goBase = aged.registry === "go" ? aged.base : "";
-      const at = <T>(
-        path: string,
-        accept: string,
-        parse: (body: Uint8Array) => T | null,
-        within = signal,
-      ) =>
-        registryReadAt(
-          upstream,
-          dialled,
-          `${base}${path}`,
-          accept,
-          parse,
-          grant,
-          within,
-        );
-      const retractionsOf = (version: string) =>
-        at(
-          `${goBase}${goEncode(version)}.mod`,
-          "*/*",
-          (body) => goRetractionsOf(new TextDecoder().decode(body)),
-          AbortSignal.any([signal, AbortSignal.timeout(goRetractionsMs)]),
-        );
+      const { at, retractionsOf } = registryReader(
+        upstream,
+        dialled,
+        base,
+        goBase,
+        grant,
+        signal,
+      );
       const timesOf = (version: string) => {
         if (aged.registry === "npm") {
           return at(packumentPathOf(aged.name), "application/json", (body) =>

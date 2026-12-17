@@ -7,6 +7,7 @@ import {
   goEncode,
   goInfoOf,
   goRetracted,
+  goRetractionSources,
   goRetractionsOf,
   goVersionsToCheck,
   infoDigest,
@@ -299,6 +300,35 @@ describe("Go", () => {
 });
 
 describe("Go retractions", () => {
+  test("the go.mod read for them is the highest version's and go's latest: the highest release, module-aware first", () => {
+    const sources = (versions: string[]) =>
+      goRetractionSources(goVersionsToCheck(versions)).sort();
+    expect(sources(["v1.0.0", "v1.1.0"])).toEqual(["v1.1.0"]);
+    expect(sources(["v1.1.0", "v1.1.1", "v1.2.0-rc.1"])).toEqual([
+      "v1.1.1",
+      "v1.2.0-rc.1",
+    ]);
+    expect(sources(["v1.1.1", "v2.0.0+incompatible"])).toEqual([
+      "v1.1.1",
+      "v2.0.0+incompatible",
+    ]);
+    expect(
+      sources([
+        "v1.1.1",
+        "v1.2.0-rc.1",
+        "v2.0.0+incompatible",
+        "v3.0.0-rc.1+incompatible",
+      ]),
+    ).toEqual([
+      "v1.1.1",
+      "v1.2.0-rc.1",
+      "v2.0.0+incompatible",
+      "v3.0.0-rc.1+incompatible",
+    ]);
+    expect(sources(["v1.0.0-rc.1", "v1.0.0-rc.2"])).toEqual(["v1.0.0-rc.2"]);
+    expect(sources([])).toEqual([]);
+  });
+
   test("a single version, a span, a block and comments are read", () => {
     const mod = [
       "module example.com/mod // the module",

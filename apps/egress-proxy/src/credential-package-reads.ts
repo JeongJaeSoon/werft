@@ -19,12 +19,16 @@ import {
   type AgedRead,
   type GoRead,
   type GoRetraction,
+  goEncode,
   goInfoOf,
   goListVersions,
   goRetracted,
+  goRetractionSources,
+  goRetractionsOf,
   goVersionsToCheck,
   infoDigest,
   MAX_GO_INFO_BYTES,
+  MAX_GO_MOD_BYTES,
   withholdYoungInfo,
   withholdYoungList,
 } from "./package-age-registries.ts";
@@ -37,11 +41,13 @@ import {
 
 /** A registry's answers as the worker gets them, young releases held back. */
 export function createPackageReads({
+  goRetractionsMs,
   logger,
   releaseTimes,
   reply,
   send,
 }: {
+  goRetractionsMs: number;
   logger: ProxyLogger;
   releaseTimes: ReleaseTimes;
   reply: Reply;
@@ -185,39 +191,41 @@ export function createPackageReads({
     const found = await Promise.all(unknown.map((version) => lookup(version)));
     for (const one of found) for (const [v, at] of one ?? []) times.set(v, at);
     const filtered = withholdYoungList(versions, times, cutoff);
-    // The go command learns retractions from the highest version's go.mod:
-    // with that version held back, its retractions are applied here instead.
-    // One that cannot be read leaves the list as the wait alone made it.
-    const highest = checked[0];
-    let listed = filtered.body;
-    if (
-      highest !== undefined &&
-      filtered.held.some((one) => one.version === highest)
-    ) {
-      const retractions = await retractionsOf(highest);
-      const retracted =
-        retractions === null
-          ? []
-          : versions.filter((v) => goRetracted(v, retractions));
+    // The go command learns retractions from the go.mod of the version it
+    // calls latest: with that version held back, its retractions are applied
+    // here instead. One that cannot be read leaves the list as the wait alone
+    // made it, less what the others read retract.
+    const sources = goRetractionSources(checked).filter((source) =>
+      filtered.held.some((one) => one.version === source),
+    );
+    const answers = await Promise.all(sources.map((v) => retractionsOf(v)));
+    const retracted = new Set<string>();
+    for (const [i, source] of sources.entries()) {
+      const retractions = answers[i] ?? null;
       if (retractions === null) {
         logger.warn("Credential route Go retractions unread", {
           ...fields,
           package: read.name,
-          version: highest,
+          version: source,
         });
-      } else if (retracted.length > 0) {
+        continue;
+      }
+      const these = versions.filter((v) => goRetracted(v, retractions));
+      for (const v of these) retracted.add(v);
+      if (these.length > 0) {
         logger.info("Credential route retracted versions withheld", {
           ...fields,
           package: read.name,
-          version: highest,
-          versions: retracted.slice(0, 20),
+          version: source,
+          versions: these.slice(0, 20),
         });
-        const kept = versions.filter((v) => !retracted.includes(v));
-        listed = withholdYoungList(kept, times, cutoff).body;
       }
     }
+    const kept = versions.filter((v) => !retracted.has(v));
     return {
-      body: new TextEncoder().encode(listed),
+      body: new TextEncoder().encode(
+        withholdYoungList(kept, times, cutoff).body,
+      ),
       held: filtered.held,
       times,
     };
@@ -236,6 +244,7 @@ export function createPackageReads({
     parse: (body: Uint8Array) => T | null,
     grant: EgressGrant,
     signal: AbortSignal,
+    maxBytes = MAX_PACKUMENT_BYTES,
   ): Promise<T | null> {
     if (
       at.refusal?.() != null ||
@@ -262,11 +271,52 @@ export function createPackageReads({
         await answer.body?.cancel();
         return null;
       }
-      const body = await readAtMost(answer, MAX_PACKUMENT_BYTES);
+      const body = await readAtMost(answer, maxBytes);
       return body === null ? null : parse(body);
     } catch {
       return null;
     }
+  }
+
+  /**
+   * Reads of the registry a request went to, at the address judged for it:
+   * any document by `at`, a Go version's go.mod retractions by
+   * `retractionsOf`, given up on past their own deadline.
+   */
+  function registryReader(
+    upstream: URL,
+    dialled: Dialable,
+    base: string,
+    goBase: string,
+    grant: EgressGrant,
+    signal: AbortSignal,
+  ) {
+    const at = <T>(
+      path: string,
+      accept: string,
+      parse: (body: Uint8Array) => T | null,
+      within = signal,
+      maxBytes = MAX_PACKUMENT_BYTES,
+    ) =>
+      registryReadAt(
+        upstream,
+        dialled,
+        `${base}${path}`,
+        accept,
+        parse,
+        grant,
+        within,
+        maxBytes,
+      );
+    const retractionsOf = (version: string) =>
+      at(
+        `${goBase}${goEncode(version)}.mod`,
+        "*/*",
+        (body) => goRetractionsOf(new TextDecoder().decode(body)),
+        AbortSignal.any([signal, AbortSignal.timeout(goRetractionsMs)]),
+        MAX_GO_MOD_BYTES,
+      );
+    return { at, retractionsOf };
   }
 
   /** Logs and reports a release refused for its age, and the refusal. */
@@ -277,6 +327,7 @@ export function createPackageReads({
     days: number,
     fields: Readonly<Record<string, unknown>>,
     onHeld?: (hold: Omit<PackageHold, "token" | "attemptId">) => void,
+    note = "",
   ): Response {
     const publishedAt = new Date(at).toISOString();
     logger.info("Credential route release held", {
@@ -293,7 +344,7 @@ export function createPackageReads({
       publishedAt,
       minReleaseAgeDays: days,
     });
-    return heldReply(read.name, version, at, days, read.registry);
+    return heldReply(read.name, version, at, days, read.registry, note);
   }
 
   /**
@@ -418,7 +469,20 @@ export function createPackageReads({
     }
     releaseTimes.remember("go", read.name, new Map([[info.version, info.at]]));
     if (info.at > cutoff) {
-      return refuseHeld(read, info.version, info.at, days, fields, onHeld);
+      // go asks `@latest` when the list it got is empty: say how to go on.
+      const note =
+        read.version === null
+          ? `; a version that has waited is still taken when named, as in go get ${read.name}@<version>`
+          : "";
+      return refuseHeld(
+        read,
+        info.version,
+        info.at,
+        days,
+        fields,
+        onHeld,
+        note,
+      );
     }
     return new Response(body, { status: response.status, headers });
   }
@@ -490,7 +554,7 @@ export function createPackageReads({
   return {
     listingForWorker,
     pypiForWorker,
-    registryReadAt,
+    registryReader,
     refusedYoung,
     manifestForWorker,
     datedForWorker,

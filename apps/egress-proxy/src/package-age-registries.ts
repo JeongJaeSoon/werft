@@ -245,6 +245,30 @@ export function goVersionsToCheck(versions: readonly string[]): string[] {
     .slice(0, GO_LIST_LOOKUPS);
 }
 
+/**
+ * The versions whose go.mod may carry the retractions the
+ * go command heeds: the highest of all, and the one it calls latest, the
+ * highest release, which is not `+incompatible` when a module-aware release
+ * stands beside it. Reading each keeps the list from dropping less than go.
+ */
+export function goRetractionSources(checked: readonly string[]): string[] {
+  const release = (v: string) => !v.replace(/\+.*$/, "").includes("-");
+  const compatible = (v: string) => !v.endsWith("+incompatible");
+  return [
+    ...new Set(
+      [
+        checked[0],
+        checked.find((v) => release(v) && compatible(v)),
+        checked.find(release),
+        checked.find(compatible),
+      ].filter((v) => v !== undefined),
+    ),
+  ];
+}
+
+/** go's own bound on a go.mod it reads; one past it is not read. */
+export const MAX_GO_MOD_BYTES = 16 * 1024 * 1024;
+
 /** The list without the versions known to be published after `cutoff`. */
 export function withholdYoungList(
   versions: readonly string[],
