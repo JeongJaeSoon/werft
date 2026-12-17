@@ -236,6 +236,50 @@ describe("the new conversation dialog", () => {
     expect(changed === first).toBe(false);
   });
 
+  test("closed by mistake and opened again, the message is still there", async () => {
+    start();
+    const first = await openDialog();
+    await first.user.type(first.text, "길게 쓰던 글");
+    await first.user.keyboard("{Escape}");
+    await waitFor(() => expect(first.dialog.isConnected).toBe(false));
+    const again = await openDialog();
+    expect(again.text.value).toBe("길게 쓰던 글");
+  });
+
+  test("an unanswered send, closed and opened again, goes again under the same key", async () => {
+    const { posted } = start({
+      answer: () => apiError(503, "UNAVAILABLE", "try again"),
+    });
+    const first = await openDialog();
+    await first.user.type(first.text, "요약{Enter}");
+    await within(first.dialog).findByRole("alert");
+    await first.user.keyboard("{Escape}");
+    await waitFor(() => expect(first.dialog.isConnected).toBe(false));
+    const again = await openDialog();
+    // The last refusal is not shown again.
+    expect(within(again.dialog).queryByRole("alert")).toBeNull();
+    await again.user.click(
+      within(again.dialog).getByRole("button", { name: "보내기" }),
+    );
+    await waitFor(() => expect(posted()).toHaveLength(2));
+    const [sent, resent] = posted().map((call) =>
+      call.headers.get("Idempotency-Key"),
+    );
+    expect(resent).toBe(sent as string);
+  });
+
+  test("after a session is made, the next one starts empty", async () => {
+    const { posted, history, session } = start();
+    const first = await openDialog();
+    await first.user.type(first.text, "요약{Enter}");
+    await waitFor(() =>
+      expect(history.location.pathname).toBe(`/sessions/${session}`),
+    );
+    const again = await openDialog();
+    expect(again.text.value).toBe("");
+    expect(posted()).toHaveLength(1);
+  });
+
   test("Escape closes it and gives focus back to the row", async () => {
     start();
     const { user, trigger, dialog } = await openDialog();

@@ -4,6 +4,7 @@ import {
   workAgent,
   workRoutes,
   workSession,
+  workSessionDetail,
 } from "../test-support/fake-work.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import { SIDEBAR_FOLD_STORAGE_KEY } from "./sidebar-fold.ts";
@@ -172,7 +173,7 @@ describe("the work side's rows", () => {
     ]);
     expect(moreOf("세션")).toEqual([["2개 더 보기", "/my-sessions"]]);
     const all = within(group("세션")).getByRole("link", {
-      name: "세션 모두 보기, 8",
+      name: "전체 8, 세션 모두 보기",
     });
     expect([all.textContent, all.getAttribute("href")]).toEqual([
       "전체 8",
@@ -205,6 +206,46 @@ describe("the work side's rows", () => {
     ).toBe(`${AGENT} · 끝남 3`);
   });
 
+  test("an open session of mine that no list read holds shows last, from its own page's read", async () => {
+    const old = workSession("오래된 1", "idle");
+    renderAt(`/sessions/${old.id}`, {
+      ...signedIn,
+      ...workRoutes({ sessions: sessions(), total: 9 }),
+      [`GET /v1/sessions/${old.id}`]: () => json(200, workSessionDetail(old)),
+    });
+    await waitFor(() =>
+      expect(sessionRows()).toEqual([
+        `${AGENT} · 대기 1`,
+        `${AGENT} · 대기 2`,
+        `${AGENT} · 진행 1`,
+        `${AGENT} · 줄 선 1`,
+        `${AGENT} · 끝남 1`,
+        `${AGENT} · 오래된 1`,
+      ]),
+    );
+    expect(moreOf("세션")).toEqual([["3개 더 보기", "/my-sessions"]]);
+  });
+
+  test("someone else's open session is not put among mine", async () => {
+    const theirs = workSession("남의 것", "idle", AGENT, crypto.randomUUID());
+    renderAt(`/sessions/${theirs.id}`, {
+      ...signedIn,
+      ...workRoutes({ sessions: sessions() }),
+      [`GET /v1/sessions/${theirs.id}`]: () =>
+        json(200, workSessionDetail(theirs)),
+    });
+    // Its page has read it by the time the title shows.
+    await screen.findByRole("heading", { level: 1, name: /남의 것/ });
+    expect(sessionRows()).toEqual([
+      `${AGENT} · 대기 1`,
+      `${AGENT} · 대기 2`,
+      `${AGENT} · 진행 1`,
+      `${AGENT} · 줄 선 1`,
+      `${AGENT} · 끝남 1`,
+      `${AGENT} · 끝남 2`,
+    ]);
+  });
+
   test("six sessions in all: no row for more", async () => {
     renderAt("/inbox", {
       ...signedIn,
@@ -224,7 +265,7 @@ describe("the work side's rows", () => {
     );
     expect(
       within(group("세션")).getByRole("link", {
-        name: "세션 모두 보기, 1,000+",
+        name: "전체 1,000+, 세션 모두 보기",
       }).textContent,
     ).toBe("전체 1,000+");
   });
@@ -250,7 +291,7 @@ describe("the work side's rows", () => {
     expect(moreOf("에이전트")).toEqual([["2개 더 보기", "/dm"]]);
     expect(
       within(group("에이전트"))
-        .getByRole("link", { name: "에이전트 모두 보기, 8" })
+        .getByRole("link", { name: "전체 8, 에이전트 모두 보기" })
         .getAttribute("href"),
     ).toBe("/dm");
   });

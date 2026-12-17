@@ -228,16 +228,18 @@ function AllLink({
   readonly onNavigate: () => void;
 }) {
   const { t } = useI18n();
+  const shown = t("shell.all", { count: total });
   return (
     <Link
       to={to}
       activeOptions={{ exact: true }}
-      aria-label={`${name}, ${total}`}
+      // Starts with the words shown, so a voice command saying them reaches it.
+      aria-label={`${shown}, ${name}`}
       title={name}
       onClick={onNavigate}
       className="-my-1 -mr-1 inline-flex h-6 items-center gap-0.5 rounded-[var(--werft-radius-key)] px-1 font-normal text-subtle-foreground tabular-nums no-underline hover:bg-sidebar-hover hover:text-foreground aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text"
     >
-      {t("shell.all", { count: total })}
+      {shown}
       <ChevronRight aria-hidden="true" className="size-3 stroke-[1.5]" />
     </Link>
   );

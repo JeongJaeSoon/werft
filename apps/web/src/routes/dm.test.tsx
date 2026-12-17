@@ -202,14 +202,14 @@ describe("웹 DM 화면", () => {
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     await within(nav).findByRole("link", { name: "에이전트" });
     expect(
-      within(nav).queryByRole("link", { name: "에이전트 모두 보기, 1" }),
+      within(nav).queryByRole("link", { name: "전체 1, 에이전트 모두 보기" }),
     ).toBeNull();
     (await screen.findByRole("button", { name: "업무" })).click();
     await waitFor(() => expect(history.location.pathname).toBe("/inbox"));
     // The work side draws a list of its own.
     const work = screen.getByRole("navigation", { name: "주요 메뉴" });
     const link = await within(work).findByRole("link", {
-      name: "에이전트 모두 보기, 1",
+      name: "전체 1, 에이전트 모두 보기",
     });
     expect(link.getAttribute("href")).toBe("/dm");
     link.click();

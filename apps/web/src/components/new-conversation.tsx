@@ -145,6 +145,12 @@ export function NewConversation({
         }),
       ) as Promise<CreateSessionResponse>,
     onSuccess: async (created) => {
+      // The dialog stays in the sidebar: what it held is sent, so it starts
+      // empty next time.
+      setFind("");
+      setPicked(null);
+      setMessage("");
+      setMissing(null);
       unanswered.current = null;
       void queryClient.invalidateQueries(sessionListsFilter(client));
       void queryClient.invalidateQueries(agentSessionListsFilter(client));
@@ -159,15 +165,6 @@ export function NewConversation({
       if (error.status >= 400 && error.status < 500) unanswered.current = null;
     },
   });
-
-  const reset = () => {
-    setFind("");
-    setPicked(null);
-    setMessage("");
-    setMissing(null);
-    create.reset();
-    unanswered.current = null;
-  };
 
   const submit = (event?: FormEvent) => {
     event?.preventDefault();
@@ -225,7 +222,12 @@ export function NewConversation({
       open={open}
       onOpenChange={(next) => {
         if (create.isPending) return;
-        if (next) reset();
+        // Closed by mistake, the message and the key of an unanswered send
+        // are still there; only the last notices go.
+        if (next) {
+          setMissing(null);
+          create.reset();
+        }
         setOpen(next);
       }}
     >

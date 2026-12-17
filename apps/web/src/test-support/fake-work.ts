@@ -1,7 +1,9 @@
 import {
   type AgentListItem,
   agentListItemSchema,
+  type SessionDetail,
   type SessionSummary,
+  sessionDetailSchema,
   sessionSummarySchema,
 } from "@werft-ai/contracts";
 import { json, USER_ID, WORKSPACE_ID } from "./fake-api.ts";
@@ -77,17 +79,18 @@ export function workAgent(
   });
 }
 
-/** A session the signed-in person started, for the agent named. */
+/** A session for the agent named, by default one the signed-in person started. */
 export function workSession(
   title: string,
   status: SessionSummary["status"],
   agent = "결제 담당",
+  startedBy: string = USER_ID,
 ): SessionSummary {
   return sessionSummarySchema.parse({
     id: crypto.randomUUID(),
     title,
     agent: { id: crypto.randomUUID(), name: agent, release_version_no: 1 },
-    created_by: { user_id: USER_ID, display_name: "Owner" },
+    created_by: { user_id: startedBy, display_name: "Owner" },
     revision: 1,
     admission_state: "active",
     status,
@@ -105,6 +108,27 @@ export function workSession(
     last_event_at: AT,
     created_at: AT,
     updated_at: AT,
+  });
+}
+
+/** GET /v1/sessions/{id} for a summary, as its screen reads it. */
+export function workSessionDetail(summary: SessionSummary): SessionDetail {
+  return sessionDetailSchema.parse({
+    ...summary,
+    execution: null,
+    checkpoint_revision: null,
+    pending_request_count: 0,
+    attention: null,
+    durability: {
+      last_transcript_persisted_at: null,
+      checkpoint_committed_at: null,
+      checkpoint_revision: null,
+      last_completed_turn_id: null,
+      last_checkpointed_turn_id: null,
+      checkpoint_pending_reason: null,
+      checkpoint_fallback_revision: null,
+      context_reset_turn_id: null,
+    },
   });
 }
 
