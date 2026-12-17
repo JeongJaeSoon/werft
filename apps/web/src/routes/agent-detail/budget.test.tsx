@@ -202,14 +202,14 @@ describe("에이전트 월 예산", () => {
     expect(budgetPercentOf("cost_usd", 4.52, 5.65)).toBe(80);
   });
 
-  test("상태는 알약이 아니라 점과 글로 말하고, 점 색은 멈췄을 때만 다르다", async () => {
+  test("상태는 알약이 아니라 점과 글로 말하고, 점은 여유·예산 없음이 회색, 스스로 하는 일 멈춤이 주황, 멈춤이 빨강이다", async () => {
     const limit = { cost_usd: 100, tokens: null };
     const none = { cost_usd: null, tokens: null };
     for (const each of [
-      { limit, cost: 79, text: "여유 있음", status: "done" },
-      { limit, cost: 80, text: "스스로 하는 일 멈춤", status: "idle" },
+      { limit, cost: 79, text: "여유 있음", status: "idle" },
+      { limit, cost: 80, text: "스스로 하는 일 멈춤", status: "wait" },
       { limit, cost: 100, text: "멈춤", status: "failed" },
-      { limit: none, cost: 0, text: "예산 없음", status: "wait" },
+      { limit: none, cost: 0, text: "예산 없음", status: "idle" },
     ]) {
       renderAt(
         CARD,

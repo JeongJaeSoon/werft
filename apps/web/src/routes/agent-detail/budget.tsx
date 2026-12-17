@@ -89,10 +89,10 @@ export function budgetPercentOf(
 
 export type BudgetState = "ok" | "own" | "stop" | "none";
 const STATE = {
-  ok: { key: "agentBudget.state.ok", status: "done" },
-  own: { key: "agentBudget.state.own", status: "idle" },
+  ok: { key: "agentBudget.state.ok", status: "idle" },
+  own: { key: "agentBudget.state.own", status: "wait" },
   stop: { key: "agentBudget.state.stop", status: "failed" },
-  none: { key: "agentBudget.state.none", status: "wait" },
+  none: { key: "agentBudget.state.none", status: "idle" },
 } as const;
 
 /**
