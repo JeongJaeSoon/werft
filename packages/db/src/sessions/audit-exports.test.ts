@@ -301,7 +301,8 @@ describe("a bundle", () => {
       );
     }
     const seen: [string | null, string[]][] = [];
-    for (;;) {
+    // Four rows: a pass that confirmed nothing would pick them for ever.
+    while (seen.length < 5) {
       const bundle = await pick("authz_decisions");
       if (bundle === null) break;
       seen.push([bundle.workspaceId, bundle.rows.map(({ id }) => id).sort()]);
@@ -659,7 +660,12 @@ describe("rows from before the trigger", () => {
     await client.query("DELETE FROM audit_export_marks WHERE row_id = $1", [
       later,
     ]);
-    for (;;) if ((await backlog("authz_decisions", 1)).done) break;
+    // Two rows left, one a call, and the call that finds none.
+    let calls = 0;
+    while (!(await backlog("authz_decisions", 1)).done) {
+      calls += 1;
+      if (calls > 5) throw new Error("the backlog never ends");
+    }
     expect((await marked("authz_decisions")).map(([id]) => id)).toEqual(
       [...ids].sort(),
     );
