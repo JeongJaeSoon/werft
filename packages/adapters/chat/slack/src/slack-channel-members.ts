@@ -100,6 +100,11 @@ export type SlackChannelMembers = ChannelMemberCheckable & {
   slackMembership(input: SlackMemberQuestion): Promise<ChannelMembership>;
   /** Reads the channel's list again in the background: a member event. */
   refill(ref: SlackChannelRef): void;
+  /**
+   * Reads the channel's list in the background, unless it is being read or
+   * a failed read is still held.
+   */
+  fill(ref: SlackChannelRef): void;
   /** Settles once no background read is waiting or running. */
   idle(): Promise<void>;
 };
@@ -436,6 +441,9 @@ export function createSlackChannelMembers(deps: {
     refill(ref) {
       failedUntil.delete(keyOf(ref));
       fill(ref);
+    },
+    fill(ref) {
+      if (!holding(keyOf(ref))) fill(ref);
     },
     async idle() {
       while (fills.size > 0) await Promise.all([...fills.values()]);
