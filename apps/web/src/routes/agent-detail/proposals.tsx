@@ -98,7 +98,7 @@ export function ProposalsTab({
           <Table stackOnPhone={true}>
             <TableHeader>
               <TableRow>
-                <TableHead scope="col" variant="text">
+                <TableHead scope="col">
                   {t("agent.proposals.column.proposal")}
                 </TableHead>
                 <TableHead scope="col" variant="nowrap">
@@ -116,7 +116,6 @@ export function ProposalsTab({
                   data-state={item.id === picked?.id ? "selected" : undefined}
                 >
                   <TableCell
-                    variant="text"
                     summary={
                       <>
                         {t("agent.proposals.column.expiresAt")}{" "}
@@ -199,6 +198,22 @@ export function ProposalsTab({
   );
 }
 
+/** A label over its text, for words too long to sit beside it. */
+function Field({
+  label,
+  children,
+}: {
+  readonly label: string;
+  readonly children: ReactNode;
+}) {
+  return (
+    <div className="flex min-w-0 flex-col gap-1">
+      <Text variant="meta">{label}</Text>
+      <div className="wrap-anywhere whitespace-pre-wrap">{children}</div>
+    </div>
+  );
+}
+
 function ProposalDetail({
   agentId,
   proposal,
@@ -237,47 +252,20 @@ function ProposalDetail({
       <Heading level={3} size="section" className="wrap-anywhere">
         {proposal.title}
       </Heading>
-      <KeyValueList
-        items={[
-          {
-            label: t("agent.proposals.goal"),
-            value: (
-              <span className="wrap-anywhere whitespace-pre-wrap">
-                {proposal.goal}
-              </span>
-            ),
-          },
-          {
-            label: t("agent.proposals.doneWhen"),
-            value: (
-              <span className="wrap-anywhere whitespace-pre-wrap">
-                {proposal.done_when || t("agent.proposals.noDoneWhen")}
-              </span>
-            ),
-          },
-          {
-            label: t("agent.conversations.detail.reason"),
-            value: (
-              <span className="wrap-anywhere whitespace-pre-wrap">
-                {proposal.reason ?? t("agent.conversations.detail.noReason")}
-              </span>
-            ),
-          },
-          ...times,
-        ]}
-      />
+      <Field label={t("agent.proposals.goal")}>{proposal.goal}</Field>
+      <Field label={t("agent.proposals.doneWhen")}>
+        {proposal.done_when || t("agent.proposals.noDoneWhen")}
+      </Field>
+      <Field label={t("agent.conversations.detail.reason")}>
+        {proposal.reason ?? t("agent.conversations.detail.noReason")}
+      </Field>
       {proposal.words ? (
-        <div className="flex min-w-0 flex-col gap-1">
-          <Text variant="meta">
-            {t("agent.conversations.detail.proposalText")}
-          </Text>
+        <Field label={t("agent.conversations.detail.proposalText")}>
           <Markdown text={proposal.words} className="wrap-anywhere" />
-        </div>
+        </Field>
       ) : null}
-      <div className="flex min-w-0 flex-col gap-1">
-        <Text variant="meta">
-          {t("agent.conversations.detail.repositoryReads")}
-        </Text>
+      <KeyValueList items={times} />
+      <Field label={t("agent.conversations.detail.repositoryReads")}>
         {places.length === 0 ? (
           <Text variant="sub">
             {t("agent.conversations.detail.noRepositoryReads")}
@@ -294,7 +282,7 @@ function ProposalDetail({
             ))}
           </ul>
         )}
-      </div>
+      </Field>
       {proposal.slack_thread ? (
         <Link
           href={proposal.slack_thread.url}
