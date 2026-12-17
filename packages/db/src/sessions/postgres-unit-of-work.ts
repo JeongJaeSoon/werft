@@ -116,9 +116,7 @@ import {
   lockSessionReach,
   NO_REQUESTER,
   type Requester,
-  recordWorkspaceStopRefusal,
   sessionVisibilityBranches,
-  workspaceStopHolds,
   writeStartShare,
 } from "../access-control/index.ts";
 import {
@@ -208,6 +206,11 @@ import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import { startFreshAvailable } from "./recovery-control.ts";
 import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
+import {
+  lockedNotRunnable,
+  workspaceStopRefusesInput,
+  workspaceStopRefusesStart,
+} from "./runnable-gates.ts";
 import {
   type ArchivedEventCache,
   type ArchivedEventSource,
@@ -422,29 +425,6 @@ async function insertQueuedTurn(
 }
 
 /**
- * Whether the release's agent is paused or archived, read under a share lock
- * on the agent row so a pause that commits later waits for this acceptance,
- * and one that committed earlier is seen. Approval is not read again: it is
- * recorded once and never withdrawn, so what the service saw cannot go stale.
- * An agent no one administers still starts: an admin names an admin
- * again from the console's ownerless list.
- */
-export async function lockedNotRunnable(
-  tx: Database,
-  releaseId: string,
-): Promise<"agent_inactive" | null> {
-  const [row] = await tx
-    .select({ status: agents.status })
-    .from(agentReleases)
-    .innerJoin(agents, eq(agents.id, agentReleases.agentId))
-    .where(eq(agentReleases.id, releaseId))
-    .limit(1)
-    .for("share", { of: agents });
-  if (row === undefined) return null;
-  return row.status !== "active" ? "agent_inactive" : null;
-}
-
-/**
  * The acceptance of a session's input. `participation` is the part the
  * surface an input came from has in it; left out, no surface takes part and
  * an input that brings anything from one is not accepted (withoutSurface).
@@ -564,21 +544,7 @@ export function createPostgresSessionUnitOfWork(
         } else if (input.preview) {
           return { outcome: "preview_refused" };
         }
-        // The workspace's row, shared: an emergency stop of the workspace
-        // writes it, so one that commits later waits for this start and
-        // stops the session it made, and one before it is read here.
-        if (
-          workspaceId &&
-          (await workspaceStopHolds(tx, workspaceId, "share"))
-        ) {
-          await recordWorkspaceStopRefusal(tx, {
-            ownerId: scope.principal,
-            actor: scope.actor,
-            requestId: scope.requestId,
-            operation: CREATE_SESSION,
-            target: { workspaceId },
-            code: "AGENT_NOT_RUNNABLE",
-          });
+        if (await workspaceStopRefusesStart(tx, scope, workspaceId)) {
           return { outcome: "not_runnable", reason: "workspace_stopped" };
         }
         if (input.notRunnableReason !== undefined) {
@@ -1047,21 +1013,17 @@ export function createPostgresSessionUnitOfWork(
         if (session.sourceDeletedAt !== null) {
           return { outcome: "source_deleted", sessionStopped: true };
         }
-        // Its workspace is emergency-stopped: nothing goes in, whatever
-        // surface the session has, and the refusal is on record.
-        if (await workspaceStopHolds(tx, session.workspaceId)) {
-          const receiptId = await recordWorkspaceStopRefusal(tx, {
-            ownerId: scope.principal,
-            actor: scope.actor,
-            requestId: scope.requestId,
-            operation: APPEND_MESSAGE,
-            target: { sessionId },
-            code: "FORBIDDEN",
-          });
+        const stopReceipt = await workspaceStopRefusesInput(
+          tx,
+          scope,
+          sessionId,
+          session.workspaceId,
+        );
+        if (stopReceipt !== null) {
           return {
             outcome: "emergency_stopped",
             workspaceStopped: true,
-            receiptId,
+            receiptId: stopReceipt,
           };
         }
         // The session's surface holds it stopped: nothing goes in, a

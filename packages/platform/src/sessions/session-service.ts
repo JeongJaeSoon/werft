@@ -40,8 +40,6 @@ import {
   type TerminateSessionResponse,
   type TurnDetail,
   type UpdateSessionRequest,
-  WORKSPACE_STOPPED_MESSAGE,
-  WORKSPACE_STOPPED_REASON,
 } from "@werft-ai/contracts";
 import {
   ACTOR_INACTIVE,
@@ -95,6 +93,7 @@ import { budgetAccountAttention } from "./budget-account-attention.ts";
 import { egressDenialsAccess } from "./egress-denial-read.ts";
 import { fleetCounts } from "./fleet.ts";
 import { readInputLimits } from "./input-limits.ts";
+import { notRunnable, workspaceStoppedError } from "./not-runnable.ts";
 import { PLAIN_ORIGIN_WORDS } from "./plain-origin-words.ts";
 import type { OriginRefusal, OriginWording } from "./ports/origin-wording.ts";
 import type {
@@ -228,13 +227,6 @@ const CLOSE_REJECTIONS: Record<
   closing: ["SESSION_CLOSING", "Session is already closing"],
   closed: ["SESSION_CLOSED", "Session is closed"],
 };
-
-const NOT_RUNNABLE_MESSAGES = {
-  workspace_stopped: WORKSPACE_STOPPED_MESSAGE,
-  agent_inactive: "This agent is paused or archived and starts no new session",
-  release_unapproved:
-    "This release was never approved; activate it before starting a session on it",
-} as const;
 
 const storageExhausted = (): SessionServiceError =>
   new SessionServiceError(
@@ -421,19 +413,7 @@ export function createSessionService(deps: {
   function sessionEmergencyStopped(
     result: { workspaceStopped?: true; receiptId?: string } = {},
   ): never {
-    if (result.workspaceStopped) {
-      throw new SessionServiceError(
-        "FORBIDDEN",
-        WORKSPACE_STOPPED_MESSAGE,
-        undefined,
-        {
-          reason_code: WORKSPACE_STOPPED_REASON,
-          ...(result.receiptId === undefined
-            ? {}
-            : { receipt_id: result.receiptId }),
-        },
-      );
-    }
+    if (result.workspaceStopped) throw workspaceStoppedError(result.receiptId);
     throw new SessionServiceError(
       "FORBIDDEN",
       originWords("emergency_stopped"),
@@ -539,22 +519,6 @@ export function createSessionService(deps: {
       "Only a person who manages this agent, signed in to the console, feeds its preview session",
       undefined,
       { reason_code: "role" },
-    );
-  }
-
-  function notRunnable(
-    reason: "agent_inactive" | "release_unapproved" | "workspace_stopped",
-    release: { id: string; agent_id: string },
-  ) {
-    return new SessionServiceError(
-      "AGENT_NOT_RUNNABLE",
-      NOT_RUNNABLE_MESSAGES[reason],
-      undefined,
-      {
-        reason_code: reason,
-        agent_id: release.agent_id,
-        release_id: release.id,
-      },
     );
   }
 
