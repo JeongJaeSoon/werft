@@ -265,6 +265,7 @@ export {
   capacityWaitMark,
   closedReasonMark,
   cutTurnRetryOf,
+  egressDeniedOfTurn,
   executionsJoined,
   firstAnswerableTurn,
   firstAnswerableTurnRow,
