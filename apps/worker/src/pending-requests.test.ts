@@ -499,7 +499,6 @@ describe("PendingRequestRegistry", () => {
           grant_policy: true,
           platform_tool_trust: true,
           permission_rules: true,
-          user_env: true,
           response_language: true,
           web_fetch_preflight: true,
           answer_surface: true,
