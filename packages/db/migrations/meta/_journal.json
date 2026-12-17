@@ -3158,6 +3158,13 @@
       "when": 1797505950408,
       "tag": "0546_attempt_egress_ca_fingerprints",
       "breakpoints": true
+    },
+    {
+      "idx": 547,
+      "version": "7",
+      "when": 1797509172621,
+      "tag": "0547_session_forked_from_idx",
+      "breakpoints": true
     }
   ]
 }

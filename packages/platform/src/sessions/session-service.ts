@@ -674,11 +674,9 @@ export function createSessionService(deps: {
     actor: Caller,
     sessionId: string,
   ): Promise<SessionDetail> {
-    const record = await reader.getSession(
-      actor.ownerId,
-      sessionId,
-      viewerOf(actor),
-    );
+    // The detail reads its forks, other sessions, with the private channels.
+    const { viewer, pending } = await viewerFor(authorization, actor);
+    const record = await reader.getSession(actor.ownerId, sessionId, viewer);
     if (!record) {
       throw NOT_FOUND();
     }
@@ -712,6 +710,7 @@ export function createSessionService(deps: {
     const mismatch = detail.attention == null ? catalogMismatch(record) : null;
     return {
       ...detail,
+      ...pendingField(pending),
       ...(await egressDenialsAccess(authorization, actor, detail)),
       ...(attached === undefined ? {} : { attached_repositories: attached }),
       attention:

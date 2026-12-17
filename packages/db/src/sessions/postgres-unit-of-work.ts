@@ -216,7 +216,7 @@ import {
 } from "./session-event-archives.ts";
 import { recordStatus } from "./session-events.ts";
 import { sessionFilter } from "./session-fleet.ts";
-import { lockCopiedFork, openFork } from "./session-forks.ts";
+import { forkLinksOf, lockCopiedFork, openFork } from "./session-forks.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
 import {
   refuseWithoutSources,
@@ -2181,6 +2181,8 @@ export function createPostgresSessionReader(
               row.taskClosing === null
                 ? null
                 : await readSessionTask(tx, sessionId, closeParticipation),
+            // Read for a caller only: another session's name is theirs to see.
+            ...(viewer && (await forkLinksOf(tx, sources, row, viewer))),
           };
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },

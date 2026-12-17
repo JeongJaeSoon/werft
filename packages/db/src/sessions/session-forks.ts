@@ -1,18 +1,26 @@
-import { canonicalJsonOfJson } from "@werft-ai/contracts";
+import {
+  canonicalJsonOfJson,
+  SESSION_FORKS_SHOWN,
+  type SessionFork,
+  type SessionForkedFrom,
+} from "@werft-ai/contracts";
 import {
   type AcceptSessionResult,
   CHECKPOINT_ROOT_PARENT,
   FORK_REVISION,
   type ForkedCheckpoint,
   forkSessionId,
+  publicStatus,
   type SessionForkAsker,
   type SessionForkCleanupStore,
   type SessionForkCopyStore,
   type SessionForkRecord,
   type SessionForkStatus,
   type SessionForkStore,
+  type SessionViewer,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, asc, desc, eq, inArray, isNull, not, sql } from "drizzle-orm";
+import { sessionVisibleTo } from "../access-control/index.ts";
 import { runtimeColumns } from "../checkpoints/index.ts";
 import { DB_NOW } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -22,8 +30,11 @@ import {
   sessionForks,
   sessions,
 } from "../schema.ts";
+import { sessionCleanedUp } from "./cleanup-hidden.ts";
 import { earlierConfigs } from "./legacy-configs.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
+import { actionableOfSession } from "./pending-status.ts";
+import type { SessionSourceParticipation } from "./source-participation.ts";
 import { readCheckpointPointer } from "./worker-unit-of-work.ts";
 
 const WAITING_ON_COPY: SessionForkStatus[] = ["requested", "copying"];
@@ -412,4 +423,71 @@ export async function openFork(
       origin: null,
     })
     .where(eq(sessionForks.id, fork.id));
+}
+
+/**
+ * A session's forks both ways, as `viewer` may read them now. A session the
+ * viewer may not read, cleaned up included, is withheld: the source by its
+ * id and title, a fork altogether, so neither the list nor its length tells
+ * that one is there.
+ */
+export async function forkLinksOf(
+  tx: Database,
+  sources: Pick<SessionSourceParticipation, "titleDeletedAt">,
+  session: {
+    id: string;
+    ownerId: string;
+    forkedFromSessionId: string | null;
+    forkedFromRevision: number | null;
+  },
+  viewer: SessionViewer,
+): Promise<{ forked_from: SessionForkedFrom | null; forks: SessionFork[] }> {
+  const readable = and(
+    eq(sessions.ownerId, session.ownerId),
+    sessionVisibleTo(tx, viewer),
+    not(sessionCleanedUp(sessions.id)),
+  );
+  const title = sql<
+    string | null
+  >`(CASE WHEN ${sources.titleDeletedAt("sessions")} IS NULL THEN ${sessions.title} END)`;
+  const from = session.forkedFromSessionId;
+  const [source] =
+    from === null
+      ? []
+      : await tx
+          .select({ id: sessions.id, title })
+          .from(sessions)
+          .where(and(eq(sessions.id, from), readable))
+          .limit(1);
+  const forks = await tx
+    .select({
+      id: sessions.id,
+      title,
+      status: sessions.status,
+      awaitingInput: sql<boolean>`exists (${actionableOfSession(tx)})`,
+      createdAt: sessions.createdAt,
+      revision: sql<number>`${sessions.forkedFromRevision}`,
+    })
+    .from(sessions)
+    .where(and(eq(sessions.forkedFromSessionId, session.id), readable))
+    .orderBy(desc(sessions.createdAt), desc(sessions.id))
+    .limit(SESSION_FORKS_SHOWN);
+  return {
+    forked_from:
+      from === null || session.forkedFromRevision === null
+        ? null
+        : {
+            session_id: source?.id ?? null,
+            title: source?.title ?? null,
+            revision: session.forkedFromRevision,
+            readable: source !== undefined,
+          },
+    forks: forks.map((row) => ({
+      id: row.id,
+      title: row.title,
+      status: publicStatus(row.status, row.awaitingInput),
+      created_at: row.createdAt.toISOString(),
+      revision: row.revision,
+    })),
+  };
 }
