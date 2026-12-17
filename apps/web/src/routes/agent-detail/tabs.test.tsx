@@ -158,7 +158,7 @@ describe("에이전트 상세 탭", () => {
     expect(document.activeElement === visiblePanel()).toBe(true);
   });
 
-  test("머리의 버튼 줄은 새 세션 뒤 맨 끝에 에이전트 목록으로 돌아가는 버튼을 두고, 제목 위 위치 줄은 목록으로 가는 링크 하나다", async () => {
+  test("머리의 버튼 줄은 새 세션 하나이고, 목록으로 돌아가는 길은 제목 위 위치 줄의 링크 하나다", async () => {
     renderAt(DETAIL, { ...meOk, ...agentServer().routes });
     const heading = await screen.findByRole("heading", { level: 1 });
     const header = heading.closest("header") as HTMLElement;
@@ -170,8 +170,10 @@ describe("에이전트 상세 탭", () => {
         .getAllByRole("link")
         .map((link) => [link.textContent, link.getAttribute("href")]),
     ).toEqual([["에이전트", "/agents"]]);
-    const back = within(header).getByRole("link", { name: "에이전트 목록" });
-    expect(back.getAttribute("href")).toBe("/agents");
+    // The trail's link is the head's only one: no button back to the list.
+    expect(within(header).getAllByRole("link")).toEqual(
+      within(trail).getAllByRole("link"),
+    );
     const create = within(header).getByRole("button", {
       name: /이 에이전트로 새 세션/,
     });
@@ -180,13 +182,10 @@ describe("에이전트 상세 탭", () => {
         .getAllByRole("button")
         .map((button) => button.textContent),
     ).toEqual(["이 에이전트로 새 세션"]);
-    // The keyboard reaches the title, the command, then the way back.
+    // The keyboard reaches the title, then the command.
     expect(
       heading.compareDocumentPosition(create) &
         Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      create.compareDocumentPosition(back) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
 

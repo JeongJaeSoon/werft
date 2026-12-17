@@ -165,10 +165,12 @@ export interface SessionOutputsSummary {
 // the shell's notice, and only the chat scrolls. Below md the shell's menu
 // line is above it too; from md there is no line across the top. min-content
 // lets a screen too short for that fall back to the page scroll. The outputs
-// tab scrolls the page. The composer sits 24px above the screen's end, not
-// the 64px a page leaves under its last section.
+// tab scrolls the page. From md the frame keeps a page's 64px under the
+// composer and runs that much past the screen, so the composer meets the
+// screen's end and the 64px shows only once the page is scrolled to its end;
+// below md nothing is under it.
 const CHAT_FRAME =
-  "h-[calc(100dvh-var(--werft-topbar-h)-var(--werft-shell-notice-h))] min-h-min pb-4 md:h-[calc(100dvh-var(--werft-shell-notice-h))] md:pb-6 [&>[data-slot=page-frame-body]]:min-h-0";
+  "h-[calc(100dvh-var(--werft-topbar-h)-var(--werft-shell-notice-h))] min-h-min pb-0 md:h-[calc(100dvh-var(--werft-shell-notice-h)+var(--werft-space-page-bottom))] [&>[data-slot=page-frame-body]]:min-h-0";
 
 /**
  * When the cleanup of unused sessions hid it: the API says so on the 404, and
@@ -452,13 +454,16 @@ export function SessionDetail({
       )}
       <BudgetExceeded usage={usage.data} attention={detail.attention} />
       <CheckpointHeld session={detail} />
-      <SessionComposer
-        session={detail}
-        unavailable={unavailable}
-        refusal={refusal}
-        draft={draft}
-        onDraftChange={setDraft}
-      />
+      {/* Held at the screen's end while the page scrolls under it. */}
+      <div className="sticky bottom-0 bg-surface">
+        <SessionComposer
+          session={detail}
+          unavailable={unavailable}
+          refusal={refusal}
+          draft={draft}
+          onDraftChange={setDraft}
+        />
+      </div>
     </div>
   );
 
@@ -476,67 +481,70 @@ export function SessionDetail({
 
   return (
     <PageFrame className={current === "chat" ? CHAT_FRAME : undefined}>
-      {/* The way up, as above every page title; this head is its own. */}
-      {breadcrumb}
-      <header className="flex min-w-0 flex-col gap-2">
+      <header data-slot="page-header" className="flex min-w-0 flex-col gap-2">
         {/* Top-aligned, so an outcome under the buttons does not move the
-            title down; the title is a button tall to stay level with them. */}
+            title down. As on every detail page the buttons stand beside the
+            way up and the title, level with the first line; the title is a
+            button tall to stay level with them where there is no way up. */}
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
-          <h1 className="m-0 flex min-h-[var(--werft-control-height-sm)] min-w-0 flex-wrap items-center gap-x-3 gap-y-1 font-medium text-title">
-            {/* A server from before titles sends none at all. */}
-            {detail.title ? (
-              <span className="[overflow-wrap:anywhere]">{detail.title}</span>
-            ) : detail.title_deleted_at ? (
-              <span className="text-muted-foreground">
-                {t("session.sourceDeleted")}
-              </span>
-            ) : (
-              <span className="font-mono">{shortSessionId(id)}</span>
-            )}
-            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-normal text-body">
-              <SessionStatusLabel
-                status={cutOff && !reopening ? "failed" : detail.status}
-                label={
-                  reopening
-                    ? t("session.status.reopening")
-                    : cutOff
-                      ? t("session.status.ownershipLost")
-                      : t(`sessions.status.${detail.status}`)
-                }
-                wait={detail}
-                waitLabel={(reason) => {
-                  const key = sessionWaitMessage(reason);
-                  return (
-                    key &&
-                    withWaitPlace(t(key), detail.wait_position, {
-                      at: (place) => t("sessions.waitPlace", { place }),
-                      past: (counted) =>
-                        t("sessions.waitPlacePast", { counted }),
-                    })
-                  );
-                }}
-                axisLabel={t("sessions.column.status")}
-                // A wait with its place in line runs wider than a 320px row:
-                // it wraps inside its pill rather than push the page wider.
-                className="min-w-0"
-              />
-              {/* A paused session otherwise reads the same as an idle one. */}
-              {detail.admission_state === "active" ? null : (
-                <StatusLabel
-                  axis="admission"
-                  state={detail.admission_state}
-                  label={t(`sessions.admission.${detail.admission_state}`)}
-                  axisLabel={t("sessions.column.admission")}
-                  className="shrink-0 whitespace-nowrap"
-                />
+          <div className="flex min-w-0 flex-col">
+            {breadcrumb}
+            <h1 className="m-0 flex min-h-[var(--werft-control-height-sm)] min-w-0 flex-wrap items-center gap-x-3 gap-y-1 font-medium text-title">
+              {/* A server from before titles sends none at all. */}
+              {detail.title ? (
+                <span className="[overflow-wrap:anywhere]">{detail.title}</span>
+              ) : detail.title_deleted_at ? (
+                <span className="text-muted-foreground">
+                  {t("session.sourceDeleted")}
+                </span>
+              ) : (
+                <span className="font-mono">{shortSessionId(id)}</span>
               )}
-              {detail.preview ? (
-                <Badge variant="violet" className="shrink-0">
-                  {t("session.preview")}
-                </Badge>
-              ) : null}
-            </span>
-          </h1>
+              <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-normal text-body">
+                <SessionStatusLabel
+                  status={cutOff && !reopening ? "failed" : detail.status}
+                  label={
+                    reopening
+                      ? t("session.status.reopening")
+                      : cutOff
+                        ? t("session.status.ownershipLost")
+                        : t(`sessions.status.${detail.status}`)
+                  }
+                  wait={detail}
+                  waitLabel={(reason) => {
+                    const key = sessionWaitMessage(reason);
+                    return (
+                      key &&
+                      withWaitPlace(t(key), detail.wait_position, {
+                        at: (place) => t("sessions.waitPlace", { place }),
+                        past: (counted) =>
+                          t("sessions.waitPlacePast", { counted }),
+                      })
+                    );
+                  }}
+                  axisLabel={t("sessions.column.status")}
+                  // A wait with its place in line runs wider than a 320px row:
+                  // it wraps inside its pill rather than push the page wider.
+                  className="min-w-0"
+                />
+                {/* A paused session otherwise reads the same as an idle one. */}
+                {detail.admission_state === "active" ? null : (
+                  <StatusLabel
+                    axis="admission"
+                    state={detail.admission_state}
+                    label={t(`sessions.admission.${detail.admission_state}`)}
+                    axisLabel={t("sessions.column.admission")}
+                    className="shrink-0 whitespace-nowrap"
+                  />
+                )}
+                {detail.preview ? (
+                  <Badge variant="violet" className="shrink-0">
+                    {t("session.preview")}
+                  </Badge>
+                ) : null}
+              </span>
+            </h1>
+          </div>
           <div className="flex min-h-[var(--werft-control-height-sm)] flex-wrap items-center gap-x-4 gap-y-2">
             <StreamRestMark rest={events.rest} onWake={events.wake} />
             <SessionControls

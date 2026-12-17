@@ -5355,10 +5355,11 @@ describe("세션 상세 레이아웃", () => {
     renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
     const heading = await screen.findByRole("heading", { level: 1 });
     const header = heading.closest("header") as HTMLElement;
-    // The way back is the trail right above the head, not inside it.
-    expect(within(header).queryByRole("navigation")).toBeNull();
-    const trail = screen.getByRole("navigation", { name: "위치" });
-    expect(trail.nextElementSibling).toBe(header);
+    expect(header.dataset.slot).toBe("page-header");
+    // As on every detail page: the trail and the title make one column, and
+    // the commands stand beside it from its top, level with the trail.
+    const trail = within(header).getByRole("navigation", { name: "위치" });
+    expect(trail.nextElementSibling).toBe(heading);
     expect(trail.className.split(" ")).toContain("mb-2");
     expect(
       within(trail).getByRole("link", { name: "세션" }).getAttribute("href"),
@@ -5366,6 +5367,9 @@ describe("세션 상세 레이아웃", () => {
     expect(heading.textContent).toContain("답변 대기");
     // The head holds only the commands and the id's copy button.
     const controls = within(header).getByRole("group", { name: "세션 조작" });
+    const column = trail.parentElement as HTMLElement;
+    expect(column.nextElementSibling?.contains(controls)).toBe(true);
+    expect(column.parentElement?.classList.contains("items-start")).toBe(true);
     expect(
       within(controls)
         .getAllByRole("button")
@@ -5397,7 +5401,7 @@ describe("세션 상세 레이아웃", () => {
     ["대화", "", true],
     ["성과물", "?tab=outputs", false],
   ] as const)(
-    "%s 탭: 대화 틀만 화면 높이를 쓰고, 768부터는 맨 위 줄 높이를 빼지 않는다",
+    "%s 탭: 대화 틀만 화면 높이를 쓰고, 768부터는 맨 위 줄 높이를 빼지 않으며 아래 64를 화면 밖에 둔다",
     async (_, search, chat) => {
       renderAt(`/sessions/${SESSION_ID}${search}`, detailRoutes);
       const heading = await screen.findByRole("heading", { level: 1 });
@@ -5406,14 +5410,25 @@ describe("세션 상세 레이아웃", () => {
       // Below md the menu line is still above the chat.
       const narrow =
         "h-[calc(100dvh-var(--werft-topbar-h)-var(--werft-shell-notice-h))]";
-      const wide = "md:h-[calc(100dvh-var(--werft-shell-notice-h))]";
+      // From md the frame runs the page's bottom 64 past the screen, so the
+      // composer meets the screen's end until the page is scrolled down.
+      const wide =
+        "md:h-[calc(100dvh-var(--werft-shell-notice-h)+var(--werft-space-page-bottom))]";
       expect(classes.includes(narrow)).toBe(chat);
       expect(classes.includes(wide)).toBe(chat);
-      // The composer keeps 24px under it; a page leaves 64px.
-      expect(classes.includes("md:pb-6")).toBe(chat);
+      // Nothing under the composer on a phone.
+      expect(classes.includes("pb-0")).toBe(chat);
+      // Both tabs leave a page's 64px under their end.
       expect(classes.includes("md:pb-[var(--werft-space-page-bottom)]")).toBe(
-        !chat,
+        true,
       );
+      expect(classes.some((name) => /^md:pb-\d/.test(name))).toBe(false);
+      const composer = screen.getByRole("textbox", {
+        name: "다음 지시",
+        hidden: true,
+      });
+      const held = composer.closest(".sticky");
+      expect(held?.classList.contains("bottom-0")).toBe(true);
     },
   );
 
@@ -5467,9 +5482,11 @@ describe("세션 상세 레이아웃", () => {
         // row is top-aligned, so its height leaves the title where it was.
         expect(outcome.classList.contains("w-0")).toBe(true);
         expect(outcome.classList.contains("min-w-full")).toBe(true);
-        expect(heading.parentElement?.classList.contains("items-start")).toBe(
-          true,
-        );
+        expect(
+          heading.parentElement?.parentElement?.classList.contains(
+            "items-start",
+          ),
+        ).toBe(true);
         // A button tall, so a one-line title stays level with the buttons.
         expect(
           heading.classList.contains("min-h-[var(--werft-control-height-sm)]"),
