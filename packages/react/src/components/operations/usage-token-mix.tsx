@@ -106,6 +106,9 @@ export function UsageTokenMix({
           value={loading ? undefined : n}
           max={scale}
           label={messages.share(meterLabel)}
+          // The share as written, a nested row's of its own kind: a phone
+          // hides that column.
+          aria-valuetext={share}
         />
       </GridTableCell>
       <GridTableCell
