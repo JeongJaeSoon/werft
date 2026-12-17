@@ -106,7 +106,10 @@ import { loadError, useUnavailable } from "./sessions.tsx";
 import { settingsConnectionsQuery } from "./settings-entries.tsx";
 import { usePendingSkillCount } from "./skills-data.ts";
 import { duration, usageSummaryQuery } from "./usage.tsx";
-import { useGitHubSettings } from "./workspace-github-access.tsx";
+import {
+  githubAppState,
+  useGitHubSettings,
+} from "./workspace-github-access.tsx";
 
 // GET /v1/agents' cap on `ids` (contracts AGENT_IDS_MAX); this app imports
 // no contracts values.
@@ -288,13 +291,11 @@ export function HomeScreen() {
     ? [
         {
           key: "home.checklist.github",
-          state: stateOf({
-            isSuccess: githubApp.isSuccess,
-            isError: githubApp.isError,
-            data: githubApp.data?.connections.some(
-              (connection) => connection.installations.length > 0,
-            ),
-          }),
+          state: githubApp.isSuccess
+            ? githubAppState(githubApp.data)
+            : githubApp.isError
+              ? "unknown"
+              : "pending",
           to: "/settings/workspace/integrations/github",
           hint: "home.checklist.githubHint",
         },

@@ -127,12 +127,51 @@ describe("에이전트 상세의 빠진 연결 칸", () => {
   });
 
   test("GitHub를 꺼 둔 에이전트에는 GitHub 줄이 없다", async () => {
-    renderAt(DETAIL, routes({ github: false }));
+    const { api } = renderAt(DETAIL, routes({ github: false }));
     await waitFor(async () =>
       expect(await lines()).toEqual([
         "Slack이 아직 연결되지 않았어요연결하기: Slack",
       ]),
     );
+    expect(api.calls.some((c) => c.path === GITHUB_SETTINGS)).toBe(false);
+  });
+
+  test("설치 목록을 읽지 못한 App이 있으면 GitHub가 빠졌다고 하지 않는다", async () => {
+    const unread = {
+      ...githubSettings(),
+      connections: [
+        githubConnection({
+          check: {
+            state: "failed",
+            reason_code: "github_unavailable",
+            checked_at: AT,
+          },
+        }),
+      ],
+    };
+    renderAt(DETAIL, routes({ settings: unread }));
+    await waitFor(async () =>
+      expect(await lines()).toEqual([
+        "Slack이 아직 연결되지 않았어요연결하기: Slack",
+      ]),
+    );
+  });
+
+  test("보관된 에이전트에는 칸이 없고 읽지도 않는다", async () => {
+    const base = routes();
+    const { api } = renderAt(DETAIL, {
+      ...base,
+      [`GET ${PATH}`]: async () => {
+        const body = await (base[`GET ${PATH}`] as () => Response)().json();
+        return json(200, {
+          ...body,
+          agent: { ...body.agent, status: "archived" },
+        });
+      },
+    });
+    await screen.findByRole("tablist", { name: "에이전트 상세" });
+    expect(box()).toBeNull();
+    expect(api.calls.some((c) => c.path === `${PATH}/identities`)).toBe(false);
   });
 
   test("App이 어디든 설치되어 있으면 GitHub 줄이 없다", async () => {
@@ -169,8 +208,8 @@ describe("에이전트 상세의 빠진 연결 칸", () => {
     expect(box()).toBeNull();
   });
 
-  test("이 에이전트를 관리하지 않는 구성원에게는 칸이 없다", async () => {
-    renderAt(DETAIL, {
+  test("이 에이전트를 관리하지 않는 구성원에게는 칸이 없고 읽지도 않는다", async () => {
+    const { api } = renderAt(DETAIL, {
       ...routes(),
       "GET /v1/auth/me": () => json(200, memberMe()),
       "GET /v1/administered-agents": () => json(200, { items: [] }),
@@ -178,5 +217,12 @@ describe("에이전트 상세의 빠진 연결 칸", () => {
     });
     await screen.findByText(/볼 수만 있습니다/);
     expect(box()).toBeNull();
+    expect(
+      api.calls.filter((c) =>
+        [`${PATH}/identities`, `${PATH}/github`, GITHUB_SETTINGS].includes(
+          c.path,
+        ),
+      ),
+    ).toEqual([]);
   });
 });

@@ -131,4 +131,23 @@ describe("the agent counts' slack_installed", () => {
       .where(eq(agents.id, archived));
     expect(await slackInstalled()).toBe(0);
   });
+
+  test("a bot on an agent the reader cannot see is not counted", async () => {
+    await install(await agent());
+    const outsider = randomUUID();
+    await db.insert(users).values({
+      id: outsider,
+      email: `${outsider}@example.invalid`,
+      passwordHash: "argon2id$placeholder",
+      displayName: "outsider",
+    });
+    await db
+      .insert(memberships)
+      .values({ workspaceId, userId: outsider, role: "member" });
+    const store = createPostgresAgentStore(db);
+    expect(
+      (await store.count(workspaceId, { userId: outsider })).slack_installed,
+    ).toBe(0);
+    expect(await slackInstalled()).toBe(1);
+  });
 });

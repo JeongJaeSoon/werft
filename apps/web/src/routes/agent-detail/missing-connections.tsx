@@ -10,7 +10,10 @@ import {
 } from "@werft-ai/ui";
 import type { ReactNode } from "react";
 import { useI18n } from "../../i18n/i18n.tsx";
-import { useGitHubSettings } from "../workspace-github-access.tsx";
+import {
+  githubAppState,
+  useGitHubSettings,
+} from "../workspace-github-access.tsx";
 import { agentGitHubQuery } from "./github-activity.ts";
 import { slackIdentitiesQuery } from "./slack/queries.ts";
 
@@ -32,17 +35,18 @@ export function MissingConnections({
   const { client } = useWerft();
   const identities = useQuery(slackIdentitiesQuery(client, agentId));
   const github = useQuery(agentGitHubQuery(client, agentId));
-  const settings = useGitHubSettings();
+  const wantsApp = github.data?.enabled === true;
+  const settings = useGitHubSettings(wantsApp);
+  // Drawn once every read it waits on has settled, so it never grows a line.
+  if (identities.isPending || github.isPending) return null;
+  if (wantsApp && settings.isPending) return null;
   const noSlack =
     identities.isSuccess &&
     !identities.data.items.some((item) => item.status === "active");
   const noGitHubApp =
-    github.isSuccess &&
-    github.data.enabled &&
+    wantsApp &&
     settings.isSuccess &&
-    !settings.data.connections.some(
-      (connection) => connection.installations.length > 0,
-    );
+    githubAppState(settings.data) === "pending";
   if (!noSlack && !noGitHubApp) return null;
   const connect = (name: string) => (
     <>
@@ -92,7 +96,10 @@ function Line({
   return (
     // The words wrap in their own column, so every button keeps the right edge.
     <li className="grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3">
-      <StatusText status="wait" className="min-w-0 whitespace-normal">
+      <StatusText
+        status="wait"
+        className="min-w-0 whitespace-normal text-pretty"
+      >
         {status}
       </StatusText>
       {children}

@@ -388,6 +388,34 @@ describe("bootstrap checklist", () => {
       ],
     },
     {
+      name: "설치 목록을 읽지 못한 App만 있으면 GitHub 단계는 모른다",
+      routes: () => ({
+        [`GET ${GITHUB_SETTINGS}`]: () =>
+          json(200, {
+            ...githubSettings(),
+            connections: [
+              githubConnection({
+                check: {
+                  state: "failed",
+                  reason_code: "github_app_auth_failed",
+                  checked_at: "2026-11-01T00:00:00.000Z",
+                },
+              }),
+            ],
+          }),
+      }),
+      states: [
+        "done",
+        "done",
+        "done",
+        "pending",
+        "pending",
+        "pending",
+        "unknown",
+        "pending",
+      ],
+    },
+    {
       name: "GitHub 설정을 읽지 못하면 GitHub 단계는 모른다",
       routes: () => ({
         [`GET ${GITHUB_SETTINGS}`]: () => apiError(500, "INTERNAL", "boom"),
@@ -405,8 +433,8 @@ describe("bootstrap checklist", () => {
     },
   ];
 
-  test("the checklist reads are nine rows", () => {
-    expect(CHECKLIST_READS).toHaveLength(9);
+  test("the checklist reads are ten rows", () => {
+    expect(CHECKLIST_READS).toHaveLength(10);
   });
 
   test.each(CHECKLIST_READS)("$name", async ({ routes, states: expected }) => {
@@ -421,6 +449,30 @@ describe("bootstrap checklist", () => {
     });
     const read = await states();
     await waitFor(() => expect(read()).toEqual(expected));
+  });
+
+  test("워크스페이스를 관리하지 못하면 GitHub 단계가 없고 GitHub 설정도 읽지 않는다", async () => {
+    const self = me();
+    const { api } = renderAt("/", {
+      "GET /v1/auth/me": () =>
+        json(200, {
+          ...self,
+          permissions: self.permissions.filter(
+            (action) => action !== "workspace.manage",
+          ),
+        }),
+      "GET /v1/members": () =>
+        json(200, memberPage({ items: [owner], next_cursor: null })),
+      "GET /v1/invites": () => json(200, { items: [] }),
+      "GET /v1/agents": () => json(200, { items: [], next_cursor: null }),
+      ...noSessions,
+    });
+    const read = await states();
+    await waitFor(() => expect(read()).toHaveLength(7));
+    expect(stepLinks().map((link) => link?.[1])).not.toContain(
+      "/settings/workspace/integrations/github",
+    );
+    expect(api.calls.some((call) => call.path === GITHUB_SETTINGS)).toBe(false);
   });
 
   test("관리 권한이 없으면 시작하기를 보이지 않고 구성원·초대·에이전트 목록을 묻지 않는다", async () => {
