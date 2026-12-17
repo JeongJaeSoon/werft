@@ -312,6 +312,7 @@ export function me(
         audit_retention_days: 90,
         slack_guest_enabled: false,
         web_fetch_preflight: true,
+        personal_mcp_review_all: false,
         achievement_judge: {
           connection_id: null,
           threshold: 0.9,
