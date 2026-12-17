@@ -272,6 +272,8 @@ describe("database schema", () => {
       "slack_installations",
       "slack_outbox",
       "slack_outbox_rate_blocks",
+      "slack_people_kinds",
+      "slack_people_reads",
       "slack_settings",
       "slack_thread_bot_turns",
       "slack_thread_status",

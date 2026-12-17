@@ -596,6 +596,7 @@ export * from "./surface/slack-inbound-events.ts";
 export * from "./surface/slack-install-states.ts";
 export * from "./surface/slack-installations.ts";
 export * from "./surface/slack-outbox.ts";
+export * from "./surface/slack-people-kinds.ts";
 export * from "./surface/slack-settings.ts";
 export * from "./surface/slack-source-marks.ts";
 export * from "./surface/task-proposal-messages.ts";

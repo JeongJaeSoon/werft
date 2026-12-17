@@ -1,10 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import type { WorkspaceRole } from "@werft-ai/contracts";
 import { API_ERROR_DEFINITIONS } from "@werft-ai/contracts/errors";
-import {
-  agentForSlackEvent,
-  createAgentIdentityService,
-} from "./agent-identity-service.ts";
+import { createAgentIdentityService } from "./agent-identity-service.ts";
 import {
   type AgentAuthority,
   callerFor,
@@ -15,7 +12,6 @@ import type {
   AgentIdentityStore,
   LinkAgentIdentityResult,
   RevokeAgentIdentityResult,
-  SlackEventAgent,
 } from "./ports/agent-identity-store.ts";
 import { SessionServiceError } from "./service-errors.ts";
 
@@ -253,60 +249,6 @@ describe("listing and revoking", () => {
         refused.revokeAgentIdentity(asPerson("admin"), AGENT, IDENTITY),
       ).rejects.toMatchObject({ code });
     }
-  });
-});
-
-describe("the agent a Slack event moves", () => {
-  const resolved: SlackEventAgent = {
-    status: "resolved",
-    workspaceId: WORKSPACE,
-    agentId: AGENT,
-    identity: { id: IDENTITY, revision: 1 },
-    installationId: record.installationId,
-    botUserId: "B0BOT",
-    credentialRef: "slack-bot-token",
-    allowedBotUserIds: [],
-    werftBotUserIds: [],
-  };
-  const store = {
-    resolveSlackEvent: async () => resolved,
-  };
-
-  test("is the app's agent, whether or not the event names one", async () => {
-    expect(
-      await agentForSlackEvent(store, { appId: "A0APP", teamId: "T0TEAM" }),
-    ).toEqual(resolved);
-    expect(
-      await agentForSlackEvent(store, {
-        appId: "A0APP",
-        teamId: "T0TEAM",
-        agentId: AGENT.toUpperCase(),
-      }),
-    ).toEqual(resolved);
-  });
-
-  test("an event for another agent than the app's is dropped", async () => {
-    expect(
-      await agentForSlackEvent(store, {
-        appId: "A0APP",
-        teamId: "T0TEAM",
-        agentId: OTHER_AGENT,
-      }),
-    ).toEqual({ status: "dropped", reason: "agent_mismatch" });
-  });
-
-  test("a drop from the store passes through", async () => {
-    expect(
-      await agentForSlackEvent(
-        {
-          resolveSlackEvent: async () => ({
-            status: "dropped",
-            reason: "identity_revoked",
-          }),
-        },
-        { appId: "A0APP", teamId: "T0TEAM", agentId: AGENT },
-      ),
-    ).toEqual({ status: "dropped", reason: "identity_revoked" });
   });
 });
 

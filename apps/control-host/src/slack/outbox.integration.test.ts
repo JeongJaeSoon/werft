@@ -1657,6 +1657,7 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         bindings: createPostgresSurfaceBindingStore(db),
         sourceMarks: schema.createPostgresSlackSourceMarkStore(db),
         mirrorEchoes: createPostgresSlackOutboxStore(db),
+        people: schema.createPostgresSlackPeopleKindStore(db),
       });
       const rawBody = new TextEncoder().encode(
         JSON.stringify(
@@ -9265,6 +9266,7 @@ describe.each(ENGINES)("a task's time rules on %s", (engine) => {
       bindings: createPostgresSurfaceBindingStore(db),
       sourceMarks: schema.createPostgresSlackSourceMarkStore(db),
       mirrorEchoes: createPostgresSlackOutboxStore(db),
+      people: schema.createPostgresSlackPeopleKindStore(db),
     });
     const rawBody = new TextEncoder().encode(
       JSON.stringify(
