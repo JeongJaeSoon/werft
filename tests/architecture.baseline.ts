@@ -235,9 +235,7 @@ export const baseline: Baseline = {
   directFetch: {},
   slackFiles: [],
   slackExports: {
-    "access-control/agent-identity-service.ts": 1,
     "access-control/policy.ts": 2,
-    "access-control/ports/agent-identity-store.ts": 2,
     "access-control/ports/workspace-settings.ts": 1,
   },
   testRelativeImports: [
