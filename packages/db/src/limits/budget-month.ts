@@ -39,6 +39,16 @@ export const budgetMonthStart = (at: SQL) =>
     sql`date_trunc('month', clock.at AT TIME ZONE zone.name)::date::text`,
   ) as SQL<string>;
 
+/**
+ * The budget month `at` falls in as a FROM item: `start` as
+ * budgetMonthStart gives it, and the `time_zone` that cut it.
+ */
+export const budgetMonthRow = (at: SQL) =>
+  sql`(SELECT date_trunc('month', clock.at AT TIME ZONE zone.name)::date::text AS start,
+    zone.name AS time_zone
+  FROM (SELECT (${at})::timestamptz AS at) AS clock
+  CROSS JOIN LATERAL (SELECT ${zoneAt(sql`clock.at`)} AS name) AS zone)`;
+
 /** The first instant of the budget month `at` falls in. */
 export const budgetMonthStartInstant = (at: SQL) =>
   atInZone(
@@ -68,6 +78,17 @@ export async function budgetTimeZoneChangeIn(
     );
   if (!row) throw new Error("clock_timestamp() unreadable");
   return { previous: row.previous, applies_from: row.appliesFrom };
+}
+
+/** The zone that cuts the month under way: the one its refusals lift in. */
+export async function budgetTimeZoneNow(tx: Database): Promise<string> {
+  const [row] = await tx
+    .select({
+      zone: sql<string>`${atInZone(sql`clock_timestamp()`, sql`zone.name`)}`,
+    })
+    .from(sql`(SELECT 1) AS one`);
+  if (!row) throw new Error("clock_timestamp() unreadable");
+  return row.zone;
 }
 
 /** Whether the database can cut months in the zone. */

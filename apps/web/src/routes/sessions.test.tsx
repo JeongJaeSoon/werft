@@ -18,7 +18,7 @@ import {
 import { appHarness } from "../test-support/render-app.tsx";
 import type { SessionsSearch } from "./sessions.tsx";
 
-const { renderAt, screen, waitFor, act, within, fireEvent } =
+const { cleanup, renderAt, screen, waitFor, act, within, fireEvent } =
   await appHarness();
 // After the harness: the screen's kit has to see the DOM when it loads.
 const { withSessionsFilter } = await import("./sessions.tsx");
@@ -2209,6 +2209,48 @@ describe("session detail", () => {
     expect(
       screen.queryByText("한도에 도달해 새 턴을 시작하지 않습니다."),
     ).toBeNull();
+  });
+
+  test("a budget account's refusal names the budget time zone its month lifts in, in each language; UTC keeps the UTC words", async () => {
+    const refusedIn = (budget_time_zone: string) => ({
+      ...detail,
+      attention: {
+        code: "BUDGET_EXCEEDED",
+        reason: "The agent team's monthly budget account refused a model call",
+        budget_owner: "team",
+        budget_time_zone,
+      },
+    });
+    const routesIn = (zone: string) => ({
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, refusedIn(zone)),
+      [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
+        json(200, { ...usage, budget_exceeded: false }),
+    });
+    for (const [locale, words] of [
+      [
+        "ko",
+        "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(Asia/Seoul)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+      ],
+      [
+        "en",
+        "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (Asia/Seoul), or sooner when a workspace admin raises the limit.",
+      ],
+      [
+        "ja",
+        "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（Asia/Seoul）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
+      ],
+    ] as const) {
+      renderAt(`/sessions/${SESSION_ID}`, routesIn("Asia/Seoul"), locale);
+      expect(await screen.findByText(words), locale).toBeTruthy();
+      cleanup();
+    }
+    renderAt(`/sessions/${SESSION_ID}`, routesIn("UTC"));
+    expect(
+      await screen.findByText(
+        "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+      ),
+    ).toBeTruthy();
   });
 
   test("a budget account's refusal only the call's reserve made names that cost, not the limit reached", async () => {

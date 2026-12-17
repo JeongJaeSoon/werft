@@ -123,6 +123,7 @@ describe("a team's budget usage this month, read from its ledger account", () =>
       }),
     ).toEqual({
       periodStart: thisMonth(),
+      timeZone: "UTC",
       agentStopPercent: 80,
       estimatedCallCount: 1,
       costUsd: { spent: 83.2, reserved: 0, agentStopped: true },
@@ -217,6 +218,7 @@ describe("a team's budget usage this month, read from its ledger account", () =>
       }),
     ).toEqual({
       periodStart: thisMonth(),
+      timeZone: "UTC",
       agentStopPercent: 80,
       estimatedCallCount: 0,
       costUsd: { spent: 0, reserved: 0, agentStopped: false },

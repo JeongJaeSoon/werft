@@ -5,6 +5,7 @@ import {
   costUsdSchema,
   INSTALLATION_HOSTS_PENDING_EVENT_CODE,
   type InstallationHostsHeldReason,
+  inBudgetTimeZone,
   SESSION_REFUSED_LIMIT_VALUES,
   type SessionRefusedLimit,
   SLACK_NOTICE_MESSAGES,
@@ -39,6 +40,7 @@ import {
   turns,
 } from "../schema.ts";
 import { recordEvent } from "../sessions/session-events.ts";
+import { budgetTimeZoneNow } from "./budget-month.ts";
 
 /**
  * The running turn a provider call of this attempt serves (its public
@@ -216,14 +218,20 @@ export async function recordBudgetAccountRefusal(
 ): Promise<"recorded" | "recorded_before" | "no_session"> {
   const owner = input.owner ?? "team";
   const reserve = input.reserveCostUsd;
+  // The month the refusal lifts at is the one under way, cut in this zone.
+  const timeZone = await budgetTimeZoneNow(db);
   return recordRefusalEvent(db, input, budgetAccountRefusalEvent(), {
     message:
       reserve === undefined
-        ? SLACK_NOTICE_MESSAGES.en[
-            owner === "user" ? "budgetAccountUser" : "budgetAccountTeam"
-          ]
+        ? inBudgetTimeZone(
+            SLACK_NOTICE_MESSAGES.en[
+              owner === "user" ? "budgetAccountUser" : "budgetAccountTeam"
+            ],
+            timeZone,
+          )
         : slackNoticeText("en", { message: "budgetReserve", cost: reserve }),
     budget_owner: owner,
+    budget_time_zone: timeZone,
     // A decimal string, as the API carries money; an older image reads past it.
     ...(reserve === undefined ? {} : { reserve_cost_usd: reserve.toFixed(6) }),
   });
@@ -402,11 +410,14 @@ export async function budgetAccountRefused(
 ): Promise<{
   owner: BudgetOwnerKind;
   reserveCostUsd: number | null;
+  /** Null for a refusal an older image kept: it lifts in UTC. */
+  timeZone: string | null;
 } | null> {
   const [row] = await tx
     .select({
       owner: sql<string | null>`${events.payload}->>'budget_owner'`,
       reserveCost: sql<string | null>`${events.payload}->>'reserve_cost_usd'`,
+      timeZone: sql<string | null>`${events.payload}->>'budget_time_zone'`,
     })
     .from(events)
     .where(
@@ -423,6 +434,7 @@ export async function budgetAccountRefused(
     ? {
         owner: owner as BudgetOwnerKind,
         reserveCostUsd: reserveCostOf(row?.reserveCost ?? null),
+        timeZone: row?.timeZone ?? null,
       }
     : null;
 }

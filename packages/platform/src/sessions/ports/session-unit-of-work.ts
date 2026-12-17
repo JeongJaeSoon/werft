@@ -298,9 +298,12 @@ export type SessionDetailRecord = Omit<SessionDetail, "runtime"> & {
   // completed turn; null when none did. The service makes it `attention`
   // only below the session's own limit, which outranks it. `reserveCostUsd`:
   // only the call's reserve took the account over its line, at that cost.
+  // `timeZone`: the one its month lifts in; none for a refusal an older
+  // image kept, which lifts in UTC.
   budget_account_refused: {
     owner: BudgetOwnerKind;
     reserveCostUsd: number | null;
+    timeZone?: string | null;
   } | null;
   // Which of the session's own limits refused a call at its open since its
   // last completed turn; null when none did. Never exposed as is.

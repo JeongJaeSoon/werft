@@ -95,6 +95,7 @@ function keyCaller(): Caller {
 
 const USAGE: TeamBudgetUsage = {
   periodStart: "2026-12-01",
+  timeZone: "UTC",
   agentStopPercent: 80,
   estimatedCallCount: 2,
   costUsd: { spent: 41.6, reserved: 0.5, agentStopped: true },
@@ -337,6 +338,7 @@ test("a team's budget reads its limit and its account this month in the API's wo
     revision: "1",
     usage: {
       period_start: "2026-12-01",
+      time_zone: "UTC",
       agent_stop_percent: 80,
       estimated_call_count: 2,
       cost_usd: { spent: 41.6, reserved: 0.5, agent_stopped: true },

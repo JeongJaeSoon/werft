@@ -133,6 +133,7 @@ const budgetPartView = (part: TeamBudgetPartUsage) => ({
 
 const budgetUsageView = (usage: TeamBudgetUsage) => ({
   period_start: usage.periodStart,
+  time_zone: usage.timeZone,
   agent_stop_percent: usage.agentStopPercent,
   estimated_call_count: usage.estimatedCallCount,
   cost_usd: budgetPartView(usage.costUsd),
