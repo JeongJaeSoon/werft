@@ -252,6 +252,40 @@ describe("GET /v1/teams/{team_id}", () => {
       (await call(app({ getTeam: outage }), "GET", `/v1/teams/${TEAM}`)).status,
     ).toBe(503);
   });
+
+  test("answers the whole team and the public one each as the service gave it", async () => {
+    const person = crypto.randomUUID();
+    for (const team of [
+      {
+        ...TEAM_VIEW,
+        members: [
+          {
+            user_id: person,
+            email: "lead@example.com",
+            display_name: "Lead",
+            role: "lead" as const,
+            added_by: null,
+            added_at: "2026-10-12T00:00:00.000Z",
+            disabled_at: null,
+          },
+        ],
+      },
+      {
+        ...TEAM_VIEW,
+        members: [
+          { user_id: person, display_name: "Lead", role: "lead" as const },
+        ],
+      },
+    ]) {
+      const read = await call(
+        app({ getTeam: async () => team }),
+        "GET",
+        `/v1/teams/${TEAM}`,
+      );
+      expect(read.status).toBe(200);
+      expect(await read.json()).toEqual(team);
+    }
+  });
 });
 
 describe("PATCH /v1/teams/{team_id}", () => {
