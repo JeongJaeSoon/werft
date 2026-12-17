@@ -661,15 +661,10 @@ export function createPostgresSessionUnitOfWork(
         const fork =
           input.fork === undefined
             ? null
-            : await lockCopiedFork(
-                tx,
-                input.fork.id,
-                {
-                  ownerId: scope.principal,
-                  userId: input.principal.actor?.userId ?? null,
-                },
-                input.extensions,
-              );
+            : await lockCopiedFork(tx, input.fork.id, {
+                ownerId: scope.principal,
+                userId: input.principal.actor?.userId ?? null,
+              });
         if (fork !== null && "outcome" in fork) return fork;
         const sessionId = fork?.id ?? randomUUID();
         const actor = input.principal.actor;
