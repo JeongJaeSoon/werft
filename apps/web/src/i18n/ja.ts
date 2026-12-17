@@ -12,6 +12,7 @@ import { agentListJa } from "./agent-list.ts";
 import { agentMemoryJa } from "./agent-memory.ts";
 import { agentNewJa } from "./agent-new.ts";
 import { agentOverviewJa } from "./agent-overview.ts";
+import { agentProposalsJa } from "./agent-proposals.ts";
 import { agentReleasesJa } from "./agent-releases.ts";
 import { agentSettingsJa } from "./agent-settings.ts";
 import { agentSkillsJa } from "./agent-skills.ts";
@@ -510,6 +511,7 @@ export const ja: Record<MessageKey, string> = {
   ...agentAccessJa,
   ...agentConversationsJa,
   ...agentFollowUpsJa,
+  ...agentProposalsJa,
   ...agentMemoryJa,
   ...memoryAccessJa,
   ...usageJa,

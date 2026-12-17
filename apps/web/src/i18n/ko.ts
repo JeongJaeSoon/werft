@@ -12,6 +12,7 @@ import { agentListKo } from "./agent-list.ts";
 import { agentMemoryKo } from "./agent-memory.ts";
 import { agentNewKo } from "./agent-new.ts";
 import { agentOverviewKo } from "./agent-overview.ts";
+import { agentProposalsKo } from "./agent-proposals.ts";
 import { agentReleasesKo } from "./agent-releases.ts";
 import { agentSettingsKo } from "./agent-settings.ts";
 import { agentSkillsKo } from "./agent-skills.ts";
@@ -511,6 +512,7 @@ export const ko = {
   ...agentAccessKo,
   ...agentConversationsKo,
   ...agentFollowUpsKo,
+  ...agentProposalsKo,
   ...agentMemoryKo,
   ...memoryAccessKo,
   ...usageKo,
