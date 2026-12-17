@@ -1341,6 +1341,11 @@ describe("사용량·한도", () => {
       const table = await within(card() as HTMLElement).findByRole("table", {
         name: "주별 도구 호출, 90일",
       });
+      const heads = (box: HTMLElement) =>
+        within(box)
+          .getAllByRole("columnheader")
+          .map((cell) => cell.textContent);
+      expect(heads(table)).toEqual(["기간", "일수", "도구 호출"]);
       const rows = tableRows(table);
       expect(rows).toHaveLength(13);
       // Newest first, back to the period's first, shorter week.
@@ -1355,6 +1360,19 @@ describe("사용량·한도", () => {
         within(views).getByRole("button", { name: "그래프와 숫자" }),
       );
       await waitFor(() => expect(figure()).toBe("495실패 18"));
+
+      // Back to 30 days, the table is a row a day with no days column.
+      await user.click(screen.getByRole("button", { name: "30일" }));
+      await waitFor(() => expect(figure()).toBe("165실패 6"));
+      await user.click(within(views).getByRole("button", { name: "표" }));
+      const daily = await within(card() as HTMLElement).findByRole("table", {
+        name: "일자별 도구 호출, 30일",
+      });
+      expect(heads(daily)).toEqual(["날짜", "도구 호출"]);
+      const dailyRows = tableRows(daily);
+      expect(dailyRows).toHaveLength(30);
+      expect(dailyRows[0]).toEqual(["10/24", "10"]);
+      expect(dailyRows.at(-1)).toEqual(["9/25", "1"]);
     });
 
     test("호출이 적은 기간도 축 눈금은 정수다", async () => {

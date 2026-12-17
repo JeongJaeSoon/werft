@@ -53,6 +53,8 @@ export function toolCallBuckets(perDay: readonly Day[]): {
   readonly week: boolean;
   readonly buckets: readonly ToolCallsBucket[];
 } {
+  // A count of dates is the period's length only because the tabs' periods
+  // start and end at UTC midnight.
   const week = perDay.length > DAILY_DAYS;
   const size = week ? 7 : 1;
   const buckets: ToolCallsBucket[] = [];
