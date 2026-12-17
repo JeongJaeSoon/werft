@@ -1,4 +1,6 @@
 export {
+  APP_NAV_BESIDE,
+  APP_NAV_ROOMY,
   AppNav,
   AppNavFoot,
   AppNavGroup,
