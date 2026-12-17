@@ -242,12 +242,15 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // refused at its open. Either is told until a turn of the session
   // completes after it. With budget_reserve_cost_usd beside budget_owner,
   // what the account spent was under its line: only that call's reserved
-  // cost took it over.
+  // cost took it over. budget_time_zone, beside budget_owner, is the
+  // installation's budget time zone whose next 1st lifts the refusal;
+  // absent for a refusal kept before it was recorded, which lifts in UTC.
   z.object({
     code: z.literal("BUDGET_EXCEEDED"),
     reason: z.string().min(1),
     budget_owner: z.enum(BUDGET_OWNER_KIND_VALUES).optional(),
     budget_reserve_cost_usd: costUsdSchema.optional(),
+    budget_time_zone: z.string().min(1).optional(),
     session_limit: z.enum(SESSION_REFUSED_LIMIT_VALUES).optional(),
   }),
   // A turn ran that no trusted checkpoint covers, so the next worker could
