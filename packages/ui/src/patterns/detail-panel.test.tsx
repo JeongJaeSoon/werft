@@ -8,9 +8,15 @@ const { render, waitFor, act } = await setupDom({ width: 800, height: 900 });
 const { DetailLayout, DetailPanel, DetailPanelRoot, DetailPanelTrigger } =
   await import("./detail-panel.tsx");
 
-function Panel({ beside }: { beside?: "list" | "chat" }) {
+function Panel({
+  beside,
+  onOpenChange,
+}: {
+  beside?: "list" | "chat";
+  onOpenChange?: (open: boolean) => void;
+}) {
   return (
-    <DetailPanelRoot>
+    <DetailPanelRoot onOpenChange={onOpenChange}>
       <button type="button">바깥 버튼</button>
       <DetailPanelTrigger>상세 보기</DetailPanelTrigger>
       <DetailLayout beside={beside}>
@@ -45,9 +51,9 @@ function sheetOf(base: HTMLElement): HTMLElement | null {
   return base.querySelector("[data-slot='sheet']");
 }
 
-async function openSheet() {
+async function openSheet(onOpenChange?: (open: boolean) => void) {
   const user = await setupUser();
-  const view = render(<Panel />);
+  const view = render(<Panel onOpenChange={onOpenChange} />);
   await user.click(view.getByText("상세 보기"));
   await waitFor(() => {
     expect(sheetOf(view.baseElement)).not.toBeNull();
@@ -155,7 +161,8 @@ describe("DetailPanel", () => {
   });
 
   test("시트가 열린 채 1024 이상으로 넓어지면 닫히고 내용은 패널로 돌아간다", async () => {
-    const { view } = await openSheet();
+    const changes: boolean[] = [];
+    const { view } = await openSheet((next) => changes.push(next));
     expect(view.container.querySelector("aside")?.textContent).toBe("");
     try {
       act(() => {
@@ -167,11 +174,12 @@ describe("DetailPanel", () => {
       expect(view.container.querySelector("aside")?.textContent).toBe(
         "이름 바꾸기세션 끝내기",
       );
-      // Narrowing again shows the list, not the sheet it closed.
-      act(() => {
-        setViewport({ width: 800, height: 900 });
+      // Closed, not only hidden: narrowing again must not bring it back.
+      // happy-dom does not deliver the narrowing back to React, so this is
+      // read from what the screen is told.
+      await waitFor(() => {
+        expect(changes).toEqual([true, false]);
       });
-      expect(sheetOf(view.baseElement)).toBeNull();
     } finally {
       setViewport({ width: 800, height: 900 });
     }
