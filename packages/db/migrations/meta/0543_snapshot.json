@@ -1,6 +1,6 @@
 {
-  "id": "9856b989-0abd-4fa3-8f76-9f28adeca731",
-  "prevId": "64a46b99-f929-445e-b35c-9618af617d9a",
+  "id": "5b95ec3d-f775-493a-9d62-b90b7073d45c",
+  "prevId": "9856b989-0abd-4fa3-8f76-9f28adeca731",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -24402,6 +24402,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "handover_requested_at": {
+          "name": "handover_requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "handover_told_at": {
+          "name": "handover_told_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "slot_reserved_at": {
           "name": "slot_reserved_at",
           "type": "timestamp with time zone",
@@ -24490,6 +24502,22 @@
           ],
           "isUnique": false,
           "where": "\"worker_launches\".\"slot_released_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "worker_launches_handover_told_idx": {
+          "name": "worker_launches_handover_told_idx",
+          "columns": [
+            {
+              "expression": "slot_released_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"worker_launches\".\"handover_told_at\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}

@@ -253,9 +253,19 @@ export const LINE_ORDER = sql.raw(
 );
 
 /**
+ * `yieldedJustNow` of a line entry, on the storage clock: `planLaunches`
+ * keeps a seat for each such session in line, read or not.
+ */
+const YIELDED_JUST_NOW = sql`(carries_yield AND gave_slot_by_yield
+  AND released_at >= ${DB_NOW}
+    - ${SEAT_RULES.yieldEntrustMs}::double precision * interval '1 millisecond')`;
+
+/**
  * What the line is ordered by, read and not judged: the order is
  * `planLaunches`'s. `eligible` is the condition on `unassigned_sessions` ⋈
- * `sessions` that says which sessions may launch at all.
+ * `sessions` that says which sessions may launch at all. `entrusted` is
+ * `entrustedSeats` of the whole line, not of `waiting`: a session that just
+ * yielded stands behind its owner's short sessions, past what is read.
  */
 export async function readLineFacts(
   db: Database,
@@ -266,9 +276,11 @@ export async function readLineFacts(
     /** Left out, `SEAT_RULES`'s. */
     longWork?: LongWorkTimes | undefined;
     /**
-     * As many of each owner's source that a person waits on are read past
-     * `limit` too, for `planLaunches`' `personFirst` seats; left out, none,
-     * and no session is marked as one a person waits on.
+     * The seats `planLaunches` keeps for a person (`personFirst`), or the
+     * sessions a person waits on that a caller needs however far back they
+     * stand: with any, the sessions such a seat goes to are read past
+     * `limit` too, as far as `limit` of them and never fewer than this.
+     * Left out, none, and no session is marked as one a person waits on.
      */
     personFirst?: number;
   },
@@ -276,18 +288,29 @@ export async function readLineFacts(
   waiting: WaitingSession[];
   owners: OwnerFacts[];
   truncated: boolean;
+  entrusted: number;
 }> {
   const { limit, excluding } = input;
   const personFirst = input.personFirst ?? 0;
   // With no such seat, every scheduler pass skips looking for a person in
   // each session's queued turns.
   const awaited = personFirst > 0;
+  // Whom `planLaunches` gives a person's seat (`aheadFor`): a session a
+  // person waits on, or one in line `personSeatOpensAfterMs`. One that just
+  // gave its slot back for room takes none, so it holds none of the places
+  // read for them.
+  const personSeat = sql`((person_waits OR waited_ms >= ${SEAT_RULES.personSeatOpensAfterMs}) AND NOT COALESCE(returned_for_room, false))`;
+  // A seat takes the first of an owner's source left, and fewer seats than
+  // `limit` came before it, entrusted ones included: the store is not told
+  // how many of those there are, and need not be.
+  const personDepth = Math.max(limit, personFirst);
   const longWork = input.longWork ?? { turnSec: SEAT_RULES.longTurnSec };
   // Only the first `limit` of each owner's source are read, and one more to
   // tell that there are more: in `planLaunches`'s order, so work it takes
   // later, ahead in line, does not keep work it takes first unread. The
-  // sessions a person waits on that `personFirst` seats take first are read
-  // however far back in that order they stand.
+  // sessions a person's seat goes to are read `personDepth` deep however
+  // far back in that order they stand, those a person waits on counted
+  // apart from those only long in line: neither keeps the other unread.
   const waitingRows = rowsOf<{
     session_id: string;
     owner_key: QueueOwnerKey;
@@ -301,43 +324,50 @@ export async function readLineFacts(
     gave_slot_by_yield: boolean;
     person_waits: boolean;
     line_rank: number | string;
+    person_seat: boolean;
     person_rank: number | string;
+    entrusted: number | string;
   }>(
     await db.execute(sql`
       SELECT session_id, owner_key, source_key, line_since, released_at,
-        extract(epoch from ${DB_NOW} - GREATEST(line_since, released_at))
-          * 1000 AS waited_ms,
-        returned_for_room, long_work, carries_yield, gave_slot_by_yield,
-        person_waits, line_rank, person_rank
+        waited_ms, returned_for_room, long_work, carries_yield,
+        gave_slot_by_yield, person_waits, line_rank, person_seat, person_rank,
+        entrusted
       FROM (
-        SELECT w_line.*, row_number() OVER (
+        SELECT w_line.*,
+          count(*) FILTER (WHERE ${YIELDED_JUST_NOW}) OVER () AS entrusted,
+          row_number() OVER (
           PARTITION BY owner_key, source_key
           ORDER BY ${LINE_ORDER},
             GREATEST(line_since, released_at), session_id
         ) AS line_rank, ${
           awaited
-            ? sql`row_number() OVER (
-          PARTITION BY owner_key, source_key, person_waits
+            ? sql`${personSeat} AS person_seat, row_number() OVER (
+          PARTITION BY owner_key, source_key, ${personSeat}, person_waits
           ORDER BY ${LINE_ORDER},
             GREATEST(line_since, released_at), session_id
         )`
-            : sql`NULL`
+            : sql`false AS person_seat, NULL`
         } AS person_rank
-        FROM (${lineEntries(
-          and(
-            input.eligible,
-            excluding.length === 0
-              ? undefined
-              : notInArray(unassignedSessions.sessionId, [...excluding]),
-          ) as SQL,
-          longWork,
-          awaited,
-        )}) w_line
+        FROM (
+          SELECT entry.*, extract(epoch from ${DB_NOW}
+            - GREATEST(line_since, released_at)) * 1000 AS waited_ms
+          FROM (${lineEntries(
+            and(
+              input.eligible,
+              excluding.length === 0
+                ? undefined
+                : notInArray(unassignedSessions.sessionId, [...excluding]),
+            ) as SQL,
+            longWork,
+            awaited,
+          )}) entry
+        ) w_line
       ) ranked_line
       WHERE line_rank <= ${limit + 1}${
         awaited
           ? sql`
-        OR (person_waits AND person_rank <= ${personFirst})`
+        OR (person_seat AND person_rank <= ${personDepth})`
           : sql``
       }
     `),
@@ -346,7 +376,7 @@ export async function readLineFacts(
     .filter(
       (row) =>
         Number(row.line_rank) <= limit ||
-        (row.person_waits === true && Number(row.person_rank) <= personFirst),
+        (row.person_seat === true && Number(row.person_rank) <= personDepth),
     )
     .map((row) => ({
       sessionId: parseSessionId(row.session_id),
@@ -426,5 +456,7 @@ export async function readLineFacts(
       lastSource: row.last_source,
     })),
     truncated: waitingRows.some((row) => Number(row.line_rank) > limit),
+    // The same on every row; a line with any session has a row read.
+    entrusted: Number(waitingRows[0]?.entrusted ?? 0),
   };
 }
