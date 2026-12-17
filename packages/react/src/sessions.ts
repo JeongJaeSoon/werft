@@ -602,17 +602,17 @@ export function useContinueTurn(id: string) {
 export function useRenameSession(id: string) {
   const { client } = useWerft();
   const queryClient = useQueryClient();
-  const detail = sessionQuery(client, id);
+  const detail = { ...sessionQuery(client, id), exact: true };
   return useMutation<
     unknown,
     ApiError,
     Body["UpdateSessionRequest"],
-    { readonly before: SessionDetail | undefined }
+    { readonly before: [QueryKey, SessionDetail | undefined][] }
   >({
     onMutate: async ({ title }) => {
-      await queryClient.cancelQueries({ ...detail, exact: true });
-      const before = queryClient.getQueryData(detail.queryKey);
-      queryClient.setQueryData(detail.queryKey, (shown) =>
+      await queryClient.cancelQueries(detail);
+      const before = queryClient.getQueriesData<SessionDetail>(detail);
+      queryClient.setQueriesData<SessionDetail>(detail, (shown) =>
         shown ? { ...shown, title } : shown,
       );
       return { before };
@@ -621,8 +621,10 @@ export function useRenameSession(id: string) {
       unwrap(
         client.PATCH("/v1/sessions/{id}", { params: { path: { id } }, body }),
       ),
-    onError: (_error, _body, context) =>
-      queryClient.setQueryData(detail.queryKey, context?.before),
+    onError: (_error, _body, context) => {
+      for (const [key, shown] of context?.before ?? [])
+        queryClient.setQueryData(key, shown);
+    },
     onSettled: () =>
       refreshSession(queryClient, client, id, ["list", "detail"]),
   });
