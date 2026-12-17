@@ -1,9 +1,5 @@
 import { budgetEndedTerminal } from "@werft-ai/contracts";
-import {
-  budgetExceeded,
-  type FinalizeInput,
-  type SessionBudget,
-} from "@werft-ai/platform";
+import { budgetExceeded, type FinalizeInput } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -20,9 +16,8 @@ import { budgetRefusedOnTurn } from "./turn-projections.ts";
  */
 export async function budgetEnded(
   tx: Database,
-  terminal: FinalizeInput["terminal"],
+  { terminal, budget }: Pick<FinalizeInput, "terminal" | "budget">,
   session: SessionRow,
-  budget: SessionBudget,
   turnRowId: number,
 ): Promise<FinalizeInput["terminal"]> {
   if (budgetExceeded(session, budget)) return budgetEndedTerminal(terminal);

@@ -1262,7 +1262,12 @@ describe("budgetEnded: the reason a failed turn's finalize keeps", () => {
       .where(eq(sessions.id, who.sessionId))
       .returning();
     if (session === undefined) throw new Error("no session");
-    return budgetEnded(db, authFailure, session, BUDGET, turnId);
+    return budgetEnded(
+      db,
+      { terminal: authFailure, budget: BUDGET },
+      session,
+      turnId,
+    );
   }
 
   test("an account's refusal kept on the turn ends it as budget_exceeded, the engine's diagnosis nulled", async () => {
