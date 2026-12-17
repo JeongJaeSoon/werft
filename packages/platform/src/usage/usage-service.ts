@@ -403,6 +403,7 @@ export function createUsageService(deps: {
         judgment_count: read.judgmentCount,
         judge_calls: read.judgeCalls,
         judge_cost_usd: read.judgeCostUsd,
+        judge_estimated_call_count: read.judgeEstimatedCalls,
         cost_per_achievement_usd: read.costPerAchievementUsd,
         by_category: read.byCategory.map(({ id, name, ...row }) => ({
           id,

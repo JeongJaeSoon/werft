@@ -408,6 +408,28 @@ describe("session achievements", () => {
     expect(card.textContent).toContain("판정 비용 $0.00 (세션 비용과 별도)");
   });
 
+  test("judge calls counted from an estimate add the session usage's sentence under the judging cost; none adds nothing", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      routes(() => json(200, { ...listed, judge_estimated_call_count: 1 })),
+    );
+    const card = await openCard();
+    const line = within(card).getByText(/^마지막 판정/);
+    expect(line.nextElementSibling?.textContent).toBe(
+      "추정 1건: 응답이 사용량을 알리지 않아 추정으로 센 호출입니다",
+    );
+  });
+
+  test("with no estimated judge call the judging cost has no estimate line", async () => {
+    renderAt(
+      `/sessions/${SESSION_ID}`,
+      routes(() => json(200, { ...listed, judge_estimated_call_count: 0 })),
+    );
+    const card = await openCard();
+    within(card).getByText(/^마지막 판정/);
+    expect(card.textContent).not.toContain("추정");
+  });
+
   for (const [status, code, text] of [
     ["skipped", "session_limit", "판정 건너뜀: 세션 판정 횟수 상한에 닿음"],
     ["failed", "outputs_unavailable", "판정 실패: out/ 파일 목록을 읽지 못함"],

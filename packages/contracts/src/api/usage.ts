@@ -826,6 +826,9 @@ export const usageAchievementsResponseSchema = z
     judgment_count: countSchema,
     judge_calls: countSchema,
     judge_cost_usd: costUsdSchema,
+    // Judge calls whose usage never came back, counted from an estimate.
+    // Absent from an older server.
+    judge_estimated_call_count: countSchema.optional(),
     cost_per_achievement_usd: costUsdSchema.nullable(),
     // Rows with an achievement counted or waiting for review; a category or
     // type under its current name.

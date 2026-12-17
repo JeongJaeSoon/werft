@@ -1682,7 +1682,7 @@ describe("usage service", () => {
       ],
     });
   });
-  test("a hidden recent achievement has no session, title or link fields, and its pull request's address and file changes when it has them", async () => {
+  test("a hidden recent achievement has no session, title or link fields, and its pull request's address and file changes when it has them; the judge's estimated calls pass through", async () => {
     const notRead = async () => {
       throw new Error("not read");
     };
@@ -1733,8 +1733,9 @@ describe("usage service", () => {
           needsReviewCount: 0,
           rejectedCount: 0,
           judgmentCount: 0,
-          judgeCalls: 0,
+          judgeCalls: 3,
           judgeCostUsd: "0",
+          judgeEstimatedCalls: 2,
           costPerAchievementUsd: "0.500000",
           byCategory: [],
           byType: [],
@@ -1753,7 +1754,7 @@ describe("usage service", () => {
         }),
       },
     });
-    const { recent } = usageAchievementsResponseSchema.parse(
+    const body = usageAchievementsResponseSchema.parse(
       await bound.getUsageAchievements(
         user("admin"),
         usageAchievementsQuerySchema.parse({
@@ -1762,6 +1763,8 @@ describe("usage service", () => {
         }),
       ),
     );
+    expect([body.judge_calls, body.judge_estimated_call_count]).toEqual([3, 2]);
+    const { recent } = body;
     expect(recent.map((row) => Object.keys(row).sort())).toEqual([
       [
         "agent_id",

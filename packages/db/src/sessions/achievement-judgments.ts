@@ -892,6 +892,7 @@ export function createPostgresAchievementJudgments(
         .select({
           finished: count(achievementJudgments.finishedAt),
           usd: sql<string>`COALESCE(sum(${achievementJudgments.costUsd}), 0)`,
+          estimated: sql<number>`COALESCE(sum(${achievementJudgments.estimatedCalls}), 0)::int`,
         })
         .from(achievementJudgments)
         .where(eq(achievementJudgments.sessionId, sessionId));
@@ -902,6 +903,7 @@ export function createPostgresAchievementJudgments(
           : null,
         judgment_count: spent?.finished ?? 0,
         judge_cost_usd: Number(spent?.usd ?? 0),
+        judge_estimated_call_count: spent?.estimated ?? 0,
       };
     },
 

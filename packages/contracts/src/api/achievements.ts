@@ -435,6 +435,11 @@ export const listSessionAchievementsResponseSchema = z
     /** The session's finished judgments, and what their calls cost. */
     judgment_count: z.number().int().nonnegative(),
     judge_cost_usd: z.number().nonnegative(),
+    /**
+     * Those calls whose usage never came back, counted from an estimate.
+     * Absent from an older server.
+     */
+    judge_estimated_call_count: z.number().int().nonnegative().optional(),
   })
   .strict();
 

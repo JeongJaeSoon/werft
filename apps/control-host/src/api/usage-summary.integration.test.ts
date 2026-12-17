@@ -878,6 +878,7 @@ integration("usage summary on PostgreSQL", () => {
       sessionId: string,
       calls: number,
       costUsd: number,
+      estimatedCalls = 0,
     ) => {
       const id = crypto.randomUUID();
       await db.insert(schema.achievementJudgments).values({
@@ -888,6 +889,7 @@ integration("usage summary on PostgreSQL", () => {
         trigger: "evidence",
         status: "succeeded",
         calls,
+        estimatedCalls,
         costUsd,
         nextAttemptAt: new Date(),
         finishedAt: new Date(),
@@ -897,9 +899,10 @@ integration("usage summary on PostgreSQL", () => {
     const j1 = await judgment(s1, 2, 0.0001);
     // An `always` judgment calls nothing and is no judge run.
     await judgment(s1, 0, 0);
-    const j2 = await judgment(s2, 1, 0.00005);
+    // s2's one call was settled from an estimate; it is one of the 3 calls.
+    const j2 = await judgment(s2, 1, 0.00005, 1);
     const j3 = await judgment(s3, 0, 0);
-    const jLate = await judgment(late, 5, 1);
+    const jLate = await judgment(late, 5, 1, 2);
 
     let minute = 0;
     const achievement = async (
@@ -970,6 +973,7 @@ integration("usage summary on PostgreSQL", () => {
       judgment_count: 2,
       judge_calls: 3,
       judge_cost_usd: "0.000150",
+      judge_estimated_call_count: 1,
       cost_per_achievement_usd: "2.500000",
     });
     const whole = await summary(owner, installation);

@@ -205,6 +205,8 @@ export type UsageAchievementsRecord = UsageAchievementCountsRecord & {
   judgmentCount: number;
   judgeCalls: number;
   judgeCostUsd: string;
+  /** Judge calls settled from an estimate: their usage never came back. */
+  judgeEstimatedCalls: number;
   /** Every session's cost over `achievementCount`, to six places; null with none. */
   costPerAchievementUsd: string | null;
   byCategory: (UsageAchievementCountsRecord & { id: string; name: string })[];

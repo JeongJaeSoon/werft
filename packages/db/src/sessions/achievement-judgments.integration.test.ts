@@ -2904,18 +2904,21 @@ integration("achievement judgments on PostgreSQL", () => {
     expect(listed).toMatchObject({
       judgment_count: 1,
       judge_cost_usd: 0,
+      judge_estimated_call_count: 0,
     });
-    // A pending judgment is not counted; the ledger's cost is.
+    // A pending judgment is not counted; the ledger's cost is, and so are
+    // its calls settled from an estimate.
     const [judgment] = await judgmentsOf(sessionId);
     await db
       .update(achievementJudgments)
-      .set({ costUsd: 0.000_25 })
+      .set({ costUsd: 0.000_25, estimatedCalls: 1 })
       .where(eq(achievementJudgments.id, judgment?.id ?? ""));
     await queueAchievementJudgment(db, sessionId, { trigger: "manual" });
     expect(await judgments.list(ws.workspaceId, sessionId)).toMatchObject({
       judgment: { status: "queued", trigger: "manual" },
       judgment_count: 1,
       judge_cost_usd: 0.000_25,
+      judge_estimated_call_count: 1,
     });
   });
 

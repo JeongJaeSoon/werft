@@ -40,7 +40,10 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
 import { SelectFilter } from "../components/select-filter.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { ACHIEVEMENT_STATE_BADGE } from "./session-achievements.tsx";
+import {
+  ACHIEVEMENT_STATE_BADGE,
+  EstimatedCalls,
+} from "./session-achievements.tsx";
 
 const DAY_MS = 86_400_000;
 
@@ -251,11 +254,15 @@ export function AchievementsScreen() {
               label={t("achievements.judgeCost")}
               value={value((d) => format.usd(d.judge_cost_usd))}
               description={
-                data &&
-                t("achievements.judgeCostNote", {
-                  judgments: format.count(data.judgment_count),
-                  calls: format.count(data.judge_calls),
-                })
+                data && (
+                  <>
+                    {t("achievements.judgeCostNote", {
+                      judgments: format.count(data.judgment_count),
+                      calls: format.count(data.judge_calls),
+                    })}
+                    <EstimatedCalls count={data.judge_estimated_call_count} />
+                  </>
+                )
               }
             />
             <StatCard

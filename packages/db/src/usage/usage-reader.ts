@@ -513,6 +513,7 @@ type AchievementTotalsRow = {
   judgments: number;
   calls: number;
   judge_cost_usd: string;
+  estimated_calls: number;
   cost_per_achievement_usd: string | null;
 };
 
@@ -585,7 +586,8 @@ async function usageAchievements(
           SELECT ${achievementJudgments.sessionId} AS session_id,
                  count(*) FILTER (WHERE ${achievementJudgments.calls} > 0) AS judgments,
                  sum(${achievementJudgments.calls}) AS calls,
-                 sum(${achievementJudgments.costUsd}) AS cost_usd
+                 sum(${achievementJudgments.costUsd}) AS cost_usd,
+                 sum(${achievementJudgments.estimatedCalls}) AS estimated_calls
           FROM ${achievementJudgments}
           WHERE ${achievementJudgments.sessionId} IN (SELECT id FROM s)
           GROUP BY ${achievementJudgments.sessionId}
@@ -601,7 +603,8 @@ async function usageAchievements(
                  coalesce(sum(per.rejected), 0)::int AS rejected,
                  coalesce(sum(j.judgments), 0)::int AS judgments,
                  coalesce(sum(j.calls), 0)::int AS calls,
-                 coalesce(sum(j.cost_usd), 0) AS judge_cost_usd
+                 coalesce(sum(j.cost_usd), 0) AS judge_cost_usd,
+                 coalesce(sum(j.estimated_calls), 0)::int AS estimated_calls
           FROM s
           LEFT JOIN per ON per.session_id = s.id
           LEFT JOIN t ON t.session_id = s.id
@@ -612,7 +615,7 @@ async function usageAchievements(
                ${agents.name} AS name, g.total, g.session_count,
                g.cost_usd::text AS cost_usd, g.incomplete, g.sessions_with,
                g.counted, g.waiting, g.rejected, g.judgments, g.calls,
-               g.judge_cost_usd::text AS judge_cost_usd,
+               g.judge_cost_usd::text AS judge_cost_usd, g.estimated_calls,
                CASE WHEN g.counted > 0
                  THEN round(g.cost_usd / g.counted, 6)::text END AS cost_per_achievement_usd
         FROM g
@@ -710,6 +713,7 @@ async function usageAchievements(
         judgmentCount: total.judgments,
         judgeCalls: total.calls,
         judgeCostUsd: total.judge_cost_usd,
+        judgeEstimatedCalls: total.estimated_calls,
         costPerAchievementUsd: total.cost_per_achievement_usd,
         byCategory: groupRules(rules, (row) => row.category_id).map(
           ([row, counts]) => ({

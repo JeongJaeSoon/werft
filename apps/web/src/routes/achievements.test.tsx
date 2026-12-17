@@ -456,6 +456,68 @@ describe("성과", () => {
     );
   });
 
+  async function judgeCostCard(
+    locale: "ko" | "en" | "ja",
+    estimated: number | undefined,
+  ) {
+    setSystemTime(NOW);
+    renderAt(
+      "/achievements",
+      {
+        "GET /v1/auth/me": () => json(200, me()),
+        ...routes,
+        "GET /v1/usage/achievements": () =>
+          json(
+            200,
+            estimated === undefined
+              ? FIGURES
+              : { ...FIGURES, judge_estimated_call_count: estimated },
+          ),
+      },
+      locale,
+    );
+    const card = () =>
+      document.querySelectorAll('[data-slot="stat-card"]')[2]?.textContent;
+    await waitFor(() => expect(card()).toContain("1,240"));
+    return card();
+  }
+
+  test("ko: 판정 호출 중 추정으로 센 것이 있으면 판정 비용 카드에 세션 사용량의 '추정' 문장을 한 줄 더한다", async () => {
+    expect(await judgeCostCard("ko", 1)).toBe(
+      "판정 비용$0.16판정 611회 · Luna 호출 1,240회추정 1건: 응답이 사용량을 알리지 않아 추정으로 센 호출입니다",
+    );
+  });
+
+  test("en: 판정 비용 카드의 '추정' 문장, 1건", async () => {
+    expect(await judgeCostCard("en", 1)).toBe(
+      "Judging cost$0.16611 judgments · 1,240 Luna callsEstimated: 1 call whose answer did not say what it used",
+    );
+  });
+
+  test("en: 판정 비용 카드의 '추정' 문장, 여러 건", async () => {
+    expect(await judgeCostCard("en", 1_204)).toBe(
+      "Judging cost$0.16611 judgments · 1,240 Luna callsEstimated: 1,204 calls whose answer did not say what they used",
+    );
+  });
+
+  test("ja: 판정 비용 카드의 '추정' 문장", async () => {
+    expect(await judgeCostCard("ja", 2)).toBe(
+      "判定費用$0.16判定 611 回 · Luna 呼び出し 1,240 回推定 2件: 応答が使用量を示さなかったため推定で数えた呼び出しです",
+    );
+  });
+
+  test("추정이 0건이면 판정 비용 카드에 '추정' 줄이 없다", async () => {
+    expect(await judgeCostCard("ko", 0)).toBe(
+      "판정 비용$0.16판정 611회 · Luna 호출 1,240회",
+    );
+  });
+
+  test("옛 서버(칸 없음)면 판정 비용 카드에 '추정' 줄이 없다", async () => {
+    expect(await judgeCostCard("ko", undefined)).toBe(
+      "판정 비용$0.16판정 611회 · Luna 호출 1,240회",
+    );
+  });
+
   // A preview session counts toward spend and achievements but not toward the
   // session count, so with no session the per-achievement figure has nothing
   // to stand for.
