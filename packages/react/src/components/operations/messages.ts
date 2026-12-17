@@ -229,9 +229,15 @@ export interface UsageTokenMixMessages {
   readonly share: (label: string) => string;
 }
 
-/** The period-totals card's own tiles; the other four read `usageKpis`. */
+/**
+ * The period-totals card's own words, the mockup's tiles; the rest read
+ * `usageKpis`, which the overview's figures share.
+ */
 export interface UsageTotalsMessages {
   readonly title: string;
+  readonly cost: string;
+  readonly sessionsNote: string;
+  readonly tokensNote: string;
   readonly perSession: string;
   readonly perSessionNote: string;
   readonly cacheHit: string;
@@ -764,6 +770,9 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       usageTotals: {
         title: "기간 합계",
+        cost: "비용",
+        sessionsNote: "이 기간에 시작한 것",
+        tokensNote: "모든 호출의 토큰",
         perSession: "세션당 비용",
         perSessionNote: "세션 비용 ÷ 세션 수",
         cacheHit: "캐시 적중률",
@@ -1058,10 +1067,13 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       usageTotals: {
         title: "期間の合計",
-        perSession: "セッション単価",
-        perSessionNote: "セッションのコスト ÷ セッション数",
+        cost: "費用",
+        sessionsNote: "この期間に開始",
+        tokensNote: "全呼び出しのトークン",
+        perSession: "セッションあたりの費用",
+        perSessionNote: "費用 ÷ セッション数",
         cacheHit: "キャッシュヒット率",
-        cacheHitNote: "キャッシュから読んだ入力",
+        cacheHitNote: "キャッシュ済み入力",
         runTimeNote: "回答待ちの時間を含む",
       },
       usageTrend: {
@@ -1352,6 +1364,9 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
       },
       usageTotals: {
         title: "Period totals",
+        cost: "Cost",
+        sessionsNote: "Started in this period",
+        tokensNote: "Tokens of every call",
         perSession: "Cost per session",
         perSessionNote: "Session cost ÷ sessions",
         cacheHit: "Cache hit rate",

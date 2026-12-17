@@ -3,7 +3,7 @@ import { describe, expect, test } from "bun:test";
 import { setupDom, setupUser } from "../test-support/dom.ts";
 
 const { fireEvent, render } = await setupDom();
-const { BarChart, niceMax } = await import("./bar-chart.tsx");
+const { axisLabelIndexes, BarChart, niceMax } = await import("./bar-chart.tsx");
 
 const DATA = Array.from({ length: 30 }, (_, i) => ({
   x: `2026-10-${String(i + 1).padStart(2, "0")}`,
@@ -193,6 +193,61 @@ describe("BarChart", () => {
       "10/16",
       "10/30",
     ]);
+  });
+
+  test("눈금은 저마다 제 격자선 위다: 처음은 맨 위, 끝은 바닥", () => {
+    const { container } = render(
+      <BarChart
+        small
+        data={DATA}
+        label="일자별 세션 수, 30일"
+        formatX={day}
+        yMax={45}
+        yIntervals={3}
+      />,
+    );
+    const ticks = [
+      ...container.querySelectorAll<HTMLElement>("[data-axis=y] > span"),
+    ];
+    expect(ticks.map((tick) => tick.textContent)).toEqual([
+      "45",
+      "30",
+      "15",
+      "0",
+    ]);
+    const tops = ticks.map((tick) => Number.parseFloat(tick.style.top));
+    expect(tops[0]).toBe(0);
+    expect(tops[1]).toBeCloseTo(33.333, 2);
+    expect(tops[2]).toBeCloseTo(66.667, 2);
+    expect(tops[3]).toBe(100);
+    // One grid line a step, the baseline being the plot's border.
+    expect(
+      container.querySelector<HTMLElement>("[data-slot=bar-chart-plot]")?.style
+        .backgroundSize,
+    ).toMatch(/^100% 33\.33/);
+  });
+
+  test("small은 x 라벨을 넷까지 고르게 벌리고, 첫째·끝은 플롯 끝에 붙인다", () => {
+    const { container } = render(
+      <BarChart small data={DATA} label="일자별 세션 수, 30일" formatX={day} />,
+    );
+    const labels = [
+      ...container.querySelectorAll<HTMLElement>("[data-axis=x] > span"),
+    ];
+    expect(labels.map((label) => label.textContent)).toEqual([
+      "10/1",
+      "10/9",
+      "10/17",
+      "10/30",
+    ]);
+    expect(labels[0]?.style.left).toBe("0px");
+    expect(labels[1]?.style.left).toBe(`${(8.5 / 30) * 100}%`);
+    expect(labels[3]?.style.right).toBe("0px");
+    expect(axisLabelIndexes(30, 4)).toEqual([0, 8, 16, 29]);
+    expect(axisLabelIndexes(13, 4)).toEqual([0, 4, 8, 12]);
+    expect(axisLabelIndexes(2, 4)).toEqual([0, 1]);
+    expect(axisLabelIndexes(1, 4)).toEqual([0]);
+    expect(axisLabelIndexes(0, 4)).toEqual([]);
   });
 
   test("compact는 포커스 없는 이미지 하나이고 이름에 요약을 담는다", () => {

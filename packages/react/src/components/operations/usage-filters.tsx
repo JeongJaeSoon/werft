@@ -1,6 +1,6 @@
 import type { UsageSummaryScope } from "@werft-ai/contracts";
-import { SegmentedControl, SegmentedControlItem } from "@werft-ai/ui";
-import type { JSX } from "react";
+import { cn, SegmentedControl, SegmentedControlItem } from "@werft-ai/ui";
+import type { JSX, ReactNode } from "react";
 
 import type { UsageFiltersMessages } from "./messages.ts";
 import { useOperationsMessages } from "./use-messages.ts";
@@ -17,6 +17,12 @@ export interface UsageFiltersProps {
   readonly onScopeChange?: ((scope: UsageSummaryScope) => void) | undefined;
   readonly days: UsagePeriod;
   readonly onDaysChange: (days: UsagePeriod) => void;
+  /**
+   * What the figures below count and when they were read, last in the row
+   * (give it `ml-auto` to end it there); the period then sits beside the
+   * scope, as in the mockup's toolbar.
+   */
+  readonly basis?: ReactNode | undefined;
   readonly messages?: Partial<UsageFiltersMessages> | undefined;
 }
 
@@ -26,11 +32,18 @@ export function UsageFilters({
   onScopeChange,
   days,
   onDaysChange,
+  basis,
   messages: override,
 }: UsageFiltersProps): JSX.Element {
   const { messages } = useOperationsMessages("usageFilters", override);
   return (
-    <div className="mb-6 flex flex-wrap items-center gap-2">
+    <div
+      className={cn(
+        "flex flex-wrap items-center gap-2",
+        // The usage grid sits 16px under the mockup's toolbar.
+        basis === undefined ? "mb-6" : "mb-4",
+      )}
+    >
       {scope === undefined ? null : (
         <SegmentedControl
           aria-label={messages.scope}
@@ -49,7 +62,7 @@ export function UsageFilters({
         size="sm"
         value={String(days)}
         onValueChange={(value) => onDaysChange(Number(value) as UsagePeriod)}
-        className="ml-auto"
+        className={basis === undefined ? "ml-auto" : undefined}
       >
         {USAGE_PERIODS.map((period) => (
           <SegmentedControlItem key={period} value={String(period)}>
@@ -57,6 +70,7 @@ export function UsageFilters({
           </SegmentedControlItem>
         ))}
       </SegmentedControl>
+      {basis}
     </div>
   );
 }

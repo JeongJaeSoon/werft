@@ -26,8 +26,18 @@ export interface BarChartProps {
   readonly label: string;
   /** The x labels under the plot: first, middle and last. */
   readonly formatX: (x: string) => string;
-  /** The five y ticks; full chart only. */
+  /** The y ticks, one a grid line; full chart only. */
   readonly formatY?: ((y: number) => string) | undefined;
+  /**
+   * How many grid steps the y axis has from 0 to `yMax`, so a top picked for
+   * whole-number steps keeps them; four by default.
+   */
+  readonly yIntervals?: number | undefined;
+  /**
+   * A small card's chart: 140px with its labels, 11px axis text, and up to
+   * four x labels spread over the bars.
+   */
+  readonly small?: boolean | undefined;
   /**
    * One bar's tooltip, which is also its accessible name. A custom one must
    * say when the bar is partial; the hatching alone is not read out.
@@ -46,11 +56,27 @@ export interface BarChartProps {
   readonly className?: string | undefined;
 }
 
-// A full plot is 160px with a grid line every 40px; a compact one's 64px every 16.
+// A full plot is 160px, a small one 108 under 10px for its top tick; a
+// compact one 64px with a grid line every 16. A full plot's grid lines are
+// one a y step.
 const PLOT_HEIGHT = {
-  full: "h-40 bg-size-[100%_40px]",
+  full: "h-40",
+  small: "h-27",
   compact: "h-16 bg-size-[100%_16px]",
 };
+
+/**
+ * At most `most` indexes out of `count`, evenly apart from the first, and
+ * the last; a label too close before the last is dropped. Every index
+ * differs, so one bucket gets one label.
+ */
+export function axisLabelIndexes(count: number, most: number): number[] {
+  const step = Math.max(1, Math.ceil(count / most));
+  const picked: number[] = [];
+  for (let index = 0; index < count - 1; index += step)
+    if (count - 1 - index >= step) picked.push(index);
+  return count > 0 ? [...picked, count - 1] : [];
+}
 
 /** The largest value rounded up to 2, 4, 6… times its power of ten. */
 export function niceMax(values: readonly number[]): number {
@@ -58,6 +84,16 @@ export function niceMax(values: readonly number[]): number {
   if (max === 0) return 1;
   const unit = 2 * 10 ** Math.floor(Math.log10(max));
   return Math.ceil(max / unit) * unit;
+}
+
+/**
+ * The first and last x labels end at the plot's edges, so a long one stays
+ * inside the card; the others, and a lone one, centre under their bar.
+ */
+export function xLabelPlace(index: number, count: number): CSSProperties {
+  if (count > 1 && index === 0) return { left: 0 };
+  if (count > 1 && index === count - 1) return { right: 0 };
+  return { left: `${((index + 0.5) / count) * 100}%`, translate: "-50%" };
 }
 
 const HATCH =
@@ -81,6 +117,8 @@ export function BarChart({
       ...(datum.partial ? [partialLabel] : []),
     ].join(" · "),
   yMax,
+  yIntervals = 4,
+  small = false,
   compact = false,
   className,
 }: BarChartProps): JSX.Element {
@@ -134,12 +172,23 @@ export function BarChart({
     <FullChart
       data={data}
       label={label}
-      ticks={[1, 0.75, 0.5, 0.25, 0].map((share) => formatY(top * share))}
+      ticks={Array.from({ length: yIntervals + 1 }, (_, step) =>
+        formatY((top * (yIntervals - step)) / yIntervals),
+      )}
       xLabels={
-        first && middle && last
-          ? [formatX(first.x), formatX(middle.x), formatX(last.x)]
-          : []
+        small
+          ? axisLabelIndexes(data.length, 4).map((index) => ({
+              index,
+              text: formatX(data[index]?.x ?? ""),
+            }))
+          : first && middle && last
+            ? [first, middle, last].map((datum) => ({
+                index: undefined,
+                text: formatX(datum.x),
+              }))
+            : []
       }
+      small={small}
       height={height}
       formatTip={formatTip}
       className={className}
@@ -152,6 +201,7 @@ function FullChart({
   label,
   ticks,
   xLabels,
+  small,
   height,
   formatTip,
   className,
@@ -159,7 +209,12 @@ function FullChart({
   readonly data: readonly BarChartDatum[];
   readonly label: string;
   readonly ticks: readonly string[];
-  readonly xLabels: readonly string[];
+  /** With an index, the label sits under that bar; without, they spread. */
+  readonly xLabels: readonly {
+    readonly index: number | undefined;
+    readonly text: string;
+  }[];
+  readonly small: boolean;
   readonly height: (y: number) => string;
   readonly formatTip: (datum: BarChartDatum) => string;
   readonly className?: string | undefined;
@@ -230,12 +285,17 @@ function FullChart({
       onPointerLeave={() => setTipIndex(null)}
       className={cn(
         "relative m-0 grid grid-cols-[48px_1fr] gap-x-2",
+        small && "pt-2.5",
         className,
       )}
     >
       <div
         aria-hidden="true"
-        className="relative h-40 text-right text-caption text-subtle-foreground leading-4 tabular-nums"
+        data-axis="y"
+        className={cn(
+          "relative text-right text-subtle-foreground leading-4 tabular-nums",
+          small ? "h-27 text-2xs" : "h-40 text-caption",
+        )}
       >
         {ticks.map((tick, index) => (
           // Ticks can repeat once rounded ("$0" twice), so the place is the key.
@@ -262,8 +322,9 @@ function FullChart({
         onPointerDown={point}
         className={cn(
           "relative flex cursor-pointer touch-pan-y items-end gap-0.5 border-border-strong border-b bg-[linear-gradient(var(--werft-chart-grid)_1px,transparent_1px)]",
-          PLOT_HEIGHT.full,
+          small ? PLOT_HEIGHT.small : PLOT_HEIGHT.full,
         )}
+        style={{ backgroundSize: `100% ${100 / (ticks.length - 1)}%` }}
       >
         {data.map((datum, index) => {
           const text = formatTip(datum);
@@ -296,15 +357,34 @@ function FullChart({
           );
         })}
       </div>
-      <div
-        aria-hidden="true"
-        className="col-start-2 flex justify-between pt-1 text-caption text-subtle-foreground leading-4 tabular-nums"
-      >
-        {xLabels.map((text, index) => (
-          // biome-ignore lint/suspicious/noArrayIndexKey: two periods can format alike
-          <span key={index}>{text}</span>
-        ))}
-      </div>
+      {small ? (
+        <div
+          aria-hidden="true"
+          data-axis="x"
+          className="relative col-start-2 h-5.5 text-2xs text-subtle-foreground leading-4 tabular-nums"
+        >
+          {xLabels.map(({ index = 0, text }) => (
+            <span
+              key={index}
+              className="absolute top-1.5 whitespace-nowrap"
+              style={xLabelPlace(index, data.length)}
+            >
+              {text}
+            </span>
+          ))}
+        </div>
+      ) : (
+        <div
+          aria-hidden="true"
+          data-axis="x"
+          className="col-start-2 flex justify-between pt-1 text-caption text-subtle-foreground leading-4 tabular-nums"
+        >
+          {xLabels.map(({ text }, index) => (
+            // biome-ignore lint/suspicious/noArrayIndexKey: two periods can format alike
+            <span key={index}>{text}</span>
+          ))}
+        </div>
+      )}
       {/* The bar's own name says the same, so the tip is not read twice. */}
       <div
         ref={tip}

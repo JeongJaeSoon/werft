@@ -24,12 +24,14 @@ export {
   useAppNavRows,
 } from "./app-nav.tsx";
 export {
+  axisLabelIndexes,
   BarChart,
   type BarChartDatum,
   BarChartLegend,
   type BarChartLegendProps,
   type BarChartProps,
   niceMax,
+  xLabelPlace,
 } from "./bar-chart.tsx";
 export {
   type BrandMarkProps,

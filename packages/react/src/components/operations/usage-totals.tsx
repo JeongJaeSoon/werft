@@ -2,7 +2,7 @@ import type {
   UsageBreakdownResponse,
   UsageSeriesResponse,
 } from "@werft-ai/contracts";
-import { Card, StatValue } from "@werft-ai/ui";
+import { Card, cn, StatValue } from "@werft-ai/ui";
 import type { JSX, ReactNode } from "react";
 
 import type { UsageTotalsMessages } from "./messages.ts";
@@ -14,6 +14,7 @@ import {
   type UsageTotals,
   unknownPriceNote,
 } from "./usage-kpis.tsx";
+import { tokenFigure } from "./usage-trend.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
 type Mix = Pick<
@@ -46,26 +47,54 @@ export interface UsageTotalsCardProps {
   readonly messages?: Partial<UsageTotalsMessages> | undefined;
 }
 
+// Past this many characters ($1,000,000.00 and up) a figure is wider than a
+// tile and wraps; a shorter one keeps its line, into the padding if it must.
+const LONG_FIGURE = 12;
+
+/**
+ * The mockup's .stat: label, figure and note one line each, so a tile is as
+ * tall in every language. A one-line text ends in "…" with the whole in its
+ * title; a note of several lines (the prices not known) keeps them all.
+ */
 function Tile({
   label,
   value,
+  long = false,
   note,
 }: {
   readonly label: string;
   readonly value: ReactNode;
+  readonly long?: boolean | undefined;
   readonly note: ReactNode;
 }) {
+  const line = typeof note === "string";
   return (
     <Card
       data-slot="stat-card"
       variant="inset"
-      className="min-w-0 gap-1 border-0"
+      className="min-w-0 gap-1 border-0 bg-surface-sunken p-4 max-md:p-3"
     >
-      <span className="text-caption text-muted-foreground leading-4">
+      <span
+        title={label}
+        className="truncate text-caption text-muted-foreground leading-4"
+      >
         {label}
       </span>
-      <StatValue className="truncate text-title">{value}</StatValue>
-      <span className="text-caption text-subtle-foreground leading-4">
+      <StatValue
+        className={cn(
+          "text-title",
+          long ? "wrap-anywhere" : "whitespace-nowrap",
+        )}
+      >
+        {value}
+      </StatValue>
+      <span
+        title={line ? note : undefined}
+        className={cn(
+          "text-caption text-subtle-foreground leading-4",
+          line && "truncate",
+        )}
+      >
         {note}
       </span>
     </Card>
@@ -82,7 +111,7 @@ export function UsageTotalsCard({
   const { messages, format } = useOperationsMessages("usageTotals", override);
   const kpis = useOperationsMessages("usageKpis", undefined);
   const notes = {
-    messages: kpis.messages,
+    messages: { ...kpis.messages, tokensNote: messages.tokensNote },
     format,
     unpriced: kpis.unknownPrice,
     unknownPrice,
@@ -94,47 +123,58 @@ export function UsageTotalsCard({
     amount === 0 && unknownCalls > 0
       ? kpis.unknownPrice.noAmount
       : format.usd(amount);
-  const value = (width: string, text: (t: UsageTotals) => ReactNode) => (
-    <Value loading={totals === undefined} width={width}>
-      {totals ? text(totals) : null}
-    </Value>
-  );
+  const figure = (width: string, text: (t: UsageTotals) => string) => {
+    const shown = totals ? text(totals) : null;
+    return {
+      value: (
+        <Value loading={totals === undefined} width={width}>
+          {shown}
+        </Value>
+      ),
+      long: (shown?.length ?? 0) > LONG_FIGURE,
+    };
+  };
   const hit = mix ? cacheHitRate(mix) : null;
+  const unpriced = unknownPriceNote(notes);
   return (
     <UsageCard card="totals" title={messages.title}>
       {/* Two a row in its grid cell; all six in one row across a whole one. */}
       <div className="@container px-4">
-        <div className="grid grid-cols-2 gap-3 @3xl:grid-cols-6">
+        <div className="grid grid-cols-2 gap-3 max-md:gap-2 @3xl:grid-cols-6">
           <Tile
-            label={kpis.messages.cost}
-            value={value("9ch", (t) => usd(t.cost_usd))}
+            label={messages.cost}
+            {...figure("9ch", (t) => usd(t.cost_usd))}
             // The split is card 8's and the unreported days are card 1's
             // hatching; what stays is what the figure leaves out.
             note={
-              <>
-                <span className="block">{kpis.messages.estimated}</span>
-                {unknownPriceNote(notes)}
-              </>
+              unpriced ? (
+                <>
+                  <span className="block">{kpis.messages.estimated}</span>
+                  {unpriced}
+                </>
+              ) : (
+                kpis.messages.estimated
+              )
             }
           />
           <Tile
             label={kpis.messages.sessions}
-            value={value("5ch", (t) => format.count(t.session_count))}
-            note={kpis.messages.sessionsNote}
+            {...figure("5ch", (t) => format.count(t.session_count))}
+            note={messages.sessionsNote}
           />
           <Tile
             label={kpis.messages.runTime}
-            value={value("11ch", (t) => format.duration(t.run_seconds))}
+            {...figure("11ch", (t) => format.duration(t.run_seconds))}
             note={messages.runTimeNote}
           />
           <Tile
             label={kpis.messages.tokens}
-            value={value("7ch", (t) => format.tokens(t.token_count))}
+            {...figure("7ch", (t) => tokenFigure(t.token_count))}
             note={tokensNote(totals, notes)}
           />
           <Tile
             label={messages.perSession}
-            value={value("7ch", (t) =>
+            {...figure("7ch", (t) =>
               t.session_count === 0
                 ? "—"
                 : usd(t.session_cost_usd / t.session_count),
