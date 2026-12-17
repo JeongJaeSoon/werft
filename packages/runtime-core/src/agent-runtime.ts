@@ -123,6 +123,14 @@ export type RuntimeStartConfig = RuntimeMode & {
    * fingerprint.
    */
   classifierApproval?: true;
+  /**
+   * The arguments hashes (`approvalInputHash`) of calls auto mode refused in
+   * a parked turn and a person has allowed since. For each, the run sends
+   * the main thread's next same call to the host as a `refusedBefore` ask
+   * instead of to auto mode, once and only in its first turn. Never part of
+   * a checkpoint's fingerprint.
+   */
+  refusedCallAllows?: readonly string[];
   tools: readonly string[];
 };
 

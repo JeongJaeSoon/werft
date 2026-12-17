@@ -94,6 +94,13 @@ export type ClaudeRuntimeConfig = DriverConfig & {
    * fingerprint.
    */
   classifierApproval?: true;
+  /**
+   * Calls a person allowed after auto mode refused them in a parked turn,
+   * by arguments hash: PreToolUse asks for the next same call, which sends
+   * it to `onPermission` as `refusedBefore`. Read only with
+   * `classifierApproval`. Not part of the checkpoint fingerprint.
+   */
+  refusedCallAllows?: readonly string[];
   /** Put into the engine's environment as it is; never into its arguments. */
   gitEnvironment?: GitEnvironment;
   /** The userinfo of the engine's proxy variables (`proxyUrlWithReportToken`). */

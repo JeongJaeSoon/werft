@@ -49,6 +49,10 @@ export const WORKER_CAPABILITIES: WorkerCapabilities = {
   classifier_approval: true,
   // takeGrant spends a grant only under the policy its `policy_digest` names.
   grant_policy: true,
+  // worker-host-approvals.ts checkpoints the wait for a call auto mode
+  // refused, so its turn parks, and spends the allow carried for one
+  // (`refused_call`) on the same call the resumed engine is made to ask for.
+  classifier_park: true,
   // composition.ts reads the project settings switch by either name.
   repository_instructions: true,
   // worker-host.ts lays the claim's memory folder out (memory-folder.ts)

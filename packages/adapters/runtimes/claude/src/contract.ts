@@ -271,6 +271,9 @@ export function claudeStartConfig(
     ...(config.classifierApproval === undefined
       ? {}
       : { classifierApproval: config.classifierApproval }),
+    ...(config.refusedCallAllows === undefined
+      ? {}
+      : { refusedCallAllows: config.refusedCallAllows }),
     // Not in claudeProfileConfig: the fingerprint must not move when a
     // claim names another commit author.
     ...(config.gitEnvironment === undefined
@@ -679,6 +682,9 @@ class ClaudeContractRun implements AgentRun {
         : {}),
       ...(view.kind === "permission" && request.held === true
         ? { held: true as const }
+        : {}),
+      ...(view.kind === "permission" && request.refusedBefore === true
+        ? { refusedBefore: true as const }
         : {}),
     };
     const answered = this.channel.request(approval, request.signal);

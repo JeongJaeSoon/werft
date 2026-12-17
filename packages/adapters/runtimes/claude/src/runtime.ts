@@ -17,6 +17,7 @@ import type {
 } from "@werft-ai/runtime-core";
 import {
   allowedNote,
+  CARRIED,
   ClassifierGrants,
   classifierOf,
   heldAsk,
@@ -140,6 +141,25 @@ const CLASSIFIER_ALLOW_REASON =
 // The longest a request may wait (pending_request_ttl_sec, 7 days), with room
 // for its registration.
 const CLASSIFIER_HOOK_TIMEOUT_SEC = 7 * 24 * 60 * 60 + 10 * 60;
+
+// How long a refusal set aside for a park is held for the interrupt that
+// cuts its turn; past it the refusal goes to the model as the engine gave it.
+const PARK_CUT_HOLD_MS = 10_000;
+
+function abortedWithin(signal: AbortSignal, ms: number): Promise<void> {
+  if (signal.aborted) return Promise.resolve();
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      { once: true },
+    );
+  });
+}
 
 function recordOf(value: unknown): Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value)
@@ -386,13 +406,10 @@ export function buildSdkOptions(
     untold.clear();
   });
   ledger.onUnpromptedStart(() => hooks.unpromptedAnswerBegan?.());
-  const settleRefused: HookCallback = async (input, _toolUseId, { signal }) => {
-    if (!("tool_use_id" in input)) return {};
-    if (notes.delete(input.tool_use_id)) {
-      hooks.noteSettled?.(input.tool_use_id, false);
-    }
-    ledger.toolSettled(input.tool_use_id);
-    decisions.refusedByEngine(input.tool_use_id);
+  for (const inputHash of config.refusedCallAllows ?? []) {
+    if (config.classifierApproval === true) grants.carry(inputHash);
+  }
+  const askOfRefusal: HookCallback = async (input, _toolUseId, { signal }) => {
     if (
       config.classifierApproval !== true ||
       input.hook_event_name !== "PermissionDenied"
@@ -409,7 +426,8 @@ export function buildSdkOptions(
       return {};
     }
     // The engine holds the refusal until this returns, and the model hears
-    // of it only then.
+    // of it only then: until then the call waits on a person.
+    ledger.refusalWaiting(input.tool_use_id);
     const decision = await hooks.onPermission({
       input: toolInput,
       requestId: `permission-denied:${input.tool_use_id}`,
@@ -418,6 +436,13 @@ export function buildSdkOptions(
       toolUseId: input.tool_use_id,
       classifier: classifierOf(input.reason),
     });
+    if (decision.behavior === "deny" && decision.interrupt === true) {
+      // Set aside for a park, not refused by anyone. The refusal is held
+      // until the interrupt that comes beside it aborts this hook, so the
+      // model is asked for no next step in between.
+      await abortedWithin(signal, PARK_CUT_HOLD_MS);
+      return {};
+    }
     if (decision.behavior !== "allow" || decision.approval === undefined) {
       grants.refuse(key);
       return {};
@@ -430,6 +455,19 @@ export function buildSdkOptions(
         retry: true,
       },
     };
+  };
+  const settleRefused: HookCallback = async (input, toolUseId, options) => {
+    if (!("tool_use_id" in input)) return {};
+    if (notes.delete(input.tool_use_id)) {
+      hooks.noteSettled?.(input.tool_use_id, false);
+    }
+    decisions.refusedByEngine(input.tool_use_id);
+    try {
+      return await askOfRefusal(input, toolUseId, options);
+    } finally {
+      ledger.permissionSettled(input.tool_use_id);
+      ledger.toolSettled(input.tool_use_id);
+    }
   };
   // The engine's retry note leaves the retry to whether the user asked for
   // the call; the model hears from this that a person allowed it.
@@ -476,7 +514,7 @@ export function buildSdkOptions(
         options.toolUseID,
         grants.keyOf(tool, toolInput, options.agentID),
       );
-      if (granted !== undefined) {
+      if (granted !== undefined && granted !== CARRIED) {
         decisions.decide({
           toolUseId: options.toolUseID,
           tool,
@@ -495,12 +533,14 @@ export function buildSdkOptions(
       let allowed = false;
       try {
         // The engine says a rule would grant more than this ask's own verb.
-        const suggestedRules = options.suppressAlwaysAllowRule
-          ? []
-          : offerableRules(options.suggestions, permittedTools, {
-              tool,
-              input: toolInput,
-            });
+        // An allow carried for a refused call is for that call alone.
+        const suggestedRules =
+          options.suppressAlwaysAllowRule || granted === CARRIED
+            ? []
+            : offerableRules(options.suggestions, permittedTools, {
+                tool,
+                input: toolInput,
+              });
         const decision = await hooks.onPermission({
           input: toolInput,
           requestId: options.requestId,
@@ -509,6 +549,7 @@ export function buildSdkOptions(
           toolUseId: options.toolUseID,
           ...(suggestedRules.length === 0 ? {} : { suggestedRules }),
           ...(heldAsk(options) ? { held: true as const } : {}),
+          ...(granted === CARRIED ? { refusedBefore: true as const } : {}),
         });
         allowed = decision.behavior === "allow";
         if (decision.behavior === "allow") {

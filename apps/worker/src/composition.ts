@@ -368,6 +368,9 @@ export function runtimeStart(
       ...(launch.runtimeConfig.classifier_approval === true
         ? { classifierApproval: true as const }
         : {}),
+      ...(launch.refusedCallAllows === undefined
+        ? {}
+        : { refusedCallAllows: launch.refusedCallAllows }),
       ...(maxBudgetUsd === undefined ? {} : { maxBudgetUsd }),
       // Not in runtimeProfile: an agent's memory is turned on and off
       // between two starts of one session.

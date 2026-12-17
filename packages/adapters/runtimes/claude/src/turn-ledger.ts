@@ -336,6 +336,16 @@ export class TurnLedger {
   }
 
   /**
+   * PermissionDenied put the refused call to a person: until
+   * permissionSettled() it waits on them as a permission callback does,
+   * its tool_use written and no result yet, and nothing of it runs.
+   */
+  refusalWaiting(toolUseId: string): void {
+    this.toolsInFlight.delete(toolUseId);
+    this.asking.push(toolUseId);
+  }
+
+  /**
    * Parkable once nothing runs but tools waiting on a person: a tool the
    * gate admitted that is not asking is executing, and a background task
    * keeps writing. Both would be cut mid-write by the park's interrupt.

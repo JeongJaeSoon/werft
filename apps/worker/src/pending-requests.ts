@@ -146,7 +146,11 @@ type Pending = {
   rememberOffer: readonly { toolName: string; ruleContent?: string }[];
   /** The gateway holds its row. */
   registered: boolean;
-  /** Auto mode refused its call: the engine waits in a hook a park cannot keep. */
+  /**
+   * Auto mode refused its call and the host gave no way to checkpoint the
+   * wait: the server does not park such a call, and would hand its allow
+   * to no resumed turn.
+   */
   refusedCall: boolean;
   tool: string;
   toolCallId: string;
@@ -251,7 +255,9 @@ export class PendingRequestRegistry {
         request.kind === "permission" ? (request.rememberOffer ?? []) : [],
       registered: false,
       refusedCall:
-        request.kind === "permission" && request.classifier !== undefined,
+        request.kind === "permission" &&
+        request.classifier !== undefined &&
+        checkpointer === undefined,
       tool: request.tool.name,
       toolCallId: request.toolCallId,
       settle: answer,
@@ -297,7 +303,7 @@ export class PendingRequestRegistry {
     }
   }
 
-  /** A request waits for a call auto mode refused. */
+  /** A request waits for a call auto mode refused that no park can keep. */
   get holdsRefusedCall(): boolean {
     return [...this.pending.values()].some((entry) => entry.refusedCall);
   }

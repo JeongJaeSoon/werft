@@ -88,6 +88,8 @@ export type RuntimeLaunch = RuntimeResumePlan & {
   maxBudgetUsd?: number;
   /** Where the agent's memory folder was laid out; absent, the engine keeps none. */
   memoryDirectory?: string;
+  /** The claim's grants for calls auto mode refused, by arguments hash. */
+  refusedCallAllows?: readonly string[];
   principal: ClaimPrincipal;
   runtimeConfig: RuntimeConfig;
   toolDecisions?: ToolDecisionObserver;

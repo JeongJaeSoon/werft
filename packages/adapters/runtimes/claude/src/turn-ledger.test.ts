@@ -649,6 +649,25 @@ describe("approval-wait checkpoint", () => {
     expect(ledger.toolStarting("toolu_next").allowed).toBe(true);
   });
 
+  test("a refused call put to a person waits as a permission callback does: checkpointable and parkable, and owed no result until its hook returns", () => {
+    const ledger = new TurnLedger("s1");
+    ledger.queued("a");
+    ledger.toolStarting("toolu_refused");
+    expect(ledger.parkable()).toEqual({ ok: false, reason: "tool_executing" });
+
+    ledger.refusalWaiting("toolu_refused");
+    expect(ledger.prepareCheckpoint("approval_wait")).toEqual(ready);
+    expect(ledger.parkable()).toEqual({ ok: true, resume: "s1" });
+    expect(ledger.awaitingIds()).toEqual(["toolu_refused"]);
+    // The engine writes its result only after the hook: none is owed yet.
+    expect(ledger.unmirroredResults(new Set())).toEqual([]);
+
+    ledger.permissionSettled("toolu_refused");
+    ledger.toolSettled("toolu_refused");
+    expect(ledger.awaitingIds()).toEqual([]);
+    expect(ledger.unmirroredResults(new Set())).toEqual(["toolu_refused"]);
+  });
+
   test("names the settled calls whose results the mirror does not hold, until it does", () => {
     const ledger = new TurnLedger("s1");
     ledger.toolStarting("toolu_1");

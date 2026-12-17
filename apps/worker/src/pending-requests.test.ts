@@ -497,6 +497,7 @@ describe("PendingRequestRegistry", () => {
           approval_remember: true,
           classifier_approval: true,
           grant_policy: true,
+          classifier_park: true,
           platform_tool_trust: true,
           permission_rules: true,
           user_env: true,

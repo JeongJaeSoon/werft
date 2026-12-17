@@ -5,10 +5,14 @@ import { approvalInputHash } from "@werft-ai/runtime-core";
 export type GrantApproval = { localId: string; inputHash: string };
 
 type Grant = {
-  approval: GrantApproval;
+  /** Absent on one carried from a parked turn: the host holds its allow. */
+  approval?: GrantApproval;
   /** The call PreToolUse handed this grant to; it is spent there or nowhere. */
   reservedFor?: string;
 };
+
+/** A carried grant's call: the host answers it, with the allow it holds. */
+export const CARRIED = "carried";
 
 /**
  * Calls a person let through after auto mode refused them. Each allow is
@@ -25,10 +29,7 @@ export class ClassifierGrants {
   /** Null for arguments that are not JSON: nothing is granted for them. */
   keyOf(tool: string, input: unknown, agentId: string | undefined) {
     try {
-      return canonicalJson({
-        agent: agentId ?? null,
-        input: approvalInputHash(tool, input),
-      });
+      return keyOfHash(approvalInputHash(tool, input), agentId);
     } catch {
       return null;
     }
@@ -37,6 +38,14 @@ export class ClassifierGrants {
   allow(key: string, approval: GrantApproval): void {
     this.refused.delete(key);
     this.grants.set(key, { approval });
+  }
+
+  /**
+   * An allow given after its turn was parked, for the main thread's next
+   * call with these arguments in the run's first turn.
+   */
+  carry(inputHash: string): void {
+    this.grants.set(keyOfHash(inputHash, undefined), {});
   }
 
   refuse(key: string): void {
@@ -60,11 +69,14 @@ export class ClassifierGrants {
    * Spends the grant handed to `toolUseId`, if it still names this call's
    * tool, arguments and agent; a grant that does not is dropped.
    */
-  take(toolUseId: string, key: string | null): GrantApproval | undefined {
+  take(
+    toolUseId: string,
+    key: string | null,
+  ): GrantApproval | typeof CARRIED | undefined {
     for (const [held, grant] of this.grants) {
       if (grant.reservedFor !== toolUseId) continue;
       this.grants.delete(held);
-      return held === key ? grant.approval : undefined;
+      return held === key ? (grant.approval ?? CARRIED) : undefined;
     }
     return undefined;
   }
@@ -83,6 +95,10 @@ export class ClassifierGrants {
     this.grants.clear();
     this.refused.clear();
   }
+}
+
+function keyOfHash(inputHash: string, agentId: string | undefined): string {
+  return canonicalJson({ agent: agentId ?? null, input: inputHash });
 }
 
 // The engine's reason when its check gave no verdict, and the prefix the

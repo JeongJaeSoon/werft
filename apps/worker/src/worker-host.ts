@@ -569,6 +569,7 @@ export class WorkerHost {
             ...(this.startup.memoryDirectory === undefined
               ? {}
               : { memoryDirectory: this.startup.memoryDirectory }),
+            ...this.approvals.refusedCallAllows(),
             principal: claim.principal,
             runtimeConfig: claim.runtime_config,
             toolDecisions: toolAudit,
@@ -804,6 +805,8 @@ export class WorkerHost {
         auth_revision: claim.auth_revision,
       };
       this.approvals.grants = [...(claim.grants ?? [])];
+      this.approvals.parksRefused =
+        claim.runtime_config.classifier_park === true;
       // Only a server that sent `classifier_approval` parses the digest a
       // registration carries and hands it back on grants.
       this.approvals.policyDigest =
