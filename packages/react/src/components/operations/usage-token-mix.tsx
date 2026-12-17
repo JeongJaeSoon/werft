@@ -113,7 +113,14 @@ export function UsageTokenMix({
       >
         <Value loading={loading}>{format.tokens(n)}</Value>
       </GridTableCell>
-      <GridTableCell hideNarrow className="text-subtle-foreground tabular-nums">
+      <GridTableCell
+        hideNarrow
+        // Its kind's name too, in the smaller size: a 1440 card stays one line.
+        className={cn(
+          "text-subtle-foreground tabular-nums",
+          nested && "text-caption",
+        )}
+      >
         <Value loading={loading} width="2rem">
           {share}
         </Value>
@@ -174,7 +181,7 @@ export function UsageTokenMix({
       <GridTable
         aria-label={messages.title}
         columns="minmax(0,max-content) minmax(48px,1fr) max-content max-content"
-        narrowAt={480}
+        narrowAt={400}
         narrowColumns="minmax(0,max-content) minmax(40px,1fr) max-content"
         align={["start", "start", "end", "end"]}
       >
