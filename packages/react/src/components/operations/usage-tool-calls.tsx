@@ -197,8 +197,9 @@ export function UsageToolCallsCard({
             aria-label={label}
             aria-busy={perDay === undefined || undefined}
             columns={
+              // A week's two dates take what the figures leave, on one line at 390.
               week
-                ? "minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)"
+                ? "minmax(0,1fr) max-content max-content"
                 : "minmax(0,1fr) minmax(0,1fr)"
             }
             align={week ? ["start", "end", "end"] : ["start", "end"]}
