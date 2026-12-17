@@ -64,6 +64,7 @@ import {
 } from "./agent-detail/new-session.tsx";
 import { OverviewTab } from "./agent-detail/overview-tab.tsx";
 import { PermissionsTab } from "./agent-detail/permissions-tab.tsx";
+import { ProposalsTab } from "./agent-detail/proposals.tsx";
 import {
   LandOnHash,
   type Place,
@@ -305,6 +306,9 @@ function AgentView({
           manages={manages}
           mounted={hasShown("conversations")}
         />
+      </TabsContent>
+      <TabsContent {...tabPanel("proposals")}>
+        <ProposalsTab agentId={agent.id} mounted={hasShown("proposals")} />
       </TabsContent>
     </Tabs>
   );

@@ -62,6 +62,11 @@ import {
   agentOverviewKo,
 } from "./agent-overview.ts";
 import {
+  agentProposalsEn,
+  agentProposalsJa,
+  agentProposalsKo,
+} from "./agent-proposals.ts";
+import {
   agentReleasesEn,
   agentReleasesJa,
   agentReleasesKo,
@@ -788,6 +793,7 @@ describe("i18n", () => {
         agentAccessKo,
         agentConversationsKo,
         agentFollowUpsKo,
+        agentProposalsKo,
         agentRoutinesKo,
         agentMemoryKo,
         memoryAccessKo,
@@ -855,6 +861,7 @@ describe("i18n", () => {
         agentAccessJa,
         agentConversationsJa,
         agentFollowUpsJa,
+        agentProposalsJa,
         agentRoutinesJa,
         agentMemoryJa,
         memoryAccessJa,
@@ -922,6 +929,7 @@ describe("i18n", () => {
         agentAccessEn,
         agentConversationsEn,
         agentFollowUpsEn,
+        agentProposalsEn,
         agentRoutinesEn,
         agentMemoryEn,
         memoryAccessEn,
