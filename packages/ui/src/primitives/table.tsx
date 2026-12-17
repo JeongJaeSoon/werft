@@ -93,8 +93,8 @@ const FOCUSABLE = "a[href], button, input, select, textarea, [tabindex]";
 function fullText(cell: HTMLElement, stacked: boolean): string {
   const copy = cell.cloneNode(true) as HTMLElement;
   const hide = stacked
-    ? "[aria-hidden=true]"
-    : "[aria-hidden=true], [data-slot=table-summary]";
+    ? "[aria-hidden=true], .sr-only"
+    : "[aria-hidden=true], .sr-only, [data-slot=table-summary]";
   for (const part of Array.from(copy.querySelectorAll(hide))) part.remove();
   // The summary is its own line; its words must not run into the title's.
   for (const line of Array.from(
@@ -114,7 +114,10 @@ export function markCutCells(table: HTMLTableElement, stacked: boolean): void {
   const cells: HTMLElement[] = Array.from(table.querySelectorAll("th, td"));
   for (const cell of cells) {
     const parts: Element[] = [cell, ...Array.from(cell.querySelectorAll("*"))];
-    const cut = parts.some((el) => el.scrollWidth > el.clientWidth + 1);
+    // A 1px box is screen-reader text (sr-only), which always "overflows".
+    const cut = parts.some(
+      (el) => el.clientWidth > 1 && el.scrollWidth > el.clientWidth + 1,
+    );
     const ours = cell.hasAttribute("data-cut");
     if (cut && (ours || !cell.hasAttribute("title"))) {
       cell.setAttribute("data-cut", "");
@@ -296,8 +299,15 @@ export function Table({
     [own, ref],
   );
   const [tip, setTip] = useState<Tip | null>(null);
+  const tipRef = useRef<HTMLDivElement | null>(null);
   useLayoutEffect(() => {
     if (!tip) return;
+    // Kept inside the window: its width is known only once drawn.
+    const drawn = tipRef.current;
+    if (drawn) {
+      const room = window.innerWidth - drawn.offsetWidth - 8;
+      drawn.style.left = `${Math.max(8, Math.min(tip.left, room))}px`;
+    }
     const hide = () => setTip(null);
     window.addEventListener("scroll", hide, { capture: true, passive: true });
     return () => window.removeEventListener("scroll", hide, { capture: true });
@@ -305,8 +315,10 @@ export function Table({
   // The mouse reads a cut cell's title; the keyboard gets the same words here.
   const showTip = (event: FocusEvent<HTMLTableElement>) => {
     onFocus?.(event);
-    const cell = event.target;
-    if (!cell.matches("[data-cut]") || !cell.matches(":focus-visible")) return;
+    // Focus lands on a link or button inside a cut cell, not on the cell.
+    const target = event.target as HTMLElement;
+    const cell = target.closest<HTMLElement>("[data-cut]");
+    if (!cell || !target.matches(":focus-visible")) return;
     const box = cell.getBoundingClientRect();
     setTip({
       text: cell.title,
@@ -335,6 +347,7 @@ export function Table({
       />
       {tip ? (
         <div
+          ref={tipRef}
           role="tooltip"
           data-slot="table-tip"
           style={{ left: tip.left, top: tip.top }}
@@ -413,7 +426,7 @@ export function TableSum({
   return (
     <>
       {label === undefined ? null : (
-        <span className="hidden max-md:group-data-[stack]/table:inline">
+        <span className="sr-only max-md:group-data-[stack]/table:not-sr-only">
           {label}{" "}
         </span>
       )}
@@ -483,7 +496,7 @@ const CELL_VARIANT = {
 export type TableCellVariant = keyof typeof CELL_VARIANT;
 
 const CELL =
-  "overflow-hidden text-ellipsis whitespace-nowrap border-b px-[var(--werft-table-cell-padding-x)] py-0 align-middle first:pl-[var(--werft-table-padding-x)] last:pr-[var(--werft-table-padding-x)] group-data-[framed]/frame:first:pl-[var(--werft-row-padding-x)] group-data-[framed]/frame:last:pr-[var(--werft-row-padding-x)]";
+  "overflow-hidden text-ellipsis whitespace-nowrap border-b px-[var(--werft-table-cell-padding-x)] py-0 align-middle first:pl-[var(--werft-table-padding-x)] last:pr-[var(--werft-table-padding-x)] group-data-[framed]/frame:first:pl-[var(--werft-space-4)] group-data-[framed]/frame:last:pr-[var(--werft-space-4)] data-[cut-stop]:focus-visible:outline-2 data-[cut-stop]:focus-visible:outline-focus-ring data-[cut-stop]:focus-visible:-outline-offset-2";
 
 export type TableHeadProps = ComponentProps<"th"> & {
   readonly variant?: TableCellVariant;

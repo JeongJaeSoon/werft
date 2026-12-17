@@ -215,8 +215,9 @@ describe("Table 칸", () => {
       expect(frame.classList.contains(name)).toBe(true);
     const cell = container.querySelector("td");
     for (const name of [
-      "group-data-[framed]/frame:first:pl-[var(--werft-row-padding-x)]",
-      "group-data-[framed]/frame:last:pr-[var(--werft-row-padding-x)]",
+      // Not --werft-row-padding-x: settings pages set that to 0.
+      "group-data-[framed]/frame:first:pl-[var(--werft-space-4)]",
+      "group-data-[framed]/frame:last:pr-[var(--werft-space-4)]",
       "group-data-[framed]/frame:[tr:last-child>&]:border-b-0",
     ])
       expect(cell?.classList.contains(name)).toBe(true);
@@ -436,12 +437,13 @@ describe("Table 합계 줄", () => {
     const sum = getByText("$1.20", { selector: "[data-slot=table-sum]" });
     for (const name of ["font-medium", "text-control", "text-foreground"])
       expect(sum.classList.contains(name)).toBe(true);
-    // The label beside the sum shows only in a stacked phone row.
+    // The label beside the sum is seen only in a stacked phone row, and is
+    // read with the sum everywhere.
     const label = sum.previousElementSibling as HTMLElement;
     expect(label.textContent).toBe("비용 합계 ");
-    expect(label.classList.contains("hidden")).toBe(true);
+    expect(label.classList.contains("sr-only")).toBe(true);
     expect(
-      label.classList.contains("max-md:group-data-[stack]/table:inline"),
+      label.classList.contains("max-md:group-data-[stack]/table:not-sr-only"),
     ).toBe(true);
     // Cost is the last column, its sum right under it.
     expect(sum.closest("td")?.matches("td:last-child")).toBe(true);
@@ -599,6 +601,103 @@ describe("markCutCells", () => {
     expect(queryByRole("tooltip")?.textContent).toBe("배포 점검 전체 제목");
     fireEvent.blur(cell);
     expect(queryByRole("tooltip")).toBeNull();
+  });
+
+  test("잘린 칸 안의 링크에 키보드로 닿아도 칸의 전체 글을 말풍선으로 보인다", () => {
+    const { container, queryByRole } = render(
+      <Table>
+        <TableBody>
+          <TableRow>
+            <TableCell>
+              <a href="#s1">결제 서버 장애 대응 회고</a>
+            </TableCell>
+          </TableRow>
+        </TableBody>
+      </Table>,
+    );
+    const cell = container.querySelector("td") as HTMLElement;
+    cell.setAttribute("data-cut", "");
+    cell.title = "결제 서버 장애 대응 회고 전체 제목";
+    const link = container.querySelector("a") as HTMLAnchorElement;
+    link.matches = (selector: string) => selector === ":focus-visible";
+    fireEvent.focus(link);
+    expect(queryByRole("tooltip")?.textContent).toBe(
+      "결제 서버 장애 대응 회고 전체 제목",
+    );
+  });
+
+  test("말풍선은 창 오른쪽 밖으로 나가지 않는다", () => {
+    const { container, getByRole } = render(<SessionsTable />);
+    const cell = container.querySelector("td") as HTMLElement;
+    cell.setAttribute("data-cut", "");
+    cell.title = "배포 점검 전체 제목";
+    cell.matches = (selector: string) => selector === ":focus-visible";
+    cell.getBoundingClientRect = () => new DOMRect(1300, 100, 120, 48);
+    const width = Object.getOwnPropertyDescriptor(
+      HTMLElement.prototype,
+      "offsetWidth",
+    );
+    Object.defineProperty(HTMLElement.prototype, "offsetWidth", {
+      configurable: true,
+      get(this: HTMLElement) {
+        return this.dataset.slot === "table-tip" ? 300 : 0;
+      },
+    });
+    try {
+      expect(window.innerWidth).toBe(1440);
+      fireEvent.focus(cell);
+      // 1440 - 300 - 8, not the cell's 1300
+      expect(getByRole("tooltip").style.left).toBe("1132px");
+      expect(getByRole("tooltip").style.top).toBe("152px");
+    } finally {
+      if (width)
+        Object.defineProperty(HTMLElement.prototype, "offsetWidth", width);
+    }
+  });
+
+  test("화면 읽기용 글(sr-only)은 잘림으로 치지 않고 전체 글에서도 뺀다", () => {
+    const { container } = render(
+      <table>
+        <tbody>
+          <tr>
+            <td data-testid="fits">
+              문서 <span className="sr-only">(새 탭에서 열림)</span>
+            </td>
+            <td data-testid="cut">
+              결제 서버 장애 대응 회고{" "}
+              <span className="sr-only">(새 탭에서 열림)</span>
+            </td>
+          </tr>
+        </tbody>
+      </table>,
+    );
+    const table = container.querySelector("table") as HTMLTableElement;
+    const set = (el: Element, scroll: number, client: number) => {
+      Object.defineProperty(el, "scrollWidth", { value: scroll });
+      Object.defineProperty(el, "clientWidth", { value: client });
+    };
+    const fits = table.querySelector("[data-testid=fits]") as HTMLElement;
+    const cut = table.querySelector("[data-testid=cut]") as HTMLElement;
+    set(fits, 60, 120);
+    set(cut, 300, 120);
+    for (const hidden of Array.from(table.querySelectorAll(".sr-only")))
+      set(hidden, 90, 1);
+    markCutCells(table, false);
+    expect(fits.hasAttribute("data-cut")).toBe(false);
+    expect(fits.hasAttribute("title")).toBe(false);
+    expect(fits.hasAttribute("tabindex")).toBe(false);
+    expect(cut.title).toBe("결제 서버 장애 대응 회고");
+  });
+
+  test("키보드 자리가 된 잘린 칸은 안쪽으로 초점 테두리를 그린다", () => {
+    const { container } = render(<SessionsTable />);
+    const cell = container.querySelector("td") as HTMLElement;
+    for (const name of [
+      "data-[cut-stop]:focus-visible:outline-2",
+      "data-[cut-stop]:focus-visible:outline-focus-ring",
+      "data-[cut-stop]:focus-visible:-outline-offset-2",
+    ])
+      expect(cell.classList.contains(name)).toBe(true);
   });
 });
 
