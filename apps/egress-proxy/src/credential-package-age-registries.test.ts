@@ -58,6 +58,8 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
     const server = Bun.serve({
       hostname: "127.0.0.1",
       port: 0,
+      // A stalled answer stays stalled: only the proxy's own deadline ends it.
+      idleTimeout: 0,
       fetch(request) {
         const path = new URL(request.url).pathname;
         seen.push({ path, headers: Object.fromEntries(request.headers) });
