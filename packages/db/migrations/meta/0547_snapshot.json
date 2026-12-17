@@ -1,6 +1,6 @@
 {
-  "id": "64a46b99-f929-445e-b35c-9618af617d9a",
-  "prevId": "e737dc5e-6531-4abc-b1a7-6e959b193a59",
+  "id": "977ce11b-664c-4aaf-9a1f-b2af4aa0a407",
+  "prevId": "82dcbf04-6f24-481c-b4ff-1673556a5e12",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5744,6 +5744,12 @@
         },
         "objects_purged_at": {
           "name": "objects_purged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "context_retired_at": {
+          "name": "context_retired_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -12821,7 +12827,7 @@
       "checkConstraints": {
         "budget_accounts_owner_kind_check": {
           "name": "budget_accounts_owner_kind_check",
-          "value": "\"budget_accounts\".\"owner_kind\" IN ('user','team')"
+          "value": "\"budget_accounts\".\"owner_kind\" IN ('user','team','agent')"
         },
         "budget_accounts_period_check": {
           "name": "budget_accounts_period_check",
@@ -13011,7 +13017,7 @@
       "checkConstraints": {
         "budget_limits_subject_check": {
           "name": "budget_limits_subject_check",
-          "value": "\"budget_limits\".\"subject\" IN ('person_default','user','team')"
+          "value": "\"budget_limits\".\"subject\" IN ('person_default','user','team','agent')"
         },
         "budget_limits_subject_id_check": {
           "name": "budget_limits_subject_id_check",
@@ -21434,6 +21440,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "egress_ca_fingerprints": {
+          "name": "egress_ca_fingerprints",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
         "forward_allowed_at": {
           "name": "forward_allowed_at",
           "type": "timestamp with time zone",
@@ -22665,6 +22677,24 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "method": {
+          "name": "method",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "hint": {
+          "name": "hint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -22744,6 +22774,10 @@
       },
       "policies": {},
       "checkConstraints": {
+        "egress_denials_reason_check": {
+          "name": "egress_denials_reason_check",
+          "value": "(\"egress_denials\".\"reason\" IS NULL OR \"egress_denials\".\"reason\" IN ('blocked', 'method', 'path', 'traversal', 'rule_error', 'websocket', 'tls_handshake_failed')) AND (\"egress_denials\".\"method\" IS NULL OR \"egress_denials\".\"method\" ~ '^[A-Za-z]{1,32}$') AND (\"egress_denials\".\"hint\" IS NULL OR \"egress_denials\".\"hint\" IN ('git_fetch'))"
+        },
         "egress_denials_port_check": {
           "name": "egress_denials_port_check",
           "value": "\"egress_denials\".\"port\" BETWEEN 1 AND 65535"
@@ -24402,6 +24436,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "handover_requested_at": {
+          "name": "handover_requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "handover_told_at": {
+          "name": "handover_told_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "slot_reserved_at": {
           "name": "slot_reserved_at",
           "type": "timestamp with time zone",
@@ -24490,6 +24536,22 @@
           ],
           "isUnique": false,
           "where": "\"worker_launches\".\"slot_released_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "worker_launches_handover_told_idx": {
+          "name": "worker_launches_handover_told_idx",
+          "columns": [
+            {
+              "expression": "slot_released_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"worker_launches\".\"handover_told_at\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}

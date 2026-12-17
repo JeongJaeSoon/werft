@@ -41,11 +41,11 @@ checkpoint 하나의 transcript 합계(root + 모든 subagent JSONL 전체)는 `
 
 ### `80`% 경고 [#80-경고]
 
-커밋된 checkpoint의 transcript가 처음 `80`%(`409.6` MiB) 이상이 되면 SSE `system` 이벤트(`transcript_near_limit`)를 한 번 보내고 세션 `attention`을 `TRANSCRIPT_LIMIT`로 표시한다(실행은 막지 않는다).
+커밋된 checkpoint의 transcript가 처음 `80`%(`409.6` MiB) 이상이 되면 SSE `system` 이벤트(`transcript_near_limit`)를 한 번 보내고 세션 `attention`을 `TRANSCRIPT_LIMIT`로 표시한다(실행은 막지 않는다). 세션에 Slack 스레드가 있으면 그 스레드에도 세션마다 한 번 알린다. `start_fresh` 뒤 다시 `80`%를 넘어도 스레드에는 다시 알리지 않는다.
 
 ### 상한을 넘으면
 
-- `durability.checkpoint_pending_reason`에 `transcript_too_large`(또는 `transcript_part_too_large`)를 기록하고 SSE `transcript_limit_reached` 이벤트를 보낸다.
+- `durability.checkpoint_pending_reason`에 `transcript_too_large`(또는 `transcript_part_too_large`)를 기록하고 SSE `transcript_limit_reached` 이벤트를 보낸다. Slack 스레드에는 그때 크기와 기준, 이어 가는 길(새 세션, 또는 웹의 새 문맥으로 계속)을 세션마다 한 번 알린다.
 - 해당 turn은 `completed`로 끝나지만 checkpoint는 커밋되지 않아, 이후 새 메시지와 일반 `close`는 `409 CHECKPOINT_UNAVAILABLE`로 거절된다(새 세션 시작 또는 `start_fresh`·terminate 뒤 recovery close 사용).
 - interrupt된 turn에서 checkpoint가 거절되면 `outcome_unknown`(`interrupt_checkpoint_unavailable`)으로 끝나 세션이 `recovery_required`가 된다. 마지막 커밋 checkpoint만 복원 지점으로 남는다(`CONTEXT_GAP`).
 
@@ -69,6 +69,7 @@ worker는 checkpoint마다 `out/` 아래 일반 파일을 색인해 manifest `ou
 - **preflight와 opt-out**: scheduler는 기동 첫 pass와 설정 변경 시 probe volume으로 XFS 바이트 용량과 `EXECUTION_WORKSPACE_QUOTA_INODES`를 검증하고(`<SCHEDULER_STATUS_FILE>.quota-verified` 마커에 `DOCKER_HOST` 등 해시 저장, `SCHEDULER_QUOTA_PREFLIGHT_MARKER`로 전달), 미지원 환경에서는 기동을 거절한다. preflight 실패 시에도 `reclaimWorkspaces`를 한 번 돌려 디스크를 확보한다. 커널 용량 강제 없이 돌리려면 `EXECUTION_WORKSPACE_QUOTA=off`를 명시한다(worker가 주기 측정 후 초과 턴 중단, `WORKSPACE_ENFORCE` 무관).
 - **inode helper와 이미지 검사**: 짧은 helper 컨테이너(`WORKER_IMAGE`, `CAP_SYS_ADMIN`·`MKNOD`, `NetworkMode none`, read-only rootfs)가 `xfs_quota`로 project `ihard`/`isoft`를 적용하며 `ISOLATION_CONTRACT` 지문에 반영한다. `/workspace` 외 `VOLUME` 선언 이미지는 `ImageVolumeError`로 거절한다.
 - **바이트 용량 최솟값(`1024` MiB)과 복원 여유**: checkpoint 복원은 bundle 사슬 `B`(최대 `256` MiB), untracked `U`(기본 `checkpoint_workspace_limit_bytes` `10` GiB 이내, `256` MiB 초과 파일은 `256` MiB 조각 분할), workspace `.git`(`W≈B`), instructions 객체 `I`, 작업 트리 `T`를 단계별로 차지한다.
+- **checkpoint 저장본 기준과 세션 디스크**: `checkpoint_workspace_limit_bytes`의 기본 `10` GiB는 기본 세션 디스크(`4096` MiB)보다 크다. 그래서 기본 배포에서는 저장본이 `10` GiB에 닿기 전에 세션 디스크가 먼저 차서 쓰기가 `ENOSPC`로 실패한다. 이 값을 올려도 세션 디스크(`EXECUTION_WORKSPACE_QUOTA_MB`, `worker.workspace.quotaMb`)를 같이 늘리지 않으면 달라지는 것이 없다. 복원은 아래 표처럼 `U`를 디스크에 다시 쓰므로, `U`가 세션 디스크에서 `2B + T + 256` MiB를 뺀 값을 넘으면 저장은 되어도 복원 공간이 모자란다. 관리자가 바꾼 값은 저장이 막혀 있던 세션에도 다음 저장부터 적용된다.
 
 | 단계 | 동시 점유 | 최대 크기 |
 | --- | --- | --- |
