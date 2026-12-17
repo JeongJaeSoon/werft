@@ -9,6 +9,7 @@ import {
 } from "@werft-ai/contracts";
 import type { SurfaceUnansweredTurn } from "@werft-ai/platform";
 import { and, asc, eq, inArray, type SQL, sql } from "drizzle-orm";
+import { budgetMonthStartInstant } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   attempts,
@@ -110,7 +111,7 @@ export const budgetRefusalOfTurn = sql<NonNullable<
             WHERE pt.id = p.turn_id
               AND pt.sequence < ${turns.sequence}
               AND pt.status IN ('failed', 'outcome_unknown'))
-          AND p.created_at >= date_trunc('month', r.created_at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'
+          AND p.created_at >= ${budgetMonthStartInstant(sql`r.created_at`)}
           AND p.created_at > coalesce((
             SELECT max(ct.ended_at) FROM ${turns} ct
             WHERE ct.session_id = r.session_id
