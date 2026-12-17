@@ -204,6 +204,7 @@ export {
   confirmAuditExportBundle,
   markAuditExportBacklog,
   pickAuditExportBundle,
+  startAuditExport,
 } from "./sessions/audit-exports.ts";
 export { SESSION_DEFER_REASON_SQL } from "./sessions/cleanup-sweep.ts";
 export * from "./sessions/commit-attributions.ts";

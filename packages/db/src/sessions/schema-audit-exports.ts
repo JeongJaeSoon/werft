@@ -1,6 +1,7 @@
 import { sql } from "drizzle-orm";
 import {
   bigint,
+  boolean,
   check,
   index,
   integer,
@@ -20,9 +21,25 @@ import {
 export const auditExportVersionSeq = pgSequence("audit_export_version_seq");
 
 /**
- * An audit row still to be copied to the bucket, as (table, row id). A
- * trigger on each audited table writes it in the transaction that writes the
- * row, and raises `version` when the row changes again; `marked_at` stays
+ * Since when the installation exports its audit rows: one row, absent until
+ * an owner first turns the export on, and kept when it is turned off, as the
+ * rows written meanwhile are to go out once it is on again. Without it the
+ * triggers write nothing. Written only by audit_export_start.
+ */
+export const auditExportStart = pgTable(
+  "audit_export_start",
+  {
+    /** Always true; with the check, what keeps the table to one row. */
+    id: boolean().primaryKey().default(true),
+    startedAt: timestamp("started_at", { withTimezone: true }).notNull(),
+  },
+  (table) => [check("audit_export_start_single_row_check", sql`${table.id}`)],
+);
+
+/**
+ * An audit row still to be copied to the bucket, as (table, row id). Once
+ * the export has started, a trigger on each audited table writes it in the
+ * transaction that writes the row, and raises `version` when the row changes again; `marked_at` stays
  * the time it first went up. It comes down only through
  * audit_export_confirm, with the bundle that holds that version of the row,
  * or with the row itself. `workspace_id` is the row's workspace as the
@@ -83,9 +100,10 @@ export const auditExportBundles = pgTable(
 );
 
 /**
- * How far the marking of an audited table's rows from before its trigger has
- * come: rows written up to `through_at` are read in id order, `after_id` is
- * the last one read, and `done_at` is set once none is left.
+ * How far the marking of an audited table's rows from before the export
+ * started has come: rows written up to `through_at` are read in id order,
+ * `after_id` is the last one read, and `done_at` is set once none is left.
+ * audit_export_start writes the row; no row, no marking.
  */
 export const auditExportBackfills = pgTable("audit_export_backfills", {
   tableName: text("table_name").primaryKey(),

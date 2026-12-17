@@ -118,6 +118,7 @@ describe("database schema", () => {
       "audit_export_backfills",
       "audit_export_bundles",
       "audit_export_marks",
+      "audit_export_start",
       "auth_attempt_windows",
       "authz_decisions",
       "bootstrap_token_uses",

@@ -20,6 +20,7 @@ import {
   confirmAuditExportBundle,
   markAuditExportBacklog,
   pickAuditExportBundle,
+  startAuditExport,
 } from "./audit-exports.ts";
 
 /**
@@ -44,6 +45,7 @@ integration("audit export marks racing on PostgreSQL", () => {
       options: "-c lock_timeout=10000",
     });
     db = drizzle(pool, { schema }) as unknown as Database;
+    await startAuditExport(db);
   }, 60_000);
 
   afterAll(async () => {
@@ -237,6 +239,7 @@ integration("audit export marks racing on PostgreSQL", () => {
       await pool.query(RECEIPT, [randomUUID()]);
     await pool.query("DELETE FROM audit_export_marks");
     await pool.query("DELETE FROM audit_export_backfills");
+    await startAuditExport(db);
     expect(
       await markAuditExportBacklog(db, { table: "receipts", maxRows: 1 }),
     ).toEqual({ marked: 1, done: false });
@@ -262,5 +265,50 @@ integration("audit export marks racing on PostgreSQL", () => {
       "SELECT count(*)::int AS n FROM receipts",
     );
     expect(await marks("receipts")).toHaveLength(rows[0]?.n ?? -1);
+  });
+
+  test("a row written before the start by a transaction still open is not lost: its table's start waits for it, and the backlog marks it once it commits", async () => {
+    // An installation that has not turned the export on.
+    await pool.query("DELETE FROM audit_export_start");
+    await pool.query("DELETE FROM audit_export_backfills");
+    const late = randomUUID();
+    const writer = await open((client) =>
+      client.query(DECISION, [late]).then(),
+    );
+    let started = false;
+    let starting: Promise<void>;
+    try {
+      starting = startAuditExport(db).then(() => {
+        started = true;
+      });
+      await waitForLockWaiters(1);
+      // The start is in: a row another table writes now is marked.
+      const meanwhile = randomUUID();
+      await pool.query(RECEIPT, [meanwhile]);
+      expect((await marks("receipts")).map(({ id }) => id)).toEqual([
+        meanwhile,
+      ]);
+      expect(started).toBe(false);
+      expect(await marks("authz_decisions")).toEqual([]);
+    } finally {
+      await writer.end("COMMIT");
+    }
+    await starting;
+    expect(await marks("authz_decisions")).toEqual([]);
+    let calls = 0;
+    while (
+      !(
+        await markAuditExportBacklog(db, {
+          table: "authz_decisions",
+          maxRows: 100,
+        })
+      ).done
+    ) {
+      calls += 1;
+      if (calls > 100) throw new Error("the backlog never ends");
+    }
+    expect((await marks("authz_decisions")).map(({ id }) => id)).toContain(
+      late,
+    );
   });
 });

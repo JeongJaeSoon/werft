@@ -12,6 +12,10 @@ import { expireByAuditRetention } from "./access-control/index.ts";
 import { APP_ROLE, ensureAppRole } from "./app-role.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
+import {
+  AUDIT_EXPORT_TABLES,
+  startAuditExport,
+} from "./sessions/audit-exports.ts";
 
 const APP_PASSWORD = randomBytes(18).toString("base64url");
 const INSUFFICIENT_PRIVILEGE = "42501";
@@ -409,6 +413,12 @@ describe("the marks of audit rows not yet exported and the role the apps connect
       "SELECT audit_export_confirm($1, 'v1', 'sha', 'receipts', NULL, now(), now(), $2::jsonb) AS cleared",
       [`audit-log/${crypto.randomUUID()}`, JSON.stringify(rows)],
     );
+  // An installation whose owner has turned the export on.
+  const started = async () => {
+    const db = await prepared();
+    await startAuditExport(drizzle(db, { schema }) as unknown as Database);
+    return db;
+  };
 
   test.each([
     "UPDATE audit_export_marks SET version = version + 1",
@@ -418,8 +428,11 @@ describe("the marks of audit rows not yet exported and the role the apps connect
     "DELETE FROM audit_export_bundles",
     "TRUNCATE audit_export_marks",
     "SELECT setval('audit_export_version_seq', 1)",
+    "DELETE FROM audit_export_start",
+    "UPDATE audit_export_start SET started_at = now()",
+    "TRUNCATE audit_export_start",
   ])("%s is not its to run", async (statement) => {
-    const db = await prepared();
+    const db = await started();
     await receipt(db);
     await confirm(db, [{ id: crypto.randomUUID(), version: "1" }]);
     expect(await refusal(db, statement)).toBe(INSUFFICIENT_PRIVILEGE);
@@ -427,13 +440,29 @@ describe("the marks of audit rows not yet exported and the role the apps connect
     expect(
       await count(db, "SELECT count(*)::int AS n FROM audit_export_bundles"),
     ).toBe(1);
+    expect(
+      await count(db, "SELECT count(*)::int AS n FROM audit_export_start"),
+    ).toBe(1);
   });
 
-  test("it reads both tables, adds a mark for a row from before the triggers, and the sequence counts on for it", async () => {
+  test("starting is not its to write by hand: a start it made would leave the rows from before unread", async () => {
+    const db = await prepared();
+    expect(
+      await refusal(
+        db,
+        "INSERT INTO audit_export_start (started_at) VALUES (now())",
+      ),
+    ).toBe(INSUFFICIENT_PRIVILEGE);
+    await asApps(db, () => receipt(db));
+    expect(await marks(db)).toEqual([]);
+  });
+
+  test("it reads the three tables, adds a mark for a row from before the triggers, and the sequence counts on for it", async () => {
     const db = await prepared();
     for (const statement of [
       "SELECT * FROM audit_export_marks",
       "SELECT * FROM audit_export_bundles",
+      "SELECT * FROM audit_export_start",
       "INSERT INTO audit_export_marks (table_name, row_id, version) VALUES ('receipts', gen_random_uuid(), nextval('audit_export_version_seq'))",
     ])
       expect(await refusal(db, statement), statement).toBeNull();
@@ -441,7 +470,7 @@ describe("the marks of audit rows not yet exported and the role the apps connect
   });
 
   test("an audit row it writes and settles is marked all the same, by the trigger's owner", async () => {
-    const db = await prepared();
+    const db = await started();
     await asApps(db, () => receipt(db));
     const [written] = await marks(db);
     expect(
@@ -455,20 +484,27 @@ describe("the marks of audit rows not yet exported and the role the apps connect
     );
   });
 
-  test("confirming is its to run and no other role's, and takes the mark down with the bundle recorded", async () => {
+  test("starting and confirming are its to run and no other role's: it starts the export, and takes the mark down with the bundle recorded", async () => {
     const db = await prepared();
     await db.query("CREATE ROLE someone_else");
     expect(
       (
         await db.query(
-          "SELECT p.proname::text AS name, has_function_privilege($1, p.oid, 'EXECUTE') AS apps, has_function_privilege($2, p.oid, 'EXECUTE') AS another FROM pg_proc p WHERE p.proname IN ('audit_export_confirm', 'audit_export_mark') ORDER BY 1",
+          "SELECT p.proname::text AS name, has_function_privilege($1, p.oid, 'EXECUTE') AS apps, has_function_privilege($2, p.oid, 'EXECUTE') AS another FROM pg_proc p WHERE p.proname IN ('audit_export_confirm', 'audit_export_mark', 'audit_export_start') ORDER BY 1",
           [APP_ROLE, "someone_else"],
         )
       ).rows,
     ).toEqual([
       { name: "audit_export_confirm", apps: true, another: false },
       { name: "audit_export_mark", apps: true, another: false },
+      { name: "audit_export_start", apps: true, another: false },
     ]);
+    await asApps(db, () =>
+      startAuditExport(drizzle(db, { schema }) as unknown as Database),
+    );
+    expect(
+      await count(db, "SELECT count(*)::int AS n FROM audit_export_backfills"),
+    ).toBe(AUDIT_EXPORT_TABLES.length);
     await receipt(db);
     const held = await marks(db);
     const { rows } = await asApps(db, () => confirm(db, held));
@@ -481,12 +517,12 @@ describe("the marks of audit rows not yet exported and the role the apps connect
 
   test("under the release before, whose migrations made none of this, the run goes through and the other audit tables keep their rule", async () => {
     const db = await database();
-    for (const table of [...AUDIT_TABLES, "receipts", "egress_denials"])
+    for (const table of AUDIT_EXPORT_TABLES)
       await db.query(
         `DROP TRIGGER ${table}_audit_export_mark ON public.${table}`,
       );
     await db.query(
-      "DROP TABLE audit_export_marks, audit_export_bundles, audit_export_backfills",
+      "DROP TABLE audit_export_marks, audit_export_bundles, audit_export_backfills, audit_export_start",
     );
     await db.query("DROP SEQUENCE audit_export_version_seq");
     await ensureAppRole(db, { role: APP_ROLE, password: laterRunWord });

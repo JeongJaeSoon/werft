@@ -1,16 +1,17 @@
 -- migrate:no-transaction
 -- Each statement commits on its own and may run again. In one transaction
--- the four CREATE TRIGGERs would hold their locks on receipts,
--- authz_decisions, tool_call_audits and egress_denials together, and live
--- writes take those tables in both orders, so they could deadlock with it.
--- Here no statement contends for more than one live table, and a wait on
--- another session's lock ends rather than queue that table's writers behind
--- it; the migration is then run again.
+-- the five CREATE TRIGGERs would hold their locks on receipts,
+-- authz_decisions, tool_call_audits, egress_denials and egress_accesses
+-- together, and live writes take those tables in both orders, so they could
+-- deadlock with it. Here no statement contends for more than one live table,
+-- and a wait on another session's lock ends rather than queue that table's
+-- writers behind it; the migration is then run again.
 --
--- Every audit row is to be copied to the bucket. A row is marked in the
--- transaction that writes it, so a row that commits late is not passed over,
--- and marked again with a larger version each time it changes. Nothing here
--- uploads: the marks wait for the export.
+-- Every audit row is to be copied to the bucket once an owner turns the
+-- export on. From then a row is marked in the transaction that writes it, so
+-- a row that commits late is not passed over, and marked again with a larger
+-- version each time it changes. Until then the triggers write nothing.
+-- Nothing here uploads: the marks wait for the export.
 SET lock_timeout = '30s';--> statement-breakpoint
 CREATE SEQUENCE IF NOT EXISTS "public"."audit_export_version_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1;--> statement-breakpoint
 CREATE TABLE IF NOT EXISTS "audit_export_backfills" (
@@ -42,21 +43,31 @@ CREATE TABLE IF NOT EXISTS "audit_export_marks" (
 	CONSTRAINT "audit_export_marks_table_name_row_id_pk" PRIMARY KEY("table_name","row_id")
 );
 --> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "audit_export_start" (
+	"id" boolean PRIMARY KEY DEFAULT true NOT NULL,
+	"started_at" timestamp with time zone NOT NULL,
+	CONSTRAINT "audit_export_start_single_row_check" CHECK ("audit_export_start"."id")
+);
+--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "audit_export_bundles_table_idx" ON "audit_export_bundles" USING btree ("table_name","workspace_id","first_at");--> statement-breakpoint
 CREATE INDEX IF NOT EXISTS "audit_export_marks_oldest_idx" ON "audit_export_marks" USING btree ("table_name","marked_at");--> statement-breakpoint
--- The mark of the row a trigger fired for. SECURITY DEFINER: the mark is
--- written by the owner's right, as the role the apps connect as may not
--- change or delete one. search_path is pinned and every object is named with
--- its schema, so nothing in a caller's schema is read in its place. A row's
--- workspace is its own column, but for a receipt, whose owner_id holds it as
--- text (left null when that is no uuid, rather than fail the write), and for
--- an egress denial, which has it from its session. A deleted row takes its
--- mark with it: audit retention still deletes rows whatever their mark, and
--- a mark without a row would be counted as waiting for good.
+-- The mark of the row a trigger fired for, once the export has started; before
+-- that, nothing, so an installation that never turns it on writes no more
+-- than it did. SECURITY DEFINER: the mark is written by the owner's right, as
+-- the role the apps connect as may not change or delete one. search_path is
+-- pinned and every object is named with its schema, so nothing in a caller's
+-- schema is read in its place. A row's workspace is its own column, but for
+-- a receipt, whose owner_id holds it as text (left null when that is no uuid,
+-- rather than fail the write), and for an egress denial, which has it from
+-- its session. A deleted row takes its mark with it: a mark without a row
+-- would be counted as waiting for good.
 CREATE OR REPLACE FUNCTION "audit_export_mark"() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
   workspace uuid;
 BEGIN
+  IF NOT EXISTS (SELECT 1 FROM "public"."audit_export_start") THEN
+    RETURN NULL;
+  END IF;
   IF TG_OP = 'DELETE' THEN
     DELETE FROM "public"."audit_export_marks"
       WHERE "table_name" = TG_TABLE_NAME AND "row_id" = OLD."id";
@@ -80,6 +91,36 @@ BEGIN
 END
 $$;--> statement-breakpoint
 REVOKE EXECUTE ON FUNCTION "audit_export_mark"() FROM PUBLIC;--> statement-breakpoint
+-- Starts the export for one audited table, and for the installation with the
+-- first. The table's rows its trigger did not mark, as it saw no start, are
+-- left to the backlog, which reads them up to through_at. The SHARE lock
+-- waits for every write of the table under way, and holds new ones back until
+-- this commits, so each of those rows has committed by through_at and every
+-- row written after is marked. One table a call: two held together could
+-- deadlock with writes that take them in the other order. Writers queue
+-- behind the lock, so its wait is short; one that runs out throws, and the
+-- call is made again. A table already started is left as it is. SECURITY
+-- DEFINER: the role the apps connect as may not lock an audit table, nor
+-- write the start.
+CREATE OR REPLACE FUNCTION "audit_export_start"("p_table_name" text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '1s' AS $$
+BEGIN
+  IF p_table_name IS NULL OR p_table_name NOT IN ('receipts', 'authz_decisions', 'tool_call_audits', 'egress_denials', 'egress_accesses') THEN
+    RAISE EXCEPTION 'audit_export_start: % is no audited table', p_table_name;
+  END IF;
+  IF EXISTS (SELECT 1 FROM "public"."audit_export_start")
+    AND EXISTS (SELECT 1 FROM "public"."audit_export_backfills" WHERE "table_name" = p_table_name) THEN
+    RETURN;
+  END IF;
+  INSERT INTO "public"."audit_export_start" ("id", "started_at")
+    VALUES (true, statement_timestamp())
+    ON CONFLICT ("id") DO NOTHING;
+  EXECUTE format('LOCK TABLE public.%I IN SHARE MODE', p_table_name);
+  INSERT INTO "public"."audit_export_backfills" ("table_name", "through_at")
+    VALUES (p_table_name, clock_timestamp())
+    ON CONFLICT ("table_name") DO NOTHING;
+END
+$$;--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION "audit_export_start"(text) FROM PUBLIC;--> statement-breakpoint
 -- The one way a mark comes down while its row stays: with the row of
 -- audit_export_bundles that names the object holding it. Both are written by
 -- one statement, so no mark goes without that record, and only the marks
@@ -107,4 +148,5 @@ CREATE OR REPLACE TRIGGER "receipts_audit_export_mark" AFTER INSERT OR UPDATE OR
 CREATE OR REPLACE TRIGGER "authz_decisions_audit_export_mark" AFTER INSERT OR UPDATE OR DELETE ON "authz_decisions" FOR EACH ROW EXECUTE FUNCTION "audit_export_mark"();--> statement-breakpoint
 CREATE OR REPLACE TRIGGER "tool_call_audits_audit_export_mark" AFTER INSERT OR UPDATE OR DELETE ON "tool_call_audits" FOR EACH ROW EXECUTE FUNCTION "audit_export_mark"();--> statement-breakpoint
 CREATE OR REPLACE TRIGGER "egress_denials_audit_export_mark" AFTER INSERT OR UPDATE OR DELETE ON "egress_denials" FOR EACH ROW EXECUTE FUNCTION "audit_export_mark"();--> statement-breakpoint
+CREATE OR REPLACE TRIGGER "egress_accesses_audit_export_mark" AFTER INSERT OR UPDATE OR DELETE ON "egress_accesses" FOR EACH ROW EXECUTE FUNCTION "audit_export_mark"();--> statement-breakpoint
 RESET lock_timeout;

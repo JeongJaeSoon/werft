@@ -11,9 +11,9 @@ import { Client } from "pg";
  * tables; this one can read and write rows and nothing more, so a statement
  * that reaches the database through an app cannot read the server's files,
  * make a role, or change the schema. Nor can it delete an audit row, change
- * a receipt past settling it, or take down the mark of an audit row not yet
- * exported. Run after every migrate: a table a migration
- * added is granted here. A superuser migrating role (Compose) also makes the
+ * a receipt past settling it, take down the mark of an audit row not yet
+ * exported, or undo the export's start. Run after every migrate: a table a
+ * migration added is granted here. A superuser migrating role (Compose) also makes the
  * role and puts back its password, connection limit and stored settings; any
  * other (the chart's, on a managed database) may not, so the operator makes
  * the role, and this run refuses one that holds more than a login.
@@ -98,7 +98,8 @@ const RECEIPT_SETTLE_COLUMNS = ["status", "result", "error", "updated_at"];
  * bundle that holds the row; a bundle is written by that function alone.
  * Both run by their owner's right. So the role reads the two tables and adds
  * marks (for the rows from before the triggers), and the sequence only
- * counts on for it.
+ * counts on for it. The start, without which the triggers mark nothing, is
+ * written by audit_export_start alone: the role reads it.
  */
 const AUDIT_EXPORT_REVOKES: readonly {
   kind: "TABLE" | "SEQUENCE";
@@ -109,6 +110,11 @@ const AUDIT_EXPORT_REVOKES: readonly {
   {
     kind: "TABLE",
     name: "audit_export_bundles",
+    rights: "INSERT, UPDATE, DELETE",
+  },
+  {
+    kind: "TABLE",
+    name: "audit_export_start",
     rights: "INSERT, UPDATE, DELETE",
   },
   { kind: "SEQUENCE", name: "audit_export_version_seq", rights: "UPDATE" },

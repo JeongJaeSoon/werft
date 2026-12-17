@@ -11,11 +11,14 @@ import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import {
+  AUDIT_EXPORT_TABLES,
   type AuditExportTable,
   confirmAuditExportBundle,
   markAuditExportBacklog,
   pickAuditExportBundle,
+  startAuditExport,
 } from "./audit-exports.ts";
+import { recordEgressAccess } from "./egress-accesses.ts";
 import { recordEgressDenial } from "./egress-denials.ts";
 
 let client: PGlite;
@@ -45,7 +48,10 @@ const workspace = async () =>
   ).id;
 
 // Each takes the row's workspace and how many hours ago it is dated.
-const INSERT: Record<Exclude<AuditExportTable, "egress_denials">, string> = {
+const INSERT: Record<
+  Exclude<AuditExportTable, "egress_denials" | "egress_accesses">,
+  string
+> = {
   receipts:
     "INSERT INTO receipts (id, owner_id, operation, target_ref, created_at) VALUES (gen_random_uuid(), coalesce($1::text, 'owner'), 'set_audit_retention', '{}', now() - make_interval(hours => $2::int)) RETURNING id",
   authz_decisions:
@@ -109,7 +115,175 @@ const stored = () => ({
     .digest("hex"),
 });
 
+const OWNER = testCaller(crypto.randomUUID());
+const CATALOG: SessionCatalog = testSessionCatalog({
+  provider: {
+    kind: "litellm",
+    endpoint: "https://litellm.invalid",
+    auth: {
+      kind: "api_key",
+      value: "provider-key",
+      ref: { stored: "connection:test-connection" },
+    },
+  },
+  models: ["claude-sonnet-5"],
+  repositories: {
+    "sample-app": {
+      url: "https://example.invalid/app.git",
+      branch: "main",
+      auth: { kind: "github_app", registered: true },
+    },
+  },
+});
+const claimed = () => {
+  const gateway: WorkerGateway = testWorkerGateway(db, CATALOG);
+  return claimedSession(db, gateway, OWNER);
+};
+
+/**
+ * The first row of an address the attempt of a claimed session reached, the
+ * session in a workspace of its own.
+ */
+async function accessed() {
+  const worker = await claimed();
+  const attemptId = worker.scope.attempt_id;
+  await client.query(
+    "UPDATE sessions SET workspace_id = $1 WHERE id = (SELECT session_id FROM attempts WHERE id = $2)",
+    [await workspace(), attemptId],
+  );
+  const recorded = await recordEgressAccess(db, {
+    attemptId,
+    route: "forward",
+    routeRef: null,
+    host: "example.com",
+    port: 443,
+    network: "public",
+  });
+  if (!recorded.recorded) throw new Error("no access recorded");
+  return one<{ id: string; workspace_id: string | null }>(
+    "SELECT id::text AS id, workspace_id::text AS workspace_id FROM egress_accesses WHERE attempt_id = $1",
+    [attemptId],
+  );
+}
+
+const markedNothing = async () => ({
+  marks: (
+    await one<{ n: number }>(
+      "SELECT count(*)::int AS n FROM audit_export_marks",
+    )
+  ).n,
+  versionTaken: (
+    await one<{ is_called: boolean }>(
+      "SELECT is_called FROM audit_export_version_seq",
+    )
+  ).is_called,
+});
+
+describe("an installation that has not turned the export on", () => {
+  test("writes no mark and takes no version for an audit row written, changed or deleted, of any audited table", async () => {
+    const workspaceId = await workspace();
+    for (const table of PLAIN_TABLES) await row(table, workspaceId);
+    const receipt = await row("receipts", workspaceId);
+    await client.query(
+      "UPDATE receipts SET status = 'succeeded', result = '{}', updated_at = now() WHERE id = $1",
+      [receipt],
+    );
+    await client.query("DELETE FROM authz_decisions");
+    const { id } = await accessed();
+    await client.query(
+      "UPDATE egress_accesses SET connections = connections + 1 WHERE id = $1",
+      [id],
+    );
+    expect(await markedNothing()).toEqual({ marks: 0, versionTaken: false });
+    expect(
+      (await client.query("SELECT * FROM audit_export_start")).rows,
+    ).toEqual([]);
+  });
+
+  test("marks nothing from before either: the backlog waits for the start", async () => {
+    await row("authz_decisions", null, 1);
+    for (const table of AUDIT_EXPORT_TABLES)
+      expect(await markAuditExportBacklog(db, { table, maxRows: 10 })).toEqual({
+        marked: 0,
+        done: false,
+      });
+    expect(await markedNothing()).toEqual({ marks: 0, versionTaken: false });
+    expect(
+      (await client.query("SELECT * FROM audit_export_backfills")).rows,
+    ).toEqual([]);
+  });
+
+  test("once started, a row written is marked as it is, and the rows from before go to the backlog, each table's up to its start", async () => {
+    const before = await row("tool_call_audits", null, 1);
+    await startAuditExport(db);
+    expect(
+      (
+        await client.query<{ table_name: string; dated: boolean }>(
+          "SELECT b.table_name, b.through_at >= s.started_at AS dated FROM audit_export_backfills b, audit_export_start s ORDER BY 1",
+        )
+      ).rows,
+    ).toEqual(
+      [...AUDIT_EXPORT_TABLES]
+        .sort()
+        .map((table_name) => ({ table_name, dated: true })),
+    );
+    expect(await marksOf("tool_call_audits")).toEqual([]);
+    const after = await row("tool_call_audits", null);
+    expect((await marksOf("tool_call_audits")).map(({ id }) => id)).toEqual([
+      after,
+    ]);
+    expect(
+      await markAuditExportBacklog(db, {
+        table: "tool_call_audits",
+        maxRows: 10,
+      }),
+    ).toEqual({ marked: 1, done: true });
+    expect(
+      (await marksOf("tool_call_audits")).map(({ id }) => id).sort(),
+    ).toEqual([before, after].sort());
+  });
+
+  test("starting again leaves the start and each table's backlog as they are", async () => {
+    await row("receipts", null, 1);
+    await row("receipts", null, 1);
+    await startAuditExport(db);
+    expect(
+      await markAuditExportBacklog(db, { table: "receipts", maxRows: 1 }),
+    ).toEqual({ marked: 1, done: false });
+    const read = async () =>
+      (
+        await client.query(
+          "SELECT s.started_at::text AS started_at, b.table_name, b.through_at::text AS through_at, b.after_id::text AS after_id, b.done_at::text AS done_at FROM audit_export_start s, audit_export_backfills b ORDER BY b.table_name",
+        )
+      ).rows;
+    const first = await read();
+    await startAuditExport(db);
+    expect(await read()).toEqual(first);
+    expect(
+      await markAuditExportBacklog(db, { table: "receipts", maxRows: 1 }),
+    ).toEqual({ marked: 1, done: false });
+  });
+
+  test("the start is one row, and a name that is no audited table starts nothing", async () => {
+    await expect(
+      client.query("SELECT audit_export_start('sessions')"),
+    ).rejects.toThrow("sessions is no audited table");
+    await expect(
+      client.query("SELECT audit_export_start(NULL)"),
+    ).rejects.toThrow("is no audited table");
+    expect(await markedNothing()).toEqual({ marks: 0, versionTaken: false });
+    await startAuditExport(db);
+    await expect(
+      client.query(
+        "INSERT INTO audit_export_start (id, started_at) VALUES (false, now())",
+      ),
+    ).rejects.toThrow("audit_export_start_single_row_check");
+  });
+});
+
 describe("the mark of an audit row", () => {
+  beforeEach(() => startAuditExport(db));
+
   test.each(PLAIN_TABLES)(
     "a row of %s is marked once as it is written, with its workspace, and nothing is recorded as exported",
     async (table) => {
@@ -198,43 +372,113 @@ describe("the mark of an audit row", () => {
     });
   });
 
-  test("a row audit retention deletes takes its mark with it", async () => {
+  test("a row deleted takes its mark with it", async () => {
     const kept = await row("authz_decisions", null);
-    await row("authz_decisions", null, 24 * 91);
+    const gone = await row("authz_decisions", null);
     expect(await marksOf("authz_decisions")).toHaveLength(2);
-    await client.query("SELECT authz_decisions_expire(10)");
+    await client.query("DELETE FROM authz_decisions WHERE id = $1", [gone]);
     expect((await marksOf("authz_decisions")).map((mark) => mark.id)).toEqual([
       kept,
     ]);
   });
 });
 
-describe("the mark of an egress denial", () => {
-  const OWNER = testCaller(crypto.randomUUID());
-  const CATALOG: SessionCatalog = testSessionCatalog({
-    provider: {
-      kind: "litellm",
-      endpoint: "https://litellm.invalid",
-      auth: {
-        kind: "api_key",
-        value: "provider-key",
-        ref: { stored: "connection:test-connection" },
-      },
-    },
-    models: ["claude-sonnet-5"],
-    repositories: {
-      "sample-app": {
-        url: "https://example.invalid/app.git",
-        branch: "main",
-        auth: { kind: "github_app", registered: true },
-      },
-    },
+describe("the mark of an egress access", () => {
+  beforeEach(() => startAuditExport(db));
+
+  test("carries the row's workspace, and the access goes out as a bundle of that workspace dated when it was first allowed", async () => {
+    const access = await accessed();
+    expect(access.workspace_id).not.toBeNull();
+    expect(
+      (await marksOf("egress_accesses")).map((mark) => [
+        mark.id,
+        mark.workspace_id,
+      ]),
+    ).toEqual([[access.id, access.workspace_id]]);
+
+    const bundle = await pick("egress_accesses");
+    expect(bundle?.workspaceId).toBe(access.workspace_id);
+    expect(bundle?.rows.map(({ id }) => id)).toEqual([access.id]);
+    expect(JSON.parse(bundle?.rows[0]?.line ?? "{}").row).toMatchObject({
+      host: "example.com",
+      port: 443,
+      route: "forward",
+    });
+    const dated = await one<{ at: string }>(
+      `SELECT to_char(first_allowed_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at FROM egress_accesses WHERE id = $1`,
+      [access.id],
+    );
+    expect(bundle?.rows[0]?.at).toBe(dated.at);
   });
+
+  test("counts added to an access keep its one mark at a larger version, and counts added after its mark came down mark it again, past the version exported", async () => {
+    const { id } = await accessed();
+    const [written] = await marksOf("egress_accesses");
+    await client.query(
+      "UPDATE egress_accesses SET connections = connections + 1, bytes_sent = bytes_sent + 10 WHERE id = $1",
+      [id],
+    );
+    const [added, ...others] = await marksOf("egress_accesses");
+    expect(others).toEqual([]);
+    expect(added?.id).toBe(id);
+    expect(BigInt(added?.version ?? 0)).toBeGreaterThan(
+      BigInt(written?.version ?? 0),
+    );
+
+    const bundle = await pick("egress_accesses");
+    if (bundle === null) throw new Error("nothing picked");
+    expect(
+      await confirmAuditExportBundle(db, {
+        table: "egress_accesses",
+        workspaceId: bundle.workspaceId,
+        ...stored(),
+        rows: bundle.rows,
+      }),
+    ).toBe(1);
+    expect(await marksOf("egress_accesses")).toEqual([]);
+
+    await client.query(
+      "UPDATE egress_accesses SET connections = connections + 1, bytes_received = bytes_received + 20 WHERE id = $1",
+      [id],
+    );
+    const [again, ...rest] = await marksOf("egress_accesses");
+    expect(rest).toEqual([]);
+    expect(again?.id).toBe(id);
+    expect(BigInt(again?.version ?? 0)).toBeGreaterThan(
+      BigInt(bundle.rows[0]?.version ?? 0),
+    );
+    expect(
+      JSON.parse((await pick("egress_accesses"))?.rows[0]?.line ?? "{}").row,
+    ).toMatchObject({ connections: 2, bytes_sent: 10, bytes_received: 20 });
+  });
+
+  test("a row from before the start is marked by the backlog with the workspace the trigger gives", async () => {
+    await client.query("DELETE FROM audit_export_start");
+    await client.query("DELETE FROM audit_export_backfills");
+    const access = await accessed();
+    expect(await marksOf("egress_accesses")).toEqual([]);
+    await startAuditExport(db);
+    expect(
+      await markAuditExportBacklog(db, {
+        table: "egress_accesses",
+        maxRows: 10,
+      }),
+    ).toEqual({ marked: 1, done: true });
+    expect(
+      (await marksOf("egress_accesses")).map((mark) => [
+        mark.id,
+        mark.workspace_id,
+      ]),
+    ).toEqual([[access.id, access.workspace_id]]);
+  });
+});
+
+describe("the mark of an egress denial", () => {
+  beforeEach(() => startAuditExport(db));
 
   /** One refusal the proxy reported for a claimed attempt. */
   async function denied() {
-    const gateway: WorkerGateway = testWorkerGateway(db, CATALOG);
-    const worker = await claimedSession(db, gateway, OWNER);
+    const worker = await claimed();
     const [credential] = await db
       .select({ tokenHash: workerCredentials.tokenHash })
       .from(workerCredentials)
@@ -323,6 +567,8 @@ describe("the mark of an egress denial", () => {
 });
 
 describe("a bundle", () => {
+  beforeEach(() => startAuditExport(db));
+
   test.each(PLAIN_TABLES)(
     "of %s holds its marked rows by time and id, each line the row as the database prints it under its table, id and version",
     async (table) => {
@@ -464,10 +710,13 @@ describe("a bundle", () => {
     expect(await pick("authz_decisions")).toBeNull();
     expect(await pick("tool_call_audits")).toBeNull();
     expect(await pick("egress_denials")).toBeNull();
+    expect(await pick("egress_accesses")).toBeNull();
   });
 });
 
 describe("confirming a bundle", () => {
+  beforeEach(() => startAuditExport(db));
+
   test("records its object, with its rows' first and last times, and takes its marks down", async () => {
     const workspaceId = await workspace();
     await row("tool_call_audits", workspaceId, 3);
@@ -599,11 +848,11 @@ describe("confirming a bundle", () => {
     ).rejects.toThrow("audit_export_bundles_rows_check");
   });
 
-  test("both functions run by their owner's right on a pinned search_path, and read their own tables whatever schema the caller puts first", async () => {
+  test("the three functions run by their owner's right on a pinned search_path, and read their own tables whatever schema the caller puts first", async () => {
     expect(
       (
         await client.query(
-          "SELECT proname::text AS name, prosecdef AS definer, proconfig AS config FROM pg_proc WHERE proname IN ('audit_export_mark', 'audit_export_confirm') ORDER BY 1",
+          "SELECT proname::text AS name, prosecdef AS definer, proconfig AS config FROM pg_proc WHERE proname IN ('audit_export_mark', 'audit_export_confirm', 'audit_export_start') ORDER BY 1",
         )
       ).rows,
     ).toEqual([
@@ -617,10 +866,19 @@ describe("confirming a bundle", () => {
         definer: true,
         config: ["search_path=pg_catalog, pg_temp"],
       },
+      {
+        name: "audit_export_start",
+        definer: true,
+        config: ["search_path=pg_catalog, pg_temp", "lock_timeout=1s"],
+      },
     ]);
     // Look-alikes a caller could put ahead: empty tables of the same names.
     await client.query("CREATE SCHEMA shadow");
-    for (const name of ["audit_export_marks", "audit_export_bundles"])
+    for (const name of [
+      "audit_export_marks",
+      "audit_export_bundles",
+      "audit_export_start",
+    ])
       await client.query(
         `CREATE TABLE shadow.${name} (LIKE public.${name} INCLUDING ALL)`,
       );
@@ -653,8 +911,11 @@ describe("confirming a bundle", () => {
   });
 });
 
-describe("rows from before the trigger", () => {
-  // Rows as a database upgraded past them holds them: written, unmarked.
+describe("rows from before the start", () => {
+  beforeEach(() => startAuditExport(db));
+
+  // Rows as an installation that turned the export on after them holds them:
+  // written, unmarked.
   const unmarked = async (table: keyof typeof INSERT, count: number) => {
     const workspaceId = await workspace();
     const ids: string[] = [];

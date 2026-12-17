@@ -5,6 +5,7 @@ import type { Database } from "../queries.ts";
 import {
   auditExportBackfills,
   auditExportMarks,
+  egressAccesses,
   egressDenials,
   receipts,
   sessions,
@@ -13,8 +14,9 @@ import {
 import { rowsOf } from "../statement-rows.ts";
 
 /**
- * Audit rows on their way to the bucket. The database stays the record: a
- * trigger marks a row in the transaction that writes it
+ * Audit rows on their way to the bucket. The database stays the record: once
+ * the export has started, a trigger marks a row in the transaction that
+ * writes it
  * (audit_export_marks), the export takes the marked rows of one table and
  * one workspace as a bundle, and once the object that holds them is created,
  * held and read back, confirming it records the bundle and takes down the
@@ -29,6 +31,7 @@ export const AUDIT_EXPORT_TABLES = [
   "authz_decisions",
   "tool_call_audits",
   "egress_denials",
+  "egress_accesses",
 ] as const;
 export type AuditExportTable = (typeof AUDIT_EXPORT_TABLES)[number];
 
@@ -67,7 +70,26 @@ function sourceOf(table: AuditExportTable): AuditSource {
         at: "created_at",
         workspace: sql`(SELECT s.workspace_id FROM ${sessions} s WHERE s.id = t.session_id)`,
       };
+    case "egress_accesses":
+      return {
+        table: egressAccesses,
+        at: "first_allowed_at",
+        workspace: sql`t.workspace_id`,
+      };
   }
+}
+
+/**
+ * Starts the export: from here on the triggers mark every audit row as it is
+ * written or changed, and each table's rows from before are left to
+ * markAuditExportBacklog. Once started it stays started, the export turned
+ * off or not. A table is taken one statement at a time, each waiting a moment
+ * for the writes of that table under way; one that waits too long throws,
+ * and the next call takes the tables it left.
+ */
+export async function startAuditExport(db: Database): Promise<void> {
+  for (const table of AUDIT_EXPORT_TABLES)
+    await db.execute(sql`SELECT audit_export_start(${table})`);
 }
 
 export type AuditExportRow = {
@@ -187,10 +209,11 @@ export async function confirmAuditExportBundle(
 }
 
 /**
- * Marks the next `maxRows` rows of a table from before its trigger, where
- * the last call stopped: the rows dated up to the first call, in id order.
- * A row already marked keeps its mark. `done` once none is left; a call
- * that finds another one at work marks nothing.
+ * Marks the next `maxRows` rows of a table from before the export started,
+ * where the last call stopped: the rows dated up to the table's start, in id
+ * order. A row already marked keeps its mark. `done` once none is left; a
+ * call that finds another one at work, or the table not started, marks
+ * nothing.
  */
 export function markAuditExportBacklog(
   db: Database,
@@ -199,10 +222,6 @@ export function markAuditExportBacklog(
   const { table } = input;
   const source = sourceOf(table);
   return db.transaction(async (tx) => {
-    await tx.execute(sql`
-      INSERT INTO ${auditExportBackfills} (table_name, through_at)
-      VALUES (${table}, statement_timestamp())
-      ON CONFLICT (table_name) DO NOTHING`);
     const [progress] = rowsOf<{ done: boolean }>(
       await tx.execute(sql`
         SELECT done_at IS NOT NULL AS done FROM ${auditExportBackfills}
