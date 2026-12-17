@@ -3,21 +3,16 @@ import {
   MANAGEMENT_ROLES,
   type Principal,
   type SecretKey,
-  type SecretOwnerRef,
-  type SecretSlot,
   WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   secretOwnerRef,
   type WorkspaceMcpCredential,
   type WorkspaceMcpOAuthPin,
   type WorkspaceMcpRevocation,
-  type WorkspaceMcpServerRecord,
   type WorkspaceMcpStore,
   type WorkspaceMcpSubject,
-  workspaceMcpAcceptedAuthKinds,
   workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
-import { and, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
-import { alias } from "drizzle-orm/pg-core";
+import { and, asc, eq, isNull, ne, or, sql } from "drizzle-orm";
 import { lockedRole } from "../../access-control/index.ts";
 import { DB_NOW } from "../../db-clock.ts";
 import type { Database } from "../../queries.ts";
@@ -26,7 +21,6 @@ import {
   agentWorkspaceMcpServersOff,
   agentWorkspaceMcpServerTools,
   secretValues,
-  users,
   workspaceMcpConnections,
   workspaceMcpServers,
 } from "../../schema.ts";
@@ -38,7 +32,14 @@ import {
 import { writeSystemReceipt } from "../../sessions/index.ts";
 import { deletedBy, notDeleted } from "../../soft-delete.ts";
 import { writeSucceededReceipt } from "../../succeeded-receipt.ts";
-import { toolsReadOnlyOf } from "./tool-rules.ts";
+import {
+  acceptedOf,
+  connectionOf,
+  ownerOf,
+  readRecord,
+  readRecords,
+  slotOf,
+} from "./workspace-mcp-records.ts";
 
 // Workspace MCP servers and their one connection. Every write by a person re-reads their role under
 // lock and writes a receipt in the same transaction; no receipt or error
@@ -57,31 +58,6 @@ const ALL_PURPOSES = [
   "mcp_client_secret",
   "mcp_bearer_token",
 ] as const satisfies readonly SecretPurpose[];
-
-// Every subject below is named by the caller. None defaults to the
-// workspace's: a subject left out must not read the workspace's credential.
-const ownerOf = (serverId: string, subject: string) => ({
-  kind: "workspace_mcp" as const,
-  id: `${serverId.toLowerCase()}:${subject}`,
-});
-const slotOf = (
-  workspaceId: string,
-  serverId: string,
-  purpose: SecretPurpose,
-  subject: string,
-): SecretSlot => ({ workspaceId, owner: ownerOf(serverId, subject), purpose });
-/** The kinds a server row takes connections with. */
-const acceptedOf = (server: typeof workspaceMcpServers.$inferSelect) =>
-  workspaceMcpAcceptedAuthKinds(server.authKind, server.acceptedAuthKinds);
-/** The one connection row a write to `subject`'s connection may touch. */
-const connectionOf = (
-  serverId: string | typeof workspaceMcpServers.id,
-  subject: string,
-) =>
-  and(
-    eq(workspaceMcpConnections.serverId, serverId),
-    eq(workspaceMcpConnections.subject, subject),
-  );
 
 async function stillManager(
   tx: Database,
@@ -111,133 +87,6 @@ async function writeReceipt(
     workspaceId,
     result,
   });
-}
-
-const creator = alias(users, "workspace_mcp_creator");
-const connector = alias(users, "workspace_mcp_connector");
-
-async function readRecords(
-  db: Database,
-  workspaceId: string,
-  serverId: string | null,
-  subject: string,
-): Promise<WorkspaceMcpServerRecord[]> {
-  const ws = workspaceId.toLowerCase();
-  const rows = await db
-    .select({
-      server: workspaceMcpServers,
-      connection: workspaceMcpConnections,
-      creatorName: creator.displayName,
-      connectorName: connector.displayName,
-    })
-    .from(workspaceMcpServers)
-    .leftJoin(
-      workspaceMcpConnections,
-      connectionOf(workspaceMcpServers.id, subject),
-    )
-    .leftJoin(creator, eq(creator.id, workspaceMcpServers.createdByUserId))
-    .leftJoin(
-      connector,
-      eq(connector.id, workspaceMcpConnections.connectedByUserId),
-    )
-    .where(
-      and(
-        eq(workspaceMcpServers.workspaceId, ws),
-        serverId === null
-          ? undefined
-          : eq(workspaceMcpServers.id, serverId.toLowerCase()),
-        notDeleted(workspaceMcpServers),
-      ),
-    )
-    .orderBy(asc(workspaceMcpServers.name));
-  if (rows.length === 0) return [];
-  // The OAuth client is the server's, so its secret is under the workspace.
-  const refs = rows.flatMap((row) =>
-    [subject, SUBJECT].map(
-      (owner) =>
-        secretOwnerRef(ownerOf(row.server.id, owner)) as SecretOwnerRef,
-    ),
-  );
-  const secrets = await db
-    .select({
-      ownerRef: secretValues.ownerRef,
-      purpose: secretValues.purpose,
-      last4: secretValues.last4,
-    })
-    .from(secretValues)
-    .where(
-      and(
-        eq(secretValues.workspaceId, ws),
-        inArray(secretValues.ownerRef, refs),
-        inArray(secretValues.purpose, [
-          "mcp_bearer_token",
-          "mcp_client_secret",
-        ]),
-      ),
-    );
-  const secretOf = (serverId: string, purpose: SecretPurpose) =>
-    secrets.find(
-      (secret) =>
-        secret.ownerRef ===
-          secretOwnerRef(
-            ownerOf(
-              serverId,
-              purpose === "mcp_client_secret" ? SUBJECT : subject,
-            ),
-          ) && secret.purpose === purpose,
-    );
-  return rows.map(({ server, connection, creatorName, connectorName }) => ({
-    id: server.id,
-    workspaceId: server.workspaceId,
-    name: server.name,
-    url: server.url,
-    authKind: server.authKind,
-    acceptedAuthKinds: acceptedOf(server),
-    oauth: server.oauth,
-    network: server.network ?? null,
-    tools: server.tools.map(({ name, description }) => ({ name, description })),
-    toolsUnlistable: server.toolsUnlistable,
-    toolsSkipped: server.toolsSkipped,
-    toolsIncomplete: server.toolsIncomplete,
-    toolsReadAt: server.toolsReadAt,
-    toolDefault: server.toolDefault,
-    toolsReadOnly: toolsReadOnlyOf(server),
-    toolChoices: server.toolChoices,
-    defaultInstall: server.defaultInstall,
-    createdBy:
-      server.createdByUserId === null || creatorName === null
-        ? null
-        : { userId: server.createdByUserId, displayName: creatorName },
-    createdAt: server.createdAt,
-    connection: {
-      state: connection?.state ?? "none",
-      authKind: connection?.authKind ?? null,
-      reauthReason: connection?.reauthReason ?? null,
-      generation: connection?.generation ?? 0,
-      connectedBy:
-        connection?.connectedByUserId == null || connectorName === null
-          ? null
-          : {
-              userId: connection.connectedByUserId,
-              displayName: connectorName,
-            },
-      connectedAt: connection?.connectedAt ?? null,
-      accessExpiresAt: connection?.accessExpiresAt ?? null,
-      grantedScope: connection?.grantedScope ?? null,
-      refreshFailedAt: connection?.refreshFailedAt ?? null,
-    },
-    bearerLast4: secretOf(server.id, "mcp_bearer_token")?.last4 ?? null,
-    hasClientSecret: secretOf(server.id, "mcp_client_secret") !== undefined,
-  }));
-}
-
-async function readRecord(
-  db: Database,
-  workspaceId: string,
-  serverId: string,
-  subject: string,
-): Promise<WorkspaceMcpServerRecord | null> {
-  return (await readRecords(db, workspaceId, serverId, subject))[0] ?? null;
 }
 
 /** The server row of the workspace, locked, or null. */
