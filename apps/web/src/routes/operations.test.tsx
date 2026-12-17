@@ -1346,6 +1346,32 @@ describe("사용량·한도", () => {
       await waitFor(() => expect(figure()).toBe("495실패 18"));
     });
 
+    test("도구 표의 막대도 사용량 화면의 한 가지 막대다", async () => {
+      setSystemTime(NOW);
+      renderAt("/operations/tools", {
+        "GET /v1/auth/me": () => json(200, me()),
+        ...usageRoutes,
+        "GET /v1/usage/tools": withDays,
+      });
+      const table = await screen.findByRole("table", { name: "도구와 명령" });
+      await waitFor(() =>
+        expect(within(table).getAllByRole("meter")).toHaveLength(4),
+      );
+      expect(
+        within(table)
+          .getAllByRole("meter")
+          .map((meter) => [
+            meter.getAttribute("data-size"),
+            [...meter.classList].filter((name) => name.startsWith("h-")),
+          ]),
+      ).toEqual([
+        ["share", ["h-(--werft-space-1-5)"]],
+        ["share", ["h-(--werft-space-1-5)"]],
+        ["share", ["h-(--werft-space-1-5)"]],
+        ["share", ["h-(--werft-space-1-5)"]],
+      ]);
+    });
+
     test("per_day가 없는 옛 API면 카드 대신 지금의 요약 문장을 둔다", async () => {
       setSystemTime(NOW);
       renderAt("/operations/tools", {
