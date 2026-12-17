@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
 import type { TCPSocketListener } from "bun";
 import {
   createDenialReporter,
+  createMcpServerRefusalReporter,
   type EgressDenial,
   reportTokenOf,
 } from "./denial-report.ts";
@@ -235,6 +237,98 @@ describe("the forward port reports what it refused", () => {
       `CONNECT blocked.test:443 HTTP/1.1\r\nproxy-authorization: ${basic("werft", TOKEN)}`,
     );
     expect(answer).toStartWith("HTTP/1.1 403");
+  });
+});
+
+describe("createMcpServerRefusalReporter", () => {
+  test("posts the refusal to the authorizer's MCP server refusal path with its bearer", async () => {
+    const bearer = randomBytes(24).toString("hex");
+    const egress = `wet_${randomBytes(24).toString("base64url")}`;
+    const received: Array<{
+      path: string;
+      auth: string | null;
+      body: unknown;
+    }> = [];
+    const authorizer = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      async fetch(request) {
+        received.push({
+          path: new URL(request.url).pathname,
+          auth: request.headers.get("authorization"),
+          body: await request.json(),
+        });
+        return Response.json({ outcome: "recorded" });
+      },
+    });
+    try {
+      const { lines, logger } = recordingLogger();
+      const report = createMcpServerRefusalReporter({
+        authorizerUrl: `http://127.0.0.1:${authorizer.port}/`,
+        token: bearer,
+        logger,
+      });
+      const refusal = {
+        token: egress,
+        server: "linear",
+        method: "tools/call",
+        tool: "create_issue",
+        status: 403,
+      } as const;
+      report(refusal);
+      const until = Date.now() + 5_000;
+      while (received.length === 0 && Date.now() < until) await Bun.sleep(10);
+      expect(received).toEqual([
+        {
+          path: "/mcp-server-refusals",
+          auth: `Bearer ${bearer}`,
+          body: refusal,
+        },
+      ]);
+      expect(lines).toEqual([]);
+    } finally {
+      authorizer.stop(true);
+    }
+  });
+
+  test("a refused report, an older API's 404 among them, is dropped and logged without its token", async () => {
+    const egress = `wet_${randomBytes(24).toString("base64url")}`;
+    const authorizer = Bun.serve({
+      hostname: "127.0.0.1",
+      port: 0,
+      fetch: () => new Response("Not found", { status: 404 }),
+    });
+    try {
+      const { lines, logger } = recordingLogger();
+      const report = createMcpServerRefusalReporter({
+        authorizerUrl: `http://127.0.0.1:${authorizer.port}`,
+        token: randomBytes(24).toString("hex"),
+        logger,
+      });
+      report({
+        token: egress,
+        server: "linear",
+        method: "tools/list",
+        tool: null,
+        status: 401,
+      });
+      const until = Date.now() + 5_000;
+      while (lines.length === 0 && Date.now() < until) await Bun.sleep(10);
+      expect(lines).toEqual([
+        [
+          "MCP server refusal report refused",
+          {
+            server: "linear",
+            method: "tools/list",
+            tool: null,
+            status: 404,
+          },
+        ],
+      ]);
+      expect(JSON.stringify(lines)).not.toContain(egress);
+    } finally {
+      authorizer.stop(true);
+    }
   });
 });
 

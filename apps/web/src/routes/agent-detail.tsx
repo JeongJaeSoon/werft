@@ -252,7 +252,6 @@ function AgentView({
           detail={detail}
           toRelease={toRelease}
           releaseLink={releaseLink}
-          activation={activation}
         />
       </TabsContent>
       <TabsContent {...tabPanel("conversations")}>
@@ -268,7 +267,6 @@ function AgentView({
           manages={manages}
           placed={placed}
           onOutcome={outcomeAt("card")}
-          toRelease={toRelease}
         />
       </TabsContent>
       <TabsContent {...tabPanel("release")}>
