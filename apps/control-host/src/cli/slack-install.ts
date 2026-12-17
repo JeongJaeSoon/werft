@@ -5,6 +5,7 @@ import {
   type SlackInstallationStatus,
   verifySlackInstallation,
 } from "@werft-ai/db";
+import { withheldParams } from "@werft-ai/observability";
 import { messageOf, OutsideError, UsageError } from "@werft-ai/platform";
 import { SlackConfigError, slackApiUrlFrom } from "../api/slack-config.ts";
 import { readArgs, unreadableByCode, withUsage } from "./cli-args.ts";
@@ -351,7 +352,7 @@ export async function runSlackInstall(
     }
     return fail(
       SLACK_INSTALL_EXIT.unexpected,
-      `unexpected error: ${messageOf(error)}`,
+      `unexpected error: ${withheldParams(messageOf(error))}`,
     );
   }
 }

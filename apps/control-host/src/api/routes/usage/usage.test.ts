@@ -230,10 +230,12 @@ test("answers 400 for a tools query it cannot read", async () => {
 test("answers 400 for a series query it cannot read", async () => {
   for (const query of [
     "scope=me",
-    "scope=me&since=2026-10-01&bucket=week",
+    "scope=me&since=2026-10-01&bucket=month",
     "scope=me&since=2026-10-02&until=2026-10-01",
     // 367 days: past the longest series.
     "scope=me&since=2025-10-01&until=2026-10-03",
+    // 32 days of hours: past the longest hour series.
+    "scope=me&since=2026-10-01&until=2026-11-02&bucket=hour",
     "scope=me&since=2026-10-01&team_id=not-a-uuid",
     "scope=me&since=2026-10-01&agent_id=not-a-uuid",
   ]) {
@@ -244,6 +246,21 @@ test("answers 400 for a series query it cannot read", async () => {
     expect(apiErrorResponseSchema.parse(await response.json()).error.code).toBe(
       "BAD_REQUEST",
     );
+  }
+});
+
+test("takes 31 days of hours and any bucket up to the read, which refuses this key the installation", async () => {
+  for (const bucket of [
+    "bucket=hour&until=2026-11-01",
+    "bucket=day",
+    "bucket=week",
+    "bucket=auto",
+  ]) {
+    const response = await app.request(
+      `/v1/usage/series?scope=installation&since=2026-10-01&${bucket}`,
+      { headers },
+    );
+    expect(response.status, bucket).toBe(403);
   }
 });
 

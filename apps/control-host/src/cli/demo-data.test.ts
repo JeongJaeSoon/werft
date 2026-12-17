@@ -1,14 +1,17 @@
 import { describe, expect, spyOn, test } from "bun:test";
 import { join } from "node:path";
 import { messageInputSchema } from "@werft-ai/contracts";
+import { PARAMS_WITHHELD } from "@werft-ai/observability";
 import type { CatalogProviderConfig } from "@werft-ai/platform";
 import {
   DEMO_SESSIONS,
   DemoClient,
   demoDataRefusal,
   finished,
+  runDemoData,
   signOutAll,
 } from "./demo-data.ts";
+import { failedQuery } from "./test-support/failed-query.ts";
 
 const local = {
   DEMO_ACCOUNTS: "local",
@@ -238,4 +241,29 @@ describe("finished", () => {
       }
     },
   );
+});
+
+describe("runDemoData over connections it cannot read", () => {
+  test("refuses on stderr with the failed statement, never a parameter's value", async () => {
+    const planted = `planted-${crypto.randomUUID()}`;
+    const failure = await failedQuery(planted);
+    const stderr = spyOn(console, "error").mockImplementation(() => {});
+    const exitCode = process.exitCode;
+    try {
+      await runDemoData(local, async () => {
+        throw failure;
+      });
+      expect(process.exitCode).toBe(2);
+      const printed = stderr.mock.calls
+        .map((call) => call.map(String).join(" "))
+        .join("\n");
+      expect(printed).not.toContain(planted);
+      expect(printed).toBe(
+        `demo data refused: cannot read the connections: Failed query: select $1::int4\nparams: ${PARAMS_WITHHELD}`,
+      );
+    } finally {
+      stderr.mockRestore();
+      process.exitCode = exitCode ?? 0;
+    }
+  });
 });

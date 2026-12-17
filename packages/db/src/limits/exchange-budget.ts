@@ -1,10 +1,13 @@
 import {
+  BUDGET_ACCOUNT_NOTICE,
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   BUDGET_OWNER_KIND_VALUES,
+  type BudgetAccountKind,
   type BudgetOwnerKind,
   costUsdSchema,
   INSTALLATION_HOSTS_PENDING_EVENT_CODE,
   type InstallationHostsHeldReason,
+  inBudgetTimeZone,
   SESSION_REFUSED_LIMIT_VALUES,
   type SessionRefusedLimit,
   SLACK_NOTICE_MESSAGES,
@@ -12,6 +15,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type BudgetChoice,
+  type BudgetOwner,
   type BudgetRoot,
   budgetRootOfTurn,
   chooseBudgetAccount,
@@ -39,6 +43,7 @@ import {
   turns,
 } from "../schema.ts";
 import { recordEvent } from "../sessions/session-events.ts";
+import { budgetTimeZoneNow } from "./budget-month.ts";
 
 /**
  * The running turn a provider call of this attempt serves (its public
@@ -77,7 +82,7 @@ export async function budgetChoiceOfCall(
       storedRootKind: sql<BudgetChoice["rootKind"] | null>`(
         SELECT ${budgetReservations.rootKind} FROM ${budgetReservations}
         WHERE ${budgetReservations.callId} = ${id})`,
-      storedOwnerKind: sql<"user" | "team" | null>`(
+      storedOwnerKind: sql<BudgetAccountKind | null>`(
         SELECT ${budgetAccounts.ownerKind} FROM ${budgetReservations}
         JOIN ${budgetAccounts} ON ${budgetAccounts.id} = ${budgetReservations.accountId}
         WHERE ${budgetReservations.callId} = ${id})`,
@@ -120,13 +125,7 @@ export async function budgetChoiceOfCall(
   const turnId =
     running.length === 1 && turn !== undefined ? String(turn.sequence) : null;
   if (first.storedRootKind !== null) {
-    const ownerId = first.storedOwnerId;
-    const owner =
-      ownerId === null
-        ? null
-        : first.storedOwnerKind === "user"
-          ? { kind: "user" as const, userId: ownerId }
-          : { kind: "team" as const, teamId: ownerId };
+    const owner = storedOwner(first.storedOwnerKind, first.storedOwnerId);
     return { choice: { rootKind: first.storedRootKind, owner }, turnId };
   }
   // Opened on the session's limit alone: so its replays are too.
@@ -162,6 +161,25 @@ export async function budgetChoiceOfCall(
     return { choice: undefined, turnId: null };
   }
   return { choice: ofRoot(budgetRootOfTurn(turn)), turnId };
+}
+
+// The account a reservation already made is held on, whichever kind it was
+// made on: a replay compares it, and nothing new is held there. A kind this
+// image does not know is refused, never read as another owner's account.
+function storedOwner(
+  kind: BudgetAccountKind | null,
+  id: string | null,
+): BudgetOwner | null {
+  if (kind === null || id === null) return null;
+  switch (kind) {
+    case "user":
+      return { kind, userId: id };
+    case "team":
+      return { kind, teamId: id };
+    case "agent":
+      return { kind, agentId: id };
+  }
+  throw new Error(`budget account of unknown owner kind: ${String(kind)}`);
 }
 
 // The requester of the session's first turn: who created it.
@@ -216,14 +234,18 @@ export async function recordBudgetAccountRefusal(
 ): Promise<"recorded" | "recorded_before" | "no_session"> {
   const owner = input.owner ?? "team";
   const reserve = input.reserveCostUsd;
+  // The month the refusal lifts at is the one under way, cut in this zone.
+  const timeZone = await budgetTimeZoneNow(db);
   return recordRefusalEvent(db, input, budgetAccountRefusalEvent(), {
     message:
       reserve === undefined
-        ? SLACK_NOTICE_MESSAGES.en[
-            owner === "user" ? "budgetAccountUser" : "budgetAccountTeam"
-          ]
+        ? inBudgetTimeZone(
+            SLACK_NOTICE_MESSAGES.en[BUDGET_ACCOUNT_NOTICE[owner]],
+            timeZone,
+          )
         : slackNoticeText("en", { message: "budgetReserve", cost: reserve }),
     budget_owner: owner,
+    budget_time_zone: timeZone,
     // A decimal string, as the API carries money; an older image reads past it.
     ...(reserve === undefined ? {} : { reserve_cost_usd: reserve.toFixed(6) }),
   });
@@ -402,11 +424,14 @@ export async function budgetAccountRefused(
 ): Promise<{
   owner: BudgetOwnerKind;
   reserveCostUsd: number | null;
+  /** Null for a refusal an older image kept: it lifts in UTC. */
+  timeZone: string | null;
 } | null> {
   const [row] = await tx
     .select({
       owner: sql<string | null>`${events.payload}->>'budget_owner'`,
       reserveCost: sql<string | null>`${events.payload}->>'reserve_cost_usd'`,
+      timeZone: sql<string | null>`${events.payload}->>'budget_time_zone'`,
     })
     .from(events)
     .where(
@@ -423,6 +448,7 @@ export async function budgetAccountRefused(
     ? {
         owner: owner as BudgetOwnerKind,
         reserveCostUsd: reserveCostOf(row?.reserveCost ?? null),
+        timeZone: row?.timeZone ?? null,
       }
     : null;
 }
