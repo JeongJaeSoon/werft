@@ -10,6 +10,7 @@ import {
 import {
   CHECKPOINT_BRANCH_PREFIX,
   CHECKPOINT_HEAD_REF,
+  CHECKPOINT_INDEX_REF,
   CHECKPOINT_INSTRUCTIONS_REF,
   CHECKPOINT_SOURCE_PREFIX,
   CHECKPOINT_UPSTREAM_PREFIX,
@@ -156,6 +157,13 @@ export const DEFAULT_WORKSPACE_CAPTURE_LIMITS: WorkspaceCaptureLimits = {
 export const LARGE_NEW_FILE_BYTES = 8 * 1024 * 1024;
 
 /**
+ * Whether a capture carries the index (`CHECKPOINT_INDEX_REF`) by default.
+ * Off until the release after the one whose API and restore accept that
+ * ref: an older API's finalize refuses it, and so every checkpoint.
+ */
+export const CHECKPOINT_INDEX_WRITE = false;
+
+/**
  * The bundles a capture may build on: the chain of the checkpoint
  * before it, as the control plane will check the new one against it.
  */
@@ -289,6 +297,8 @@ const SNAPSHOT_IDENTITY = {
  *   at, when HEAD's branch tracks it (`originUpstream`).
  * - `refs/checkpoint/instructions`: the `instructions` commit, when given.
  *   It comes from the caller's memory, never from a ref the engine can move.
+ * - `refs/checkpoint/index`: the index as the engine left it, committed on
+ *   top of HEAD, when `writeIndex` and it differs from HEAD.
  *
  * so a restore can put the same branch at the same commit and leave the
  * uncommitted edits uncommitted, rather than handing the engine a history
@@ -343,6 +353,8 @@ type WorkspaceCaptureInput = {
    * API is rolled out before the workers that set this.
    */
   keepBranches?: boolean;
+  /** Carry the index; `CHECKPOINT_INDEX_WRITE` when not given. */
+  writeIndex?: boolean;
   /** For tests that need procfs to be missing. */
   fdDirectory?: string;
   /**
@@ -541,6 +553,12 @@ async function captureWorkspaceOnce(
     };
     const stage = (args: string[], env: Record<string, string> = {}) =>
       run(args, { ...staging, ...env });
+    // Before anything is staged into the copy, it is still the engine's index.
+    // write-tree leaves intent-to-add entries out, as a restore expects.
+    const indexTree =
+      (input.writeIndex ?? CHECKPOINT_INDEX_WRITE)
+        ? (await required(stage(["write-tree"]), "write-tree")).trim()
+        : undefined;
     // No `.` pathspec: on an empty index (a local git whose engine wrote
     // nothing) it matches nothing, and git calls that an error.
     let added = await stage(["add", "--update"]);
@@ -579,25 +597,24 @@ async function captureWorkspaceOnce(
         "rev-parse",
       )
     ).trim();
+    const onHead = async (onto: string, message: string) =>
+      (
+        await required(
+          stage(
+            ["commit-tree", onto, "-p", headCommit, "-m", message],
+            SNAPSHOT_IDENTITY,
+          ),
+          "commit-tree",
+        )
+      ).trim();
     const gitCommit =
       tree === headTree
         ? headCommit
-        : (
-            await required(
-              stage(
-                [
-                  "commit-tree",
-                  tree,
-                  "-p",
-                  headCommit,
-                  "-m",
-                  "Werft checkpoint: working tree",
-                ],
-                SNAPSHOT_IDENTITY,
-              ),
-              "commit-tree",
-            )
-          ).trim();
+        : await onHead(tree, "Werft checkpoint: working tree");
+    const indexCommit =
+      indexTree === undefined || indexTree === headTree
+        ? undefined
+        : await onHead(indexTree, "Werft checkpoint: index");
 
     // Bytes, decoded strictly: a lossy decode turns an untracked `a\xff`
     // into `a\ufffd`, which may be another file entirely — an ignored one.
@@ -619,6 +636,8 @@ async function captureWorkspaceOnce(
       [CHECKPOINT_HEAD_REF, headCommit],
       [CHECKPOINT_WORKTREE_REF, gitCommit],
     ];
+    if (indexCommit !== undefined)
+      refs.push([CHECKPOINT_INDEX_REF, indexCommit]);
     if (branch.code === 0) {
       const name = branch.stdout.trim();
       const valid = await workspace(["check-ref-format", name]);

@@ -9,6 +9,7 @@ import type {
   WorkspaceDiffFile,
 } from "@werft-ai/platform";
 import {
+  CHECKPOINT_INDEX_REF,
   checkpointBundleRefs,
   gitBundleOffersFrom,
   manifestSourcesOf,
@@ -75,7 +76,7 @@ export const DEFAULT_GIT_DIFF_TIMEOUT_MS = 20_000;
  * git commands and their configuration. Limits and git's own version are in
  * the version already.
  */
-export const GIT_BUNDLE_VERIFIER_RULES = 1;
+export const GIT_BUNDLE_VERIFIER_RULES = 2;
 /**
  * The bundle size the fixed timeout covers; larger bundles receive time in
  * direct proportion through `gitVerifyTimeoutMs`.
@@ -350,12 +351,26 @@ export function createGitWorkspaceBundleVerifier(
         );
         if (landed.exitCode !== 0) return refused("git for-each-ref", landed);
         const peeled = peeledCommits(landed.stdout);
+        const lastRefs = (links[last]?.refs ?? []).map(
+          (ref, at) =>
+            [
+              ref,
+              peeled.get(`refs/verify/chain/${last}/${at}`) ?? null,
+            ] as const,
+        );
+        const index = lastRefs.find(
+          ([ref]) => ref === CHECKPOINT_INDEX_REF,
+        )?.[1];
+        let indexParents: string[] | undefined;
+        if (index !== undefined && index !== null) {
+          const parents = await git(["rev-parse", `${index}^@`], repository);
+          if (parents.exitCode !== 0) return refused("git rev-parse", parents);
+          indexParents = parents.stdout.split("\n").filter((p) => p !== "");
+        }
         const checked = checkpointBundleRefs(
-          (links[last]?.refs ?? []).map((ref, at) => [
-            ref,
-            peeled.get(`refs/verify/chain/${last}/${at}`) ?? null,
-          ]),
+          lastRefs,
           commit.toLowerCase(),
+          indexParents,
         );
         if (checked.status === "invalid") {
           return {
