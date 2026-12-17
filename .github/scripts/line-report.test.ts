@@ -2,13 +2,14 @@ import { describe, expect, test } from "bun:test";
 import {
   addFile,
   countNewlines,
+  type Kind,
   kindOf,
   render,
   type Totals,
 } from "./line-report.ts";
 
 describe("kindOf", () => {
-  test.each([
+  test.each<[string, Kind]>([
     ["bun.lock", "generated"],
     ["apps/web/bun.lock", "generated"],
     ["packages/client/src/schema.gen.ts", "generated"],
