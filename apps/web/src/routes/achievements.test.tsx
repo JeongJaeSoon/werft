@@ -267,61 +267,115 @@ describe("성과", () => {
     ]) {
       expect(text).toContain(value);
     }
+    // A first cell's text ends in its phone line (shown only under 768px).
     expect(rowsOf("규칙별")).toEqual([
-      ["개발", "머지된 PR v2", "pull_request", "71", "0"],
-      ["문서", "설계 문서 작성 v3", "document", "2", "3"],
+      ["머지된 PR v2구분 개발 · 성과 71", "개발", "71", "0"],
+      ["설계 문서 작성 v3구분 문서 · 성과 2", "문서", "2", "3"],
     ]);
     expect(rowsOf("에이전트별")).toEqual([
-      ["backend-fixer", "121", "52", "$288.10", "$5.54"],
-      ["에이전트 없음", "93", "0", "$124.20", "—"],
+      ["backend-fixer성과 52 · 성과당 $5.54", "52", "121", "$288.10", "$5.54"],
+      ["에이전트 없음성과 0", "0", "93", "$124.20", "—"],
     ]);
     expect(rowsOf("최근 성과")).toEqual([
       [
-        "5분 전",
+        "5분 전확인 필요 · 결제 실패 시 주문이 두 번 생긴다",
+        "backend-fixer",
         "결제 실패 시 주문이 두 번 생긴다",
         "설계 문서 작성",
-        "out/payment-retry.md",
         "Luna",
         "확인 필요",
+        "out/payment-retry.md",
       ],
       [
-        "7분 전",
+        "7분 전집계됨 · 결제 실패 시 주문이 두 번 생긴다",
+        "backend-fixer",
         "결제 실패 시 주문이 두 번 생긴다",
         "머지된 PR",
-        "acme/shop#412",
         "바로 인정",
         "집계됨",
+        "acme/shop#412",
       ],
       [
-        "어제 14:00",
+        "어제 14:00거절됨 · 볼 수 없는 세션",
+        "backend-fixer",
         "볼 수 없는 세션",
         "설계 문서 작성",
-        "볼 수 없는 세션",
         "Luna",
         "거절됨",
+        "볼 수 없는 세션",
       ],
       [
-        "어제 13:00",
+        "어제 13:00집계됨 · 볼 수 없는 세션",
+        "backend-fixer",
         "볼 수 없는 세션",
         "머지된 PR",
-        "acme/shop#409",
         "바로 인정",
         "집계됨",
+        "acme/shop#409",
       ],
     ]);
+    const recent = screen
+      .getAllByRole("region", { name: "최근 성과" })
+      .at(-1) as HTMLElement;
+    // The state is a dot and its name; who judged is a tag.
+    expect(
+      [...recent.querySelectorAll("tbody [data-slot=status-text]")].map(
+        (status) => [status.getAttribute("data-status"), status.textContent],
+      ),
+    ).toEqual([
+      ["wait", "확인 필요"],
+      ["wait", "확인 필요"],
+      ["done", "집계됨"],
+      ["done", "집계됨"],
+      ["idle", "거절됨"],
+      ["idle", "거절됨"],
+      ["done", "집계됨"],
+      ["done", "집계됨"],
+    ]);
+    expect(recent.querySelectorAll("tbody [data-slot=badge]")).toHaveLength(4);
+    expect(
+      [...recent.querySelectorAll("tbody [data-slot=badge]")].map(
+        (tag) => tag.textContent,
+      ),
+    ).toEqual(["Luna", "바로 인정", "Luna", "바로 인정"]);
+    expect(
+      within(recent)
+        .getAllByRole("columnheader")
+        .map((head) => head.getAttribute("data-ratio")),
+    ).toEqual(["0", null, "3", null, "0", "0", "2"]);
+    for (const name of ["규칙별", "에이전트별", "최근 성과"])
+      expect(
+        (screen.getAllByRole("region", { name }).at(-1) as HTMLElement)
+          .querySelector("table")
+          ?.hasAttribute("data-stack"),
+      ).toBe(true);
+    // How many wait for review, beside the recent list's title.
+    const waiting = screen
+      .getAllByRole("region", { name: "최근 성과" })[0]
+      ?.querySelector("[data-slot=item-count]");
+    expect(waiting?.textContent).toBe("3");
+    expect(waiting?.getAttribute("data-tone")).toBe("attention");
+    expect(screen.getByText("확인 필요 3건").className).toContain("sr-only");
     // A hidden row's pull request opens on GitHub; its session is not named.
     expect(
       screen.getByRole("link", { name: "acme/shop#409" }).getAttribute("href"),
     ).toBe("https://github.com/acme/shop/pull/409");
     // Number columns end, header and cells alike, in tabular figures; every
-    // other header and cell starts. Short columns are as narrow as their
-    // content; the text columns take what they leave and wrap between words.
+    // other header and cell starts.
     for (const [name, variants] of [
-      ["규칙별", ["nowrap", "default", "nowrap", "numeric", "numeric"]],
+      ["규칙별", ["default", "default", "numeric", "numeric"]],
       ["에이전트별", ["default", "numeric", "numeric", "numeric", "numeric"]],
       [
         "최근 성과",
-        ["nowrap", "default", "default", "default", "nowrap", "nowrap"],
+        [
+          "nowrap",
+          "default",
+          "default",
+          "default",
+          "nowrap",
+          "nowrap",
+          "default",
+        ],
       ],
     ] as const) {
       const table = screen
@@ -375,7 +429,7 @@ describe("성과", () => {
     );
   });
 
-  test("필터는 기간·에이전트·type·구분을 그대로 묻는다", async () => {
+  test("필터는 기간·에이전트·구분 셋이고 그대로 묻는다", async () => {
     setSystemTime(NOW);
     const { api } = renderAt("/achievements", {
       "GET /v1/auth/me": () => json(200, me()),
@@ -384,13 +438,11 @@ describe("성과", () => {
     const user = await setupUser();
     await screen.findByText("확인 대기 3 · 거절 2");
     const select = (name: string) => screen.getByRole("combobox", { name });
-    await waitFor(() =>
-      expect(
-        [...select("성과 type").querySelectorAll("option")].map(
-          (option) => option.textContent,
-        ),
-      ).toEqual(["모든 type", "pull_request", "document"]),
-    );
+    expect(screen.getAllByRole("combobox")).toHaveLength(3);
+    expect(screen.queryByRole("combobox", { name: "성과 type" })).toBeNull();
+    expect(
+      api.calls.some((call) => call.path === "/v1/achievement-types"),
+    ).toBe(false);
     expect(
       [...select("기간").querySelectorAll("option")].map(
         (option) => option.textContent,
@@ -410,7 +462,6 @@ describe("성과", () => {
     ).toEqual(["모든 구분", "개발", "문서"]);
     await user.selectOptions(select("기간"), "month");
     await user.selectOptions(select("에이전트"), AGENT);
-    await user.selectOptions(select("성과 type"), DOC_TYPE);
     await user.selectOptions(select("구분"), DOCS);
     await waitFor(() =>
       expect(
@@ -418,7 +469,7 @@ describe("성과", () => {
           .filter((call) => call.path === "/v1/usage/achievements")
           .at(-1)?.search,
       ).toBe(
-        `?scope=installation&since=2026-11-01T00%3A00%3A00.000Z&until=2026-11-03T00%3A00%3A00.000Z&agent_id=${AGENT}&type_id=${DOC_TYPE}&category_id=${DOCS}`,
+        `?scope=installation&since=2026-11-01T00%3A00%3A00.000Z&until=2026-11-03T00%3A00%3A00.000Z&agent_id=${AGENT}&category_id=${DOCS}`,
       ),
     );
   });
@@ -435,6 +486,23 @@ describe("성과", () => {
     expect(
       api.calls.find((call) => call.path === "/v1/usage/achievements")?.search,
     ).toStartWith("?scope=me&");
+  });
+
+  test("확인 필요가 0이면 최근 성과 제목 옆에 개수가 없다", async () => {
+    setSystemTime(NOW);
+    renderAt("/achievements", {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...routes,
+      "GET /v1/usage/achievements": () =>
+        json(200, { ...FIGURES, needs_review_count: 0 }),
+    });
+    await screen.findByText("확인 대기 0 · 거절 2");
+    expect(
+      screen
+        .getAllByRole("region", { name: "최근 성과" })[0]
+        ?.querySelector("[data-slot=item-count]"),
+    ).toBeNull();
+    expect(screen.queryByText("확인 필요 0건")).toBeNull();
   });
 
   test("비용이 덜 모였으면 세션 비용과 성과당 비용 카드에 사용량 화면의 안내를 붙인다", async () => {
@@ -555,15 +623,15 @@ describe("성과", () => {
     await waitFor(() =>
       expect(screen.getAllByRole("region", { name }).length).toBeGreaterThan(0),
     );
-    return rowsOf(name).map((row) => row[3]);
+    return rowsOf(name).map((row) => row[6]);
   }
 
-  test("ko: 최근 성과의 PR 줄 근거 아래 파일 변경 수, 볼 수 없는 세션 줄에도 수만, 0은 0, 기록 없으면 줄이 없다", async () => {
+  test("ko: 최근 성과의 PR 줄 근거 뒤 같은 줄에 파일 변경 수, 볼 수 없는 세션 줄에도 수만, 0은 0, 기록 없으면 없다", async () => {
     expect(await evidenceCells("ko", "최근 성과")).toEqual([
       "out/payment-retry.md",
-      "acme/shop#412파일 추가 12 · 수정 1,030 · 삭제 4",
+      "acme/shop#412 · 파일 추가 12 · 수정 1,030 · 삭제 4",
       "볼 수 없는 세션",
-      "acme/shop#409파일 추가 0 · 수정 0 · 삭제 0",
+      "acme/shop#409 · 파일 추가 0 · 수정 0 · 삭제 0",
     ]);
     // The counts sit beside the link, not in its name.
     expect(
@@ -573,13 +641,13 @@ describe("성과", () => {
 
   test("en: 최근 성과의 PR 줄 근거 아래 파일 변경 수", async () => {
     expect((await evidenceCells("en", "Recent achievements"))[1]).toBe(
-      "acme/shop#412Files added 12 · modified 1,030 · removed 4",
+      "acme/shop#412 · Files added 12 · modified 1,030 · removed 4",
     );
   });
 
   test("ja: 최근 성과의 PR 줄 근거 아래 파일 변경 수", async () => {
     expect((await evidenceCells("ja", "最近の成果"))[1]).toBe(
-      "acme/shop#412ファイル 追加 12・変更 1,030・削除 4",
+      "acme/shop#412 · ファイル 追加 12・変更 1,030・削除 4",
     );
   });
 

@@ -3,7 +3,6 @@ import { Link as RouterLink } from "@tanstack/react-router";
 import { unwrap } from "@werft-ai/client";
 import type {
   ListAchievementCategoriesResponse,
-  ListAchievementTypesResponse,
   UsageAchievementsResponse,
 } from "@werft-ai/contracts";
 import { privateChannelsPending, refetchWhilePending } from "@werft-ai/core";
@@ -16,14 +15,15 @@ import {
   Badge,
   Button,
   Card,
-  Code,
   EmptyState,
   formatRelativeTime,
+  ItemCount,
   Link,
   Page,
   Section,
   Skeleton,
   StatCard,
+  StatusText,
   Table,
   TableBody,
   TableCell,
@@ -40,7 +40,7 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
 import { SelectFilter } from "../components/select-filter.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
-import { ACHIEVEMENT_STATE_BADGE } from "./session-achievements.tsx";
+import { ACHIEVEMENT_STATE_STATUS } from "./session-achievements.tsx";
 
 const DAY_MS = 86_400_000;
 
@@ -77,6 +77,15 @@ const STATE_LABEL = {
   rejected: "achievements.state.rejected",
 } as const;
 
+// A stacked phone row's line under its first cell: the hidden cells it
+// stands for, each after its column's name; an empty one ("—") is left out.
+function phoneLine(cells: ReadonlyArray<readonly [string, string]>): string {
+  return cells
+    .filter(([, value]) => value !== "—")
+    .map(([column, value]) => `${column} ${value}`)
+    .join(" · ");
+}
+
 export function AchievementsScreen() {
   const { t, locale } = useI18n();
   const { client } = useWerft();
@@ -86,7 +95,6 @@ export function AchievementsScreen() {
     : "me";
   const [period, setPeriod] = useState<AchievementPeriod>("30");
   const [agentId, setAgentId] = useState("");
-  const [typeId, setTypeId] = useState("");
   const [categoryId, setCategoryId] = useState("");
   const { since, until } = achievementPeriod(period);
   const query = {
@@ -94,7 +102,6 @@ export function AchievementsScreen() {
     since,
     until,
     ...(agentId ? { agent_id: agentId } : {}),
-    ...(typeId ? { type_id: typeId } : {}),
     ...(categoryId ? { category_id: categoryId } : {}),
   } as const;
   const figures = useQuery({
@@ -108,14 +115,6 @@ export function AchievementsScreen() {
     retry: false,
   });
   const agents = useQuery(agentsQuery(client));
-  const types = useQuery({
-    queryKey: scopedKey(client, "achievement-types"),
-    queryFn: () =>
-      unwrap(
-        client.GET("/v1/achievement-types"),
-      ) as Promise<ListAchievementTypesResponse>,
-    retry: false,
-  });
   const categories = useQuery({
     queryKey: scopedKey(client, "achievement-categories"),
     queryFn: () =>
@@ -184,17 +183,6 @@ export function AchievementsScreen() {
             ["", t("achievements.filter.allAgents")],
             ...(agents.data?.items ?? []).map(
               (agent) => [agent.id, agent.name] as const,
-            ),
-          ]}
-        />
-        <SelectFilter
-          label={t("achievements.filter.type")}
-          value={typeId}
-          onChange={setTypeId}
-          options={[
-            ["", t("achievements.filter.allTypes")],
-            ...(types.data?.items ?? []).map(
-              (type) => [type.id, type.key] as const,
             ),
           ]}
         />
@@ -286,17 +274,14 @@ export function AchievementsScreen() {
                     <EmptyState title={t("achievements.empty")} />
                   ) : (
                     <TableContainer label={t("achievements.byRule")}>
-                      <Table>
+                      <Table stackOnPhone>
                         <TableHeader>
                           <TableRow>
-                            <TableHead scope="col" variant="nowrap">
-                              {t("achievements.column.category")}
-                            </TableHead>
                             <TableHead scope="col">
                               {t("achievements.column.rule")}
                             </TableHead>
-                            <TableHead scope="col" variant="nowrap">
-                              {t("achievements.column.type")}
+                            <TableHead scope="col">
+                              {t("achievements.column.category")}
                             </TableHead>
                             <TableHead scope="col" variant="numeric">
                               {t("achievements.column.achievements")}
@@ -309,10 +294,18 @@ export function AchievementsScreen() {
                         <TableBody>
                           {data.by_rule.map((rule) => (
                             <TableRow key={rule.id}>
-                              <TableCell variant="nowrap">
-                                {rule.category_name}
-                              </TableCell>
-                              <TableCell>
+                              <TableCell
+                                summary={phoneLine([
+                                  [
+                                    t("achievements.column.category"),
+                                    rule.category_name,
+                                  ],
+                                  [
+                                    t("achievements.column.achievements"),
+                                    format.count(rule.achievement_count),
+                                  ],
+                                ])}
+                              >
                                 {rule.title}{" "}
                                 <Text as="span" variant="meta">
                                   {t("achievements.version", {
@@ -320,9 +313,7 @@ export function AchievementsScreen() {
                                   })}
                                 </Text>
                               </TableCell>
-                              <TableCell variant="nowrap">
-                                <Code>{rule.type_key}</Code>
-                              </TableCell>
+                              <TableCell>{rule.category_name}</TableCell>
                               <TableCell variant="numeric">
                                 {format.count(rule.achievement_count)}
                               </TableCell>
@@ -341,17 +332,17 @@ export function AchievementsScreen() {
                     <EmptyState title={t("achievements.empty")} />
                   ) : (
                     <TableContainer label={t("achievements.byAgent")}>
-                      <Table>
+                      <Table stackOnPhone>
                         <TableHeader>
                           <TableRow>
                             <TableHead scope="col">
                               {t("achievements.column.agent")}
                             </TableHead>
                             <TableHead scope="col" variant="numeric">
-                              {t("achievements.column.sessions")}
+                              {t("achievements.column.achievements")}
                             </TableHead>
                             <TableHead scope="col" variant="numeric">
-                              {t("achievements.column.achievements")}
+                              {t("achievements.column.sessions")}
                             </TableHead>
                             <TableHead scope="col" variant="numeric">
                               {t("achievements.column.sessionCost")}
@@ -364,16 +355,30 @@ export function AchievementsScreen() {
                         <TableBody>
                           {data.by_agent.map((agent) => (
                             <TableRow key={agent.id ?? ""}>
-                              <TableCell>
+                              <TableCell
+                                summary={phoneLine([
+                                  [
+                                    t("achievements.column.achievements"),
+                                    format.count(agent.achievement_count),
+                                  ],
+                                  [
+                                    t("achievements.column.perAchievement"),
+                                    perAchievement(
+                                      agent.session_count,
+                                      agent.cost_per_achievement_usd,
+                                    ),
+                                  ],
+                                ])}
+                              >
                                 {agent.name ??
                                   OPERATIONS_MESSAGES[locale].usageCostTable
                                     .noAgent}
                               </TableCell>
                               <TableCell variant="numeric">
-                                {format.count(agent.session_count)}
+                                {format.count(agent.achievement_count)}
                               </TableCell>
                               <TableCell variant="numeric">
-                                {format.count(agent.achievement_count)}
+                                {format.count(agent.session_count)}
                               </TableCell>
                               <TableCell variant="numeric">
                                 {format.usd(agent.cost_usd)}
@@ -394,34 +399,46 @@ export function AchievementsScreen() {
               </div>
               <Section
                 title={t("achievements.recent")}
+                badge={
+                  data.needs_review_count > 0 ? (
+                    <ItemCount
+                      count={data.needs_review_count}
+                      countLabel={t("achievements.needsReviewCount", {
+                        count: format.count(data.needs_review_count),
+                      })}
+                      tone="attention"
+                    />
+                  ) : undefined
+                }
                 description={t("achievements.recentNote")}
               >
                 {data.recent.length === 0 ? (
                   <EmptyState title={t("achievements.empty")} />
                 ) : (
                   <TableContainer label={t("achievements.recent")}>
-                    {/* Below this the evidence and session would wrap a
-                        letter a line; the frame scrolls instead. */}
-                    <Table className="min-w-[44rem]">
+                    <Table stackOnPhone>
                       <TableHeader>
                         <TableRow>
-                          <TableHead scope="col" variant="nowrap">
+                          <TableHead scope="col" variant="nowrap" ratio={0}>
                             {t("achievements.column.at")}
                           </TableHead>
                           <TableHead scope="col">
+                            {t("achievements.column.agent")}
+                          </TableHead>
+                          <TableHead scope="col" ratio={3}>
                             {t("achievements.column.session")}
                           </TableHead>
                           <TableHead scope="col">
                             {t("achievements.column.rule")}
                           </TableHead>
-                          <TableHead scope="col">
-                            {t("achievements.column.evidence")}
-                          </TableHead>
-                          <TableHead scope="col" variant="nowrap">
+                          <TableHead scope="col" variant="nowrap" ratio={0}>
                             {t("achievements.column.judge")}
                           </TableHead>
-                          <TableHead scope="col" variant="nowrap">
+                          <TableHead scope="col" variant="nowrap" ratio={0}>
                             {t("achievements.column.state")}
+                          </TableHead>
+                          <TableHead scope="col" ratio={2}>
+                            {t("achievements.column.evidence")}
                           </TableHead>
                         </TableRow>
                       </TableHeader>
@@ -444,35 +461,44 @@ export function AchievementsScreen() {
 
 function RecentRow({ row }: { readonly row: Recent }) {
   const { t, locale } = useI18n();
-  const variant = ACHIEVEMENT_STATE_BADGE[row.review_state];
-  const state = STATE_LABEL[row.review_state];
+  const status = (
+    <StatusText status={ACHIEVEMENT_STATE_STATUS[row.review_state]}>
+      {t(STATE_LABEL[row.review_state])}
+    </StatusText>
+  );
   const github =
     row.evidence_kind === "github_pull_request" ||
     row.evidence_kind === "github_review";
   return (
     <TableRow>
-      <TableCell variant="nowrap">
+      <TableCell
+        variant="nowrap"
+        summary={
+          <>
+            {status} · <SessionName row={row} />
+          </>
+        }
+      >
         <time dateTime={row.created_at}>
           {formatRelativeTime(row.created_at, locale)}
         </time>
       </TableCell>
       <TableCell>
-        {row.hidden || row.session_id === null ? (
-          OPERATIONS_MESSAGES[locale].toolCalls.hidden
-        ) : (
-          <Link asChild variant="table">
-            <RouterLink
-              to="/sessions/$id"
-              params={{ id: row.session_id }}
-              search={{ tab: "outputs" }}
-            >
-              {row.session_title || shortSessionId(row.session_id)}
-            </RouterLink>
-          </Link>
-        )}
+        {row.agent_name ?? OPERATIONS_MESSAGES[locale].usageCostTable.noAgent}
+      </TableCell>
+      <TableCell>
+        <SessionName row={row} />
       </TableCell>
       <TableCell>{row.rule_title}</TableCell>
-      <TableCell>
+      <TableCell variant="nowrap">
+        <Badge>
+          {row.judge === "luna"
+            ? t("achievements.judge.luna")
+            : t("achievements.judge.always")}
+        </Badge>
+      </TableCell>
+      <TableCell variant="nowrap">{status}</TableCell>
+      <TableCell className="text-subtle-foreground">
         {row.hidden ? (
           row.link === undefined ? (
             OPERATIONS_MESSAGES[locale].toolCalls.hidden
@@ -502,20 +528,29 @@ function RecentRow({ row }: { readonly row: Recent }) {
         )}
         <FileChanges changes={row.file_changes} />
       </TableCell>
-      <TableCell variant="nowrap">
-        {row.judge === "luna"
-          ? t("achievements.judge.luna")
-          : t("achievements.judge.always")}
-      </TableCell>
-      <TableCell variant="nowrap">
-        <Badge variant={variant}>{t(state)}</Badge>
-      </TableCell>
     </TableRow>
   );
 }
 
+function SessionName({ row }: { readonly row: Recent }) {
+  const { locale } = useI18n();
+  if (row.hidden || row.session_id === null)
+    return OPERATIONS_MESSAGES[locale].toolCalls.hidden;
+  return (
+    <Link asChild variant="table">
+      <RouterLink
+        to="/sessions/$id"
+        params={{ id: row.session_id }}
+        search={{ tab: "outputs" }}
+      >
+        {row.session_title || shortSessionId(row.session_id)}
+      </RouterLink>
+    </Link>
+  );
+}
+
 // Null for a pull request not merged or not recorded, absent from an older
-// api: no line either way. Three zeros are a merge of no files, shown.
+// api: nothing either way. Three zeros are a merge of no files, shown.
 function FileChanges({
   changes,
 }: {
@@ -525,7 +560,8 @@ function FileChanges({
   if (changes === null || changes === undefined) return null;
   const { usageOutcomes, format } = OPERATIONS_MESSAGES[locale];
   return (
-    <Text as="span" className="block text-caption text-subtle-foreground">
+    <Text as="span" className="text-subtle-foreground">
+      {" · "}
       {usageOutcomes.fileChanges(
         format.count(changes.added),
         format.count(changes.modified),
