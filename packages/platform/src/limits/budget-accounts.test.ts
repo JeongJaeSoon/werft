@@ -9,7 +9,6 @@ import {
   budgetRefusalReason,
   budgetRootOfTurn,
   chooseBudgetAccount,
-  personLimitOf,
 } from "./budget-accounts.ts";
 
 const PERSON = "11111111-1111-4111-8111-111111111111";
@@ -295,20 +294,6 @@ describe("budgetRootOfTurn", () => {
       expect(budgetRootOfTurn(turn)).toEqual(expected);
     });
   }
-});
-
-describe("personLimitOf", () => {
-  const own = { costUsd: 5, tokens: null };
-  const fallback = { costUsd: 20, tokens: 1_000 };
-  test("a person's own limit wins", () => {
-    expect(personLimitOf(own, fallback)).toEqual(own);
-  });
-  test("else the workspace's limit for every person", () => {
-    expect(personLimitOf(null, fallback)).toEqual(fallback);
-  });
-  test("with neither, no limit", () => {
-    expect(personLimitOf(null, null)).toBeNull();
-  });
 });
 
 describe("assertBudgetAmount", () => {
