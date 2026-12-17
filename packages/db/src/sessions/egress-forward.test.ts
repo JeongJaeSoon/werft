@@ -297,6 +297,31 @@ describe("the proxy's question about a destination", () => {
     expect(await find()).toEqual({ outcome: "unlisted" });
   });
 
+  test("an allow the store's one way in saved with methods and a path is told the same, and opens nothing for a proxy that reads none", async () => {
+    const { workspaceId, find } = await asking();
+    await insertEgressBundleEntries(db, [
+      {
+        id: crypto.randomUUID(),
+        bundleId: await placedBundle(db, workspaceId, null),
+        workspaceId,
+        host: "api.example.com",
+        port: 443,
+        network: "public",
+        methods: ["GET", "HEAD"],
+        pathPatterns: ["^/v1/"],
+      },
+    ]);
+    expect(await find("api.example.com", 443, undefined, true)).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+      rules: [
+        { kind: "allow", methods: ["GET", "HEAD"], pathPatterns: ["^/v1/"] },
+      ],
+    });
+    expect(await find()).toEqual({ outcome: "unlisted" });
+  });
+
   test("a proxy without entry rules is not opened an address an entry narrows", async () => {
     const { workspaceId, find } = await asking();
     await row({ workspaceId });
@@ -750,6 +775,25 @@ describe("the forward token held to the address that first asked", () => {
     expect(await revocations()).toHaveLength(1);
     expect(moves.map((move) => [move.attemptId, move.firstAddress])).toEqual([
       [attemptId, THIEF],
+    ]);
+  });
+
+  test("a revoking question about a name longer than DNS allows keeps its refusal, cut to 253 characters and marked, with no reason", async () => {
+    const { attemptId, answer } = await forwarding();
+    const long = Array.from({ length: 6 }, () => "a".repeat(60)).join(".");
+    expect(await answer(WORKER)).toBe("allow");
+    expect(await answer(THIEF, long)).toBe("stale");
+    expect(
+      await db
+        .select({
+          host: egressDenials.host,
+          hostTruncated: egressDenials.hostTruncated,
+          reason: egressDenials.reason,
+        })
+        .from(egressDenials)
+        .where(eq(egressDenials.attemptId, attemptId)),
+    ).toEqual([
+      { host: long.slice(0, 253), hostTruncated: true, reason: null },
     ]);
   });
 

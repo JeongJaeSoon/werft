@@ -115,6 +115,7 @@ async function readRequests(
       firstDeniedAt: egressAllowRequestAgents.firstDeniedAt,
       lastDeniedAt: egressAllowRequestAgents.lastDeniedAt,
       recordedDeniedTurns: egressAllowRequestAgents.recordedDeniedTurns,
+      deniedMethods: egressAllowRequestAgents.deniedMethods,
       createdAt: egressAllowRequestAgents.createdAt,
     })
     .from(egressAllowRequestAgents)
@@ -154,6 +155,9 @@ async function readRequests(
           first_denied_at: ask.firstDeniedAt.toISOString(),
           last_denied_at: ask.lastDeniedAt.toISOString(),
           recorded_denied_turns: ask.recordedDeniedTurns,
+          ...(ask.deniedMethods === null
+            ? {}
+            : { denied_methods: ask.deniedMethods }),
           requested_at: ask.createdAt.toISOString(),
         })),
       created_at: iso(row.created_at),
@@ -225,6 +229,8 @@ async function writeDecision(
     | {
         decision: "allow";
         scope: EgressAllowRequestScope;
+        /** Null: every method. */
+        methods: string[] | null;
         destination_ids: string[];
       }
     | { decision: "return"; reason: string; all_open?: true }
@@ -332,6 +338,7 @@ export function createPostgresEgressAllowRequestStore(
             firstDeniedAt: new Date(line.first_denied_at),
             lastDeniedAt: new Date(line.last_denied_at),
             recordedDeniedTurns: line.denied_turns,
+            deniedMethods: line.methods?.length ? line.methods : null,
           })
           .onConflictDoNothing()
           .returning({ agentId: egressAllowRequestAgents.agentId });
@@ -486,6 +493,7 @@ export function createPostgresEgressAllowRequestStore(
               host: request.host,
               port: request.port,
               network: input.network,
+              methods: input.methods,
             });
             if (
               added.outcome === "actor_inactive" ||
@@ -512,6 +520,7 @@ export function createPostgresEgressAllowRequestStore(
             agent_ids: askers,
             decision: "allow",
             scope: input.scope,
+            methods: input.methods,
             destination_ids: destinationIds,
           });
           return {

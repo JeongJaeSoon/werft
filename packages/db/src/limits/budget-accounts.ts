@@ -32,7 +32,7 @@ import {
   budgetReservations,
   conversationCalls,
 } from "../schema.ts";
-import { budgetMonthStart } from "./budget-month.ts";
+import { budgetMonthRow, budgetMonthStart } from "./budget-month.ts";
 
 /** What a budget limit row is for. */
 export type BudgetLimitTarget =
@@ -626,11 +626,15 @@ export type BudgetPartUsage = {
   reserved: number;
   /** The agent's own work is refused now; null: this part has no limit. */
   agentStopped: boolean | null;
+  /** Every call is refused now; null: this part has no limit. */
+  stopped: boolean | null;
 };
 
 /** An owner's account this month, as the reserve reads it. */
 export type BudgetUsage = {
   periodStart: string;
+  /** The budget time zone that cut this month. */
+  timeZone: string;
   agentStopPercent: number;
   /** Charged calls whose amount is still an estimate. */
   estimatedCallCount: number;
@@ -681,6 +685,7 @@ export async function budgetUsageOf(
   const [row] = await db
     .select({
       periodStart: sql<string>`now_month.start`,
+      timeZone: sql<string>`now_month.time_zone`,
       spentCostUsd: budgetAccounts.spentCostUsd,
       spentTokens: budgetAccounts.spentTokens,
       reservedCostUsd: budgetAccounts.reservedCostUsd,
@@ -690,7 +695,7 @@ export async function budgetUsageOf(
         WHERE ${budgetReservations.accountId} = ${budgetAccounts.id}
           AND ${chargedFromEstimate(usageEstimated)})`.mapWith(Number),
     })
-    .from(sql`(SELECT ${periodStartNow} AS start) AS now_month`)
+    .from(sql`${budgetMonthRow(DB_NOW)} AS now_month`)
     .leftJoin(
       budgetAccounts,
       and(
@@ -708,9 +713,10 @@ export async function budgetUsageOf(
       tokens: row.reservedTokens ?? 0,
     },
   };
-  const stopped = (part: BudgetLimit) =>
+  // A person's call (root `user`) is held to the whole limit.
+  const stopped = (part: BudgetLimit, rootKind: "none" | "user") =>
     !admitsBudgetReserve({
-      rootKind: "none",
+      rootKind,
       limit: part,
       held,
       reserve: { costUsd: 0, tokens: 0 },
@@ -721,10 +727,12 @@ export async function budgetUsageOf(
   ): BudgetPartUsage => ({
     spent: pick(held.spent),
     reserved: pick(held.reserved),
-    agentStopped: part === null ? null : stopped(part),
+    agentStopped: part === null ? null : stopped(part, "none"),
+    stopped: part === null ? null : stopped(part, "user"),
   });
   return {
     periodStart: row.periodStart,
+    timeZone: row.timeZone,
     agentStopPercent: ROOT_NONE_LIMIT_PERCENT,
     estimatedCallCount: row.estimated ?? 0,
     costUsd: partOf(

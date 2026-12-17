@@ -65,14 +65,17 @@ describe("what an attempt reached outside, allowed", () => {
   let db: Database;
   let gateway: WorkerGateway;
   let close: () => Promise<void>;
+  // Set on PostgreSQL only: PGlite has one connection, so nothing races.
+  let pool: Pool | undefined;
 
   beforeAll(async () => {
     if (testDatabaseUrl()) {
       const database = await createTempDatabase({ prefix: "egress_accesses" });
-      const pool = new Pool({ connectionString: database.url, max: 4 });
-      db = drizzle(pool, { schema }) as unknown as Database;
+      const opened = new Pool({ connectionString: database.url, max: 6 });
+      pool = opened;
+      db = drizzle(opened, { schema }) as unknown as Database;
       close = async () => {
-        await pool.end();
+        await opened.end();
         await database.drop();
       };
     } else {
@@ -465,6 +468,165 @@ describe("what an attempt reached outside, allowed", () => {
     });
   });
 
+  describe("a host longer than a DNS name may be", () => {
+    const long = Array.from({ length: 6 }, () => "a".repeat(60)).join(".");
+    const truncatedOf = (attemptId: string) =>
+      db
+        .select({
+          host: egressAccesses.host,
+          hostTruncated: egressAccesses.hostTruncated,
+          connections: egressAccesses.connections,
+        })
+        .from(egressAccesses)
+        .where(eq(egressAccesses.attemptId, attemptId))
+        .orderBy(asc(egressAccesses.host));
+
+    test("is kept cut to 253 characters and marked, by the first row and by the batches that add to it", async () => {
+      const a = await attempt({ running: true });
+      expect(long.length).toBeGreaterThan(253);
+      expect(await a.record({ host: long })).toMatchObject({ recorded: true });
+      expect(await a.record({ host: long })).toMatchObject({
+        recorded: false,
+      });
+      await a.record();
+      const token = await a.tokenOf("egress_report");
+      expect(
+        await addEgressAccessBatch(db, {
+          instanceId: randomUUID(),
+          sequence: 1,
+          tallies: [tally(token, { host: long })],
+        }),
+      ).toEqual({ outcome: "added", rows: 1, skipped: 0 });
+      expect(await truncatedOf(a.attemptId)).toEqual([
+        { host: long.slice(0, 253), hostTruncated: true, connections: 1 },
+        { host: "api.example.com", hostTruncated: false, connections: 0 },
+      ]);
+    });
+
+    test("is cut and marked on a row a batch makes where no first row was written", async () => {
+      const a = await attempt({ running: true });
+      const token = await a.tokenOf("egress_report");
+      expect(
+        await addEgressAccessBatch(db, {
+          instanceId: randomUUID(),
+          sequence: 1,
+          tallies: [tally(token, { host: long }), tally(token)],
+        }),
+      ).toEqual({ outcome: "added", rows: 2, skipped: 0 });
+      expect(await truncatedOf(a.attemptId)).toEqual([
+        { host: long.slice(0, 253), hostTruncated: true, connections: 1 },
+        { host: "api.example.com", hostTruncated: false, connections: 1 },
+      ]);
+    });
+
+    test("written straight to the table is refused", async () => {
+      const a = await attempt();
+      const insert = (host: string) =>
+        db
+          .execute(sql`
+            INSERT INTO egress_accesses
+              (id, session_id, attempt_id, route, host, port, network)
+            VALUES (${randomUUID()}, ${a.sessionId}::uuid, ${a.attemptId},
+              'forward', ${host}, 443, 'public')`)
+          .then(
+            () => "inserted",
+            (error: unknown) =>
+              String(error instanceof Error ? (error.cause ?? error) : error),
+          );
+      expect(await insert("a".repeat(254))).toContain(
+        "egress_accesses_host_check",
+      );
+      expect(await insert("a".repeat(253))).toBe("inserted");
+    });
+  });
+
+  // Each race is held at its start by another connection's uncommitted
+  // insert of the same key, so both racers are seen waiting before it goes.
+  describe.skipIf(!testDatabaseUrl())(
+    "two writers at once, on PostgreSQL",
+    () => {
+      async function waitForLockWaiters(count: number) {
+        const deadline = Date.now() + 10_000;
+        for (;;) {
+          const waiting = await pool?.query<{ waiting: number }>(
+            `SELECT count(*)::int AS waiting FROM pg_stat_activity
+           WHERE datname = current_database() AND wait_event_type = 'Lock'`,
+          );
+          if (waiting?.rows[0]?.waiting === count) return;
+          if (Date.now() > deadline) {
+            throw new Error(`${count} backends never waited on a lock`);
+          }
+          await new Promise((resolve) => setTimeout(resolve, 20));
+        }
+      }
+
+      /** Runs `race` while another connection holds `statement` uncommitted. */
+      async function heldBy<T>(
+        statement: string,
+        values: unknown[],
+        race: () => Promise<T>[],
+      ): Promise<T[]> {
+        if (!pool) throw new Error("no PostgreSQL pool");
+        const other = await pool.connect();
+        try {
+          await other.query("BEGIN");
+          await other.query(statement, values);
+          const racing = race();
+          await waitForLockWaiters(racing.length);
+          await other.query("ROLLBACK");
+          return await Promise.all(racing);
+        } finally {
+          await other.query("ROLLBACK").catch(() => {});
+          other.release();
+        }
+      }
+
+      test("the same first row written twice at once is one row, recorded once", async () => {
+        const a = await attempt();
+        const outcomes = await heldBy(
+          `INSERT INTO egress_accesses
+           (id, session_id, attempt_id, route, host, port, network)
+         VALUES ($1, $2, $3, 'forward', 'api.example.com', 443, 'public')`,
+          [randomUUID(), a.sessionId, a.attemptId],
+          () => [a.record(), a.record()],
+        );
+        expect(outcomes.map((one) => one.recorded).sort()).toEqual([
+          false,
+          true,
+        ]);
+        expect(await rowsOf(a.attemptId)).toMatchObject([
+          { turnId: null, host: "api.example.com", connections: 0 },
+        ]);
+      }, 30_000);
+
+      test("the same batch sent twice at once is added once", async () => {
+        const a = await attempt({ running: true });
+        await a.record();
+        const batch = {
+          instanceId: randomUUID(),
+          sequence: 3,
+          tallies: [tally(await a.tokenOf("egress_report"))],
+        };
+        const outcomes = await heldBy(
+          `INSERT INTO egress_access_reporters (instance_id, last_sequence)
+         VALUES ($1, 0)`,
+          [batch.instanceId],
+          () => [
+            addEgressAccessBatch(db, batch),
+            addEgressAccessBatch(db, batch),
+          ],
+        );
+        expect(outcomes.map((one) => one.outcome).sort()).toEqual([
+          "added",
+          "already_added",
+        ]);
+        expect(await rowsOf(a.attemptId)).toMatchObject([
+          { connections: 1, bytesSent: 100, bytesReceived: 1_000 },
+        ]);
+      }, 30_000);
+    },
+  );
+
   test("the table has no column for a path, a query, a header or a body", () => {
     expect(
       getTableConfig(egressAccesses)
@@ -478,6 +640,7 @@ describe("what an attempt reached outside, allowed", () => {
       "connections",
       "first_allowed_at",
       "host",
+      "host_truncated",
       "id",
       "last_at",
       "network",
