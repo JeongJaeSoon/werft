@@ -1,11 +1,16 @@
+import { createHash } from "node:crypto";
+import type { open } from "node:fs/promises";
+import type { CheckpointRef } from "@werft-ai/contracts";
 import {
   type CheckpointManifest,
   type CheckpointObjectStore,
   ignoredPathsKey,
   type ObjectRef,
+  type RuntimeFingerprint,
   storedOutputs,
+  type TranscriptSizeProblem,
 } from "@werft-ai/runtime-core";
-
+import type { ManifestVerdict } from "./checkpoint-service-types.ts";
 import {
   CHECKPOINT_ROOT_PARENT,
   type CheckpointPointer,
@@ -239,6 +244,181 @@ export function withoutVersions(
         : { baseBundles: manifest.workspace.baseBundles.map(strip) }),
       bundle: strip(manifest.workspace.bundle),
       untracked: manifest.workspace.untracked.map(strip),
+    },
+  };
+}
+
+export function noop() {
+  return undefined;
+}
+
+export type Problem = {
+  damaged: boolean;
+  limit?: TranscriptSizeProblem["reason"];
+  reason: string;
+};
+
+export function broken(reason: string): Problem {
+  return { damaged: true, reason };
+}
+
+export function refused(reason: string): Problem {
+  return { damaged: false, reason };
+}
+
+export type Judgement =
+  | ManifestVerdict
+  | { damaged: true; reason: string; status: "rejected" };
+
+export function damaged(reason: string): Judgement {
+  return { damaged: true, reason, status: "rejected" };
+}
+
+export function rejected(reason: string): ManifestVerdict {
+  return { reason, status: "rejected" };
+}
+
+/**
+ * The pointer row copies `runtime` so a launch can pick an image without the
+ * object store. A codec is the engine's own, so the platform does not trust
+ * it to have refused a fingerprint naming another engine or an empty field:
+ * the row would then send the session to an image for something else.
+ */
+export function runtimeProblem(
+  runtime: RuntimeFingerprint,
+  engine: string,
+): string | undefined {
+  if (runtime.engine !== engine) {
+    return `manifest runtime engine ${runtime.engine} is not ${engine}`;
+  }
+  for (const field of ["cliVersion", "profileSha256", "sdkVersion"] as const) {
+    if (typeof runtime[field] !== "string" || runtime[field] === "") {
+      return `manifest runtime ${field} is empty`;
+    }
+  }
+  return undefined;
+}
+
+export function checkpointRefOf(checkpoint: CheckpointPointer): CheckpointRef {
+  return {
+    manifest_ref: checkpoint.manifestRef,
+    manifest_sha256: checkpoint.manifestSha256,
+    ...(checkpoint.manifestVersion == null
+      ? {}
+      : { manifest_version: checkpoint.manifestVersion }),
+    revision: checkpoint.revision,
+  };
+}
+
+/**
+ * Reads one object through once, hashing it as it arrives and handing each
+ * chunk to `sink` before asking for the next; nothing is kept. Undefined for
+ * an absent object. Stops at the first chunk that takes the total past
+ * `limit`, so an object that is larger than it claimed costs at most that
+ * much to find out.
+ */
+export async function digestObject(
+  objects: CheckpointObjectStore,
+  key: string,
+  version: string | undefined,
+  limit: number,
+  sink?: (chunk: Uint8Array) => Promise<void>,
+): Promise<
+  | { bytes: number; sha256: string; status: "read" }
+  | { status: "over" }
+  | undefined
+> {
+  const chunks = await objects.stream(key, version);
+  if (chunks === undefined) return undefined;
+  const hash = createHash("sha256");
+  let bytes = 0;
+  // Returning from inside the loop ends the iteration, which lets go of the
+  // store's connection.
+  for await (const chunk of chunks) {
+    bytes += chunk.byteLength;
+    if (bytes > limit) return { status: "over" };
+    hash.update(chunk);
+    await sink?.(chunk);
+  }
+  return { bytes, sha256: hash.digest("hex"), status: "read" };
+}
+
+/**
+ * Passes `chunks` through while holding them to `ref`'s size and digest.
+ * The last chunk is held back until the digest matches, so a reader counting
+ * on `Content-Length` never receives a complete body of the wrong bytes: a
+ * mismatch ends the stream with an error one chunk short. In `locked` the
+ * pinned version cannot differ; an `unversioned` key can be overwritten.
+ */
+export async function* verifiedBody(
+  chunks: AsyncIterable<Uint8Array>,
+  ref: ObjectRef,
+): AsyncGenerator<Uint8Array> {
+  const hash = createHash("sha256");
+  let bytes = 0;
+  let held: Uint8Array | undefined;
+  for await (const chunk of chunks) {
+    bytes += chunk.byteLength;
+    if (bytes > ref.bytes) {
+      throw new Error(`${ref.key} holds more than its ${ref.bytes} bytes`);
+    }
+    hash.update(chunk);
+    if (held !== undefined) yield held;
+    held = chunk;
+  }
+  const digest = hash.digest("hex");
+  if (bytes !== ref.bytes || digest !== ref.sha256) {
+    throw new Error(
+      `${ref.key} holds ${bytes} bytes hashing to ${digest}, not ${ref.bytes} hashing to ${ref.sha256}`,
+    );
+  }
+  if (held !== undefined) yield held;
+}
+
+/** `FileHandle.write` may take less than it was handed. */
+export async function writeFully(
+  file: Awaited<ReturnType<typeof open>>,
+  chunk: Uint8Array,
+): Promise<void> {
+  for (let offset = 0; offset < chunk.byteLength; ) {
+    const { bytesWritten } = await file.write(chunk, offset);
+    offset += bytesWritten;
+  }
+}
+
+// Only a versioned ref has one. Key and digest alone are not enough: an
+// unversioned key can be overwritten with different bytes of the same length,
+// which passes the HEAD that still runs and would then skip the hash. A
+// version cannot be rewritten, so its token stays true. The size is in it
+// because a finalize that matches the token skips the HEAD that checks it.
+export function refToken(ref: ObjectRef): string | undefined {
+  return ref.version === undefined
+    ? undefined
+    : JSON.stringify([ref.key, ref.sha256, ref.version, ref.bytes]);
+}
+
+export function versionSuffix(version: string | undefined): string {
+  return version === undefined ? "" : ` (version ${version})`;
+}
+
+export type PinnedVersions = ReturnType<typeof pinnedVersions>;
+
+/** The versions one validation read, deduplicated, and which are held. */
+export function pinnedVersions() {
+  const seen = new Map<
+    string,
+    { held: boolean; key: string; version: string }
+  >();
+  return {
+    note(key: string, version: string, head: { held?: boolean }) {
+      const id = JSON.stringify([key, version]);
+      const held = (seen.get(id)?.held ?? false) || head.held === true;
+      seen.set(id, { held, key, version });
+    },
+    unheld() {
+      return [...seen.values()]
+        .filter((entry) => !entry.held)
+        .map(({ key, version }) => ({ key, version }));
     },
   };
 }

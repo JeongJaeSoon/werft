@@ -8,21 +8,10 @@ import {
   MAX_PROTECTED_COMMITS,
 } from "@werft-ai/contracts";
 import type {
-  AttributionMismatch,
-  CheckpointBlockReason,
-  CheckpointCodec,
   CheckpointManifest,
-  CheckpointObjectStore,
-  CheckpointOutput,
   CheckpointPreparation,
-  CompatibilityMismatch,
   ObjectHead,
   ObjectRef,
-  RuntimeFingerprint,
-  StoredOutput,
-  TranscriptLimits,
-  TranscriptSizeProblem,
-  WorkspaceArtifact,
 } from "@werft-ai/runtime-core";
 import {
   DEFAULT_MAX_MANIFEST_BYTES,
@@ -37,7 +26,7 @@ import {
   untrackedFiles,
   workspacePathsProblem,
 } from "@werft-ai/runtime-core";
-import { readSetting, type Setting } from "../limits/index.ts";
+import { readSetting } from "../limits/index.ts";
 import { createCooldown, createGate } from "./bundle-throttle.ts";
 import {
   type ChangesRequest,
@@ -47,67 +36,50 @@ import {
 import { checkpointOutputs } from "./checkpoint-outputs.ts";
 import { checkpointPushSource } from "./checkpoint-push-source.ts";
 import { checkpointRestore } from "./checkpoint-restore.ts";
+import type {
+  CheckpointRequestDecision,
+  CheckpointServiceDependencies,
+  ManifestVerdict,
+} from "./checkpoint-service-types.ts";
 import {
+  broken,
   chainOf,
+  checkpointRefOf,
   checkpointWorkspaceBytes,
+  damaged,
+  digestObject,
   engineOf,
   inBatches,
+  type Judgement,
   keepSet,
+  noop,
   own,
+  type PinnedVersions,
+  type Problem,
   parentOf,
+  pinnedVersions,
   readBounded,
   readGate,
+  refToken,
+  refused,
+  rejected,
+  runtimeProblem,
   sha256,
+  verifiedBody,
+  versionSuffix,
   withoutVersions,
+  writeFully,
 } from "./checkpoint-support.ts";
 import type {
   CheckpointFence,
   CheckpointPointer,
-  CheckpointStore,
 } from "./ports/checkpoint-store.ts";
-import type { CheckpointChanges } from "./ports/checkpoint-verifier.ts";
 import {
   rejectUnverifiedWorkspaceBundles,
   type WorkspaceBundleFile,
-  type WorkspaceBundleVerifier,
 } from "./ports/workspace-bundle-verifier.ts";
 
-export type CheckpointRequest = {
-  /** Where this attempt must upload its manifest. */
-  manifestRef: string;
-  revision: number;
-  sessionId: string;
-};
-
-export type CheckpointRequestDecision =
-  | { status: "ready"; request: CheckpointRequest }
-  | { detail: string; reason: CheckpointBlockReason; status: "blocked" };
-
-export type ManifestVerdict =
-  | {
-      /** Finalize only: what it changed, when that could be counted. */
-      changes?: CheckpointChanges;
-      manifest: CheckpointManifest;
-      status: "verified";
-      /**
-       * Set by a `locked` finalize once every version the checkpoint names
-       * was hashed by version and held — by this finalize, or, for what it
-       * inherited, by the finalizes behind the pointer it follows
-       * (`verifiedRefs`). The pointer records it, and it is the only thing
-       * that lets a later read trust those versions unhashed.
-       */
-      versionsHeld?: true;
-    }
-  | {
-      /**
-       * Set when the transcript is past `TRANSCRIPT_LIMITS`: that is not a
-       * fault of this publish but where the engine session stands, and the
-       * gateway records it on the session.
-       */
-      limit?: TranscriptSizeProblem["reason"];
-      reason: string;
-      status: "rejected";
-    };
+export * from "./checkpoint-service-types.ts";
 
 /**
  * Every object a session may own lives under this prefix, and nothing else
@@ -119,251 +91,6 @@ export type ManifestVerdict =
 export function sessionObjectPrefix(sessionId: string): string {
   return `sessions/${sessionId}/`;
 }
-
-export type RestoreArtifact =
-  | {
-      /**
-       * The subagent subpath for a subagent transcript, and "" for the root
-       * transcript and the workspace bundle.
-       */
-      label: string;
-      objects: readonly ObjectRef[];
-      kind: "transcript_root" | "transcript_subagent" | "workspace_bundle";
-    }
-  // Each object names the workspace-relative path it is restored to.
-  | {
-      label: string;
-      objects: readonly WorkspaceArtifact[];
-      kind: "workspace_untracked";
-    };
-
-export type RestorePlan = {
-  artifacts: readonly RestoreArtifact[];
-  cwd: string;
-  engine: string;
-  /**
-   * The commit the workspace is restored to. It is fetched out of the
-   * `workspace_bundle` artifact below, never from a remote — see
-   * `CheckpointWorkspace.bundle`.
-   */
-  gitCommit: string;
-  manifestRef: string;
-  /**
-   * The digest the restored revision committed its manifest with. The claim
-   * carries the pointer's; after a fallback this is the only place the
-   * worker learns the one to pin the manifest it downloads to.
-   */
-  manifestSha256: string;
-  /** The manifest version the restored revision pinned, when there is one. */
-  manifestVersion?: string;
-  /**
-   * Every object key the plan needs, deduplicated, in download order. Keys
-   * only: where an object carries a `version`, the artifact list is what the
-   * worker downloads from, because the key's current object may be a later
-   * write than the one this checkpoint verified.
-   */
-  objectKeys: readonly string[];
-  resume: string;
-  /** The revision this plan restores, which is the pointer's unless `fallback`. */
-  revision: number;
-  /**
-   * Present only when the pointer's own checkpoint did not verify and an
-   * earlier revision is restored instead: the resumed session is then older
-   * than the one the pointer recorded, and whoever resumes it must be able
-   * to tell.
-   */
-  fallback?: RestoreFallback;
-};
-
-export type RestoreFallbackSkip = { reason: string; revision: number };
-
-export type RestoreFallback = {
-  /** The revision the session pointer names, and could not be restored. */
-  pointerRevision: number;
-  /**
-   * Every revision tried and refused before the restored one, newest first,
-   * starting with the pointer's.
-   */
-  skipped: readonly RestoreFallbackSkip[];
-};
-
-export type RestorePlanResult =
-  | { plan: RestorePlan; status: "ready" }
-  | { status: "none" }
-  | { code: "CHECKPOINT_UNAVAILABLE"; reason: string; status: "unavailable" }
-  | {
-      code: "INCOMPATIBLE_CHECKPOINT";
-      /**
-       * Present when the pointer's checkpoint was damaged and it is the
-       * earlier `revision` that the runtime cannot resume.
-       */
-      fallback?: RestoreFallback & { revision: number };
-      mismatches: readonly CompatibilityMismatch[];
-      status: "incompatible";
-    };
-
-export type PushSourceResult =
-  | {
-      gitCommit: string;
-      revision: number;
-      status: "ready";
-      /**
-       * The local branches the checkpoint kept, which a push request may
-       * name as its source instead of the snapshot `gitCommit`. Absent for
-       * a checkpoint from before sources.
-       */
-      sources?: Array<{ commit: string; name: string }>;
-      /** What the worker found wrong with the commits; absent when nothing. */
-      mismatches?: AttributionMismatch[];
-    }
-  | { status: "none" }
-  | { reason: string; status: "unavailable" };
-
-export type SessionOutputsResult =
-  | { outputs: readonly CheckpointOutput[]; revision: number; status: "ready" }
-  | { status: "none" }
-  | { reason: string; status: "unavailable" };
-
-export type SessionOutputBodyResult =
-  | { body: AsyncIterable<Uint8Array>; output: StoredOutput; status: "ready" }
-  /** No checkpoint, no such path, or a path listed without its bytes. */
-  | { status: "missing" }
-  | { reason: string; status: "unavailable" };
-
-export type PushBundlesResult =
-  /** The bundle files, oldest first, each hashed to its manifest digest. */
-  | { files: string[]; status: "ready" }
-  | { reason: string; status: "unavailable" };
-
-export type CheckpointServiceDependencies = {
-  /** Manifest codecs by engine name. */
-  codecs: Readonly<Record<string, CheckpointCodec>>;
-  /**
-   * Where a workspace bundle is spooled while it is verified; defaults to the
-   * OS temp directory. It needs room for `maxConcurrentBundleVerifications`
-   * bundles of `maxWorkspaceBundleBytes` each, and a git-backed verifier
-   * puts its own copy of the pack beside that, usually under the same root.
-   */
-  bundleSpoolRoot?: string;
-  /**
-   * How long a bundle whose verification threw is answered with that same
-   * retryable error instead of being verified again. A throw is a
-   * limit or a host fault, never a verdict, so the checkpoint is not retired;
-   * but a bundle that runs the verifier out of its limits does so on every
-   * retry, and each retry holds one of the few verification slots for up to
-   * the verifier's timeout. Keyed by the bundle's digest, the commit and the
-   * verifier's `policy`, so new limits verify it again at once. 0 turns it
-   * off.
-   */
-  bundleRetryCooldownMs?: number;
-  /** Milliseconds since the epoch; tests pin it to step the cooldown. */
-  clock?: () => number;
-  /**
-   * How many workspace bundles may be read and verified at once.
-   *
-   * Reading one no longer holds it in memory — it is streamed to disk — but
-   * verifying it still starts git processes, each allowed its own address
-   * space (`CHECKPOINT_GIT_MEMORY_MB`, fetch and index-pack alive together),
-   * and spools a bundle and a copy of its pack to disk. The size ceiling
-   * below bounds one of those; this bounds how many the process runs at
-   * once, which is what the API container's memory limit is sized against.
-   */
-  maxConcurrentBundleVerifications?: number;
-  /**
-   * Largest manifest the control plane will read, in bytes, and the most
-   * objects one may name. The worker writes the manifest, so both are
-   * untrusted: without them a claimed worker makes a finalize hold an
-   * arbitrarily large object in memory, or fan out one HEAD and GET per
-   * reference it cares to list. The size is checked with a HEAD before the
-   * body is fetched and again on the bytes that arrived; `protectedCommits`,
-   * which holds nothing, skips the HEAD and stops its read past the limit.
-   */
-  maxManifestBytes?: number;
-  maxManifestObjects?: number;
-  /**
-   * What one checkpoint being finalized may pin of the workspace: its bundle
-   * chain and its untracked objects, one stored object counted once. Read at
-   * each finalize; a restore is not held to it, so lowering it never retires
-   * a checkpoint already committed.
-   */
-  maxCheckpointWorkspaceBytes?: Setting<number>;
-  /** `TRANSCRIPT_LIMITS` unless a test sets smaller ones. */
-  transcriptLimits?: TranscriptLimits;
-  /**
-   * After a `protectedCommits` call took versions on the held pointer's
-   * word instead of a HEAD: how many, and which pointer vouched. A restore
-   * that later finds one of them damaged is traced back through this.
-   */
-  onProtectedCommits?: (event: ProtectedCommitsTrust) => void;
-  /**
-   * How many committed revisions below the pointer a restore may try when
-   * the pointer's own checkpoint does not verify. Each one tried is read and
-   * hashed in full, bundle included, so this bounds what one restore can
-   * cost; 0 turns fallback off.
-   */
-  maxRestoreFallbacks?: number;
-  /**
-   * Largest workspace bundle the control plane will read, in bytes.
-   *
-   * A policy, not a memory budget: the bundle is streamed through a hash to
-   * disk and never held. What it does bound is the time and disk one
-   * verification takes — the read, the spool file, git indexing the pack
-   * under its per-invocation timeout — so raising it means checking those
-   * (see `DEFAULT_MAX_WORKSPACE_BUNDLE_BYTES`).
-   *
-   * Two consequences worth knowing before changing it. A checkpoint over the
-   * limit is refused rather than promoted unverified, so a session whose
-   * workspace outgrows the limit stops checkpointing entirely and says so in
-   * the rejection reason; (incremental bundles) is what keeps a long
-   * session from walking into that. And the limit is applied on the way out as
-   * well as in, so lowering it retires restore plans that were committed under
-   * the old one — raise it back and they return.
-   */
-  maxWorkspaceBundleBytes?: number;
-  /**
-   * How far a committed checkpoint's objects are protected once verified.
-   *
-   * `locked`, the default: every object — the manifest, each transcript part,
-   * the bundle, each untracked file — must be named by version. Finalize
-   * reads those versions, and before answering "verified" places a legal hold
-   * on each one, so the bytes it judged are the bytes restore reads, and
-   * nobody without the hold permission can delete them. A key being
-   * overwritten, deleted or reused after that changes nothing a checkpoint
-   * names. The store must offer `hold`.
-   *
-   * `unversioned`: for a store without versions or Object Lock, or one whose
-   * version ids are not the ones the manifests name (a bucket restored from a
-   * backup). Objects are read by key; versions a manifest carries are ignored
-   * and left out of the restore plan; nothing is held; and every object is
-   * hashed again on every finalize, since only a version can vouch for bytes
-   * read earlier. What finalize verified is then only as durable as the key:
-   * a delete or overwrite after the commit is found at restore, not
-   * prevented.
-   */
-  objectProtection?: ObjectProtection;
-  /** Tests pin it; it must match `PUBLISH_ID`. */
-  newPublishId?: () => string;
-  objects: CheckpointObjectStore;
-  store: CheckpointStore;
-  /**
-   * Defaults to `rejectUnverifiedWorkspaceBundles`, so a deployment that has
-   * not said how its bundles are verified commits no checkpoints at all
-   * rather than commits ones that may not restore.
-   */
-  workspaceBundles?: WorkspaceBundleVerifier;
-};
-
-export type ObjectProtection = "locked" | "unversioned";
-
-export type ProtectedCommitsTrust = {
-  /** Distinct versions the call did not HEAD. */
-  heldSkipped: number;
-  judgedRevisions: number;
-  pointerRevision: number | null;
-  sessionId: string;
-  /** The committed pointer whose `versionsHeld` record they stood on. */
-  vouchingRevision: number | null;
-};
 
 export const DEFAULT_MAX_CONCURRENT_BUNDLE_VERIFICATIONS = 2;
 /** How many bytes of one manifest's objects are read to be hashed at once. */
@@ -2148,181 +1875,6 @@ export function createCheckpointService(deps: CheckpointServiceDependencies) {
   };
 }
 
-function noop() {
-  return undefined;
-}
-
 export type { RestoreRuntime } from "./checkpoint-restore.ts";
 
-type Problem = {
-  damaged: boolean;
-  limit?: TranscriptSizeProblem["reason"];
-  reason: string;
-};
-
-function broken(reason: string): Problem {
-  return { damaged: true, reason };
-}
-
-function refused(reason: string): Problem {
-  return { damaged: false, reason };
-}
-
-type Judgement =
-  | ManifestVerdict
-  | { damaged: true; reason: string; status: "rejected" };
-
-function damaged(reason: string): Judgement {
-  return { damaged: true, reason, status: "rejected" };
-}
-
-function rejected(reason: string): ManifestVerdict {
-  return { reason, status: "rejected" };
-}
-
-/**
- * The pointer row copies `runtime` so a launch can pick an image without the
- * object store. A codec is the engine's own, so the platform does not trust
- * it to have refused a fingerprint naming another engine or an empty field:
- * the row would then send the session to an image for something else.
- */
-function runtimeProblem(
-  runtime: RuntimeFingerprint,
-  engine: string,
-): string | undefined {
-  if (runtime.engine !== engine) {
-    return `manifest runtime engine ${runtime.engine} is not ${engine}`;
-  }
-  for (const field of ["cliVersion", "profileSha256", "sdkVersion"] as const) {
-    if (typeof runtime[field] !== "string" || runtime[field] === "") {
-      return `manifest runtime ${field} is empty`;
-    }
-  }
-  return undefined;
-}
-
-function checkpointRefOf(checkpoint: CheckpointPointer): CheckpointRef {
-  return {
-    manifest_ref: checkpoint.manifestRef,
-    manifest_sha256: checkpoint.manifestSha256,
-    ...(checkpoint.manifestVersion == null
-      ? {}
-      : { manifest_version: checkpoint.manifestVersion }),
-    revision: checkpoint.revision,
-  };
-}
-
 export type CheckpointService = ReturnType<typeof createCheckpointService>;
-
-/**
- * Reads one object through once, hashing it as it arrives and handing each
- * chunk to `sink` before asking for the next; nothing is kept. Undefined for
- * an absent object. Stops at the first chunk that takes the total past
- * `limit`, so an object that is larger than it claimed costs at most that
- * much to find out.
- */
-async function digestObject(
-  objects: CheckpointObjectStore,
-  key: string,
-  version: string | undefined,
-  limit: number,
-  sink?: (chunk: Uint8Array) => Promise<void>,
-): Promise<
-  | { bytes: number; sha256: string; status: "read" }
-  | { status: "over" }
-  | undefined
-> {
-  const chunks = await objects.stream(key, version);
-  if (chunks === undefined) return undefined;
-  const hash = createHash("sha256");
-  let bytes = 0;
-  // Returning from inside the loop ends the iteration, which lets go of the
-  // store's connection.
-  for await (const chunk of chunks) {
-    bytes += chunk.byteLength;
-    if (bytes > limit) return { status: "over" };
-    hash.update(chunk);
-    await sink?.(chunk);
-  }
-  return { bytes, sha256: hash.digest("hex"), status: "read" };
-}
-
-/**
- * Passes `chunks` through while holding them to `ref`'s size and digest.
- * The last chunk is held back until the digest matches, so a reader counting
- * on `Content-Length` never receives a complete body of the wrong bytes: a
- * mismatch ends the stream with an error one chunk short. In `locked` the
- * pinned version cannot differ; an `unversioned` key can be overwritten.
- */
-async function* verifiedBody(
-  chunks: AsyncIterable<Uint8Array>,
-  ref: ObjectRef,
-): AsyncGenerator<Uint8Array> {
-  const hash = createHash("sha256");
-  let bytes = 0;
-  let held: Uint8Array | undefined;
-  for await (const chunk of chunks) {
-    bytes += chunk.byteLength;
-    if (bytes > ref.bytes) {
-      throw new Error(`${ref.key} holds more than its ${ref.bytes} bytes`);
-    }
-    hash.update(chunk);
-    if (held !== undefined) yield held;
-    held = chunk;
-  }
-  const digest = hash.digest("hex");
-  if (bytes !== ref.bytes || digest !== ref.sha256) {
-    throw new Error(
-      `${ref.key} holds ${bytes} bytes hashing to ${digest}, not ${ref.bytes} hashing to ${ref.sha256}`,
-    );
-  }
-  if (held !== undefined) yield held;
-}
-
-/** `FileHandle.write` may take less than it was handed. */
-async function writeFully(
-  file: Awaited<ReturnType<typeof open>>,
-  chunk: Uint8Array,
-): Promise<void> {
-  for (let offset = 0; offset < chunk.byteLength; ) {
-    const { bytesWritten } = await file.write(chunk, offset);
-    offset += bytesWritten;
-  }
-}
-
-// Only a versioned ref has one. Key and digest alone are not enough: an
-// unversioned key can be overwritten with different bytes of the same length,
-// which passes the HEAD that still runs and would then skip the hash. A
-// version cannot be rewritten, so its token stays true. The size is in it
-// because a finalize that matches the token skips the HEAD that checks it.
-function refToken(ref: ObjectRef): string | undefined {
-  return ref.version === undefined
-    ? undefined
-    : JSON.stringify([ref.key, ref.sha256, ref.version, ref.bytes]);
-}
-
-function versionSuffix(version: string | undefined): string {
-  return version === undefined ? "" : ` (version ${version})`;
-}
-
-type PinnedVersions = ReturnType<typeof pinnedVersions>;
-
-/** The versions one validation read, deduplicated, and which are held. */
-function pinnedVersions() {
-  const seen = new Map<
-    string,
-    { held: boolean; key: string; version: string }
-  >();
-  return {
-    note(key: string, version: string, head: { held?: boolean }) {
-      const id = JSON.stringify([key, version]);
-      const held = (seen.get(id)?.held ?? false) || head.held === true;
-      seen.set(id, { held, key, version });
-    },
-    unheld() {
-      return [...seen.values()]
-        .filter((entry) => !entry.held)
-        .map(({ key, version }) => ({ key, version }));
-    },
-  };
-}
