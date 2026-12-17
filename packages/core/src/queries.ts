@@ -13,6 +13,7 @@ import type {
   AgentDetail,
   AuthMeResponse,
   CountAgentsResponse,
+  CountSessionsResponse,
   ListAdministeredAgentsResponse,
   ListAgentsResponse,
   ListAnswerablePendingRequestsResponse,
@@ -236,6 +237,9 @@ export function queryKeysOf(client: ApiClient) {
     waitingSessions: [s, "sessions", { status: "needs_input" }] as const,
     waitingSessionsBy: (relation: SessionRelation) =>
       [s, "sessions", { status: "needs_input", relation }] as const,
+    startedSessions: (status: StartedSessionStatus | null) =>
+      [s, "sessions", { list: "started", status }] as const,
+    startedSessionCounts: [s, "sessions", { counts: "started" }] as const,
     // Every agent's list matches agentSessionLists, so a session change
     // refreshes them all without knowing which agent it belongs to.
     agentSessionLists: [s, "sessions", { list: "agent" }] as const,
@@ -846,6 +850,54 @@ export function waitingSessionsByQuery(
       ) as Promise<ListSessionsResponse>,
     refetchInterval: refetchWhilePending(),
     retry: false,
+  });
+}
+
+/** The statuses the sidebar reads the caller's own sessions by. */
+export type StartedSessionStatus = "needs_input" | "running";
+
+/** How many of the caller's sessions the sidebar lists at most. */
+export const SIDEBAR_SESSION_ROWS = 6;
+
+/**
+ * The first few sessions the caller started, newest first: those of
+ * `status`, or of any status. The sidebar puts the lists together.
+ */
+export function startedSessionsQuery(
+  client: ApiClient,
+  status: StartedSessionStatus | null,
+) {
+  return queryOptions({
+    queryKey: queryKeysOf(client).startedSessions(status),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/sessions", {
+          params: {
+            query: {
+              relation: "started",
+              limit: SIDEBAR_SESSION_ROWS,
+              ...(status ? { status } : {}),
+            },
+          },
+        }),
+      ) as Promise<ListSessionsResponse>,
+    retry: false,
+    refetchInterval: refetchWhilePending(30_000),
+  });
+}
+
+/** How many sessions the caller started, by status and in all. */
+export function startedSessionCountsQuery(client: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeysOf(client).startedSessionCounts,
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/sessions/counts", {
+          params: { query: { relation: "started" } },
+        }),
+      ) as Promise<CountSessionsResponse>,
+    retry: false,
+    refetchInterval: refetchWhilePending(30_000),
   });
 }
 

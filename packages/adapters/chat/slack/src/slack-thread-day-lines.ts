@@ -11,6 +11,7 @@ const UNHEARD_MENTION_NOTICE: Partial<
   Record<LifecycleStop, SlackNoticeMessage>
 > = {
   agent_inactive: "agentInactive",
+  workspace_stopped: "workspaceStopped",
 };
 
 /**
@@ -21,7 +22,11 @@ const UNHEARD_MENTION_NOTICE: Partial<
 export function unheardMentionNotice(
   dm: boolean,
   handling: TableHandling,
-  place: { agentActive: boolean; channelState: string },
+  place: {
+    agentActive: boolean;
+    channelState: string;
+    workspaceStopped?: boolean;
+  },
   live: { mode: string; status: string },
 ): SlackNoticeMessage | undefined {
   if (dm) return live.mode === "off" ? "dmOff" : undefined;
@@ -29,7 +34,10 @@ export function unheardMentionNotice(
   const stop = lifecycleStopOf(place, live);
   if (handling !== "lifecycle_stopped" || stop === null) return undefined;
   if (stop === "pending_approval") return "pendingApproval";
-  return lifecycleStopOf({ ...place, agentActive: true }, live) === null
+  return lifecycleStopOf(
+    { ...place, agentActive: true, workspaceStopped: false },
+    live,
+  ) === null
     ? UNHEARD_MENTION_NOTICE[stop]
     : undefined;
 }

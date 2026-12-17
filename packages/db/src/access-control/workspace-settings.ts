@@ -1,4 +1,6 @@
+import type { WorkspaceRole } from "@werft-ai/contracts";
 import type {
+  PersonalMcpReviewSettingStore,
   SlackGuestSetting,
   SlackGuestSettingStore,
   WebFetchPreflightSettingStore,
@@ -16,6 +18,7 @@ export async function lockManager(
   tx: Database,
   workspaceId: string,
   actorUserId: string,
+  roles: readonly WorkspaceRole[] = MANAGEMENT_ROLES["workspace.manage"] ?? [],
 ): Promise<boolean> {
   await lockActorAccount(tx, actorUserId);
   const manager = await tx
@@ -26,7 +29,7 @@ export async function lockManager(
       and(
         eq(memberships.workspaceId, workspaceId),
         eq(memberships.userId, actorUserId),
-        inArray(memberships.role, MANAGEMENT_ROLES["workspace.manage"] ?? []),
+        inArray(memberships.role, [...roles]),
         isNull(memberships.disabledAt),
         isNull(users.disabledAt),
       ),
@@ -93,6 +96,43 @@ export function createPostgresWebFetchPreflightSetting(
           resource: { kind: "workspace", id: workspaceId },
           workspaceId,
           result: { web_fetch_preflight: enabled },
+        });
+      });
+    },
+  };
+}
+
+export function createPostgresPersonalMcpReviewSetting(
+  db: Database,
+): PersonalMcpReviewSettingStore {
+  return {
+    async reviewAll(workspaceId) {
+      const [row] = await db
+        .select({
+          on: sql<boolean>`coalesce(${workspaces.settings} -> 'personal_mcp_review_all' = 'true'::jsonb, false)`,
+        })
+        .from(workspaces)
+        .where(eq(workspaces.id, workspaceId))
+        .limit(1);
+      return row?.on === true;
+    },
+
+    async setReviewAll({ workspaceId, actorUserId, principal, enabled }) {
+      return db.transaction(async (tx) => {
+        if (!(await lockManager(tx, workspaceId, actorUserId))) return null;
+        const rows = await tx
+          .update(workspaces)
+          .set({
+            settings: sql`jsonb_set(${workspaces.settings}, '{personal_mcp_review_all}', to_jsonb(${enabled}::boolean))`,
+          })
+          .where(eq(workspaces.id, workspaceId))
+          .returning({ id: workspaces.id });
+        if (rows.length === 0) return null;
+        return writeSucceededReceipt(tx, principal, {
+          operation: "set_personal_mcp_review_all",
+          resource: { kind: "workspace", id: workspaceId },
+          workspaceId,
+          result: { personal_mcp_review_all: enabled },
         });
       });
     },

@@ -1,4 +1,5 @@
 import { isIP } from "node:net";
+import type { EgressDestinationNetwork } from "@werft-ai/contracts";
 import { egressHostOf } from "./egress-destinations-service.ts";
 import type {
   EgressClientAddress,
@@ -15,7 +16,8 @@ import type {
  * cheapest first: the token, the address it is bound to, the row, the
  * credential routes' hosts as text, then the installation's own hosts,
  * which the answer carries for the proxy to hold the addresses it dials off.
- * An allow is marked on the attempt's open turn before it is answered.
+ * An allow is marked on the attempt's open turn, and its address put on the
+ * access log, before it is answered.
  */
 
 export type EgressForwardAnswer =
@@ -85,6 +87,18 @@ export type EgressForwardServiceDeps = {
   binding: EgressForwardBinding;
   /** The open turn's record that a call was let out; before every allow. */
   mark: EgressForwardMark;
+  /**
+   * The access log's first row for the attempt's open turn and this
+   * address, after the mark and before every allow; one there already is
+   * read, not written again. Only the address: no path, query, header or
+   * body reaches it.
+   */
+  recordAccess: (access: {
+    attemptId: string;
+    host: string;
+    port: number;
+    network: EgressDestinationNetwork;
+  }) => Promise<unknown>;
   /** The security audit's line for a revocation; once per token. */
   revoked: (move: EgressForwardMove) => void;
   /** Whether a credential is carried to host:port for the workspace. */
@@ -260,8 +274,9 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
         };
       }
       // Last, once nothing else refuses, and before the allow goes out: a
-      // mark that cannot be written throws, and no allow is answered. A
-      // token dead or an attempt fenced out since `find` opens nothing.
+      // mark or an access row that cannot be written throws, and no allow
+      // is answered. A token dead or an attempt fenced out since `find`
+      // opens nothing.
       const whose = await deps.read.identity({ tokenHash });
       if (
         whose === null ||
@@ -272,6 +287,12 @@ export function createEgressForwardService(deps: EgressForwardServiceDeps) {
       ) {
         return stale;
       }
+      await deps.recordAccess({
+        attemptId: whose.attemptId,
+        host,
+        port,
+        network: found.network,
+      });
       return {
         kind: "answer",
         answer: {

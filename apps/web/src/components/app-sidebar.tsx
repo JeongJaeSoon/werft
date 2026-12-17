@@ -27,11 +27,11 @@ import {
   Gauge,
   Globe,
   House,
+  Inbox,
   KeyRound,
   Link as LinkIcon,
   LogOut,
   type LucideIcon,
-  MessagesSquare,
   Monitor,
   MonitorSmartphone,
   Moon,
@@ -64,9 +64,11 @@ import { MenuSearch } from "./menu-search.tsx";
 import { useSidebarFold } from "./sidebar-fold.ts";
 import { SkillPendingMarker } from "./skill-pending-marker.tsx";
 import { chooseTheme, THEMES, type Theme, useTheme } from "./theme.ts";
+import { isWorkPath, WorkNavList } from "./work-nav.tsx";
 
 type NavPath =
   | "/"
+  | "/inbox"
   | "/sessions"
   | "/agents"
   | "/dm"
@@ -186,10 +188,12 @@ export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
   // open from the account menu; the screens and the server keep the rights.
   if (memberManage) admin.push(MEMBERS_ITEM);
   if (workspaceManage || retentionManage) admin.push(WORKSPACE_SETTINGS_ITEM);
+  // The work side draws its own rows (work-nav.tsx); the inbox is the one
+  // the switch opens.
   return [
     {
       label: "shell.side.work",
-      items: [{ to: "/dm", label: "nav.dm", icon: MessagesSquare }],
+      items: [{ to: "/inbox", label: "nav.inbox", icon: Inbox }],
     },
     { label: "shell.side.admin", items: admin },
   ];
@@ -410,9 +414,9 @@ export function AppSidebar({
     select: (state) => state.location.pathname,
   });
   const [work, admin] = groups;
-  // The address says which side shows: the work side's own rows, and the
-  // admin side for everything else, the settings included.
-  const side = navItemFor([work], pathname) ? work : admin;
+  // The address says which side shows: the work side's own addresses, and
+  // the admin side for everything else, the settings included.
+  const side = isWorkPath(pathname) ? work : admin;
   const appName = t("common.appName");
   const workspace = me?.workspace?.name;
   return (
@@ -465,21 +469,29 @@ export function AppSidebar({
           </AppNavSwitchItem>
         </AppNavSwitch>
         <MenuSearch groups={groups} onNavigate={onNavigate} />
-        <AppNavList aria-label={t("nav.label")}>
-          {side.items.map((item) =>
-            item.to === "/sessions" ? (
-              <SessionsRow key={item.to} item={item} onNavigate={onNavigate} />
-            ) : item.to === "/settings/workspace" ? (
-              <WorkspaceSettingsRow
-                key={item.to}
-                item={item}
-                onNavigate={onNavigate}
-              />
-            ) : (
-              <NavRow key={item.to} item={item} onNavigate={onNavigate} />
-            ),
-          )}
-        </AppNavList>
+        {side === work ? (
+          <WorkNavList label={t("nav.label")} onNavigate={onNavigate} />
+        ) : (
+          <AppNavList aria-label={t("nav.label")}>
+            {side.items.map((item) =>
+              item.to === "/sessions" ? (
+                <SessionsRow
+                  key={item.to}
+                  item={item}
+                  onNavigate={onNavigate}
+                />
+              ) : item.to === "/settings/workspace" ? (
+                <WorkspaceSettingsRow
+                  key={item.to}
+                  item={item}
+                  onNavigate={onNavigate}
+                />
+              ) : (
+                <NavRow key={item.to} item={item} onNavigate={onNavigate} />
+              ),
+            )}
+          </AppNavList>
+        )}
         {/* Below md the account menu takes the foot's width, the screen's
             less the gutters. */}
         <AppNavFoot className="max-md:relative">
