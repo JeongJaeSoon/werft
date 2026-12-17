@@ -4872,7 +4872,7 @@ export interface paths {
         };
         /**
          * An agent's monthly budget limit
-         * @description Admins and the agent's admins (`agent.budget_read`); anyone else is 403. An id that is no live agent of this workspace is 404. What the agent's calls are held to each month, months cut in UTC. Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the agent has no limit. `usage` is the agent's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate, `reserved` what running calls hold. `agent_stopped` judges the two together against `agent_stop_percent` of the part's limit, and `stopped` against all of it, as a reservation does.
+         * @description Admins and the agent's admins (`agent.budget_read`); anyone else is 403. An id that is no live agent of this workspace is 404. What the agent's calls are held to each month, months cut in the installation's budget time zone. Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the agent has no limit. `usage` is the agent's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate, `reserved` what running calls hold. `agent_stopped` judges the two together against `agent_stop_percent` of the part's limit, and `stopped` against all of it, as a reservation does.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -4884,6 +4884,28 @@ export interface paths {
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** required.
          */
         put: operations["putAgentBudgetLimit"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/v1/agent-budgets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Every agent's monthly budget
+         * @description Admins (`agent.budget_read` on the workspace); an agent's admins read one agent with `GET /v1/agents/{id}/budget-limit` and are 403 here, as is anyone else. Each agent of this workspace that is not deleted, drafts never published included, as that route reads it, with its `name`, its managing `team` (null when that team is archived) and `days`: what the agent's account was charged each day this month, days cut in the installation's budget time zone like the month. A call counts on the day it settled or an operator resolved it, and a late report on the day it came, so the days add up to `usage.cost_usd.spent` and `usage.tokens.spent`; a late report that gives back part of a charge can make a day negative. Days with no charge are left out. By `name`, then `id`, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. An agent renamed while the pages are read can show twice or not at all; every other agent shows once.
+         *
+         *     **Auth:** cookie session only; no scope.
+         */
+        get: operations["listAgentBudgets"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -5900,28 +5922,6 @@ export interface paths {
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** required.
          */
         put: operations["putTeamBudgetLimit"];
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/v1/team-budgets": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * Every team's monthly budget
-         * @description Admins. Each live team as `GET /v1/teams/{team_id}/budget-limit` reads it, with its name and `days`: what its account was charged each day this month (UTC), as the budget ledger charges it. A call counts on the day it settled or an operator resolved it, and a late report on the day it came; so the days add up to `usage.cost_usd.spent` and `usage.tokens.spent`. It is what the ledger charged the team, not every call of its agents: a call a person or their personal key started is charged to that person, and a call is charged to the team that managed its agent when it was reserved. Archived teams are left out. By `name`, then `id`, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400; a cursor only positions the read, so one from another workspace shows nothing of it. A team renamed while the pages are read can show twice or not at all; every other team shows once.
-         *
-         *     **Auth:** cookie session only; no scope.
-         */
-        get: operations["listTeamBudgets"];
-        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -7165,11 +7165,6 @@ export interface components {
             /** @default 50 */
             limit: number;
         };
-        ListTeamBudgetsQuery: {
-            cursor?: string;
-            /** @default 50 */
-            limit: number;
-        };
         ListMembersQuery: {
             cursor?: string;
             /** @default 50 */
@@ -8208,6 +8203,11 @@ export interface components {
             /** @description Tokens a month; null leaves tokens unlimited. */
             tokens: number | null;
             expected_revision?: string | null;
+        };
+        ListAgentBudgetsQuery: {
+            cursor?: string;
+            /** @default 50 */
+            limit: number;
         };
         ApiErrorResponse: {
             error: {
@@ -14915,59 +14915,6 @@ export interface components {
             revision: string | null;
             receipt_id: string | null;
         };
-        ListTeamBudgetsResponse: {
-            items: {
-                /** Format: uuid */
-                team_id: string;
-                limit: {
-                    /** @description USD a month, to six decimals; null leaves cost unlimited. */
-                    cost_usd: number | null;
-                    /** @description Tokens a month; null leaves tokens unlimited. */
-                    tokens: number | null;
-                };
-                revision: string | null;
-                usage: {
-                    /**
-                     * Format: date
-                     * @description This month's first day, UTC.
-                     */
-                    period_start: string;
-                    /** @description Where the agents' own work stops, in percent of a limit. */
-                    agent_stop_percent: number;
-                    /** @description Calls in `spent` charged from an estimate. */
-                    estimated_call_count: number;
-                    cost_usd: {
-                        /** @description Charged this month, estimates included. */
-                        spent: number;
-                        /** @description Held by running calls. */
-                        reserved: number;
-                        /** @description Spent and reserved together reached `agent_stop_percent` of this part's limit: the agents' own work is refused. Null: no limit. */
-                        agent_stopped: boolean | null;
-                    };
-                    tokens: {
-                        /** @description Charged this month, estimates included. */
-                        spent: number;
-                        /** @description Held by running calls. */
-                        reserved: number;
-                        /** @description Spent and reserved together reached `agent_stop_percent` of this part's limit: the agents' own work is refused. Null: no limit. */
-                        agent_stopped: boolean | null;
-                    };
-                };
-                name: string;
-                /** @description What the team's account was charged each day this month, oldest first, days with no charge left out. The days add up to `usage`'s spent. */
-                days: {
-                    /**
-                     * Format: date
-                     * @description The day, UTC.
-                     */
-                    date: string;
-                    /** @description Charged on the day. A late report that gives back part of a charge can make a day negative. */
-                    cost_usd: number;
-                    tokens: number;
-                }[];
-            }[];
-            next_cursor: string | null;
-        };
         AgentUsage: {
             /** @enum {string} */
             scope: "workspace" | "private";
@@ -18494,7 +18441,7 @@ export interface components {
             usage: {
                 /**
                  * Format: date
-                 * @description This month's first day, UTC.
+                 * @description This month's first day.
                  */
                 period_start: string;
                 /** @description Where the agent's own work stops, in percent of a limit. */
@@ -18534,6 +18481,65 @@ export interface components {
             };
             revision: string | null;
             receipt_id: string | null;
+        };
+        ListAgentBudgetsResponse: {
+            items: {
+                /** Format: uuid */
+                agent_id: string;
+                limit: {
+                    /** @description USD a month, to six decimals; null leaves cost unlimited. */
+                    cost_usd: number | null;
+                    /** @description Tokens a month; null leaves tokens unlimited. */
+                    tokens: number | null;
+                };
+                revision: string | null;
+                usage: {
+                    /**
+                     * Format: date
+                     * @description This month's first day.
+                     */
+                    period_start: string;
+                    /** @description Where the agent's own work stops, in percent of a limit. */
+                    agent_stop_percent: number;
+                    /** @description Calls in `spent` charged from an estimate. */
+                    estimated_call_count: number;
+                    cost_usd: {
+                        /** @description Charged this month, estimates included. */
+                        spent: number;
+                        /** @description Held by running calls. */
+                        reserved: number;
+                        /** @description Spent and reserved together reached `agent_stop_percent` of this part's limit: the agent's own work is refused. Null: no limit. */
+                        agent_stopped: boolean | null;
+                        /** @description Spent and reserved together reached this part's limit: every call is refused. Null: no limit. */
+                        stopped?: boolean | null;
+                    };
+                    tokens: {
+                        /** @description Charged this month, estimates included. */
+                        spent: number;
+                        /** @description Held by running calls. */
+                        reserved: number;
+                        /** @description Spent and reserved together reached `agent_stop_percent` of this part's limit: the agent's own work is refused. Null: no limit. */
+                        agent_stopped: boolean | null;
+                        /** @description Spent and reserved together reached this part's limit: every call is refused. Null: no limit. */
+                        stopped?: boolean | null;
+                    };
+                };
+                name: string;
+                /** @description The managing team; null when archived. */
+                team: {
+                    /** Format: uuid */
+                    id: string;
+                    name: string;
+                } | null;
+                /** @description Charged each day this month, oldest first; they add up to `usage`'s spent. */
+                days: {
+                    /** Format: date */
+                    date: string;
+                    cost_usd: number;
+                    tokens: number;
+                }[];
+            }[];
+            next_cursor: string | null;
         };
         ListRoutinesResponse: {
             on_count: number;
@@ -53732,6 +53738,143 @@ export interface operations {
             };
         };
     };
+    listAgentBudgets: {
+        parameters: {
+            query?: {
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of the workspace's agents and their budgets. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "agent_id": "8d2c4f1a-6b3e-4a9d-b7c5-2e1f0a9b8c7d",
+                     *           "name": "release keeper",
+                     *           "team": {
+                     *             "id": "019a0000-0000-7000-8000-00000000b0a1",
+                     *             "name": "research admins"
+                     *           },
+                     *           "limit": {
+                     *             "cost_usd": 50,
+                     *             "tokens": null
+                     *           },
+                     *           "revision": "1764892800123456",
+                     *           "usage": {
+                     *             "period_start": "2026-12-01",
+                     *             "agent_stop_percent": 80,
+                     *             "estimated_call_count": 0,
+                     *             "cost_usd": {
+                     *               "spent": 12.75,
+                     *               "reserved": 0.5,
+                     *               "agent_stopped": false,
+                     *               "stopped": false
+                     *             },
+                     *             "tokens": {
+                     *               "spent": 410000,
+                     *               "reserved": 8000,
+                     *               "agent_stopped": null,
+                     *               "stopped": null
+                     *             }
+                     *           },
+                     *           "days": [
+                     *             {
+                     *               "date": "2026-12-01",
+                     *               "cost_usd": 4.5,
+                     *               "tokens": 150000
+                     *             },
+                     *             {
+                     *               "date": "2026-12-03",
+                     *               "cost_usd": 8.25,
+                     *               "tokens": 260000
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "next_cursor": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ListAgentBudgetsResponse"];
+                };
+            };
+            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
     listAgentRoutines: {
         parameters: {
             query?: never;
@@ -61675,137 +61818,6 @@ export interface operations {
                         error?: {
                             /** @enum {string} */
                             code?: "PAYLOAD_TOO_LARGE";
-                        };
-                    };
-                };
-            };
-            500: components["responses"]["InternalError"];
-            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
-            503: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    "Retry-After": components["headers"]["RetryAfter"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "BACKEND_UNAVAILABLE";
-                        };
-                    };
-                };
-            };
-        };
-    };
-    listTeamBudgets: {
-        parameters: {
-            query?: {
-                /** @description The `next_cursor` of the page before; omit it for the first page. */
-                cursor?: string;
-                /** @description How many items a page holds at most. */
-                limit?: number;
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description A page of the workspace's live teams and their budgets. */
-            200: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "items": [
-                     *         {
-                     *           "team_id": "019a0000-0000-7000-8000-00000000b0a1",
-                     *           "name": "research admins",
-                     *           "limit": {
-                     *             "cost_usd": 50,
-                     *             "tokens": null
-                     *           },
-                     *           "revision": "1764892800123456",
-                     *           "usage": {
-                     *             "period_start": "2026-12-01",
-                     *             "agent_stop_percent": 80,
-                     *             "estimated_call_count": 0,
-                     *             "cost_usd": {
-                     *               "spent": 12.75,
-                     *               "reserved": 0.5,
-                     *               "agent_stopped": false
-                     *             },
-                     *             "tokens": {
-                     *               "spent": 410000,
-                     *               "reserved": 8000,
-                     *               "agent_stopped": null
-                     *             }
-                     *           },
-                     *           "days": [
-                     *             {
-                     *               "date": "2026-12-01",
-                     *               "cost_usd": 4.5,
-                     *               "tokens": 150000
-                     *             },
-                     *             {
-                     *               "date": "2026-12-03",
-                     *               "cost_usd": 8.25,
-                     *               "tokens": 260000
-                     *             }
-                     *           ]
-                     *         }
-                     *       ],
-                     *       "next_cursor": null
-                     *     }
-                     */
-                    "application/json": components["schemas"]["ListTeamBudgetsResponse"];
-                };
-            };
-            /** @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying. */
-            400: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "BAD_REQUEST";
-                        };
-                    };
-                };
-            };
-            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
-            401: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "UNAUTHORIZED";
-                        };
-                    };
-                };
-            };
-            /** @description - `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
-            403: {
-                headers: {
-                    "X-Request-Id": components["headers"]["RequestId"];
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiErrorResponse"] & {
-                        error?: {
-                            /** @enum {string} */
-                            code?: "FORBIDDEN";
                         };
                     };
                 };

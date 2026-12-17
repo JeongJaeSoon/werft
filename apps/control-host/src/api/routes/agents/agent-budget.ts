@@ -1,6 +1,8 @@
 import {
   agentBudgetLimitResponseSchema,
   agentIdParamsSchema,
+  listAgentBudgetsQuerySchema,
+  listAgentBudgetsResponseSchema,
   putAgentBudgetLimitRequestSchema,
   putAgentBudgetLimitResponseSchema,
 } from "@werft-ai/contracts";
@@ -11,7 +13,7 @@ import {
   jsonWithSchema,
   parseJsonBody,
 } from "../../app.ts";
-import { requireParams } from "../errors.ts";
+import { requireParams, requireQuery } from "../errors.ts";
 
 export function registerAgentBudgetRoutes(
   router: ApiRouter,
@@ -24,6 +26,12 @@ export function registerAgentBudgetRoutes(
       params.id,
     );
     return jsonWithSchema(context, agentBudgetLimitResponseSchema, read);
+  });
+
+  apiRoute(router, "listAgentBudgets", async (context) => {
+    const query = requireQuery(context, listAgentBudgetsQuerySchema);
+    const listed = await service.listAgentBudgets(context.get("caller"), query);
+    return jsonWithSchema(context, listAgentBudgetsResponseSchema, listed);
   });
 
   apiRoute(router, "putAgentBudgetLimit", async (context) => {

@@ -12,8 +12,6 @@ import {
   listMyTeamsQuerySchema,
   listMyTeamsResponseSchema,
   listOwnerlessAgentsResponseSchema,
-  listTeamBudgetsQuerySchema,
-  listTeamBudgetsResponseSchema,
   listTeamsQuerySchema,
   listTeamsResponseSchema,
   putTeamBudgetLimitRequestSchema,
@@ -126,12 +124,6 @@ export function registerTeamRoutes(
       params.team_id,
     );
     return jsonWithSchema(context, teamBudgetLimitResponseSchema, read);
-  });
-
-  apiRoute(router, "listTeamBudgets", async (context) => {
-    const query = requireQuery(context, listTeamBudgetsQuerySchema);
-    const listed = await teams.listTeamBudgets(context.get("caller"), query);
-    return jsonWithSchema(context, listTeamBudgetsResponseSchema, listed);
   });
 
   apiRoute(router, "putTeamBudgetLimit", async (context) => {

@@ -39,6 +39,13 @@ export const budgetMonthStart = (at: SQL) =>
     sql`date_trunc('month', clock.at AT TIME ZONE zone.name)::date::text`,
   ) as SQL<string>;
 
+/** The day `at` falls on in the zone that cuts its month, as text. */
+export const budgetDay = (at: SQL) =>
+  atInZone(
+    at,
+    sql`(clock.at AT TIME ZONE zone.name)::date::text`,
+  ) as SQL<string>;
+
 /** The first instant of the budget month `at` falls in. */
 export const budgetMonthStartInstant = (at: SQL) =>
   atInZone(

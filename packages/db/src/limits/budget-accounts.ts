@@ -33,7 +33,7 @@ import {
   conversationCalls,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
-import { budgetMonthStart } from "./budget-month.ts";
+import { budgetDay, budgetMonthStart } from "./budget-month.ts";
 
 /** What a budget limit row is for. */
 export type BudgetLimitTarget =
@@ -736,7 +736,8 @@ export async function budgetUsageOf(
 
 /**
  * What an owner's account of the month starting `periodStart` was charged
- * each day (UTC), from the three writes that add to its spent: a settle and
+ * each day (in the zone that cuts its months), from the three writes that
+ * add to its spent: a settle and
  * an operator's or the reconciler's resolve (when the row ended), and a late
  * report on a resolved row (when it came). So the days add up to spent. A
  * charge dated before the month (a reserve whose transaction began before
@@ -745,12 +746,12 @@ export async function budgetUsageOf(
 export async function budgetDaysOf(
   db: Database,
   workspaceId: string,
-  owner: BudgetOwner,
+  owner: AccountOwner,
   periodStart: string,
 ): Promise<{ date: string; costUsd: number; tokens: number }[]> {
   const columns = ownerColumns(owner);
   const rows = await db.execute(sql`
-    SELECT greatest((charge.at AT TIME ZONE 'UTC')::date, ${periodStart}::date)::text AS date,
+    SELECT greatest(${budgetDay(sql`charge.at`)}::date, ${periodStart}::date)::text AS date,
       sum(charge.cost_usd)::text AS cost_usd,
       sum(charge.tokens)::text AS tokens
     FROM ${budgetAccounts}

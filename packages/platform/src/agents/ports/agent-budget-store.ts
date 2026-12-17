@@ -1,4 +1,4 @@
-import type { WorkspaceRole } from "@werft-ai/contracts";
+import type { PaginationQuery, WorkspaceRole } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
 
 /** An agent's monthly budget limit; an unset part limits nothing. */
@@ -17,7 +17,7 @@ export type AgentBudgetPartUsage = {
   stopped: boolean | null;
 };
 
-/** The agent's account this month (UTC), as the budget ledger keeps it. */
+/** The agent's account this month, as the budget ledger keeps it. */
 export type AgentBudgetUsage = {
   /** YYYY-MM-DD, the month's first day. */
   periodStart: string;
@@ -31,6 +31,20 @@ export type AgentBudgetUsage = {
 export type AgentBudgetLimitRead = {
   limit: AgentBudgetLimitValue;
   revision: string | null;
+};
+
+/** What the agent's account was charged on one day of the month. */
+export type AgentBudgetDay = { date: string; costUsd: number; tokens: number };
+
+/** An agent's budget as `get` reads it, with its name, team and days. */
+export type AgentBudget = AgentBudgetLimitRead & {
+  id: string;
+  name: string;
+  /** The managing team; null when it is archived. */
+  team: { id: string; name: string } | null;
+  usage: AgentBudgetUsage;
+  /** Oldest first, days with no charge left out. */
+  days: AgentBudgetDay[];
 };
 
 /**
@@ -56,6 +70,14 @@ export interface AgentBudgetStore {
     workspaceId: string,
     agentId: string,
   ): Promise<(AgentBudgetLimitRead & { usage: AgentBudgetUsage }) | null>;
+  /**
+   * One page by name, then id, of the workspace's agents not deleted; a
+   * malformed cursor throws InvalidCursorError.
+   */
+  list(
+    workspaceId: string,
+    query: PaginationQuery,
+  ): Promise<{ items: AgentBudget[]; nextCursor: string | null }>;
   /**
    * Neither part set takes the agent's limit off. With `expectedRevision`
    * (null: no row was read), only that revision is replaced. The acting

@@ -224,6 +224,8 @@ const TABLE: [
   ],
   // Set by the workspace's managers alone, never by the agent's admins.
   ["에이전트 월 예산 정하기", "agent.budget.manage", onAgentA, "oxxxx"],
+  // Every agent at once: an agent's admin reads theirs one by one.
+  ["모든 에이전트의 월 예산 읽기", "agent.budget_read", onWorkspace, "oxxxx"],
   ["Slack 앱 설치·채널 설정", "binding.manage", onAgentA, "oxoxx"],
   // A private channel is that agent's admins' call alone: a workspace admin
   // who does not administer the agent is refused.

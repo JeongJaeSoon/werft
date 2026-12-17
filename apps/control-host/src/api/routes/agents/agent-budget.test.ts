@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
 import {
+  listAgentBudgetsResponseSchema,
   REQUEST_BODY_MAX_BYTES,
   scopesForRole,
   type WorkspaceRole,
@@ -25,6 +26,7 @@ import {
   callerFor,
   createAgentBudgetService,
   createAuthorizationPolicy,
+  InvalidCursorError,
   SessionServiceError,
 } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -141,6 +143,67 @@ describe("/v1/agents/{id}/budget-limit, the route alone", () => {
   });
 });
 
+test("/v1/agent-budgets, the route alone: a page as the service gives it, a bad page refused, refusals keep their status", async () => {
+  const queries: unknown[] = [];
+  const page = {
+    items: [
+      {
+        agent_id: AGENT,
+        name: "release keeper",
+        team: null,
+        limit: LIMIT,
+        revision: null,
+        usage: {
+          period_start: "2026-12-01",
+          agent_stop_percent: 80,
+          estimated_call_count: 0,
+          cost_usd: {
+            spent: 41.6,
+            reserved: 0,
+            agent_stopped: true,
+            stopped: false,
+          },
+          tokens: {
+            spent: 1200,
+            reserved: 0,
+            agent_stopped: null,
+            stopped: null,
+          },
+        },
+        days: [{ date: "2026-12-01", cost_usd: 41.6, tokens: 1200 }],
+      },
+    ],
+    next_cursor: "next",
+  };
+  const listed = app({
+    listAgentBudgets: async (_caller, query) => {
+      queries.push(query);
+      if (query.cursor === "forged") throw new InvalidCursorError();
+      return page;
+    },
+  });
+  const read = await call(listed, "GET", "/v1/agent-budgets?limit=100");
+  expect(read.status).toBe(200);
+  expect(await read.json()).toEqual(page);
+  expect((await call(listed, "GET", "/v1/agent-budgets")).status).toBe(200);
+  expect(queries).toEqual([{ limit: 100 }, { limit: 50 }]);
+  for (const bad of ["?cursor=forged", "?limit=0", "?limit=101"]) {
+    expect(
+      (await call(listed, "GET", `/v1/agent-budgets${bad}`)).status,
+      bad,
+    ).toBe(400);
+  }
+  expect(
+    (
+      await call(
+        app({ listAgentBudgets: failing("FORBIDDEN") }),
+        "GET",
+        "/v1/agent-budgets",
+      )
+    ).status,
+  ).toBe(403);
+});
+
 describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
   let pool: PGlite;
   let db: schema.Database;
@@ -229,8 +292,19 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
             service.getAgentBudgetLimit(who, id),
           putAgentBudgetLimit: (_key, id, body) =>
             service.putAgentBudgetLimit(who, id, body),
+          listAgentBudgets: (_key, query) =>
+            service.listAgentBudgets(who, query),
         }),
     });
+  const list = async (who: Caller) => {
+    const response = await call(as(who), "GET", "/v1/agent-budgets");
+    return {
+      status: response.status,
+      body: (await response.json()) as {
+        items: { agent_id: string; name: string; team: unknown }[];
+      },
+    };
+  };
   const read = async (who: Caller, agentId = agentOf.a) => {
     const response = await call(
       as(who),
@@ -380,6 +454,53 @@ describe("/v1/agents/{id}/budget-limit over the real policy and stores", () => {
         )
       ).rows,
     ).toEqual([{ workspace_id: ws.b, cost_usd: 9 }]);
+  });
+
+  test("/v1/agent-budgets: an admin reads this workspace's agents alone (200); the agent's admin and a member are 403", async () => {
+    await save(people.admin, { cost_usd: 75, tokens: null });
+    const accountId = crypto.randomUUID();
+    await db.insert(budgetAccounts).values({
+      id: accountId as never,
+      workspaceId: ws.a,
+      ownerKind: "agent",
+      ownerId: agentOf.a,
+      periodStart:
+        sql`date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC')::date` as never,
+      spentCostUsd: 1.5,
+      spentTokens: 40,
+    });
+    // Settled an hour into the month, so on its first day.
+    await pool.query(
+      `INSERT INTO budget_reservations (call_id, workspace_id, account_id, root_kind, unmetered, cost_usd, tokens, state, settled_cost_usd, settled_tokens, ended_at)
+       VALUES ($1, $2, $3, 'key', false, 1.5, 40, 'settled', 1.5, 40,
+         (date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC') + interval '1 hour') AT TIME ZONE 'UTC')`,
+      [crypto.randomUUID(), ws.a, accountId],
+    );
+    const read = await list(people.admin);
+    expect(read.status).toBe(200);
+    const parsed = listAgentBudgetsResponseSchema.parse(read.body);
+    expect(parsed).toMatchObject({
+      items: [
+        {
+          agent_id: agentOf.a,
+          name: "budgeted",
+          team: { name: "fixture team" },
+          limit: { cost_usd: 75, tokens: null },
+          usage: { cost_usd: { spent: 1.5 }, tokens: { spent: 40 } },
+        },
+      ],
+      next_cursor: null,
+    });
+    const [item] = parsed.items;
+    expect(item?.days).toEqual([
+      { date: item?.usage.period_start ?? "", cost_usd: 1.5, tokens: 40 },
+    ]);
+    expect(read.body.items.map((item) => item.agent_id)).toEqual([agentOf.a]);
+    for (const who of [people.agentAdmin, people.member]) {
+      const refused = await list(who);
+      expect(refused.status).toBe(403);
+      expect(refused.body).not.toHaveProperty("items");
+    }
   });
 
   test("stopped: spent and held reaching 100% of a part is true, 99% is false", async () => {

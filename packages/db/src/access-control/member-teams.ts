@@ -29,7 +29,6 @@ import {
 } from "../cursors.ts";
 import { DB_NOW } from "../db-clock.ts";
 import {
-  budgetDaysOf,
   budgetLimitRowOf,
   budgetUsageOf,
   saveBudgetLimit,
@@ -160,23 +159,6 @@ async function lockLiveTeam(tx: Database, workspaceId: string, teamId: string) {
 
 // No row, or a row with neither part, is no limit (budgetLimitOf).
 const NO_BUDGET_LIMIT: BudgetLimit = { costUsd: null, tokens: null };
-
-// A live team's limit and its account this month, in the caller's snapshot.
-async function teamBudgetIn(tx: Database, workspaceId: string, teamId: string) {
-  const owner = { kind: "team" as const, teamId };
-  const read = (await budgetLimitRowOf(tx, workspaceId, owner)) ?? {
-    limit: NO_BUDGET_LIMIT,
-    revision: null,
-  };
-  const usage = await budgetUsageOf(
-    tx,
-    workspaceId,
-    owner,
-    read.limit,
-    usageEstimated,
-  );
-  return { ...read, usage };
-}
 
 // An archive races agents being given the team; past this many restarts it
 // answers conflict and the caller asks again.
@@ -609,43 +591,20 @@ export function createPostgresTeamStore(db: Database): TeamStore {
                 isNull(memberTeams.archivedAt),
               ),
             );
-          return team ? teamBudgetIn(tx, workspaceId, team.id) : null;
-        },
-        { isolationLevel: "repeatable read", accessMode: "read only" },
-      );
-    },
-
-    async listBudgets(workspaceId, query) {
-      const cursor = query.cursor ? decodeTeamCursor(query.cursor) : null;
-      if (!UUID.test(workspaceId)) return { items: [], nextCursor: null };
-      // One snapshot for the page, so every team is read at the same moment.
-      return db.transaction(
-        async (tx) => {
-          const rows = await tx
-            .select({ id: memberTeams.id, name: memberTeams.name })
-            .from(memberTeams)
-            .where(
-              and(
-                eq(memberTeams.workspaceId, workspaceId),
-                isNull(memberTeams.archivedAt),
-                after(cursor),
-              ),
-            )
-            .orderBy(asc(memberTeams.name), asc(memberTeams.id))
-            .limit(query.limit + 1);
-          const page = pageOf(rows, query.limit);
-          const items = [];
-          for (const team of page.items) {
-            const read = await teamBudgetIn(tx, workspaceId, team.id);
-            const days = await budgetDaysOf(
-              tx,
-              workspaceId,
-              { kind: "team", teamId: team.id },
-              read.usage.periodStart,
-            );
-            items.push({ ...team, ...read, days });
-          }
-          return { items, nextCursor: page.nextCursor };
+          if (!team) return null;
+          const owner = { kind: "team" as const, teamId: team.id };
+          const read = (await budgetLimitRowOf(tx, workspaceId, owner)) ?? {
+            limit: NO_BUDGET_LIMIT,
+            revision: null,
+          };
+          const usage = await budgetUsageOf(
+            tx,
+            workspaceId,
+            owner,
+            read.limit,
+            usageEstimated,
+          );
+          return { ...read, usage };
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },
       );

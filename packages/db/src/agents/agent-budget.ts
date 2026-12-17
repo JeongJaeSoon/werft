@@ -3,17 +3,19 @@ import type {
   AgentBudgetStore,
   SetAgentBudgetLimitResult,
 } from "@werft-ai/platform";
-import { and, eq, ne } from "drizzle-orm";
+import { and, asc, eq, isNull, ne, sql } from "drizzle-orm";
 import { holdsRight, lockedRole } from "../access-control/index.ts";
 import { UUID } from "../control-shared.ts";
+import { decodeAgentNameCursor, encodeAgentNameCursor } from "../cursors.ts";
 import {
+  budgetDaysOf,
   budgetLimitRowOf,
   budgetUsageOf,
   saveBudgetLimit,
   toStoredCost,
 } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
-import { agents } from "../schema.ts";
+import { agents, memberTeams } from "../schema.ts";
 import { usageEstimated } from "../sessions/index.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
 
@@ -118,6 +120,85 @@ export function createPostgresAgentBudgetStore(db: Database): AgentBudgetStore {
             usageEstimated,
           );
           return { ...read, usage };
+        },
+        { isolationLevel: "repeatable read", accessMode: "read only" },
+      );
+    },
+
+    async list(workspaceId, query) {
+      const cursor = query.cursor ? decodeAgentNameCursor(query.cursor) : null;
+      if (!UUID.test(workspaceId)) return { items: [], nextCursor: null };
+      // One snapshot for the page, so every agent is read at the same moment.
+      return db.transaction(
+        async (tx) => {
+          const rows = await tx
+            .select({
+              id: agents.id,
+              name: agents.name,
+              teamId: memberTeams.id,
+              teamName: memberTeams.name,
+            })
+            .from(agents)
+            .leftJoin(
+              memberTeams,
+              and(
+                eq(memberTeams.id, agents.managingTeamId),
+                eq(memberTeams.workspaceId, agents.workspaceId),
+                isNull(memberTeams.archivedAt),
+              ),
+            )
+            .where(
+              and(
+                eq(agents.workspaceId, workspaceId),
+                ne(agents.status, "archived"),
+                cursor
+                  ? sql`(${agents.name}, ${agents.id}) > (${cursor.name}::text, ${cursor.id}::uuid)`
+                  : undefined,
+              ),
+            )
+            .orderBy(asc(agents.name), asc(agents.id))
+            .limit(query.limit + 1);
+          const page = rows.slice(0, query.limit);
+          const items = [];
+          for (const row of page) {
+            const target = { kind: "agent" as const, agentId: row.id };
+            const read = (await budgetLimitRowOf(tx, workspaceId, target)) ?? {
+              limit: NO_LIMIT,
+              revision: null,
+            };
+            const usage = await budgetUsageOf(
+              tx,
+              workspaceId,
+              target,
+              read.limit,
+              usageEstimated,
+            );
+            const days = await budgetDaysOf(
+              tx,
+              workspaceId,
+              target,
+              usage.periodStart,
+            );
+            items.push({
+              id: row.id,
+              name: row.name,
+              team:
+                row.teamId === null || row.teamName === null
+                  ? null
+                  : { id: row.teamId, name: row.teamName },
+              ...read,
+              usage,
+              days,
+            });
+          }
+          const last = page[page.length - 1];
+          return {
+            items,
+            nextCursor:
+              rows.length > query.limit && last
+                ? encodeAgentNameCursor({ name: last.name, id: last.id })
+                : null,
+          };
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },
       );

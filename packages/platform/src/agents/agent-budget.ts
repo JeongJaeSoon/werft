@@ -1,5 +1,7 @@
 import type {
   AgentBudgetLimitResponse,
+  ListAgentBudgetsQuery,
+  ListAgentBudgetsResponse,
   PutAgentBudgetLimitRequest,
   PutAgentBudgetLimitResponse,
 } from "@werft-ai/contracts";
@@ -75,6 +77,35 @@ export function createAgentBudgetService(deps: {
         limit: limitView(read.limit),
         revision: read.revision,
         usage: usageView(read.usage),
+      };
+    },
+
+    async listAgentBudgets(
+      caller: Caller,
+      query: ListAgentBudgetsQuery,
+    ): Promise<ListAgentBudgetsResponse> {
+      // On the workspace no agent's admin holds it: the workspace's managers
+      // alone read every agent.
+      await requirePermitted(authorization, caller, READ, {
+        kind: "workspace",
+        id: caller.ownerId,
+      });
+      const page = await store.list(caller.ownerId, query);
+      return {
+        items: page.items.map((agent) => ({
+          agent_id: agent.id,
+          name: agent.name,
+          team: agent.team,
+          limit: limitView(agent.limit),
+          revision: agent.revision,
+          usage: usageView(agent.usage),
+          days: agent.days.map((day) => ({
+            date: day.date,
+            cost_usd: day.costUsd,
+            tokens: day.tokens,
+          })),
+        })),
+        next_cursor: page.nextCursor,
       };
     },
 

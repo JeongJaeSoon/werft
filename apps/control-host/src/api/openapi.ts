@@ -188,6 +188,8 @@ import {
   listAchievementTypesResponseSchema,
   listAdministeredAgentsResponseSchema,
   listAdminSessionsResponseSchema,
+  listAgentBudgetsQuerySchema,
+  listAgentBudgetsResponseSchema,
   listAgentEgressAllowRequestsQuerySchema,
   listAgentEgressAllowRequestsResponseSchema,
   listAgentGitHubRepositoriesResponseSchema,
@@ -244,8 +246,6 @@ import {
   listSlackBindingsResponseSchema,
   listTakeoversQuerySchema,
   listTakeoversResponseSchema,
-  listTeamBudgetsQuerySchema,
-  listTeamBudgetsResponseSchema,
   listTeamsQuerySchema,
   listTeamsResponseSchema,
   listTurnsQuerySchema,
@@ -579,7 +579,6 @@ const requestComponents = {
   ListMemoryHarvestRefusalsQuery: listMemoryHarvestRefusalsQuerySchema,
   ListMemoryHeldRevisionsQuery: listMemoryHeldRevisionsQuerySchema,
   ListMyTeamsQuery: listMyTeamsQuerySchema,
-  ListTeamBudgetsQuery: listTeamBudgetsQuerySchema,
   ListMembersQuery: listMembersQuerySchema,
   ListTakeoversQuery: listTakeoversQuerySchema,
   ListSessionCleanupsQuery: listSessionCleanupsQuerySchema,
@@ -704,6 +703,7 @@ const requestComponents = {
   ReenableSlackBindingRequest: reenableSlackBindingRequestSchema,
   AgentEmergencyStopRequest: agentEmergencyStopRequestSchema,
   PutAgentBudgetLimitRequest: putAgentBudgetLimitRequestSchema,
+  ListAgentBudgetsQuery: listAgentBudgetsQuerySchema,
 } satisfies Record<string, z.ZodType>;
 const responseComponents = {
   ApiErrorResponse: apiErrorResponseSchema,
@@ -915,7 +915,6 @@ const responseComponents = {
   DeleteTeamResponse: deleteTeamResponseSchema,
   TeamBudgetLimitResponse: teamBudgetLimitResponseSchema,
   PutTeamBudgetLimitResponse: putTeamBudgetLimitResponseSchema,
-  ListTeamBudgetsResponse: listTeamBudgetsResponseSchema,
   AgentUsage: agentUsageSchema,
   PutAgentUsageResponse: putAgentUsageResponseSchema,
   AgentCallerLimits: agentCallerLimitsSchema,
@@ -1029,6 +1028,7 @@ const responseComponents = {
   ReenableAgentResponse: reenableAgentResponseSchema,
   AgentBudgetLimitResponse: agentBudgetLimitResponseSchema,
   PutAgentBudgetLimitResponse: putAgentBudgetLimitResponseSchema,
+  ListAgentBudgetsResponse: listAgentBudgetsResponseSchema,
   ListRoutinesResponse: listRoutinesResponseSchema,
   PreviewRoutineRequest: previewRoutineRequestSchema,
   RoutineCounts: routineCountsSchema,
@@ -9044,7 +9044,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "An agent's monthly budget limit",
     description:
-      "Admins and the agent's admins (`agent.budget_read`); anyone else is 403. An id that is no live agent of this workspace is 404. What the agent's calls are held to each month, months cut in UTC. Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the agent has no limit. `usage` is the agent's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate, `reserved` what running calls hold. `agent_stopped` judges the two together against `agent_stop_percent` of the part's limit, and `stopped` against all of it, as a reservation does.",
+      "Admins and the agent's admins (`agent.budget_read`); anyone else is 403. An id that is no live agent of this workspace is 404. What the agent's calls are held to each month, months cut in the installation's budget time zone. Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the agent has no limit. `usage` is the agent's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate, `reserved` what running calls hold. `agent_stopped` judges the two together against `agent_stop_percent` of the part's limit, and `stopped` against all of it, as a reservation does.",
     auth: "session",
     success: {
       status: 200,
@@ -9103,6 +9103,56 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: { 409: ["REVISION_CONFLICT"] },
+  },
+  {
+    method: "get",
+    path: "/v1/agent-budgets",
+    operationId: "listAgentBudgets",
+    tag: "Agents",
+    summary: "Every agent's monthly budget",
+    description:
+      "Admins (`agent.budget_read` on the workspace); an agent's admins read one agent with `GET /v1/agents/{id}/budget-limit` and are 403 here, as is anyone else. Each agent of this workspace that is not deleted, drafts never published included, as that route reads it, with its `name`, its managing `team` (null when that team is archived) and `days`: what the agent's account was charged each day this month, days cut in the installation's budget time zone like the month. A call counts on the day it settled or an operator resolved it, and a late report on the day it came, so the days add up to `usage.cost_usd.spent` and `usage.tokens.spent`; a late report that gives back part of a charge can make a day negative. Days with no charge are left out. By `name`, then `id`, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. An agent renamed while the pages are read can show twice or not at all; every other agent shows once.",
+    auth: "session",
+    query: "ListAgentBudgetsQuery",
+    success: {
+      status: 200,
+      schema: "ListAgentBudgetsResponse",
+      description: "A page of the workspace's agents and their budgets.",
+      example: {
+        items: [
+          {
+            agent_id: EXAMPLE_AGENT_ID,
+            name: "release keeper",
+            team: { id: EXAMPLE_TEAM_ID, name: EXAMPLE_TEAM.name },
+            limit: { cost_usd: 50, tokens: null },
+            revision: "1764892800123456",
+            usage: {
+              period_start: "2026-12-01",
+              agent_stop_percent: 80,
+              estimated_call_count: 0,
+              cost_usd: {
+                spent: 12.75,
+                reserved: 0.5,
+                agent_stopped: false,
+                stopped: false,
+              },
+              tokens: {
+                spent: 410000,
+                reserved: 8000,
+                agent_stopped: null,
+                stopped: null,
+              },
+            },
+            days: [
+              { date: "2026-12-01", cost_usd: 4.5, tokens: 150000 },
+              { date: "2026-12-03", cost_usd: 8.25, tokens: 260000 },
+            ],
+          },
+        ],
+        next_cursor: null,
+      },
+    },
+    errors: [400, 401, 403, 503],
   },
   {
     method: "get",
@@ -10615,44 +10665,6 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: { 409: ["REVISION_CONFLICT"] },
-  },
-  {
-    method: "get",
-    path: "/v1/team-budgets",
-    operationId: "listTeamBudgets",
-    tag: "Teams",
-    summary: "Every team's monthly budget",
-    description: `Admins. Each live team as \`GET /v1/teams/{team_id}/budget-limit\` reads it, with its name and \`days\`: what its account was charged each day this month (UTC), as the budget ledger charges it. A call counts on the day it settled or an operator resolved it, and a late report on the day it came; so the days add up to \`usage.cost_usd.spent\` and \`usage.tokens.spent\`. It is what the ledger charged the team, not every call of its agents: a call a person or their personal key started is charged to that person, and a call is charged to the team that managed its agent when it was reserved. Archived teams are left out. ${TEAM_PAGES}`,
-    auth: "session",
-    query: "ListTeamBudgetsQuery",
-    success: {
-      status: 200,
-      schema: "ListTeamBudgetsResponse",
-      description: "A page of the workspace's live teams and their budgets.",
-      example: {
-        items: [
-          {
-            team_id: EXAMPLE_TEAM_ID,
-            name: EXAMPLE_TEAM.name,
-            limit: { cost_usd: 50, tokens: null },
-            revision: "1764892800123456",
-            usage: {
-              period_start: "2026-12-01",
-              agent_stop_percent: 80,
-              estimated_call_count: 0,
-              cost_usd: { spent: 12.75, reserved: 0.5, agent_stopped: false },
-              tokens: { spent: 410000, reserved: 8000, agent_stopped: null },
-            },
-            days: [
-              { date: "2026-12-01", cost_usd: 4.5, tokens: 150000 },
-              { date: "2026-12-03", cost_usd: 8.25, tokens: 260000 },
-            ],
-          },
-        ],
-        next_cursor: null,
-      },
-    },
-    errors: [400, 401, 403, 503],
   },
   {
     method: "get",

@@ -1,6 +1,7 @@
 // Every public page cursor is minted and checked here. Anything a decoder
 // does not recognise is InvalidCursorError, which the routes answer with 400.
 import {
+  AGENT_NAME_MAX_LENGTH,
   type AuditEventKind,
   auditEventKindSchema,
   TEAM_NAME_MAX,
@@ -410,6 +411,24 @@ export function decodeTeamCursor(value: string): TeamCursor {
     typeof parsed.name === "string" &&
     parsed.name.length >= 1 &&
     parsed.name.length <= TEAM_NAME_MAX &&
+    !parsed.name.includes("\0") &&
+    uuidSchema.safeParse(parsed.id).success
+      ? { name: parsed.name, id: parsed.id as string }
+      : undefined,
+  );
+}
+
+export type AgentNameCursor = { name: string; id: string };
+
+export function encodeAgentNameCursor(cursor: AgentNameCursor): string {
+  return encodeJsonCursor({ name: cursor.name, id: cursor.id });
+}
+
+export function decodeAgentNameCursor(value: string): AgentNameCursor {
+  return decodeJsonCursor(value, (parsed) =>
+    typeof parsed.name === "string" &&
+    parsed.name.length >= 1 &&
+    parsed.name.length <= AGENT_NAME_MAX_LENGTH &&
     !parsed.name.includes("\0") &&
     uuidSchema.safeParse(parsed.id).success
       ? { name: parsed.name, id: parsed.id as string }
