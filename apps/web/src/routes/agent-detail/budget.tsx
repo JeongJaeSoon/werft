@@ -157,7 +157,7 @@ function amountOf(part: BudgetPart, value: number, locale: Locale) {
       }).format(value);
 }
 
-/** The month's first day and the next one's, as the API cuts months (UTC). */
+/** The month's first day and the next one's; the dates are the budget time zone's calendar days. */
 function periodOf(start: string, locale: Locale) {
   const first = new Date(`${start}T00:00:00Z`);
   const next = new Date(
@@ -469,7 +469,10 @@ export function AgentBudget({ agentId }: { readonly agentId: string }) {
               {t(STATE[state].key)}
             </Badge>
           }
-          description={t("agentBudget.spent.period", period)}
+          description={t("agentBudget.spent.period", {
+            ...period,
+            zone: usage.time_zone,
+          })}
           {...spentSlots("cost_usd")}
         />
         <SettingRow

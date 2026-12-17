@@ -14,7 +14,7 @@ export const agentBudgetKo = {
   "agentBudget.state.none": "예산 없음",
   "agentBudget.spent.cost": "이번 달 쓴 돈",
   "agentBudget.spent.tokens": "이번 달 쓴 토큰",
-  "agentBudget.spent.period": "{month} · {next} 00:00 (UTC)에 다시 시작",
+  "agentBudget.spent.period": "{month} · {next} 00:00 ({zone})에 다시 시작",
   "agentBudget.spent.tokensHint":
     "과금 없는 세션은 돈을 0으로 세고 토큰만 셉니다.",
   "agentBudget.spent.of": "{spent} / {limit}",
@@ -53,7 +53,7 @@ export const agentBudgetEn: Record<keyof typeof agentBudgetKo, string> = {
   "agentBudget.state.none": "No budget",
   "agentBudget.spent.cost": "Spent this month",
   "agentBudget.spent.tokens": "Tokens this month",
-  "agentBudget.spent.period": "{month} · starts again {next}, 00:00 (UTC)",
+  "agentBudget.spent.period": "{month} · starts again {next}, 00:00 ({zone})",
   "agentBudget.spent.tokensHint":
     "A no-charge session counts no money, only tokens.",
   "agentBudget.spent.of": "{spent} / {limit}",
@@ -94,7 +94,7 @@ export const agentBudgetJa: Record<keyof typeof agentBudgetKo, string> = {
   "agentBudget.state.none": "予算なし",
   "agentBudget.spent.cost": "今月の使用額",
   "agentBudget.spent.tokens": "今月の使用トークン",
-  "agentBudget.spent.period": "{month} · {next} 00:00 (UTC) に再開",
+  "agentBudget.spent.period": "{month} · {next} 00:00 ({zone}) に再開",
   "agentBudget.spent.tokensHint":
     "課金のないセッションは金額を0として数え、トークンのみ数えます。",
   "agentBudget.spent.of": "{spent} / {limit}",

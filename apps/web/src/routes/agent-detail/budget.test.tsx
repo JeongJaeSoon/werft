@@ -34,7 +34,12 @@ const NONE =
 /** This month's account: `spent` and `reserved` on both parts. */
 function usageOf(
   limit: AgentBudgetLimit,
-  figures: { cost?: number; tokens?: number; reserved?: number } = {},
+  figures: {
+    cost?: number;
+    tokens?: number;
+    reserved?: number;
+    zone?: string;
+  } = {},
 ): AgentBudgetUsage {
   const part = (spent: number, of: number | null) => ({
     spent,
@@ -44,6 +49,7 @@ function usageOf(
   });
   return {
     period_start: "2026-12-01",
+    time_zone: figures.zone ?? "UTC",
     agent_stop_percent: 80,
     estimated_call_count: 0,
     cost_usd: part(figures.cost ?? 0, limit.cost_usd),
@@ -170,6 +176,21 @@ describe("에이전트 월 예산", () => {
     expect(budgetStateOf(zero, usageOf(zero))).toBe("stop");
     const none = { cost_usd: null, tokens: null };
     expect(budgetStateOf(none, usageOf(none))).toBe("none");
+  });
+
+  test("다시 시작하는 때를 예산 시간대로 말한다", async () => {
+    const limit = { cost_usd: 100, tokens: null };
+    for (const zone of ["UTC", "Asia/Tokyo"]) {
+      renderAt(
+        CARD,
+        budgetServer({ limit, usage: usageOf(limit, { zone }) }).routes,
+      );
+      const box = await section();
+      expect(box.textContent, zone).toContain(
+        `1월 1일 00:00 (${zone})에 다시 시작`,
+      );
+      cleanup();
+    }
   });
 
   test("알약은 넷을 글로 말하고, 색은 멈췄을 때만 쓴다", async () => {
