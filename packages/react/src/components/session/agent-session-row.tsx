@@ -35,8 +35,6 @@ export interface AgentSessionRowMessages {
   readonly admissionAxis: string;
   /** Heard before the release; the row shows only its value. */
   readonly release: string;
-  /** A release without a label, by its version number. */
-  readonly version: (version: number) => string;
   /** Stands in for a session no agent release ran. */
   readonly none: string;
   readonly lastEvent: string;
@@ -62,6 +60,9 @@ export function AgentSessionRow({
   const title =
     session.title ?? (session.title_deleted_at ? messages.titleDeleted : null);
   const cutOff = isSessionCutOff(session);
+  // Named by when it was saved; an older server without the label names it
+  // by nothing a person reads.
+  const release = session.agent ? session.agent.release_label : messages.none;
   return (
     <GridTableRow data-status={session.status}>
       <GridTableCell lines={true}>
@@ -99,11 +100,12 @@ export function AgentSessionRow({
         />
       </GridTableCell>
       <GridTableCell hideNarrow={true} className="text-muted-foreground">
-        <span className="sr-only">{messages.release}: </span>
-        {session.agent
-          ? (session.agent.release_label ??
-            messages.version(session.agent.release_version_no))
-          : messages.none}
+        {release == null ? null : (
+          <>
+            <span className="sr-only">{messages.release}: </span>
+            {release}
+          </>
+        )}
       </GridTableCell>
       <GridTableCell className="overflow-hidden whitespace-nowrap text-caption text-muted-foreground">
         <span className="sr-only">
