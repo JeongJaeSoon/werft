@@ -1,0 +1,368 @@
+import { beforeEach, describe, expect, test } from "bun:test";
+import { createLogger } from "@werft-ai/observability";
+import { withBillingRef, withChargedIds } from "./billing-ref.ts";
+import {
+  createEgressAuthorizer,
+  EGRESS_AUTHORIZER_PATH,
+  EGRESS_EXCHANGES_PATH,
+  EGRESS_FEATURES_HEADER,
+  EGRESS_USAGE_PATH,
+  type EgressAuthorizerDeps,
+} from "./egress-authorizer.ts";
+
+// Built here so no literal reads as a credential.
+const BEARER = ["billing", "ref", "authorizer", "bearer"].join("-");
+const WORKER_TOKEN = ["billing", "ref", "worker"].join("-");
+const UPSTREAM = { url: "https://upstream.invalid", headers: [] };
+const SAYS_REF = {
+  [EGRESS_FEATURES_HEADER]: "registered-upstream,billing-ref",
+};
+const USAGE = {
+  model: "claude-haiku-4-5",
+  input_tokens: 7,
+  output_tokens: 3,
+  cache_creation_input_tokens: 0,
+  cache_creation_1h_input_tokens: 0,
+  cache_read_input_tokens: 0,
+  estimated: false,
+};
+const PRICED = { costUsd: 0.5, pricedBy: "catalog" };
+
+let sessionId: string;
+let judgmentId: string;
+let callId: string;
+// A conversation call's token is tried first on the provider route.
+let metered: boolean;
+let recorded: Array<[string, unknown]>;
+let authorize: (request: Request) => Promise<Response>;
+
+beforeEach(() => {
+  sessionId = crypto.randomUUID();
+  judgmentId = crypto.randomUUID();
+  callId = crypto.randomUUID();
+  metered = false;
+  recorded = [];
+  const session = async () => ({
+    session_id: sessionId,
+    attempt_id: "att-1",
+    upstream: UPSTREAM,
+  });
+  const record = (name: string) => async (input: unknown) => {
+    recorded.push([name, input]);
+    return PRICED;
+  };
+  const ledger = (name: string, answer: string) => async (input: unknown) => {
+    recorded.push([name, input]);
+    return answer;
+  };
+  const gateway = {
+    authorizeEgress: session,
+    authorizeMcpEgress: session,
+    authorizePackagesEgress: session,
+    authorizeJudgmentEgress: async () => ({
+      judgment_id: judgmentId,
+      upstream: UPSTREAM,
+    }),
+    authorizeMeteredCallEgress: async () =>
+      metered
+        ? {
+            call_id: callId,
+            upstream: UPSTREAM,
+            request_limits: { path: "/v1/messages" },
+          }
+        : null,
+    recordProviderUsage: record("session usage"),
+    recordJudgmentUsage: record("judgment usage"),
+    recordMeteredCallUsage: record("call usage"),
+  };
+  authorize = createEgressAuthorizer({
+    gateway: gateway as unknown as EgressAuthorizerDeps["gateway"],
+    logger: createLogger({ sinks: [] }),
+    exchanges: {
+      open: ledger("session open", "created"),
+      release: ledger("session release", "released"),
+      cut: ledger("session cut", "estimated"),
+      renew: ledger("session renew", "open"),
+    } as unknown as NonNullable<EgressAuthorizerDeps["exchanges"]>,
+    judgmentExchanges: {
+      open: ledger("judgment open", "created"),
+      release: ledger("judgment release", "released"),
+      cut: async (input: unknown) => {
+        recorded.push(["judgment cut", input]);
+        return { outcome: "released" };
+      },
+    } as unknown as NonNullable<EgressAuthorizerDeps["judgmentExchanges"]>,
+    token: BEARER,
+  });
+});
+
+async function post(
+  path: string,
+  body: unknown,
+  headers: Record<string, string> = {},
+): Promise<{ status: number; body: Record<string, unknown> }> {
+  const response = await authorize(
+    new Request(`http://authorizer.invalid${path}`, {
+      method: "POST",
+      headers: {
+        ...headers,
+        "content-type": "application/json",
+        authorization: `Bearer ${BEARER}`,
+      },
+      body: JSON.stringify(body),
+    }),
+  );
+  return {
+    status: response.status,
+    body: (await response.json()) as Record<string, unknown>,
+  };
+}
+
+const ask = (body: object, headers?: Record<string, string>) =>
+  post(EGRESS_AUTHORIZER_PATH, { token: WORKER_TOKEN, ...body }, headers);
+
+const MCP = {
+  purpose: "mcp",
+  server: "wiki",
+  rpc: { method: "tools/list", tool: null },
+};
+
+describe("a proxy that does not say billing-ref", () => {
+  test("is granted in the id fields, on every route", async () => {
+    for (const body of [
+      { purpose: "provider" },
+      { purpose: "repository" },
+      { purpose: "packages", registry: "npm" },
+      MCP,
+    ]) {
+      expect(await ask(body)).toEqual({
+        status: 200,
+        body: {
+          session_id: sessionId,
+          attempt_id: "att-1",
+          upstream: UPSTREAM,
+        },
+      });
+    }
+    expect(await ask({ purpose: "judgment" })).toEqual({
+      status: 200,
+      body: { judgment_id: judgmentId, upstream: UPSTREAM },
+    });
+    metered = true;
+    expect(await ask({ purpose: "provider" })).toEqual({
+      status: 200,
+      body: {
+        conversation_call_id: callId,
+        upstream: UPSTREAM,
+        request_limits: { path: "/v1/messages" },
+      },
+    });
+  });
+
+  test("reports in the id fields, as before", async () => {
+    const exchangeId = crypto.randomUUID();
+    expect(
+      await post(EGRESS_USAGE_PATH, {
+        exchange_id: exchangeId,
+        session_id: sessionId,
+        attempt_id: "att-1",
+        usage: USAGE,
+      }),
+    ).toEqual({ status: 200, body: { cost_usd: 0.5, priced_by: "catalog" } });
+    expect(recorded.map(([name]) => name)).toEqual(["session usage"]);
+    expect(recorded[0]?.[1]).toMatchObject({
+      exchangeId,
+      sessionId,
+      attemptId: "att-1",
+    });
+  });
+});
+
+describe("a proxy that says billing-ref", () => {
+  test("a session's grant carries a ref, its log fields and the ledger mark, and no id field", async () => {
+    for (const body of [
+      { purpose: "provider" },
+      { purpose: "repository" },
+      { purpose: "packages", registry: "npm" },
+      MCP,
+    ]) {
+      const granted = await ask(body, SAYS_REF);
+      expect(granted).toEqual({
+        status: 200,
+        body: {
+          billing_ref: expect.stringMatching(/^[A-Za-z0-9_-]{1,1024}$/),
+          log_fields: { session_id: sessionId, attempt_id: "att-1" },
+          ledger: true,
+          upstream: UPSTREAM,
+        },
+      });
+    }
+  });
+
+  test("a judgment's grant is marked for the ledger and the judgment route", async () => {
+    expect(await ask({ purpose: "judgment" }, SAYS_REF)).toEqual({
+      status: 200,
+      body: {
+        billing_ref: expect.stringMatching(/^[A-Za-z0-9_-]{1,1024}$/),
+        log_fields: { judgment_id: judgmentId },
+        ledger: true,
+        purpose: "judgment",
+        upstream: UPSTREAM,
+      },
+    });
+  });
+
+  test("a conversation call's grant is marked a reserved call for the provider route, and not for the ledger", async () => {
+    metered = true;
+    expect(await ask({ purpose: "provider" }, SAYS_REF)).toEqual({
+      status: 200,
+      body: {
+        billing_ref: expect.stringMatching(/^[A-Za-z0-9_-]{1,1024}$/),
+        log_fields: { conversation_call_id: callId },
+        reserved_call: true,
+        purpose: "provider",
+        upstream: UPSTREAM,
+        request_limits: { path: "/v1/messages" },
+      },
+    });
+  });
+
+  test("the same attempt is given the same ref, and another a different one", async () => {
+    const first = await ask({ purpose: "provider" }, SAYS_REF);
+    const second = await ask({ purpose: "repository" }, SAYS_REF);
+    expect(second.body.billing_ref).toBe(first.body.billing_ref as string);
+    const judgment = await ask({ purpose: "judgment" }, SAYS_REF);
+    expect(judgment.body.billing_ref).not.toBe(first.body.billing_ref);
+  });
+
+  test("a usage report by a session's ref charges that session's attempt", async () => {
+    const { body } = await ask({ purpose: "provider" }, SAYS_REF);
+    const exchangeId = crypto.randomUUID();
+    expect(
+      await post(EGRESS_USAGE_PATH, {
+        exchange_id: exchangeId,
+        billing_ref: body.billing_ref,
+        usage: USAGE,
+      }),
+    ).toEqual({ status: 200, body: { cost_usd: 0.5, priced_by: "catalog" } });
+    expect(recorded.map(([name]) => name)).toEqual(["session usage"]);
+    expect(recorded[0]?.[1]).toMatchObject({
+      exchangeId,
+      sessionId,
+      attemptId: "att-1",
+      usage: { model: "claude-haiku-4-5", inputTokens: 7, outputTokens: 3 },
+    });
+  });
+
+  test("a usage report by a judgment's ref charges that judgment, and one by a call's ref that call", async () => {
+    const judgment = await ask({ purpose: "judgment" }, SAYS_REF);
+    metered = true;
+    const call = await ask({ purpose: "provider" }, SAYS_REF);
+    const exchangeId = crypto.randomUUID();
+    for (const billing_ref of [
+      judgment.body.billing_ref,
+      call.body.billing_ref,
+    ]) {
+      const reported = await post(EGRESS_USAGE_PATH, {
+        exchange_id: exchangeId,
+        billing_ref,
+        usage: USAGE,
+      });
+      expect(reported.status).toBe(200);
+    }
+    expect(recorded).toEqual([
+      ["judgment usage", expect.objectContaining({ exchangeId, judgmentId })],
+      ["call usage", expect.objectContaining({ exchangeId, callId })],
+    ]);
+  });
+
+  test("the exchange ledger is opened, released and cut by a ref as by the ids", async () => {
+    const session = await ask({ purpose: "provider" }, SAYS_REF);
+    const judgment = await ask({ purpose: "judgment" }, SAYS_REF);
+    const exchangeId = crypto.randomUUID();
+    const statuses: number[] = [];
+    for (const billing_ref of [
+      session.body.billing_ref,
+      judgment.body.billing_ref,
+    ]) {
+      for (const op of ["open", "release", "cut"]) {
+        const answered = await post(EGRESS_EXCHANGES_PATH, {
+          op,
+          exchange_id: exchangeId,
+          billing_ref,
+          reserve: USAGE,
+        });
+        statuses.push(answered.status);
+      }
+    }
+    expect(statuses).toEqual([201, 200, 200, 201, 200, 200]);
+    const ofSession = expect.objectContaining({
+      exchangeId,
+      sessionId,
+      attemptId: "att-1",
+    });
+    const ofJudgment = expect.objectContaining({ exchangeId, judgmentId });
+    expect(recorded).toEqual([
+      ["session open", ofSession],
+      ["session release", ofSession],
+      ["session cut", ofSession],
+      ["judgment open", ofJudgment],
+      ["judgment release", ofJudgment],
+      ["judgment cut", ofJudgment],
+    ]);
+  });
+
+  test("a report whose ref cannot be read, or that names ids beside it, is refused and charges no one", async () => {
+    const { body } = await ask({ purpose: "provider" }, SAYS_REF);
+    const exchangeId = crypto.randomUUID();
+    const ref = body.billing_ref as string;
+    for (const report of [
+      { billing_ref: `${ref.slice(0, -4)}` },
+      { billing_ref: "" },
+      { billing_ref: 7 },
+      { billing_ref: Buffer.from("[]", "utf8").toString("base64url") },
+      { billing_ref: "A".repeat(1025) },
+      { billing_ref: ref, session_id: sessionId, attempt_id: "att-1" },
+      { billing_ref: ref, judgment_id: judgmentId },
+    ]) {
+      const refused = await post(EGRESS_USAGE_PATH, {
+        exchange_id: exchangeId,
+        usage: USAGE,
+        ...report,
+      });
+      expect(refused.status).toBe(400);
+      const unopened = await post(EGRESS_EXCHANGES_PATH, {
+        op: "open",
+        exchange_id: exchangeId,
+        reserve: USAGE,
+        ...report,
+      });
+      expect(unopened.status).toBe(400);
+    }
+    expect(recorded).toEqual([]);
+  });
+});
+
+describe("withBillingRef", () => {
+  test("leaves what is no grant as it is", () => {
+    const refusal = new Response(null, { status: 503 });
+    expect(withBillingRef(refusal)).toBe(refusal);
+    expect(withBillingRef(null)).toBeNull();
+    for (const outcome of [
+      { deny: ["10.0.0.1"] },
+      { session_id: "s", upstream: UPSTREAM },
+      { session_id: "s", attempt_id: "a", judgment_id: "j" },
+      { judgment_id: 7 },
+    ]) {
+      expect(withBillingRef(outcome)).toBe(outcome);
+    }
+  });
+});
+
+describe("withChargedIds", () => {
+  test("leaves a body without a ref as it is", () => {
+    for (const body of [null, "text", { exchange_id: "e", session_id: "s" }]) {
+      expect(withChargedIds(body)).toBe(body);
+    }
+  });
+});
