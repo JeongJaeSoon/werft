@@ -3200,6 +3200,13 @@
       "when": 1797538007202,
       "tag": "0563_slack_people_kinds",
       "breakpoints": true
+    },
+    {
+      "idx": 564,
+      "version": "7",
+      "when": 1797542503741,
+      "tag": "0564_events_wakeup_idx",
+      "breakpoints": true
     }
   ]
 }
