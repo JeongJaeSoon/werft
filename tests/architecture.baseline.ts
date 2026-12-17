@@ -82,7 +82,6 @@ export const baseline: Baseline = {
   kielToWacheImports: [
     // What the code held when L1 came in, after the db root move: each pair
     // is a Wache file a Kiel file loads, or one that declares a name it uses.
-    "packages/db/src/action/pull-request-drain.ts -> packages/platform/src/surface/action-notice.ts",
     "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/index.ts",
     "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/turn-sources.ts",
     // A foreign key declaration, kept on purpose: the database guards it.
@@ -181,9 +180,7 @@ export const baseline: Baseline = {
   directFetch: {},
   slackFiles: [],
   slackExports: {
-    "access-control/agent-identity-service.ts": 1,
     "access-control/policy.ts": 2,
-    "access-control/ports/agent-identity-store.ts": 2,
     "access-control/ports/workspace-settings.ts": 1,
   },
   testRelativeImports: [
@@ -192,8 +189,6 @@ export const baseline: Baseline = {
     // test registers none, so going through it leaves every later DOM test in
     // the same process without its portals.
     "apps/web/src/i18n/i18n.test.ts -> ../../../../packages/react/src/components/operations/messages.ts",
-    "apps/worker/src/workspace-storage-declaration.integration.test.ts -> ../../../packages/adapters/execution/kubernetes/src/specs.ts",
-    "apps/worker/src/workspace-storage-declaration.integration.test.ts -> ../../control-host/src/scheduler/config.ts",
     "packages/sdk/src/client.test.ts -> ../../../docs/openapi.json",
   ],
   undeclaredImports: [

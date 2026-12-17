@@ -546,7 +546,6 @@ async function registerRepositoryVersion(
       result,
       versionId,
       issues: [],
-      autoApproval: null,
     });
   const gate = basis.gate;
   // The pass a version is written waiting on, for its approval to check.

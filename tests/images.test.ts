@@ -3378,6 +3378,49 @@ esac
       expect(result.inspects).toBe(1);
     });
 
+    // main Images run 49640585747 (2026-12-15), index-main, werft-worker.
+    const httpReadSeekerNotFound =
+      "ERROR: httpReadSeeker: failed open: content at https://ghcr.io/v2/jeongjaesoon/werft-worker/manifests/sha256:db0d8fc7aa3be25e1abd8d9e1f5fb2803a4aa0822dbae3ffdc3b2db6926f7e72 not found: not found";
+
+    test("the httpReadSeeker not found answer buildx gives for a just-written tag is asked again", () => {
+      const result = run({
+        FAKE_INSPECT_SAYS: httpReadSeekerNotFound,
+        FAKE_INSPECT_FAILS: "2",
+        IMAGE_INDEX_RETRY_SECONDS: "0",
+      });
+      expect(result.code).toBe(0);
+      expect(result.out).toContain("try 2 of 3");
+      expect(result.creates.trim().split("\n")).toHaveLength(apps3.length);
+    });
+
+    test.each([
+      [
+        "an authentication failure",
+        "ERROR: httpReadSeeker: failed open: unauthorized: authentication required",
+      ],
+      [
+        "a denied read",
+        "ERROR: httpReadSeeker: failed open: denied: permission_denied",
+      ],
+      [
+        "a registry that is down",
+        "ERROR: httpReadSeeker: failed open: 503 Service Unavailable",
+      ],
+      [
+        "a not found that does not come from httpReadSeeker",
+        "ERROR: failed to authorize: content at https://ghcr.io/v2/o/werft-worker/manifests/sha256:abc not found",
+      ],
+    ])("%s is not asked again", (_, says) => {
+      const result = run({
+        FAKE_INSPECT_SAYS: says,
+        FAKE_INSPECT_FAILS: "3",
+        IMAGE_INDEX_RETRY_SECONDS: "0",
+      });
+      expect(result.code).toBe(1);
+      expect(result.out).toContain(says);
+      expect(result.inspects).toBe(1);
+    });
+
     test("what a tag read that is asked again wrote to stderr is kept", () => {
       const result = run({
         FAKE_INSPECT_SAYS: `WARNING: mirror is slow\n${tagNotFound}`,
