@@ -395,6 +395,120 @@ describe("audit rows and the role the apps connect as", () => {
   });
 });
 
+describe("the marks of audit rows not yet exported and the role the apps connect as", () => {
+  // For a run of the role step after the first; made as the test runs.
+  const laterRunWord = randomBytes(18).toString("base64url");
+  const marks = async (db: PGlite) =>
+    (
+      await db.query<{ id: string; version: string }>(
+        "SELECT row_id::text AS id, version::text AS version FROM audit_export_marks ORDER BY version",
+      )
+    ).rows;
+  const confirm = (db: PGlite, rows: { id: string; version: string }[]) =>
+    db.query<{ cleared: number | null }>(
+      "SELECT audit_export_confirm($1, 'v1', 'sha', 'receipts', NULL, now(), now(), $2::jsonb) AS cleared",
+      [`audit-log/${crypto.randomUUID()}`, JSON.stringify(rows)],
+    );
+
+  test.each([
+    "UPDATE audit_export_marks SET version = version + 1",
+    "DELETE FROM audit_export_marks",
+    "INSERT INTO audit_export_bundles (object_key, version_id, sha256, table_name, row_count, first_at, last_at) VALUES ('k', 'v', 's', 'receipts', 1, now(), now())",
+    "UPDATE audit_export_bundles SET row_count = row_count",
+    "DELETE FROM audit_export_bundles",
+    "TRUNCATE audit_export_marks",
+    "SELECT setval('audit_export_version_seq', 1)",
+  ])("%s is not its to run", async (statement) => {
+    const db = await prepared();
+    await receipt(db);
+    await confirm(db, [{ id: crypto.randomUUID(), version: "1" }]);
+    expect(await refusal(db, statement)).toBe(INSUFFICIENT_PRIVILEGE);
+    expect(await marks(db)).toHaveLength(1);
+    expect(
+      await count(db, "SELECT count(*)::int AS n FROM audit_export_bundles"),
+    ).toBe(1);
+  });
+
+  test("it reads both tables, adds a mark for a row from before the triggers, and the sequence counts on for it", async () => {
+    const db = await prepared();
+    for (const statement of [
+      "SELECT * FROM audit_export_marks",
+      "SELECT * FROM audit_export_bundles",
+      "INSERT INTO audit_export_marks (table_name, row_id, version) VALUES ('receipts', gen_random_uuid(), nextval('audit_export_version_seq'))",
+    ])
+      expect(await refusal(db, statement), statement).toBeNull();
+    expect(await marks(db)).toHaveLength(1);
+  });
+
+  test("an audit row it writes and settles is marked all the same, by the trigger's owner", async () => {
+    const db = await prepared();
+    await asApps(db, () => receipt(db));
+    const [written] = await marks(db);
+    expect(
+      await refusal(db, "UPDATE receipts SET status = 'succeeded'"),
+    ).toBeNull();
+    const [settled, ...others] = await marks(db);
+    expect(others).toEqual([]);
+    expect(settled?.id).toBe(written?.id ?? "");
+    expect(BigInt(settled?.version ?? 0)).toBeGreaterThan(
+      BigInt(written?.version ?? 0),
+    );
+  });
+
+  test("confirming is its to run and no other role's, and takes the mark down with the bundle recorded", async () => {
+    const db = await prepared();
+    await db.query("CREATE ROLE someone_else");
+    expect(
+      (
+        await db.query(
+          "SELECT p.proname::text AS name, has_function_privilege($1, p.oid, 'EXECUTE') AS apps, has_function_privilege($2, p.oid, 'EXECUTE') AS another FROM pg_proc p WHERE p.proname IN ('audit_export_confirm', 'audit_export_mark') ORDER BY 1",
+          [APP_ROLE, "someone_else"],
+        )
+      ).rows,
+    ).toEqual([
+      { name: "audit_export_confirm", apps: true, another: false },
+      { name: "audit_export_mark", apps: true, another: false },
+    ]);
+    await receipt(db);
+    const held = await marks(db);
+    const { rows } = await asApps(db, () => confirm(db, held));
+    expect(rows).toEqual([{ cleared: 1 }]);
+    expect(await marks(db)).toEqual([]);
+    expect(
+      await count(db, "SELECT count(*)::int AS n FROM audit_export_bundles"),
+    ).toBe(1);
+  });
+
+  test("under the release before, whose migrations made none of this, the run goes through and the other audit tables keep their rule", async () => {
+    const db = await database();
+    for (const table of [...AUDIT_TABLES, "receipts", "egress_denials"])
+      await db.query(
+        `DROP TRIGGER ${table}_audit_export_mark ON public.${table}`,
+      );
+    await db.query(
+      "DROP TABLE audit_export_marks, audit_export_bundles, audit_export_backfills",
+    );
+    await db.query("DROP SEQUENCE audit_export_version_seq");
+    await ensureAppRole(db, { role: APP_ROLE, password: laterRunWord });
+    expect(await refusal(db, "DELETE FROM receipts")).toBe(
+      INSUFFICIENT_PRIVILEGE,
+    );
+  });
+
+  test("going back to that release gives the rights back, and the next run takes them again", async () => {
+    const db = await prepared();
+    // What the file of the release before runs, and no more.
+    await db.query(
+      `GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO ${APP_ROLE}`,
+    );
+    expect(await refusal(db, "DELETE FROM audit_export_marks")).toBeNull();
+    await ensureAppRole(db, { role: APP_ROLE, password: laterRunWord });
+    expect(await refusal(db, "DELETE FROM audit_export_marks")).toBe(
+      INSUFFICIENT_PRIVILEGE,
+    );
+  });
+});
+
 describe("what the role stored for itself", () => {
   const settings = (db: PGlite) =>
     count(

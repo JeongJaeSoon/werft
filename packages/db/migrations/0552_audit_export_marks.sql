@@ -1,0 +1,110 @@
+-- migrate:no-transaction
+-- Each statement commits on its own and may run again. In one transaction
+-- the four CREATE TRIGGERs would hold their locks on receipts,
+-- authz_decisions, tool_call_audits and egress_denials together, and live
+-- writes take those tables in both orders, so they could deadlock with it.
+-- Here no statement contends for more than one live table, and a wait on
+-- another session's lock ends rather than queue that table's writers behind
+-- it; the migration is then run again.
+--
+-- Every audit row is to be copied to the bucket. A row is marked in the
+-- transaction that writes it, so a row that commits late is not passed over,
+-- and marked again with a larger version each time it changes. Nothing here
+-- uploads: the marks wait for the export.
+SET lock_timeout = '30s';--> statement-breakpoint
+CREATE SEQUENCE IF NOT EXISTS "public"."audit_export_version_seq" INCREMENT BY 1 MINVALUE 1 MAXVALUE 9223372036854775807 START WITH 1 CACHE 1;--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "audit_export_backfills" (
+	"table_name" text PRIMARY KEY NOT NULL,
+	"through_at" timestamp with time zone NOT NULL,
+	"after_id" uuid,
+	"done_at" timestamp with time zone
+);
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "audit_export_bundles" (
+	"object_key" text PRIMARY KEY NOT NULL,
+	"version_id" text NOT NULL,
+	"sha256" text NOT NULL,
+	"table_name" text NOT NULL,
+	"workspace_id" uuid,
+	"row_count" integer NOT NULL,
+	"first_at" timestamp with time zone NOT NULL,
+	"last_at" timestamp with time zone NOT NULL,
+	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "audit_export_bundles_rows_check" CHECK ("audit_export_bundles"."row_count" > 0 AND "audit_export_bundles"."first_at" <= "audit_export_bundles"."last_at")
+);
+--> statement-breakpoint
+CREATE TABLE IF NOT EXISTS "audit_export_marks" (
+	"table_name" text NOT NULL,
+	"row_id" uuid NOT NULL,
+	"workspace_id" uuid,
+	"version" bigint NOT NULL,
+	"marked_at" timestamp with time zone DEFAULT now() NOT NULL,
+	CONSTRAINT "audit_export_marks_table_name_row_id_pk" PRIMARY KEY("table_name","row_id")
+);
+--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "audit_export_bundles_table_idx" ON "audit_export_bundles" USING btree ("table_name","workspace_id","first_at");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "audit_export_marks_oldest_idx" ON "audit_export_marks" USING btree ("table_name","marked_at");--> statement-breakpoint
+-- The mark of the row a trigger fired for. SECURITY DEFINER: the mark is
+-- written by the owner's right, as the role the apps connect as may not
+-- change or delete one. search_path is pinned and every object is named with
+-- its schema, so nothing in a caller's schema is read in its place. A row's
+-- workspace is its own column, but for a receipt, whose owner_id holds it as
+-- text (left null when that is no uuid, rather than fail the write), and for
+-- an egress denial, which has it from its session. A deleted row takes its
+-- mark with it: audit retention still deletes rows whatever their mark, and
+-- a mark without a row would be counted as waiting for good.
+CREATE OR REPLACE FUNCTION "audit_export_mark"() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  workspace uuid;
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    DELETE FROM "public"."audit_export_marks"
+      WHERE "table_name" = TG_TABLE_NAME AND "row_id" = OLD."id";
+    RETURN NULL;
+  END IF;
+  IF TG_TABLE_NAME = 'receipts' THEN
+    IF NEW."owner_id" ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN
+      workspace := NEW."owner_id"::uuid;
+    END IF;
+  ELSIF TG_TABLE_NAME = 'egress_denials' THEN
+    SELECT s."workspace_id" INTO workspace
+      FROM "public"."sessions" s WHERE s."id" = NEW."session_id";
+  ELSE
+    workspace := NEW."workspace_id";
+  END IF;
+  INSERT INTO "public"."audit_export_marks" ("table_name", "row_id", "workspace_id", "version")
+    VALUES (TG_TABLE_NAME, NEW."id", workspace, nextval('public.audit_export_version_seq'))
+    ON CONFLICT ("table_name", "row_id") DO UPDATE
+      SET "version" = EXCLUDED."version", "workspace_id" = EXCLUDED."workspace_id";
+  RETURN NULL;
+END
+$$;--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION "audit_export_mark"() FROM PUBLIC;--> statement-breakpoint
+-- The one way a mark comes down while its row stays: with the row of
+-- audit_export_bundles that names the object holding it. Both are written by
+-- one statement, so no mark goes without that record, and only the marks
+-- still at the version the bundle holds go: a row that changed since keeps
+-- its mark and is exported again. The number of marks taken down; null, with
+-- nothing changed, when the object is already recorded. SECURITY DEFINER,
+-- for the same reason as above. PUBLIC may not run it: only its owner, the
+-- role migrations run as, and whoever that role grants it to.
+CREATE OR REPLACE FUNCTION "audit_export_confirm"("p_object_key" text, "p_version_id" text, "p_sha256" text, "p_table_name" text, "p_workspace_id" uuid, "p_first_at" timestamp with time zone, "p_last_at" timestamp with time zone, "p_rows" jsonb) RETURNS integer LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+  WITH bundle AS (
+    INSERT INTO "public"."audit_export_bundles" ("object_key", "version_id", "sha256", "table_name", "workspace_id", "row_count", "first_at", "last_at")
+    VALUES (p_object_key, p_version_id, p_sha256, p_table_name, p_workspace_id, jsonb_array_length(p_rows), p_first_at, p_last_at)
+    ON CONFLICT ("object_key") DO NOTHING
+    RETURNING "table_name"
+  ), cleared AS (
+    DELETE FROM "public"."audit_export_marks" m
+    USING bundle b, jsonb_to_recordset(p_rows) AS r("id" uuid, "version" bigint)
+    WHERE m."table_name" = b."table_name" AND m."row_id" = r."id" AND m."version" = r."version"
+    RETURNING 1
+  )
+  SELECT CASE WHEN EXISTS (SELECT 1 FROM bundle) THEN (SELECT count(*)::int FROM cleared) END
+$$;--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION "audit_export_confirm"(text, text, text, text, uuid, timestamp with time zone, timestamp with time zone, jsonb) FROM PUBLIC;--> statement-breakpoint
+CREATE OR REPLACE TRIGGER "receipts_audit_export_mark" AFTER INSERT OR UPDATE OR DELETE ON "receipts" FOR EACH ROW EXECUTE FUNCTION "audit_export_mark"();--> statement-breakpoint
+CREATE OR REPLACE TRIGGER "authz_decisions_audit_export_mark" AFTER INSERT OR UPDATE OR DELETE ON "authz_decisions" FOR EACH ROW EXECUTE FUNCTION "audit_export_mark"();--> statement-breakpoint
+CREATE OR REPLACE TRIGGER "tool_call_audits_audit_export_mark" AFTER INSERT OR UPDATE OR DELETE ON "tool_call_audits" FOR EACH ROW EXECUTE FUNCTION "audit_export_mark"();--> statement-breakpoint
+CREATE OR REPLACE TRIGGER "egress_denials_audit_export_mark" AFTER INSERT OR UPDATE OR DELETE ON "egress_denials" FOR EACH ROW EXECUTE FUNCTION "audit_export_mark"();--> statement-breakpoint
+RESET lock_timeout;

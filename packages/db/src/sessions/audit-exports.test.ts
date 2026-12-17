@@ -1,0 +1,667 @@
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import type { PGlite } from "@electric-sql/pglite";
+import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
+import { testCaller } from "@werft-ai/testkit/callers";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { and, eq } from "drizzle-orm";
+import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import * as schema from "../schema.ts";
+import { workerCredentials } from "../schema.ts";
+import { testWorkerGateway } from "../testing/gateway.ts";
+import { claimedSession } from "../testing/sessions.ts";
+import { testSessionCatalog } from "../testing/spec-pins.ts";
+import {
+  type AuditExportTable,
+  confirmAuditExportBundle,
+  markAuditExportBacklog,
+  pickAuditExportBundle,
+} from "./audit-exports.ts";
+import { recordEgressDenial } from "./egress-denials.ts";
+
+let client: PGlite;
+let db: PgliteDatabase<typeof schema>;
+
+beforeEach(async () => {
+  client = await migratedPGlite();
+  db = drizzle(client, { schema });
+});
+
+afterEach(async () => {
+  await client.close();
+});
+
+const one = async <T>(text: string, values: unknown[] = []): Promise<T> => {
+  const { rows } = await client.query<T>(text, values);
+  const [row] = rows;
+  if (row === undefined) throw new Error(`no row: ${text}`);
+  return row;
+};
+
+const workspace = async () =>
+  (
+    await one<{ id: string }>(
+      "INSERT INTO workspaces (id, slug, name, settings) VALUES (gen_random_uuid(), 'ws-' || gen_random_uuid()::text, 'Acme', '{}') RETURNING id",
+    )
+  ).id;
+
+// Each takes the row's workspace and how many hours ago it is dated.
+const INSERT: Record<Exclude<AuditExportTable, "egress_denials">, string> = {
+  receipts:
+    "INSERT INTO receipts (id, owner_id, operation, target_ref, created_at) VALUES (gen_random_uuid(), coalesce($1::text, 'owner'), 'set_audit_retention', '{}', now() - make_interval(hours => $2::int)) RETURNING id",
+  authz_decisions:
+    "INSERT INTO authz_decisions (id, at, owner_id, workspace_id, surface, action, resource_kind, outcome, reason_code, policy_version, request_id) VALUES (gen_random_uuid(), now() - make_interval(hours => $2::int), 'owner', $1::uuid, '{\"kind\":\"api\"}', 'session.read', 'session', 'deny', 'role', 'v1', 'req') RETURNING id",
+  tool_call_audits:
+    "INSERT INTO tool_call_audits (at, workspace_id, owner_id, session_id, turn_id, attempt_id, call_key, phase, tool_name, decision, basis, source, record_version) VALUES (now() - make_interval(hours => $2::int), $1::uuid, 'owner', gen_random_uuid(), 9007199254740993, 'att_1', gen_random_uuid()::text, 'decided', 'Bash', 'allow', 'trusted_tool', 'worker_report', 1) RETURNING id",
+};
+const PLAIN_TABLES = [
+  "receipts",
+  "authz_decisions",
+  "tool_call_audits",
+] as const;
+
+const row = async (
+  table: keyof typeof INSERT,
+  workspaceId: string | null,
+  hoursAgo = 0,
+) => (await one<{ id: string }>(INSERT[table], [workspaceId, hoursAgo])).id;
+
+type Mark = {
+  id: string;
+  workspace_id: string | null;
+  version: string;
+  marked_at: string;
+};
+const marksOf = async (table: AuditExportTable) =>
+  (
+    await client.query<Mark>(
+      "SELECT row_id::text AS id, workspace_id::text AS workspace_id, version::text AS version, marked_at::text AS marked_at FROM audit_export_marks WHERE table_name = $1 ORDER BY version",
+      [table],
+    )
+  ).rows;
+const bundles = async () =>
+  (
+    await client.query<{
+      object_key: string;
+      table_name: string;
+      workspace_id: string | null;
+      row_count: number;
+      first_at: string;
+      last_at: string;
+    }>(
+      `SELECT object_key, table_name, workspace_id::text AS workspace_id, row_count,
+         to_char(first_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS first_at,
+         to_char(last_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS last_at
+       FROM audit_export_bundles ORDER BY created_at, object_key`,
+    )
+  ).rows;
+
+const ALL = { settledForMs: 0, maxRows: 100, maxBytes: 1024 * 1024 };
+const pick = (table: AuditExportTable, limits: Partial<typeof ALL> = {}) =>
+  pickAuditExportBundle(db, { table, ...ALL, ...limits });
+
+// What an object of the bucket would be named and hashed as; nothing here
+// uploads one.
+const stored = () => ({
+  objectKey: `audit-log/${crypto.randomUUID()}.jsonl.gz`,
+  versionId: crypto.randomUUID(),
+  sha256: new Bun.CryptoHasher("sha256")
+    .update(crypto.randomUUID())
+    .digest("hex"),
+});
+
+describe("the mark of an audit row", () => {
+  test.each(PLAIN_TABLES)(
+    "a row of %s is marked once as it is written, with its workspace, and nothing is recorded as exported",
+    async (table) => {
+      const workspaceId = await workspace();
+      const id = await row(table, workspaceId);
+      expect(
+        (await marksOf(table)).map((mark) => [mark.id, mark.workspace_id]),
+      ).toEqual([[id, workspaceId]]);
+      expect(await bundles()).toEqual([]);
+    },
+  );
+
+  test("a row of no workspace is marked without one, and a receipt whose owner is no workspace id is written all the same", async () => {
+    for (const table of PLAIN_TABLES) {
+      const id = await row(table, null);
+      expect(
+        (await marksOf(table)).map((mark) => [mark.id, mark.workspace_id]),
+      ).toEqual([[id, null]]);
+    }
+  });
+
+  test("a row rolled back leaves no mark", async () => {
+    for (const table of PLAIN_TABLES) {
+      await client.query("BEGIN");
+      await row(table, null);
+      expect(await marksOf(table)).toHaveLength(1);
+      await client.query("ROLLBACK");
+      expect(await marksOf(table)).toEqual([]);
+    }
+  });
+
+  test("a receipt settled keeps its one mark, at a larger version, dated when it first went up", async () => {
+    const id = await row("receipts", await workspace());
+    const [written] = await marksOf("receipts");
+    await client.query(
+      "UPDATE audit_export_marks SET marked_at = marked_at - interval '1 hour'",
+    );
+    await client.query(
+      "UPDATE receipts SET status = 'succeeded', result = '{}', updated_at = now() WHERE id = $1",
+      [id],
+    );
+    const [settled, ...others] = await marksOf("receipts");
+    expect(others).toEqual([]);
+    expect(settled?.id).toBe(id);
+    expect(BigInt(settled?.version ?? 0)).toBeGreaterThan(
+      BigInt(written?.version ?? 0),
+    );
+    expect(
+      (
+        await one<{ kept: boolean }>(
+          "SELECT marked_at = $1::timestamptz - interval '1 hour' AS kept FROM audit_export_marks",
+          [written?.marked_at],
+        )
+      ).kept,
+    ).toBe(true);
+  });
+
+  test("a row audit retention deletes takes its mark with it", async () => {
+    const kept = await row("authz_decisions", null);
+    await row("authz_decisions", null, 24 * 91);
+    expect(await marksOf("authz_decisions")).toHaveLength(2);
+    await client.query("SELECT authz_decisions_expire(10)");
+    expect((await marksOf("authz_decisions")).map((mark) => mark.id)).toEqual([
+      kept,
+    ]);
+  });
+});
+
+describe("the mark of an egress denial", () => {
+  const OWNER = testCaller(crypto.randomUUID());
+  const CATALOG: SessionCatalog = testSessionCatalog({
+    provider: {
+      kind: "litellm",
+      endpoint: "https://litellm.invalid",
+      auth: {
+        kind: "api_key",
+        value: "provider-key",
+        ref: { stored: "connection:test-connection" },
+      },
+    },
+    models: ["claude-sonnet-5"],
+    repositories: {
+      "sample-app": {
+        url: "https://example.invalid/app.git",
+        branch: "main",
+        auth: { kind: "github_app", registered: true },
+      },
+    },
+  });
+
+  test("carries the workspace of its session, and the denial goes out as a bundle of that workspace", async () => {
+    const gateway: WorkerGateway = testWorkerGateway(db, CATALOG);
+    const worker = await claimedSession(db, gateway, OWNER);
+    const [credential] = await db
+      .select({ tokenHash: workerCredentials.tokenHash })
+      .from(workerCredentials)
+      .where(
+        and(
+          eq(workerCredentials.attemptId, worker.scope.attempt_id),
+          eq(workerCredentials.purpose, "egress_report"),
+        ),
+      );
+    if (!credential) throw new Error("no egress report credential");
+    const recorded = await recordEgressDenial(db, {
+      tokenHash: credential.tokenHash,
+      host: "example.com",
+      port: 443,
+    });
+    if (recorded.outcome !== "recorded") throw new Error(recorded.outcome);
+    const session = await one<{ workspace_id: string | null }>(
+      "SELECT workspace_id::text AS workspace_id FROM sessions WHERE id = $1",
+      [recorded.sessionId],
+    );
+    const denial = await one<{ id: string }>(
+      "SELECT id::text AS id FROM egress_denials",
+    );
+    expect(
+      (await marksOf("egress_denials")).map((mark) => [
+        mark.id,
+        mark.workspace_id,
+      ]),
+    ).toEqual([[denial.id, session.workspace_id]]);
+
+    const bundle = await pick("egress_denials");
+    expect(bundle?.workspaceId).toBe(session.workspace_id);
+    expect(bundle?.rows.map(({ id }) => id)).toEqual([denial.id]);
+    expect(JSON.parse(bundle?.rows[0]?.line ?? "{}").row).toMatchObject({
+      host: "example.com",
+      port: 443,
+      session_id: recorded.sessionId,
+    });
+  });
+});
+
+describe("a bundle", () => {
+  test.each(PLAIN_TABLES)(
+    "of %s holds its marked rows by time and id, each line the row as the database prints it under its table, id and version",
+    async (table) => {
+      const workspaceId = await workspace();
+      const newer = await row(table, workspaceId, 1);
+      const older = await row(table, workspaceId, 5);
+      const bundle = await pick(table);
+      expect(bundle?.table).toBe(table);
+      expect(bundle?.workspaceId).toBe(workspaceId);
+      expect(bundle?.rows.map(({ id }) => id)).toEqual([older, newer]);
+      const versions = new Map(
+        (await marksOf(table)).map((mark) => [mark.id, mark.version]),
+      );
+      for (const picked of bundle?.rows ?? []) {
+        expect(picked.version).toBe(versions.get(picked.id) ?? "");
+        const line = JSON.parse(picked.line);
+        expect(Object.keys(line)).toEqual(["table", "id", "version", "row"]);
+        expect([line.table, line.id, String(line.version)]).toEqual([
+          table,
+          picked.id,
+          picked.version,
+        ]);
+        const printed = await one<{ row: string; at: string }>(
+          `SELECT to_jsonb(t)::text AS row,
+             to_char(${table === "receipts" ? "created_at" : "at"} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS at
+           FROM ${table} t WHERE id = $1`,
+          [picked.id],
+        );
+        expect(picked.line.endsWith(`"row" : ${printed.row}}`)).toBe(true);
+        expect(picked.at).toBe(printed.at);
+        expect(picked.line).not.toContain("\n");
+      }
+    },
+  );
+
+  test("keeps a number past what a JavaScript number holds as the database's digits", async () => {
+    await row("tool_call_audits", null);
+    const bundle = await pick("tool_call_audits");
+    expect(bundle?.rows[0]?.line).toMatch(/"turn_id": 9007199254740993[,}]/);
+  });
+
+  test("holds one workspace's rows: the workspace whose mark waited longest first, another's in a bundle of its own", async () => {
+    const first = await workspace();
+    const second = await workspace();
+    const a = await row("authz_decisions", first);
+    const b = await row("authz_decisions", second);
+    const none = await row("authz_decisions", null);
+    const c = await row("authz_decisions", first);
+    // In the order written, a minute apart.
+    for (const [index, id] of [a, b, none, c].entries()) {
+      await client.query(
+        "UPDATE audit_export_marks SET marked_at = now() - make_interval(mins => $1::int) WHERE row_id = $2",
+        [10 - index, id],
+      );
+    }
+    const seen: [string | null, string[]][] = [];
+    for (;;) {
+      const bundle = await pick("authz_decisions");
+      if (bundle === null) break;
+      seen.push([bundle.workspaceId, bundle.rows.map(({ id }) => id).sort()]);
+      await confirmAuditExportBundle(db, {
+        table: "authz_decisions",
+        workspaceId: bundle.workspaceId,
+        ...stored(),
+        rows: bundle.rows,
+      });
+    }
+    expect(seen).toEqual([
+      [first, [a, c].sort()],
+      [second, [b]],
+      [null, [none]],
+    ]);
+  });
+
+  test("takes the oldest marks up to the rows asked for, and lines up to the bytes asked for but always one", async () => {
+    const ids: string[] = [];
+    for (let index = 0; index < 4; index += 1) {
+      const id = await row("authz_decisions", null, index);
+      ids.push(id);
+      await client.query(
+        "UPDATE audit_export_marks SET marked_at = now() - make_interval(mins => $1::int) WHERE row_id = $2",
+        [index, id],
+      );
+    }
+    // The two marked longest ago are the two dated last.
+    const [, , third = "", fourth = ""] = ids;
+    const two = await pick("authz_decisions", { maxRows: 2 });
+    expect(two?.rows.map(({ id }) => id)).toEqual([fourth, third]);
+
+    const whole = await pick("authz_decisions");
+    const lineBytes = (whole?.rows ?? []).map(
+      ({ line }) => Buffer.byteLength(line, "utf8") + 1,
+    );
+    const twoLines = (lineBytes[0] ?? 0) + (lineBytes[1] ?? 0);
+    expect(
+      (await pick("authz_decisions", { maxBytes: twoLines }))?.rows.map(
+        ({ id }) => id,
+      ),
+    ).toEqual([fourth, third]);
+    expect(
+      (await pick("authz_decisions", { maxBytes: twoLines - 1 }))?.rows.map(
+        ({ id }) => id,
+      ),
+    ).toEqual([fourth]);
+    expect(
+      (await pick("authz_decisions", { maxBytes: 1 }))?.rows.map(
+        ({ id }) => id,
+      ),
+    ).toEqual([fourth]);
+  });
+
+  test("leaves a mark younger than the settling time for a later pass", async () => {
+    const id = await row("receipts", null);
+    expect(await pick("receipts", { settledForMs: 60_000 })).toBeNull();
+    await client.query(
+      "UPDATE audit_export_marks SET marked_at = now() - interval '61 seconds'",
+    );
+    expect(
+      (await pick("receipts", { settledForMs: 60_000 }))?.rows.map(
+        ({ id: picked }) => picked,
+      ),
+    ).toEqual([id]);
+  });
+
+  test("passes over a mark whose row is gone, and takes the rows behind it", async () => {
+    await client.query(
+      "INSERT INTO audit_export_marks (table_name, row_id, version, marked_at) VALUES ('receipts', gen_random_uuid(), nextval('audit_export_version_seq'), now() - interval '1 day')",
+    );
+    expect(await pick("receipts")).toBeNull();
+    const id = await row("receipts", null);
+    expect(
+      (await pick("receipts"))?.rows.map(({ id: picked }) => picked),
+    ).toEqual([id]);
+  });
+
+  test("is none of another table's marks", async () => {
+    await row("receipts", null);
+    expect(await pick("authz_decisions")).toBeNull();
+    expect(await pick("tool_call_audits")).toBeNull();
+    expect(await pick("egress_denials")).toBeNull();
+  });
+});
+
+describe("confirming a bundle", () => {
+  test("records its object, with its rows' first and last times, and takes its marks down", async () => {
+    const workspaceId = await workspace();
+    await row("tool_call_audits", workspaceId, 3);
+    await row("tool_call_audits", workspaceId, 1);
+    const bundle = await pick("tool_call_audits");
+    if (bundle === null) throw new Error("nothing picked");
+    const object = stored();
+    expect(
+      await confirmAuditExportBundle(db, {
+        table: "tool_call_audits",
+        workspaceId,
+        ...object,
+        rows: bundle.rows,
+      }),
+    ).toBe(2);
+    expect(await marksOf("tool_call_audits")).toEqual([]);
+    expect(await bundles()).toEqual([
+      {
+        object_key: object.objectKey,
+        table_name: "tool_call_audits",
+        workspace_id: workspaceId,
+        row_count: 2,
+        first_at: bundle.rows[0]?.at ?? "",
+        last_at: bundle.rows[1]?.at ?? "",
+      },
+    ]);
+    expect(
+      await one<{ version_id: string; sha256: string }>(
+        "SELECT version_id, sha256 FROM audit_export_bundles",
+      ),
+    ).toEqual({ version_id: object.versionId, sha256: object.sha256 });
+    expect(await pick("tool_call_audits")).toBeNull();
+  });
+
+  test("a row that changed after it was picked keeps its mark, and goes out again at its larger version", async () => {
+    const changed = await row("receipts", null, 2);
+    const same = await row("receipts", null, 1);
+    const bundle = await pick("receipts");
+    if (bundle === null) throw new Error("nothing picked");
+    await client.query(
+      "UPDATE receipts SET status = 'failed', error = '{\"code\":\"X\"}', updated_at = now() WHERE id = $1",
+      [changed],
+    );
+    expect(
+      await confirmAuditExportBundle(db, {
+        table: "receipts",
+        workspaceId: null,
+        ...stored(),
+        rows: bundle.rows,
+      }),
+    ).toBe(1);
+    expect((await marksOf("receipts")).map((mark) => mark.id)).toEqual([
+      changed,
+    ]);
+    expect(same).not.toBe(changed);
+
+    const again = await pick("receipts");
+    const [first] = bundle.rows;
+    const [next] = again?.rows ?? [];
+    expect(again?.rows.map(({ id }) => id)).toEqual([changed]);
+    expect(first?.id).toBe(changed);
+    expect(BigInt(next?.version ?? 0)).toBeGreaterThan(
+      BigInt(first?.version ?? 0),
+    );
+    expect(JSON.parse(next?.line ?? "{}").row.status).toBe("failed");
+    expect(JSON.parse(first?.line ?? "{}").row.status).toBe("accepted");
+  });
+
+  test("the same object confirmed twice is recorded once and takes nothing more down", async () => {
+    await row("authz_decisions", null);
+    const bundle = await pick("authz_decisions");
+    if (bundle === null) throw new Error("nothing picked");
+    const confirmed = {
+      table: "authz_decisions",
+      workspaceId: null,
+      ...stored(),
+      rows: bundle.rows,
+    } as const;
+    expect(await confirmAuditExportBundle(db, confirmed)).toBe(1);
+    // A row written since, which a second confirmation must leave marked
+    // even when it is handed that row's mark.
+    const later = await row("authz_decisions", null);
+    const [mark] = await marksOf("authz_decisions");
+    expect(
+      await confirmAuditExportBundle(db, {
+        ...confirmed,
+        rows: [
+          ...bundle.rows,
+          {
+            id: later,
+            version: mark?.version ?? "",
+            at: bundle.rows[0]?.at ?? "",
+          },
+        ],
+      }),
+    ).toBeNull();
+    expect((await marksOf("authz_decisions")).map(({ id }) => id)).toEqual([
+      later,
+    ]);
+    expect(await bundles()).toHaveLength(1);
+  });
+
+  test("takes down no mark of another table's row, and refuses a bundle of no rows", async () => {
+    const id = await row("receipts", null);
+    const [mark] = await marksOf("receipts");
+    expect(
+      await confirmAuditExportBundle(db, {
+        table: "authz_decisions",
+        workspaceId: null,
+        ...stored(),
+        rows: [
+          { id, version: mark?.version ?? "", at: "2026-01-01T00:00:00Z" },
+        ],
+      }),
+    ).toBe(0);
+    expect(await marksOf("receipts")).toHaveLength(1);
+    await expect(
+      confirmAuditExportBundle(db, {
+        table: "receipts",
+        workspaceId: null,
+        ...stored(),
+        rows: [],
+      }),
+    ).rejects.toThrow("at least one row");
+    await expect(
+      client.query(
+        "SELECT audit_export_confirm('k', 'v', 's', 'receipts', NULL, now(), now(), '[]'::jsonb)",
+      ),
+    ).rejects.toThrow("audit_export_bundles_rows_check");
+  });
+
+  test("both functions run by their owner's right on a pinned search_path, and read their own tables whatever schema the caller puts first", async () => {
+    expect(
+      (
+        await client.query(
+          "SELECT proname::text AS name, prosecdef AS definer, proconfig AS config FROM pg_proc WHERE proname IN ('audit_export_mark', 'audit_export_confirm') ORDER BY 1",
+        )
+      ).rows,
+    ).toEqual([
+      {
+        name: "audit_export_confirm",
+        definer: true,
+        config: ["search_path=pg_catalog, pg_temp"],
+      },
+      {
+        name: "audit_export_mark",
+        definer: true,
+        config: ["search_path=pg_catalog, pg_temp"],
+      },
+    ]);
+    // Look-alikes a caller could put ahead: empty tables of the same names.
+    await client.query("CREATE SCHEMA shadow");
+    for (const name of ["audit_export_marks", "audit_export_bundles"])
+      await client.query(
+        `CREATE TABLE shadow.${name} (LIKE public.${name} INCLUDING ALL)`,
+      );
+    await client.query("SET search_path = shadow, pg_catalog, public");
+    try {
+      await row("authz_decisions", null);
+      const bundle = await pick("authz_decisions");
+      // The read above went to the look-alike, which holds nothing.
+      expect(bundle).toBeNull();
+      const [mark] = (
+        await client.query<{ id: string; version: string }>(
+          "SELECT row_id::text AS id, version::text AS version FROM public.audit_export_marks",
+        )
+      ).rows;
+      if (mark === undefined) throw new Error("the trigger wrote no mark");
+      await client.query(
+        "SELECT public.audit_export_confirm('k', 'v', 's', 'authz_decisions', NULL, now(), now(), $1::jsonb)",
+        [JSON.stringify([mark])],
+      );
+      expect(
+        (
+          await client.query(
+            "SELECT (SELECT count(*)::int FROM public.audit_export_marks) AS marks, (SELECT count(*)::int FROM public.audit_export_bundles) AS bundles, (SELECT count(*)::int FROM shadow.audit_export_marks) AS shadow_marks, (SELECT count(*)::int FROM shadow.audit_export_bundles) AS shadow_bundles",
+          )
+        ).rows,
+      ).toEqual([{ marks: 0, bundles: 1, shadow_marks: 0, shadow_bundles: 0 }]);
+    } finally {
+      await client.query("RESET search_path");
+    }
+  });
+});
+
+describe("rows from before the trigger", () => {
+  // Rows as a database upgraded past them holds them: written, unmarked.
+  const unmarked = async (table: keyof typeof INSERT, count: number) => {
+    const workspaceId = await workspace();
+    const ids: string[] = [];
+    for (let index = 0; index < count; index += 1)
+      ids.push(await row(table, index % 2 === 0 ? workspaceId : null, 1));
+    const asTriggerMarked = (await marksOf(table)).map((mark) => [
+      mark.id,
+      mark.workspace_id,
+    ]);
+    await client.query("DELETE FROM audit_export_marks");
+    return { ids, asTriggerMarked };
+  };
+  const backlog = (table: AuditExportTable, maxRows: number) =>
+    markAuditExportBacklog(db, { table, maxRows });
+  const marked = async (table: AuditExportTable) =>
+    (await marksOf(table)).map((mark) => [mark.id, mark.workspace_id]).sort();
+
+  test.each(PLAIN_TABLES)(
+    "of %s are marked a page at a time from where the last call stopped, with the workspace the trigger gives, until none is left",
+    async (table) => {
+      const { ids, asTriggerMarked } = await unmarked(table, 5);
+      expect(await backlog(table, 2)).toEqual({ marked: 2, done: false });
+      expect(await marked(table)).toHaveLength(2);
+      expect(await backlog(table, 2)).toEqual({ marked: 2, done: false });
+      expect(await backlog(table, 2)).toEqual({ marked: 1, done: true });
+      expect(await marked(table)).toEqual(asTriggerMarked.sort());
+      expect(ids).toHaveLength(5);
+      // Done stays done: a mark taken down since is not put back.
+      await client.query("DELETE FROM audit_export_marks");
+      expect(await backlog(table, 2)).toEqual({ marked: 0, done: true });
+      expect(await marked(table)).toEqual([]);
+    },
+  );
+
+  test("a call that fails part way marks nothing and moves nothing, and the next goes on from the same place", async () => {
+    const { asTriggerMarked } = await unmarked("authz_decisions", 4);
+    expect(await backlog("authz_decisions", 2)).toEqual({
+      marked: 2,
+      done: false,
+    });
+    const before = await marked("authz_decisions");
+    await expect(
+      db.transaction(async (tx) => {
+        await markAuditExportBacklog(tx, {
+          table: "authz_decisions",
+          maxRows: 2,
+        });
+        throw new Error("cut off");
+      }),
+    ).rejects.toThrow("cut off");
+    expect(await marked("authz_decisions")).toEqual(before);
+    expect(await backlog("authz_decisions", 2)).toEqual({
+      marked: 2,
+      done: false,
+    });
+    expect(await backlog("authz_decisions", 2)).toEqual({
+      marked: 0,
+      done: true,
+    });
+    expect(await marked("authz_decisions")).toEqual(asTriggerMarked.sort());
+  });
+
+  test("a row already marked keeps its mark and its version", async () => {
+    const id = await row("receipts", null, 1);
+    const before = await marksOf("receipts");
+    expect(await backlog("receipts", 10)).toEqual({ marked: 0, done: true });
+    expect(await marksOf("receipts")).toEqual(before);
+    expect(before.map((mark) => mark.id)).toEqual([id]);
+  });
+
+  test("a row written after the first call is left to its trigger: once exported it is not marked again", async () => {
+    const { ids } = await unmarked("authz_decisions", 3);
+    expect(await backlog("authz_decisions", 1)).toEqual({
+      marked: 1,
+      done: false,
+    });
+    await client.query(
+      "UPDATE audit_export_backfills SET through_at = now() - interval '1 minute'",
+    );
+    const later = await row("authz_decisions", null);
+    await client.query("DELETE FROM audit_export_marks WHERE row_id = $1", [
+      later,
+    ]);
+    for (;;) if ((await backlog("authz_decisions", 1)).done) break;
+    expect((await marked("authz_decisions")).map(([id]) => id)).toEqual(
+      [...ids].sort(),
+    );
+  });
+});

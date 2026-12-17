@@ -34,6 +34,7 @@ export {
   userLocale,
 } from "./approval-wait-recipients.ts";
 export {
+  authzDecisionsAuditSource,
   expireByAuditRetention,
   pastAuditRetention,
 } from "./authz-decisions.ts";
