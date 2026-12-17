@@ -229,7 +229,7 @@ function CommandSearchBody({
           // No ring: it is the dialog's one place for focus, which opens in
           // it and never leaves it, and its caret shows where typing goes.
           // `!` over an app's own rule for every focused input.
-          className="h-full min-w-0 flex-1 border-0 bg-transparent text-control text-foreground outline-none! placeholder:text-muted-foreground"
+          className="h-full min-w-0 flex-1 border-0 bg-transparent text-control text-foreground outline-hidden! placeholder:text-muted-foreground"
         />
       </div>
       {/* Kept when empty, so aria-controls always names the list. */}

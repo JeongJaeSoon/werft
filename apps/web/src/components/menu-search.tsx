@@ -17,7 +17,16 @@ import {
 import { MAIN_CONTENT_ID } from "./main.tsx";
 
 // The key the platform's own shortcuts use: ⌘ on Apple devices, Ctrl elsewhere.
-const APPLE = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "");
+// Read per use, not once: a test sets the platform.
+const isApple = () =>
+  /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "");
+
+const OTHER_OPEN_DIALOG = ["dialog", "alertdialog"]
+  .map(
+    (role) =>
+      `[role="${role}"][data-state="open"]:not([data-slot="command-search"])`,
+  )
+  .join(", ");
 
 /**
  * The sidebar's search row and the dialog it opens, also with ⌘K (Ctrl K):
@@ -38,10 +47,15 @@ export function MenuSearch({
 
   useEffect(() => {
     const openOnKey = (event: KeyboardEvent) => {
-      // Over another dialog it would lead away from what is typed there.
-      if (document.querySelector('[aria-modal="true"]')) return;
+      // Over another dialog it would lead away from what is typed there. The
+      // kit's dialogs (Radix) carry no aria-modal, so they are found by role.
+      if (document.querySelector(OTHER_OPEN_DIALOG)) return;
+      // Mid-composition keys belong to the input method.
+      if (event.isComposing || event.keyCode === 229) return;
+      // A Mac's Ctrl+K is the text field's "delete to end of line".
+      const apple = isApple();
       if (
-        (event.metaKey || event.ctrlKey) &&
+        (apple ? event.metaKey : event.ctrlKey) &&
         !event.altKey &&
         !event.shiftKey &&
         event.key.toLowerCase() === "k"
@@ -76,14 +90,14 @@ export function MenuSearch({
     add(group, t(group.label));
   }
 
-  const keys = APPLE ? "⌘K" : "Ctrl K";
+  const keys = isApple() ? "⌘K" : "Ctrl K";
   return (
     <>
       <AppNavItem
         variant="search"
         icon={<Search aria-hidden="true" />}
         end={<AppNavKey>{keys}</AppNavKey>}
-        aria-keyshortcuts={APPLE ? "Meta+K" : "Control+K"}
+        aria-keyshortcuts={isApple() ? "Meta+K" : "Control+K"}
         aria-haspopup="dialog"
         onClick={() => setOpen(true)}
       >

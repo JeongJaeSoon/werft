@@ -1,9 +1,16 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogTitle,
+} from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
-const { renderAt, screen, waitFor, within, fireEvent } = await appHarness();
+const { renderAt, render, screen, waitFor, within, fireEvent } =
+  await appHarness();
 
 const signedIn = { "GET /v1/auth/me": () => json(200, me()) };
 
@@ -66,7 +73,17 @@ const OWNER_FOUND = [
   ["API 키", "개인 설정"],
 ];
 
+// The keys depend on the platform, read when a key is pressed.
+const platform = (name: string) =>
+  Object.defineProperty(navigator, "platform", {
+    value: name,
+    configurable: true,
+  });
+
 describe("menu search", () => {
+  beforeEach(() => platform("MacIntel"));
+  afterEach(() => Reflect.deleteProperty(navigator, "platform"));
+
   test("the search row sits between the switch and the list, keys shown at its end", async () => {
     renderAt("/", signedIn);
     const nav = await ready();
@@ -139,7 +156,7 @@ describe("menu search", () => {
     ).toBeTruthy();
   });
 
-  test("⌘K and Ctrl+K open it from anywhere; K alone or with Shift does not", async () => {
+  test("⌘K opens it from anywhere on a Mac; K alone or with Shift does not", async () => {
     renderAt("/", signedIn);
     await ready();
     fireEvent.keyDown(document.body, { key: "k" });
@@ -151,11 +168,58 @@ describe("menu search", () => {
     expect(input()).toBeNull();
     fireEvent.keyDown(document.body, { key: "k", metaKey: true });
     await waitFor(() => expect(document.activeElement).toBe(input()));
-    const user = await setupUser();
-    await user.keyboard("{Escape}");
-    await waitFor(() => expect(input()).toBeNull());
+  });
+
+  test("off a Mac, Ctrl+K opens it and ⌘K does not", async () => {
+    platform("Win32");
+    renderAt("/", signedIn);
+    await ready();
+    expect(searchRow().textContent).toContain("Ctrl K");
+    fireEvent.keyDown(document.body, { key: "k", metaKey: true });
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(input()).toBeNull();
     fireEvent.keyDown(document.body, { key: "k", ctrlKey: true });
     await waitFor(() => expect(document.activeElement).toBe(input()));
+  });
+
+  test("on a Mac, Ctrl+K does not open the menu", async () => {
+    renderAt("/", signedIn);
+    await ready();
+    const stroke = new KeyboardEvent("keydown", {
+      key: "k",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.body.dispatchEvent(stroke);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(input()).toBeNull();
+    expect(stroke.defaultPrevented).toBe(false);
+  });
+
+  test("⌘K pressed while composing is ignored", async () => {
+    renderAt("/", signedIn);
+    await ready();
+    const composing = new KeyboardEvent("keydown", {
+      key: "k",
+      metaKey: true,
+      isComposing: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.body.dispatchEvent(composing);
+    const legacy = new KeyboardEvent("keydown", {
+      key: "k",
+      metaKey: true,
+      keyCode: 229,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.body.dispatchEvent(legacy);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(input()).toBeNull();
+    expect(composing.defaultPrevented).toBe(false);
+    expect(legacy.defaultPrevented).toBe(false);
   });
 
   test("Esc closes it and hands focus back to the search row", async () => {
@@ -210,18 +274,88 @@ describe("menu search", () => {
   test("⌘K does nothing while another dialog is open", async () => {
     renderAt("/", signedIn);
     await ready();
-    const other = document.createElement("div");
-    other.setAttribute("role", "dialog");
-    other.setAttribute("aria-modal", "true");
-    document.body.append(other);
-    try {
-      fireEvent.keyDown(document.body, { key: "k", metaKey: true });
-      await new Promise((resolve) => setTimeout(resolve, 20));
-      expect(input()).toBeNull();
-    } finally {
-      other.remove();
-    }
+    const other = render(
+      <Dialog open>
+        <DialogContent>
+          <DialogTitle>다른 창</DialogTitle>
+          <DialogDescription>다른 창입니다</DialogDescription>
+        </DialogContent>
+      </Dialog>,
+    );
+    const stroke = new KeyboardEvent("keydown", {
+      key: "k",
+      metaKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    await screen.findByRole("dialog", { name: "다른 창" });
+    document.body.dispatchEvent(stroke);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(input()).toBeNull();
+    expect(stroke.defaultPrevented).toBe(false);
+    other.unmount();
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     fireEvent.keyDown(document.body, { key: "k", metaKey: true });
     await waitFor(() => expect(document.activeElement).toBe(input()));
+  });
+
+  test("⌘K pressed again while the search is open keeps it open and stays the app's", async () => {
+    renderAt("/", signedIn);
+    await ready();
+    await openByRow();
+    const stroke = new KeyboardEvent("keydown", {
+      key: "k",
+      metaKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.body.dispatchEvent(stroke);
+    expect(stroke.defaultPrevented).toBe(true);
+    expect(input()).not.toBeNull();
+  });
+
+  test("Alt+⌘K does not open it and is left to the browser", async () => {
+    renderAt("/", signedIn);
+    await ready();
+    const stroke = new KeyboardEvent("keydown", {
+      key: "k",
+      metaKey: true,
+      altKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.body.dispatchEvent(stroke);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(input()).toBeNull();
+    expect(stroke.defaultPrevented).toBe(false);
+  });
+
+  test("⌘K is taken from the browser when it opens the menu", async () => {
+    renderAt("/", signedIn);
+    await ready();
+    const stroke = new KeyboardEvent("keydown", {
+      key: "k",
+      metaKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.body.dispatchEvent(stroke);
+    expect(stroke.defaultPrevented).toBe(true);
+    await waitFor(() => expect(input()).not.toBeNull());
+  });
+
+  test("off a Mac, Ctrl+K is taken from the browser when it opens the menu", async () => {
+    platform("Win32");
+    renderAt("/", signedIn);
+    await ready();
+    const stroke = new KeyboardEvent("keydown", {
+      key: "k",
+      ctrlKey: true,
+      bubbles: true,
+      cancelable: true,
+    });
+    document.body.dispatchEvent(stroke);
+    expect(stroke.defaultPrevented).toBe(true);
+    await waitFor(() => expect(input()).not.toBeNull());
   });
 });
