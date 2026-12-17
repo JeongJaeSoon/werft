@@ -551,7 +551,11 @@ function NavRow({
   item,
   onNavigate,
   ...row
-}: NavRowProps & Pick<AppNavItemProps, "count" | "countLabel" | "countTone">) {
+}: NavRowProps &
+  Pick<
+    AppNavItemProps,
+    "count" | "countFolded" | "countLabel" | "countTone" | "title"
+  >) {
   const { t } = useI18n();
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
@@ -591,18 +595,30 @@ function SessionsRow(props: NavRowProps) {
   );
 }
 
+// The decided rule for large counts: exact up to 1,000, "1,000+" past it, and
+// on the folded icon's corner, where about three figures fit, "1k" and "1k+".
+const COUNT_EXACT_UP_TO = 1000;
+
 /** A row counting what waits on the reader, in the inbox's badge. */
 function CountedRow({
   attention,
   ...props
 }: NavRowProps & { readonly attention: Attention }) {
-  if (attention.count === 0) return <NavRow {...props} />;
+  const { t } = useI18n();
+  const { count, label } = attention;
+  if (count === 0) return <NavRow {...props} />;
+  const more = count > COUNT_EXACT_UP_TO;
   return (
     <NavRow
       {...props}
-      count={attention.count}
-      countLabel={attention.label}
+      count={more ? "1,000+" : count.toLocaleString("en-US")}
+      countFolded={
+        more ? "1k+" : count === COUNT_EXACT_UP_TO ? "1k" : undefined
+      }
+      countLabel={label}
       countTone="attention"
+      // The figure is a sum; the tooltip says what it adds up.
+      title={`${t(props.item.label)} · ${label}`}
     />
   );
 }

@@ -127,6 +127,32 @@ describe("스킬 업데이트 표시", () => {
     expect(badge(link)).toEqual([["2", "attention"]]);
   });
 
+  for (const [pending, updates, open, folded] of [
+    [999, [], "999", "999"],
+    [1000, [], "1,000", "1k"],
+    [999, [2], "1,000+", "1k+"],
+  ] as const) {
+    for (const fold of [false, true]) {
+      test(`${pending + (updates[0] ?? 0)}개의 배지: ${fold ? `접힌 사이드바 "${folded}"` : `펼친 사이드바 "${open}"`}, 이름과 툴팁은 정확한 수`, async () => {
+        if (fold) localStorage.setItem(SIDEBAR_FOLD_STORAGE_KEY, "folded");
+        renderAt("/agents", {
+          ...admin,
+          ...skills(pending),
+          ...repositories(...updates),
+        });
+        const parts = [
+          `승인 대기 ${pending}개`,
+          ...updates.map((n) => `스킬 업데이트 알림 ${n}개`),
+        ].join(" ");
+        const link = await within(await mainNav()).findByRole("link", {
+          name: `워크스페이스 설정 ${parts}`,
+        });
+        expect(badge(link)).toEqual([[fold ? folded : open, "attention"]]);
+        expect(link.getAttribute("title")).toBe(`워크스페이스 설정 · ${parts}`);
+      });
+    }
+  }
+
   test("기다리는 것이 없으면 배지가 없다", async () => {
     renderAt("/agents", { ...admin, ...skills(0), ...repositories(0) });
     const nav = await mainNav();
