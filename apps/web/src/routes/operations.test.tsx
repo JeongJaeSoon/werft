@@ -1316,16 +1316,17 @@ describe("사용량·한도", () => {
       });
       await waitFor(() => expect(figure()).toBe("165실패 6"));
       const user = await setupUser();
-      const chartName = () =>
-        within(card() as HTMLElement)
-          .getByRole("figure")
-          .getAttribute("aria-label");
-      expect(chartName()).toBe("일자별 도구 호출, 30일");
+      const chart = () => within(card() as HTMLElement).getByRole("figure");
+      const bars = () =>
+        chart().querySelectorAll("[data-slot=bar-chart-plot] > button").length;
+      expect(chart().getAttribute("aria-label")).toBe("일자별 도구 호출, 30일");
+      expect(bars()).toBe(30);
       expect(document.querySelector("[data-slot=tools-summary]")).toBeNull();
 
       await user.click(screen.getByRole("button", { name: "90일" }));
       await waitFor(() => expect(figure()).toBe("495실패 18"));
-      expect(chartName()).toBe("일자별 도구 호출, 90일");
+      expect(chart().getAttribute("aria-label")).toBe("일자별 도구 호출, 90일");
+      expect(bars()).toBe(90);
 
       const views = within(card() as HTMLElement).getByRole("group", {
         name: "보기",
@@ -1342,8 +1343,38 @@ describe("사용량·한도", () => {
       expect(rows.reduce((sum, [, calls]) => sum + Number(calls), 0)).toBe(495);
       expect(figure()).toBeUndefined();
 
-      await user.click(within(views).getByRole("button", { name: "그래프" }));
+      await user.click(
+        within(views).getByRole("button", { name: "그래프와 숫자" }),
+      );
       await waitFor(() => expect(figure()).toBe("495실패 18"));
+    });
+
+    test("호출이 적은 기간도 축 눈금은 정수다", async () => {
+      setSystemTime(NOW);
+      renderAt("/operations/tools?days=7", {
+        "GET /v1/auth/me": () => json(200, me()),
+        ...usageRoutes,
+        "GET /v1/usage/tools": (request: Request) => {
+          const since = Date.parse(
+            new URL(request.url).searchParams.get("since") ?? "",
+          );
+          return json(200, {
+            ...TOOLS,
+            per_day: Array.from({ length: 7 }, (_, i) => ({
+              date: new Date(since + i * DAY_MS).toISOString().slice(0, 10),
+              calls: i % 2,
+              failed: 0,
+            })),
+          });
+        },
+      });
+      await waitFor(() => expect(figure()).toBe("3실패 0"));
+      const ticks = within(card() as HTMLElement)
+        .getByRole("figure")
+        .querySelector("[aria-hidden=true]");
+      expect(
+        [...(ticks?.querySelectorAll("span") ?? [])].map((s) => s.textContent),
+      ).toEqual(["4", "3", "2", "1", "0"]);
     });
 
     test("도구 표의 막대도 사용량 화면의 한 가지 막대다", async () => {
