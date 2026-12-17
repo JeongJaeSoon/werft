@@ -24,11 +24,22 @@ const BADGE: Record<ItemCountTone, string> = {
     "border-(color:--werft-tone-danger-border) bg-(color:--werft-tone-danger-bg) text-(color:--werft-tone-danger-fg)",
 };
 
+const NEUTRAL =
+  "border-(color:--werft-tone-neutral-border) bg-(color:--werft-tone-neutral-bg) text-(color:--werft-tone-neutral-fg)";
+
 export interface ItemCountProps {
   /** A number, or text such as "1,000+" for a count that stopped there. */
   readonly count: number | string | undefined;
   readonly countLabel: ReactNode | undefined;
   readonly tone?: ItemCountTone | undefined;
+  /**
+   * A 14px pill with 10px figures and no icon, for a count that sits on an
+   * icon's corner (the folded sidebar). A count with no tone is a grey pill
+   * there: bare figures would read as part of the icon, and 0 draws no pill
+   * at all. The tones differ by colour only at this size, so say the tone in
+   * `countLabel`.
+   */
+  readonly compact?: boolean | undefined;
 }
 
 /**
@@ -42,6 +53,7 @@ export function ItemCount({
   count,
   countLabel,
   tone,
+  compact = false,
 }: ItemCountProps): ReactNode {
   const hasLabel = countLabel !== undefined && countLabel !== null;
   // A tone known before its count draws the icon alone, and only with the
@@ -50,6 +62,29 @@ export function ItemCount({
   const badge =
     tone !== undefined &&
     (count === undefined || typeof count === "string" || count > 0);
+  if (compact) {
+    return (
+      <>
+        {" "}
+        {/* No pill for nothing: a "0" on an icon is noise. It is still said. */}
+        {count === 0 && !hasLabel ? <span className="sr-only">0</span> : null}
+        {count === undefined || count === 0 ? null : (
+          <span
+            data-slot="item-count"
+            data-tone={badge ? tone : undefined}
+            aria-hidden={hasLabel ? "true" : undefined}
+            className={cn(
+              "inline-grid h-3.5 min-w-3.5 place-items-center rounded-full border px-0.75 font-medium text-[length:var(--werft-text-3xs)] tabular-nums leading-none",
+              badge ? BADGE[tone] : NEUTRAL,
+            )}
+          >
+            {count}
+          </span>
+        )}
+        {hasLabel ? <span className="sr-only">{countLabel}</span> : null}
+      </>
+    );
+  }
   const Icon = badge ? ICON[tone] : undefined;
   return (
     <>
@@ -63,7 +98,7 @@ export function ItemCount({
           badge
             ? cn(
                 // 14px line + 1px edge each side: a 16px pill that fits the
-                // 26px item without moving the label. h-4 keeps the icon
+                // 28px item without moving the label. h-4 keeps the icon
                 // alone at that height, so a count arriving keeps the height.
                 "inline-flex h-4 min-w-4 items-center justify-center gap-0.5 rounded-full border font-medium text-2xs leading-[14px]",
                 count === undefined ? "px-px" : "px-1.5",

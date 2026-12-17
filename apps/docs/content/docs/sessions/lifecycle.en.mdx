@@ -238,6 +238,8 @@ curl -sS -X POST "$API/v1/agents/$AID/follow-ups/$FID/cancel" "${WEB[@]}" \
 
 When the egress proxy blocks an unlisted host, the session log records `Blocked destination: api.example.com:443 (not on the allow list)` with `host:port` only (no path or payload). Duplicate blocks in the same turn or within the proxy's 5-second cache per attempt collapse into one entry, storing at most 50 entries per attempt.
 
+Each entry also carries the refusal reason (`reason`), the method of an opened request (`method`), and a hint kind when a git clone or fetch was refused (`hint: "git_fetch"`). The path is still not kept, and entries from before these fields existed have none of the three. The values are explained in [Check refused addresses](/agents/network-access#check-refused-addresses).
+
 Read entries via `GET /v1/sessions/{id}/egress-denials` (cursor-paginated). Only workspace admins and that agent's admins can read them (`404` if the session is not visible, `403` otherwise); each read creates an audit entry. Records persist after the attempt ends and are purged by the reconciler after `audit_retention_days` (default 90 days, minimum 30 days).
 
 ## Next steps

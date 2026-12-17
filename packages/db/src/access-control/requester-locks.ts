@@ -15,13 +15,16 @@ import {
   agentReleases,
   agents,
   apiKeys,
+  conversations,
   linkedAccounts,
   memberships,
   memberTeamMembers,
   memberTeams,
+  routines,
   sessionShares,
   sessionShareTargets,
   sessions,
+  slackInstallations,
   users,
 } from "../schema.ts";
 import { usageOf } from "../usage/index.ts";
@@ -825,15 +828,61 @@ export async function lockSessionReach(
     shareTeams.some((id) => memberOf.has(id)) ||
     (scope === "workspace" && (!gated || inside));
   // Slack cannot be asked under the lock: a private channel's door is the
-  // policy's call, made just before for this person; never a key's. Past
-  // it, the scope's own rule, as sessionVisibleTo has it.
+  // policy's call, made just before for this person; never a key's or a
+  // bot's. A routine's run passes the door of its routine's own channel, as
+  // the policy has it. Past it, the scope's own rule, as sessionVisibleTo
+  // has it.
+  const person =
+    userId !== null &&
+    apiKeyId === null &&
+    requester.keyAgentId === null &&
+    requester.slackBotUserId === null;
   const sees =
     door?.behind === true
-      ? userId !== null &&
-        apiKeyId === null &&
-        requester.keyAgentId === null &&
-        requester.slackBotUserId === null &&
+      ? (person ||
+          (requester.routineId !== null &&
+            (await routineChannelHolds(
+              tx,
+              requester.routineId,
+              session.id,
+            )))) &&
         (scope === "private_channel" || byScope)
       : byScope;
   return sees ? "ok" : "not_found";
+}
+
+/**
+ * Whether the session was made in the channel the routine posts in, for the
+ * routine's agent: its parent is that channel's conversation, in the Slack
+ * team of the routine's install. The routine's row is held since
+ * lockRequester, and a conversation's channel and agent never change.
+ */
+async function routineChannelHolds(
+  tx: Database,
+  routineId: string,
+  sessionId: string,
+): Promise<boolean> {
+  const [row] = await tx
+    .select({ id: conversations.id })
+    .from(sessions)
+    .innerJoin(
+      conversations,
+      eq(conversations.id, sessions.parentConversationId),
+    )
+    .innerJoin(routines, eq(routines.id, routineId))
+    .innerJoin(
+      slackInstallations,
+      eq(slackInstallations.id, routines.installationId),
+    )
+    .where(
+      and(
+        eq(sessions.id, sessionId),
+        // A DM's conversation keeps no channel, so none of it matches.
+        eq(conversations.agentId, routines.agentId),
+        eq(conversations.channelId, routines.channelId),
+        eq(conversations.teamId, slackInstallations.teamId),
+      ),
+    )
+    .limit(1);
+  return row !== undefined;
 }
