@@ -703,6 +703,34 @@ describe("the change an API older than the history wrote", () => {
     expect(await monthOf("2026-12-31T20:00:00.000Z")).toBe("2026-12-01");
   });
 
+  test("again in the month a change waits is the history's last row once, not a second", async () => {
+    await at("2026-12-17T03:00:00.000Z", () => saveZone("Asia/Seoul"));
+    // An older API's save of America/New_York on December 20th: the same
+    // change, the zone in force being UTC still.
+    await db
+      .update(installationConfig)
+      .set({
+        value: { previous: "UTC", applies_from: "2027-01-01T00:00:00.000Z" },
+      })
+      .where(eq(installationConfig.key, "budget_time_zone_change"));
+    await db
+      .update(installationConfig)
+      .set({ value: "America/New_York" })
+      .where(eq(installationConfig.key, "budget_time_zone"));
+    expect(await monthOf("2027-01-01T04:59:59.999Z")).toBe("2026-12-01");
+    expect(await monthStartOf("2027-01-10T00:00:00.000Z")).toBe(
+      "2027-01-01 05:00:00+00",
+    );
+    await at("2027-01-10T03:00:00.000Z", () => saveZone("Asia/Seoul"));
+    expect(await historyRow()).toEqual([
+      { previous: "UTC", applies_from: "2027-01-01T00:00:00.000Z" },
+      {
+        previous: "America/New_York",
+        applies_from: "2027-02-01T05:00:00.000Z",
+      },
+    ]);
+  });
+
   test("over the latest change alone still leaves the history's earlier ones cutting their months", async () => {
     await at("2026-12-17T03:00:00.000Z", () => saveZone("Asia/Seoul"));
     // An older API's save of America/New_York on January 10th.
