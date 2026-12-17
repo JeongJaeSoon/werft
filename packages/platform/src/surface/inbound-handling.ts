@@ -14,6 +14,8 @@ export const LIFECYCLE_STOP_VALUES = [
   "bot_removed",
   "pending_approval",
   "agent_inactive",
+  // An emergency stop of the agent's whole workspace.
+  "workspace_stopped",
 ] as const;
 export type LifecycleStop = (typeof LIFECYCLE_STOP_VALUES)[number];
 
@@ -50,9 +52,11 @@ export function lifecycleStopOf(
   place: {
     agentActive: boolean;
     channelState: string;
+    workspaceStopped?: boolean;
   },
   live: { status: string },
 ): LifecycleStop | null {
+  if (place.workspaceStopped === true) return "workspace_stopped";
   if (!place.agentActive) return "agent_inactive";
   if (place.channelState !== "active") return "channel_archived";
   if (live.status === "pending_approval") return "pending_approval";

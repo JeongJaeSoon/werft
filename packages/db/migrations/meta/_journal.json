@@ -3204,8 +3204,15 @@
     {
       "idx": 564,
       "version": "7",
-      "when": 1797540495000,
-      "tag": "0564_audit_rows_kept",
+      "when": 1797543624000,
+      "tag": "0564_mcp_connection_subjects",
+      "breakpoints": true
+    },
+    {
+      "idx": 565,
+      "version": "7",
+      "when": 1797545000000,
+      "tag": "0565_audit_rows_kept",
       "breakpoints": true
     }
   ]

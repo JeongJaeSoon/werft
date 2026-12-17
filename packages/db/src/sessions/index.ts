@@ -95,6 +95,7 @@ export {
   insertUnlinkedReceipt,
   principalReceipt,
   requestIdOf,
+  systemReceipt,
   unlinkedReceipt,
 } from "./receipt-writes.ts";
 export { lastWorkspaceMcpCalls } from "./recent-mcp-calls.ts";

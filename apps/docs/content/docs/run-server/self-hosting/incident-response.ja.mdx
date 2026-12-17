@@ -35,7 +35,7 @@ curl -sS -X POST "$API/v1/sessions/$SESSION/terminate" \
   -d "$(jq -nc --argjson r "$REV" '{expected_revision: $r, reason: "suspected compromise"}')"
 ```
 
-共有範囲外のセッションは、admin がログインセッションで `POST /v1/admin/sessions/{id}/terminate`（`{"expected_revision": …, "justification": "…"}`）を呼びます。コンソールにはこのボタンがなく、API key は拒否されます。revision は `POST /v1/sessions/{id}/audit-read` が返すセッション詳細から読みます（[共有範囲外のセッション](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)）。
+コンソールのセッション一覧に表示される開いたセッションは、行の末尾の **管理者による終了** を押して理由を入力して止めます。一覧に表示されない共有範囲外のセッションは、admin がログインセッションで `POST /v1/admin/sessions/{id}/terminate`（`{"expected_revision": …, "justification": "…"}`）を呼びます。API key は拒否されます。どちらで止めても、依頼者はそのセッションを再開できません。一つのエージェントの複数のセッションが疑わしいときは、[エージェントの緊急停止](/agents/create#emergency-stop)でそのエージェントのセッションをまとめて止め、新しいセッションも受け付けないようにします。revision は `POST /v1/sessions/{id}/audit-read` が返すセッション詳細から読みます（[共有範囲外のセッション](/run-server/self-hosting/users-and-keys#7-공유-범위-밖의-세션)）。
 
 ### 2. 実行権限の取り消し [#2-실행-권한-회수]
 
