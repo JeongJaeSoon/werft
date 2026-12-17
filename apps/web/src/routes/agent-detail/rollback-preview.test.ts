@@ -14,8 +14,8 @@ describe("rollbackPreview", () => {
 
 describe("rolledBackText", () => {
   test("되돌린 릴리스를 말하고, 저장소 설정은 그대로라고 알린다", () => {
-    const text = rolledBackText(t, { release: "v3" });
-    expect(text).toContain("v3");
+    const text = rolledBackText(t, "2026-10-11_10:00:00");
+    expect(text).toContain("2026-10-11_10:00:00의 설정으로 되돌렸습니다.");
     expect(text).toContain("저장소와 GitHub 설정은 지금 그대로입니다.");
   });
 });

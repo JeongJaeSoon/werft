@@ -1,9 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { WorkspaceMcpRemoteError } from "../../extensions/index.ts";
-import type {
-  McpCallRefusalRecord,
-  McpRefusalCap,
-} from "../ports/mcp-egress.ts";
+import type { McpRefusalCap } from "../ports/mcp-egress.ts";
 import type {
   WorkspaceMcpCallRecord,
   WorkspaceMcpEgressStore,
@@ -66,7 +63,8 @@ function egress(
   } = {},
 ) {
   const observations: unknown[] = [];
-  const recorded: (WorkspaceMcpRefusalRecord | McpCallRefusalRecord)[] = [];
+  const recorded: Parameters<WorkspaceMcpEgressStore["recordRefusal"]>[0][] =
+    [];
   const caps: McpRefusalCap[] = [];
   const calls: WorkspaceMcpCallRecord[] = [];
   const asked: Array<{ server: string }> = [];

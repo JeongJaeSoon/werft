@@ -49,7 +49,7 @@ import {
   distinctFromEach,
   ranAfter,
 } from "./context-gap.ts";
-import { CONTEXT_RESTART_CLEARED, retiredContext } from "./context-restart.ts";
+import { CONTEXT_RESTART_CLEARED, retireContext } from "./context-restart.ts";
 import {
   controlClock,
   earliestUnknownTurn,
@@ -829,6 +829,7 @@ async function startFresh(
     clearedPendingReason: session.checkpointPendingReason,
   };
   const queued = await queuedTurnCount(tx, session.id);
+  const retired = await retireContext(tx, session, reset.turnSequence, now);
   await tx
     .update(sessions)
     .set({
@@ -836,7 +837,7 @@ async function startFresh(
       leaseEpoch: sql`${sessions.leaseEpoch} + 1`,
       admissionState: "active",
       status: queued > 0 ? "queued" : "idle",
-      ...retiredContext(session, reset.turnSequence),
+      ...retired,
       // The operator's decision restores nothing, not a workspace either,
       // and stands in for a restart still asked for.
       ...CONTEXT_RESTART_CLEARED,

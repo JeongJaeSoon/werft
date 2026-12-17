@@ -48,6 +48,7 @@ import {
   TEST_MODEL,
   testClaimCatalog,
 } from "../testing/spec-pins.ts";
+import { lastWorkspaceMcpCalls } from "./recent-mcp-calls.ts";
 import { sessionWorkspaceMcpOf } from "./workspace-mcp-egress.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -672,6 +673,112 @@ integration("workspace MCP servers in the claim and the egress", () => {
         result: record.result,
         error: { code: "CREDENTIAL_UNBOUND" },
       });
+    });
+
+    test("a server's own 401 or 403 is one failed call_mcp receipt, outside the turn's cap and the calls that order servers", async () => {
+      const { sessionId, workspaceId, agentId, releaseId, tracker } =
+        await setup();
+      const attemptId = randomUUID();
+      const serverRefusal = (status: 401 | 403) => ({
+        id: randomUUID(),
+        ownerId: workspaceId,
+        sessionId,
+        turnId: "1",
+        status: "failed" as const,
+        code: "CREDENTIAL_UNBOUND" as const,
+        message: "The MCP server did not accept the credential sent for it",
+        actor: null,
+        result: {
+          attempt_id: attemptId,
+          agent_id: agentId,
+          release_id: releaseId,
+          server_id: "tracker",
+          workspace_server_id: tracker,
+          connection_generation: 2,
+          method: "tools/call",
+          tool: "create",
+          upstream_status: status,
+          reason:
+            status === 401
+              ? ("mcp_server_unauthorized" as const)
+              : ("mcp_server_forbidden" as const),
+        },
+      });
+      const refused = [serverRefusal(401), serverRefusal(403)];
+      for (const record of [...refused, ...refused]) {
+        await store().recordRefusal(record);
+      }
+      const rows = await db
+        .select()
+        .from(receipts)
+        .where(
+          inArray(
+            receipts.id,
+            refused.map((record) => record.id),
+          ),
+        );
+      // jsonb keeps its keys in its own order, so the rows are put in order by
+      // the status they name, not by their text.
+      const statusOf = (entry: { result: unknown }) =>
+        (entry.result as { upstream_status: number }).upstream_status;
+      const byStatus = (a: { result: unknown }, b: { result: unknown }) =>
+        statusOf(a) - statusOf(b);
+      expect(
+        rows
+          .map((row) => ({
+            operation: row.operation,
+            status: row.status,
+            error: row.error,
+            result: row.result,
+          }))
+          .sort(byStatus),
+      ).toEqual(
+        refused
+          .map((record) => ({
+            operation: "call_mcp",
+            status: "failed" as const,
+            error: { code: "CREDENTIAL_UNBOUND", message: record.message },
+            result: record.result,
+          }))
+          .sort(byStatus),
+      );
+      // A cap of one in the same turn: the server's refusals take none of it.
+      const own = {
+        id: randomUUID(),
+        ownerId: workspaceId,
+        sessionId,
+        turnId: "1",
+        status: "failed" as const,
+        code: "FORBIDDEN" as const,
+        actor: null,
+        message: "The workspace does not allow this MCP tool",
+        result: {
+          attempt_id: attemptId,
+          agent_id: agentId,
+          release_id: releaseId,
+          server_id: "tracker",
+          reason: "tool_not_allowed" as const,
+          tool: "delete",
+        },
+      };
+      const cap = {
+        limit: 1,
+        summary: {
+          ...own,
+          id: randomUUID(),
+          message: "More MCP refusals in this turn",
+          result: { ...own.result, reason: "more_refusals" as const },
+        },
+      };
+      expect(await store().recordRefusal(own, cap)).toBe(own.id);
+      // Not a call the agent made of the server.
+      expect(
+        await lastWorkspaceMcpCalls(db, {
+          workspaceId,
+          agentId,
+          serverIds: [tracker],
+        }),
+      ).toEqual(new Map());
     });
 
     test("past the turn's cap, each new refusal is named by one summary receipt; one written before keeps its own", async () => {

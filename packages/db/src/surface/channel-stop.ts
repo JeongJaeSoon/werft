@@ -198,7 +198,11 @@ export async function stopChannelWork(
 const agentSessionStopParts: SessionStopParticipation = {
   turnsCut: async () => {},
   queuedInputCancelled: touchSlackThreadStatus,
-  notices: slackSessionThreadNotices,
+  // Read on use: the notices module reaches this one through the sessions
+  // entry, so reading it at load can run before it is initialized.
+  get notices() {
+    return slackSessionThreadNotices;
+  },
 };
 
 /**
@@ -301,7 +305,9 @@ export async function markCutTurnsTold(
 export const slackSessionStopParticipation: SessionStopParticipation = {
   turnsCut: markCutTurnsTold,
   queuedInputCancelled: touchSlackThreadStatus,
-  notices: slackSessionThreadNotices,
+  get notices() {
+    return slackSessionThreadNotices;
+  },
 };
 
 /**

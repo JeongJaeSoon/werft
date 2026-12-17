@@ -1,9 +1,17 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { PGlite } from "@electric-sql/pglite";
-import type { SessionCatalog, WorkerGateway } from "@werft-ai/platform";
+import {
+  CHECKPOINT_ROOT_PARENT,
+  type SessionCatalog,
+  type WorkerGateway,
+} from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
+import {
+  createPostgresCheckpointStore,
+  forgetLostCheckpoints,
+} from "../checkpoints/checkpoint-store.ts";
 import {
   createPostgresSessionControl,
   createPostgresSessionStops,
@@ -13,6 +21,7 @@ import {
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import {
+  checkpoints,
   events,
   pendingRequests,
   queueMessages,
@@ -117,12 +126,8 @@ function commit(worker: Worker, revision: number) {
   });
 }
 
-/**
- * The session's first turn ran to its end on `worker`, and checkpoint 0 was
- * committed with no turn: it covers none, as when the worker's last save
- * never landed.
- */
-async function ranFirstTurn(worker: Worker) {
+/** The session's waiting turn ran to its end on `worker`. */
+async function ranTurn(worker: Worker) {
   const next = await gateway.nextInput(worker.principal, worker.scope);
   if (!next.input) throw new Error("no input delivered");
   await db
@@ -132,6 +137,15 @@ async function ranFirstTurn(worker: Worker) {
   await db
     .delete(queueMessages)
     .where(eq(queueMessages.sessionId, worker.sessionId));
+}
+
+/**
+ * The session's first turn ran to its end on `worker`, and checkpoint 0 was
+ * committed with no turn: it covers none, as when the worker's last save
+ * never landed.
+ */
+async function ranFirstTurn(worker: Worker) {
+  await ranTurn(worker);
   expect((await commit(worker, 0)).outcome).toBe("committed");
 }
 
@@ -754,6 +768,198 @@ describe("the checkpoint kept for its workspace", () => {
     const claimed = await third.claim(CARRIES);
     expect(claimed.restore).toBeNull();
     expect(claimed.workspace_restore).toBeUndefined();
+  });
+});
+
+// Giving a context up makes the engine forget it; its transcript and
+// workspace stay. Collection keeps them by the rows named here.
+describe("what collection keeps of a context given up", () => {
+  const retired = (sessionId: string) =>
+    createPostgresCheckpointStore(db).readRetiredRevisions(sessionId);
+
+  async function claimedAgain(sessionId: string): Promise<Worker> {
+    const launch = await launched(sessionId);
+    return {
+      ...workerOf(await launch.claim(CARRIES), launch.executionId),
+      sessionId,
+    };
+  }
+
+  test("each restart applied marks the pointer it retires: every one stays named, where the session row names the last", async () => {
+    const { session } = await restartedWithInput();
+    const second = await claimedAgain(session.id);
+    expect(await retired(session.id)).toEqual([0]);
+
+    // A worker gone before it took input is a failed startup, which backs
+    // the next launch off: this one runs its turn as a worker does.
+    await ranTurn(second);
+    expect((await commit(second, 1)).outcome).toBe("committed");
+    const [built] = await db
+      .select({ parentRevision: checkpoints.parentRevision })
+      .from(checkpoints)
+      .where(
+        and(eq(checkpoints.sessionId, session.id), eq(checkpoints.revision, 1)),
+      );
+    // Built on nothing, so no walk from the pointer reaches revision 0.
+    expect(built?.parentRevision).toBe(CHECKPOINT_ROOT_PARENT);
+
+    expect(await restart(session, "again")).toMatchObject({
+      outcome: "cancelled",
+    });
+    await gone(second);
+    await send(session.id, session.ownerId, "once more");
+    const third = await claimedAgain(session.id);
+
+    expect(await retired(session.id)).toEqual([0, 1]);
+    expect(await sessionRow(session.id)).toMatchObject({
+      contextResetCheckpointRevision: 1,
+    });
+    expect((await commit(third, 2)).outcome).toBe("committed");
+    expect(await retired(session.id)).toEqual([0, 1]);
+  });
+
+  test("a second restart before the new context saved anything retires the same pointer: when it was first given up stays", async () => {
+    const { session } = await restartedWithInput();
+    const givenUpAt = async () => {
+      const [row] = await db
+        .select({ at: checkpoints.contextRetiredAt })
+        .from(checkpoints)
+        .where(
+          and(
+            eq(checkpoints.sessionId, session.id),
+            eq(checkpoints.revision, 0),
+          ),
+        );
+      return row?.at?.toISOString();
+    };
+    // The row is read before the transaction: PGlite has one connection.
+    const appliedAt = async (now: Date) => {
+      const row = await sessionRow(session.id);
+      await db.transaction((tx) => applyContextRestart(tx, row, now));
+    };
+    const first = new Date();
+    await appliedAt(first);
+    expect(await givenUpAt()).toBe(first.toISOString());
+
+    expect(await restart(session, "again")).toMatchObject({
+      outcome: "cancelled",
+    });
+    await appliedAt(new Date(first.getTime() + 60_000));
+
+    expect(await retired(session.id)).toEqual([0]);
+    expect(await givenUpAt()).toBe(first.toISOString());
+  });
+
+  test("a start_fresh of a session running on a fallback base marks its damaged pointer and the base", async () => {
+    const worker = await claimedSession(db, gateway, {
+      ownerId: crypto.randomUUID(),
+    });
+    await ranFirstTurn(worker);
+    expect((await commit(worker, 1)).outcome).toBe("committed");
+    expect((await commit(worker, 2)).outcome).toBe("committed");
+    await gone(worker);
+    // Revision 2 no longer verified, and the last restore fell back to 1.
+    await db
+      .update(sessions)
+      .set({ checkpointFallbackRevision: 1 })
+      .where(eq(sessions.id, worker.sessionId));
+    const held = await sessionRow(worker.sessionId);
+    expect(held.admissionState).toBe("recovery_required");
+
+    const decided = await createPostgresSessionControl(db).decideRecoveryAtomic(
+      {
+        principal: { ownerId: held.ownerId },
+        sessionId: held.id,
+        idempotencyKey: crypto.randomUUID(),
+        payloadHash: crypto.randomUUID(),
+        decision: {
+          decision: "start_fresh",
+          expected_revision: held.revision,
+          reason: "the context is given up",
+        },
+        now: new Date(),
+      },
+    );
+
+    expect(decided.outcome).toBe("accepted");
+    expect(await retired(held.id)).toEqual([1, 2]);
+    expect(await sessionRow(held.id)).toMatchObject({
+      contextResetCheckpointRevision: 2,
+      checkpointFallbackRevision: null,
+    });
+  });
+
+  test("a second give-up after one made before rows were marked keeps the first: the session row moves on, so the row it named is marked", async () => {
+    const worker = await claimedSession(db, gateway, {
+      ownerId: crypto.randomUUID(),
+    });
+    await ranFirstTurn(worker);
+    expect((await commit(worker, 1)).outcome).toBe("committed");
+    expect((await commit(worker, 2)).outcome).toBe("committed");
+    // Given up before checkpoint rows were marked: only the session row says.
+    await db
+      .update(sessions)
+      .set({ contextResetCheckpointRevision: 0 })
+      .where(eq(sessions.id, worker.sessionId));
+    expect(await retired(worker.sessionId)).toEqual([0]);
+    await gone(worker);
+    const held = await sessionRow(worker.sessionId);
+    expect(held.admissionState).toBe("recovery_required");
+
+    const decided = await createPostgresSessionControl(db).decideRecoveryAtomic(
+      {
+        principal: { ownerId: held.ownerId },
+        sessionId: held.id,
+        idempotencyKey: crypto.randomUUID(),
+        payloadHash: crypto.randomUUID(),
+        decision: {
+          decision: "start_fresh",
+          expected_revision: held.revision,
+          reason: "the context is given up a second time",
+        },
+        now: new Date(),
+      },
+    );
+
+    expect(decided.outcome).toBe("accepted");
+    // The row now names revision 2 only; revision 0 is kept by its own mark.
+    expect(await sessionRow(held.id)).toMatchObject({
+      contextResetCheckpointRevision: 2,
+    });
+    expect(await retired(held.id)).toEqual([0, 2]);
+  });
+
+  test("names nothing of a session never given up, the one revision an older session's row names, and nothing whose objects are gone", async () => {
+    const worker = await claimedSession(db, gateway, {
+      ownerId: crypto.randomUUID(),
+    });
+    await ranFirstTurn(worker);
+    expect((await commit(worker, 1)).outcome).toBe("committed");
+    expect((await commit(worker, 2)).outcome).toBe("committed");
+    expect(await retired(worker.sessionId)).toEqual([]);
+
+    // Given up before checkpoint rows were marked: only the session row says.
+    await db
+      .update(sessions)
+      .set({ contextResetCheckpointRevision: 1 })
+      .where(eq(sessions.id, worker.sessionId));
+    expect(await retired(worker.sessionId)).toEqual([1]);
+    await db
+      .update(checkpoints)
+      .set({ contextRetiredAt: new Date() })
+      .where(
+        and(
+          eq(checkpoints.sessionId, worker.sessionId),
+          eq(checkpoints.revision, 0),
+        ),
+      );
+    expect(await retired(worker.sessionId)).toEqual([0, 1]);
+
+    // The object store lost them all: their manifests cannot be read, and a
+    // collection told to keep one would skip the session for good.
+    await forgetLostCheckpoints(db, new Date());
+    expect(await retired(worker.sessionId)).toEqual([]);
+    expect(await retired(crypto.randomUUID())).toEqual([]);
   });
 });
 

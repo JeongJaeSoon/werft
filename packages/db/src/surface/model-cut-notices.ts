@@ -6,10 +6,15 @@ import {
   type UserLocale,
 } from "@werft-ai/contracts";
 import {
+  type CheckpointStateInput,
   checkpointFallbackDedupeKey,
   checkpointFallbackNoticeText,
   checkpointStorageLimitDedupeKey,
   checkpointStorageLimitNoticeText,
+  checkpointTranscriptFullDedupeKey,
+  checkpointTranscriptFullNoticeText,
+  checkpointTranscriptNearFullDedupeKey,
+  checkpointTranscriptNearFullNoticeText,
   checkpointUnrestoredDedupeKey,
   checkpointUnrestoredNoticeText,
   modelCutDedupeKey,
@@ -22,6 +27,11 @@ import {
   workerImageReplacedDedupeKey,
   workerImageReplacedNoticeText,
 } from "@werft-ai/platform";
+import {
+  type CheckpointSizeRefusal,
+  readCheckpointSizeRefusal,
+  TRANSCRIPT_LIMITS,
+} from "@werft-ai/runtime-core";
 import { eq } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -183,11 +193,16 @@ export function enqueueCheckpointFallbackNotices(
  */
 export function enqueueCheckpointStorageLimitNotices(
   tx: Database,
-  input: { sessionId: string; pointerRevision: number; limitBytes: number },
+  input: {
+    sessionId: string;
+    pointerRevision: number;
+    limitBytes: number;
+    refusal?: CheckpointSizeRefusal;
+  },
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
     text: (locale) =>
-      checkpointStorageLimitNoticeText(locale, input.limitBytes),
+      checkpointStorageLimitNoticeText(locale, input.limitBytes, input.refusal),
     dedupeKey: (workspaceId, linkId) =>
       checkpointStorageLimitDedupeKey(
         workspaceId,
@@ -195,6 +210,67 @@ export function enqueueCheckpointStorageLimitNotices(
         input.pointerRevision,
         linkId,
       ),
+  });
+}
+
+/**
+ * What the thread hears when a refusal that outlives the turn is first
+ * recorded: a workspace over what one checkpoint may pin (once until a
+ * checkpoint commits again), or a transcript past what it may hold (once per
+ * session, since the transcript only grows), each saying what went over when
+ * the worker's detail reads as a size.
+ */
+export async function enqueueCheckpointRefusalNotices(
+  tx: Database,
+  input: Pick<
+    CheckpointStateInput,
+    "pendingReason" | "preparation" | "workspaceLimitBytes"
+  >,
+  at: { sessionId: string; pointerRevision: number },
+): Promise<void> {
+  const refusal =
+    input.preparation?.status === "rejected"
+      ? readCheckpointSizeRefusal(input.preparation.detail)
+      : undefined;
+  if (
+    input.pendingReason === "transcript_too_large" ||
+    input.pendingReason === "transcript_part_too_large"
+  ) {
+    await enqueueThreadNotice(tx, at.sessionId, {
+      text: (locale) => checkpointTranscriptFullNoticeText(locale, refusal),
+      dedupeKey: (workspaceId, linkId) =>
+        checkpointTranscriptFullDedupeKey(workspaceId, at.sessionId, linkId),
+    });
+  } else if (
+    input.pendingReason === "workspace_too_large" &&
+    input.workspaceLimitBytes !== undefined
+  ) {
+    await enqueueCheckpointStorageLimitNotices(tx, {
+      ...at,
+      limitBytes: input.workspaceLimitBytes,
+      ...(refusal && { refusal }),
+    });
+  }
+}
+
+/**
+ * The thread hears that the transcript passed the warning share of what a
+ * checkpoint holds, while there is room to move on; once per session.
+ */
+export function enqueueTranscriptNearFullNotices(
+  tx: Database,
+  sessionId: string,
+  transcriptBytes: number,
+): Promise<number> {
+  return enqueueThreadNotice(tx, sessionId, {
+    text: (locale) =>
+      checkpointTranscriptNearFullNoticeText(
+        locale,
+        transcriptBytes,
+        TRANSCRIPT_LIMITS.totalBytes,
+      ),
+    dedupeKey: (workspaceId, linkId) =>
+      checkpointTranscriptNearFullDedupeKey(workspaceId, sessionId, linkId),
   });
 }
 
@@ -234,6 +310,8 @@ export const slackSessionThreadNotices: SessionThreadNotices = {
   enqueueWorkerImageReplacedNotices,
   enqueueCheckpointFallbackNotices,
   enqueueCheckpointStorageLimitNotices,
+  enqueueCheckpointRefusalNotices,
+  enqueueTranscriptNearFullNotices,
   enqueueCheckpointUnrestoredNotices,
 };
 

@@ -176,6 +176,7 @@ export function runtimeEnvironment(
   config: Pick<
     ClaudeRuntimeConfig,
     | "claudeConfigDir"
+    | "combinedCaBundle"
     | "compactionOff"
     | "egressReportToken"
     | "gitEnvironment"
@@ -242,6 +243,16 @@ export function runtimeEnvironment(
   }
   if (config.trustedCaBundle !== undefined) {
     environment.NODE_EXTRA_CA_CERTS = config.trustedCaBundle;
+  }
+  // The roots variables tools read: OpenSSL, Python, Go, uv and cargo the
+  // first; git, curl and requests one each. Node and Bun read the one above,
+  // which adds to their roots. After `gitEnvironment`, so the bundle wins over
+  // a git value. No variable that turns verification off is ever set here.
+  if (config.combinedCaBundle !== undefined) {
+    environment.SSL_CERT_FILE = config.combinedCaBundle;
+    environment.GIT_SSL_CAINFO = config.combinedCaBundle;
+    environment.CURL_CA_BUNDLE = config.combinedCaBundle;
+    environment.REQUESTS_CA_BUNDLE = config.combinedCaBundle;
   }
   const auth = config.profile.auth;
   if (auth.kind === "bearer") {
