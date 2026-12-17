@@ -48,6 +48,15 @@ export {
   type DestructiveActionDialogProps,
 } from "./destructive-action-dialog.tsx";
 export {
+  DetailLayout,
+  type DetailLayoutProps,
+  DetailPanel,
+  type DetailPanelProps,
+  DetailPanelRoot,
+  type DetailPanelRootProps,
+  DetailPanelTrigger,
+} from "./detail-panel.tsx";
+export {
   DisabledReason,
   type DisabledReasonProps,
 } from "./disabled-reason.tsx";

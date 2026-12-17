@@ -453,6 +453,71 @@ exports[`컴포넌트 갤러리 360px 1`] = `
     </div>
   </div>
   <h2>Dialog</h2>
+  <h2>DetailPanel · Sheet</h2>
+  <div class="gallery__row">
+    <button data-slot="sheet-trigger" data-size="sm" class="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control font-medium text-control transition-[background-color,border-color] duration-[var(--werft-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-invalid:border-destructive motion-reduce:transition-none [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 border border-border bg-card hover:bg-hover hover:text-accent-foreground h-[var(--werft-control-height-sm)] px-2 lg:hidden" type="button" aria-haspopup="dialog" aria-expanded="false" data-state="closed" data-werft-button="">상세 보기</button>
+  </div>
+  <div data-slot="detail-layout" data-beside="list" class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_var(--werft-layout-detail-panel-width)]">
+    <ul class="m-0 list-none p-0">
+      <li class="border-b py-3">결제 오류 재현</li>
+      <li class="border-b py-3">환불 정책 문서 정리</li>
+      <li class="border-b py-3">주간 지표 요약</li>
+    </ul>
+    <aside data-slot="detail-panel" aria-label="세션 상세" class="sticky top-4 hidden max-h-[calc(100vh-2rem)] overflow-y-auto rounded-card border px-4 pt-4 pb-4 in-data-[beside=chat]:pt-1 lg:block">
+      <h3 class="m-0 font-medium text-body">결제 오류 재현</h3>
+      <dl data-slot="key-value-list" data-variant="list" class="m-0 flex flex-col gap-1 mt-3">
+        <div class="flex min-h-6 items-center justify-between gap-3 text-control">
+          <dt class="flex-none whitespace-nowrap text-muted-foreground">에이전트</dt>
+          <dd class="m-0 inline-flex min-w-0 items-center justify-end gap-2 text-right tabular-nums">결제 담당</dd>
+        </div>
+        <div class="flex min-h-6 items-center justify-between gap-3 text-control">
+          <dt class="flex-none whitespace-nowrap text-muted-foreground">요청한 사람</dt>
+          <dd class="m-0 inline-flex min-w-0 items-center justify-end gap-2 text-right tabular-nums">김하늘</dd>
+        </div>
+        <div class="flex min-h-6 items-center justify-between gap-3 text-control">
+          <dt class="flex-none whitespace-nowrap text-muted-foreground">시작</dt>
+          <dd class="m-0 inline-flex min-w-0 items-center justify-end gap-2 text-right tabular-nums">12월 16일 14:02</dd>
+        </div>
+        <div class="flex min-h-6 items-center justify-between gap-3 text-control">
+          <dt class="flex-none whitespace-nowrap text-muted-foreground">비용</dt>
+          <dd class="m-0 inline-flex min-w-0 items-center justify-end gap-2 text-right tabular-nums">$0.42</dd>
+        </div>
+      </dl>
+    </aside>
+  </div>
+  <div class="gallery__row">
+    <button data-slot="sheet-trigger" data-size="icon" class="inline-flex shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-control font-medium text-control transition-[background-color,border-color] duration-[var(--werft-motion-fast)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring disabled:pointer-events-none disabled:opacity-50 aria-disabled:opacity-50 aria-invalid:border-destructive motion-reduce:transition-none [&amp;_svg:not([class*='size-'])]:size-4 [&amp;_svg]:pointer-events-none [&amp;_svg]:shrink-0 border border-transparent text-muted-foreground hover:bg-hover hover:text-foreground size-[var(--werft-control-height)] lg:hidden" type="button" aria-label="옆 칸 열기" aria-haspopup="dialog" aria-expanded="false" data-state="closed" data-werft-button="">
+      <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-panel-right" aria-hidden="true">
+        <rect width="18" height="18" x="3" y="3" rx="2">
+        </rect>
+        <path d="M15 3v18">
+        </path>
+      </svg>
+    </button>
+  </div>
+  <div data-slot="detail-layout" data-beside="chat" class="grid grid-cols-[minmax(0,1fr)] items-start gap-6 lg:grid-cols-[minmax(0,1fr)_var(--werft-layout-chat-panel-width)]">
+    <p class="m-0">결제 오류를 재현했습니다. 카드 승인 단계에서 시간 초과가 납니다.</p>
+    <aside data-slot="detail-panel" aria-label="세션 정보" class="sticky top-4 hidden max-h-[calc(100vh-2rem)] overflow-y-auto rounded-card border px-4 pt-4 pb-4 in-data-[beside=chat]:pt-1 lg:block">
+      <dl data-slot="key-value-list" data-variant="list" class="m-0 flex flex-col gap-1 mt-3">
+        <div class="flex min-h-6 items-center justify-between gap-3 text-control">
+          <dt class="flex-none whitespace-nowrap text-muted-foreground">에이전트</dt>
+          <dd class="m-0 inline-flex min-w-0 items-center justify-end gap-2 text-right tabular-nums">결제 담당</dd>
+        </div>
+        <div class="flex min-h-6 items-center justify-between gap-3 text-control">
+          <dt class="flex-none whitespace-nowrap text-muted-foreground">요청한 사람</dt>
+          <dd class="m-0 inline-flex min-w-0 items-center justify-end gap-2 text-right tabular-nums">김하늘</dd>
+        </div>
+        <div class="flex min-h-6 items-center justify-between gap-3 text-control">
+          <dt class="flex-none whitespace-nowrap text-muted-foreground">시작</dt>
+          <dd class="m-0 inline-flex min-w-0 items-center justify-end gap-2 text-right tabular-nums">12월 16일 14:02</dd>
+        </div>
+        <div class="flex min-h-6 items-center justify-between gap-3 text-control">
+          <dt class="flex-none whitespace-nowrap text-muted-foreground">비용</dt>
+          <dd class="m-0 inline-flex min-w-0 items-center justify-end gap-2 text-right tabular-nums">$0.42</dd>
+        </div>
+      </dl>
+    </aside>
+  </div>
 </div>"
 `;
 
