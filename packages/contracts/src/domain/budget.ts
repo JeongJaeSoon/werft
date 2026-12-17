@@ -31,22 +31,32 @@ export const INITIATOR_ROOT_KINDS = {
 /**
  * A budget refusal's text naming the time zone its month lifts in: as it
  * stands in UTC, which is also how a refusal written before the zone was
- * kept reads, else each "(UTC)" naming the zone.
+ * kept reads, else each "(UTC)" naming the zone. With `liftsOn`, the day
+ * it lifts on in that zone (YYYY-MM-DD) stands for "the 1st of next month":
+ * the zone's name alone counts that 1st from the zone's date now, which
+ * after a change to a zone further west can still be in the month before.
  */
 export function inBudgetTimeZone(
   text: string,
   timeZone: string | null | undefined,
+  liftsOn?: string | null,
 ): string {
+  const dated = liftsOn
+    ? text
+        .replaceAll("the 1st of next month (UTC)", `${liftsOn} (UTC)`)
+        .replaceAll("다음 달 1일(UTC)", `${liftsOn}(UTC)`)
+        .replaceAll("来月1日（UTC）", `${liftsOn}（UTC）`)
+    : text;
   if (timeZone === null || timeZone === undefined || timeZone === "UTC") {
-    return text;
+    return dated;
   }
-  return text
+  return dated
     .replaceAll("(UTC)", `(${timeZone})`)
     .replaceAll("（UTC）", `（${timeZone}）`);
 }
 
-/** A person's account, or an agent team's: the owner a refusal names. */
-export const BUDGET_OWNER_KIND_VALUES = ["user", "team"] as const;
+/** A person's account, an agent team's, or one agent's own. */
+export const BUDGET_OWNER_KIND_VALUES = ["user", "team", "agent"] as const;
 export type BudgetOwnerKind = (typeof BUDGET_OWNER_KIND_VALUES)[number];
 
 /**

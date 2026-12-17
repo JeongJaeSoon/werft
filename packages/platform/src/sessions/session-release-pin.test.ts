@@ -851,7 +851,7 @@ describe("a session pinned to an agent release", () => {
       const s = setup({ session: { ...sessionOn(), ...session } });
       return (await s.service.getSession(s.caller, SESSION)).attention;
     };
-    const spentTo = (owner: "user" | "team") => ({
+    const spentTo = (owner: "user" | "team" | "agent") => ({
       owner,
       reserveCostUsd: null,
     });
@@ -868,6 +868,13 @@ describe("a session pinned to an agent release", () => {
       code: "BUDGET_EXCEEDED",
       reason: "The requester's monthly budget account refused a model call",
       budget_owner: "user",
+    });
+    expect(
+      await attentionOf({ budget_account_refused: spentTo("agent") }),
+    ).toEqual({
+      code: "BUDGET_EXCEEDED",
+      reason: "The agent's monthly budget account refused a model call",
+      budget_owner: "agent",
     });
     // Only the call's reserve took the account over its line: its cost too.
     expect(
@@ -895,6 +902,23 @@ describe("a session pinned to an agent release", () => {
       reason: "The requester's monthly budget account refused a model call",
       budget_owner: "user",
       budget_time_zone: "Asia/Seoul",
+    });
+    // And the day it lifts on there.
+    expect(
+      await attentionOf({
+        budget_account_refused: {
+          owner: "team",
+          reserveCostUsd: null,
+          timeZone: "UTC",
+          liftsOn: "2027-02-01",
+        },
+      }),
+    ).toEqual({
+      code: "BUDGET_EXCEEDED",
+      reason: "The agent team's monthly budget account refused a model call",
+      budget_owner: "team",
+      budget_time_zone: "UTC",
+      budget_lifts_on: "2027-02-01",
     });
     // The session's own limit keeps its words and says nothing of an account.
     const spent = await attentionOf({

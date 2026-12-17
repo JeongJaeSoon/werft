@@ -998,6 +998,21 @@ describe("the endings pass and an unasked turn", () => {
   });
 });
 
+/** The 1st after today in `zone`: the day a refusal told now lifts on. */
+function nextFirstIn(zone: string): string {
+  const [year, month] = new Date()
+    .toLocaleDateString("en-CA", { timeZone: zone })
+    .split("-")
+    .map(Number);
+  return new Date(Date.UTC(year ?? 0, month ?? 0, 1))
+    .toISOString()
+    .slice(0, 10);
+}
+
+/** An English notice as told now in UTC: "the 1st of next month" is that day. */
+const toldNow = (text: string) =>
+  text.replaceAll("the 1st of next month", nextFirstIn("UTC"));
+
 describe("an unasked turn the budget refused, told in its thread", () => {
   /** An unasked turn of a `grade` judgment, ended with no decision on `refusal`. */
   async function refused(
@@ -1047,7 +1062,9 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await retries().tell(turnId, "budget")).toBe("duplicate");
     expect(await lines()).toEqual([
       {
-        text: SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].budgetAccountTeam,
+        text: toldNow(
+          SLACK_NOTICE_MESSAGES[DEFAULT_USER_LOCALE].budgetAccountTeam,
+        ),
         thread_ts: "100.000001",
       },
     ]);
@@ -1083,7 +1100,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await retries().tell(turnId, "budget")).toBe("enqueued");
     expect(await lines()).toEqual([
       {
-        text: "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
+        text: `The agent team's monthly budget limit was reached, so the model could not be called. It lifts on ${nextFirstIn("UTC")} (UTC), or sooner when a workspace admin raises the limit`,
         thread_ts: "100.000001",
       },
     ]);
@@ -1098,7 +1115,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await retries().tell(turnId, "budget")).toBe("enqueued");
     expect(await lines()).toEqual([
       {
-        text: "The agent team's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on the 1st of next month (Asia/Seoul); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace admin",
+        text: `The agent team's monthly budget limit was reached, and either the model has no known price or this budget had a call this month whose cost could not be counted, so the model was not called. The budget limit and the second case lift on ${nextFirstIn("Asia/Seoul")} (Asia/Seoul); a workspace admin can raise the budget limit sooner. If the model has no known price, switch to one with a known price or ask a workspace admin`,
         thread_ts: "100.000001",
       },
     ]);
@@ -1117,7 +1134,7 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await retries().tell(turnId, "budget")).toBe("enqueued");
     expect(await lines()).toEqual([
       {
-        text: "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit",
+        text: `The agent team's monthly budget limit was reached, so the model could not be called. It lifts on ${nextFirstIn("UTC")} (UTC), or sooner when a workspace admin raises the limit`,
         thread_ts: "100.000001",
       },
     ]);
@@ -1129,7 +1146,9 @@ describe("an unasked turn the budget refused, told in its thread", () => {
     expect(await retries().tell(turnId, "budget")).toBe("enqueued");
     expect(await lines()).toEqual([
       {
-        text: SLACK_NOTICE_MESSAGES.en.budgetAccountTeamAndUnknownPrice,
+        text: toldNow(
+          SLACK_NOTICE_MESSAGES.en.budgetAccountTeamAndUnknownPrice,
+        ),
         thread_ts: "100.000001",
       },
     ]);

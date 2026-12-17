@@ -23,6 +23,11 @@ import { StatusScreen } from "../../components/status-screen.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { addressOf } from "../egress-allow-requests-data.ts";
 import {
+  DenialLines,
+  narrowsNothing,
+  RulesLine,
+} from "../network-access-rules.tsx";
+import {
   AskToAllow,
   RequestState,
   useAgentRequests,
@@ -113,6 +118,10 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
                     <Badge variant="amber">{t("agentEgress.private")}</Badge>
                   ) : null}
                 </div>
+                <RulesLine
+                  row={row}
+                  unnarrowed={narrowsNothing(row, items, true)}
+                />
               </RowLines>
             </RowListItem>
           ))}
@@ -183,6 +192,7 @@ function RefusedAddresses({ agentId }: { readonly agentId: string }) {
                     last: formatTimestamp(line.last_denied_at, locale),
                   })}
                 </Text>
+                <DenialLines line={line} />
               </RowLines>
               <AskToAllow
                 agentId={agentId}

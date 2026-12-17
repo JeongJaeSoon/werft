@@ -26,6 +26,7 @@ import {
   agentAdminChangeResponseSchema,
   agentAdminParamsSchema,
   agentAdminsViewSchema,
+  agentBudgetLimitResponseSchema,
   agentCallerLimitsSchema,
   agentDetailSchema,
   agentDmSettingsSchema,
@@ -294,6 +295,8 @@ import {
   pullRequestReviewParamsSchema,
   pushRequestParamsSchema,
   pushRequestSchema,
+  putAgentBudgetLimitRequestSchema,
+  putAgentBudgetLimitResponseSchema,
   putAgentCallerLimitsRequestSchema,
   putAgentCallerLimitsResponseSchema,
   putAgentGitHubEnabledRequestSchema,
@@ -699,6 +702,7 @@ const requestComponents = {
   EmergencyStopSlackBindingRequest: emergencyStopSlackBindingRequestSchema,
   ReenableSlackBindingRequest: reenableSlackBindingRequestSchema,
   AgentEmergencyStopRequest: agentEmergencyStopRequestSchema,
+  PutAgentBudgetLimitRequest: putAgentBudgetLimitRequestSchema,
 } satisfies Record<string, z.ZodType>;
 const responseComponents = {
   ApiErrorResponse: apiErrorResponseSchema,
@@ -1023,6 +1027,8 @@ const responseComponents = {
   AgentDmSettings: agentDmSettingsSchema,
   AgentEmergencyStopResponse: agentEmergencyStopResponseSchema,
   ReenableAgentResponse: reenableAgentResponseSchema,
+  AgentBudgetLimitResponse: agentBudgetLimitResponseSchema,
+  PutAgentBudgetLimitResponse: putAgentBudgetLimitResponseSchema,
   ListRoutinesResponse: listRoutinesResponseSchema,
   PreviewRoutineRequest: previewRoutineRequestSchema,
   RoutineCounts: routineCountsSchema,
@@ -1452,7 +1458,7 @@ const WORKSPACE_MCP_MANAGERS =
 const EGRESS_DESTINATION_MANAGERS =
   "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403.";
 const EGRESS_DENIAL_LINES =
-  "The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). The hint `git_fetch` says a git clone or fetch was among them. A line goes with the workspace's audit retention (`audit_retention_days`) of its last refusal.";
+  "The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line goes with the workspace's audit retention (`audit_retention_days`) of its last refusal.";
 const EXAMPLE_EGRESS_DENIAL_SUMMARY = {
   agent_id: EXAMPLE_AGENT_ID,
   host: "api.example.com",
@@ -2477,7 +2483,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Audit log",
     summary: "List or export the workspace's audit log (admin only)",
     description:
-      'Lists the caller\'s workspace\'s access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace\'s retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt\'s `result` and `error` are not listed: read them with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{"kind":"end","rows":N}`; a stream without it was cut short (the admin signed out, lost the role, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{"kind":"waiting","ahead":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.\n\nOnly a workspace admin, signed in, reads it; every other member and every API key get 403, and each read, allowed or refused, leaves a decision row (`audit_log.read`). It changes nothing else.',
+      'Lists the caller\'s workspace\'s access decisions (`kind: decision`: who tried what, and whether it was allowed or why it was refused) and command receipts (`kind: receipt`: what was changed), newest first by `at`, `kind` and `id`. Rows of one request share `request_id`, the `X-Request-Id` of that request. Only rows inside the workspace\'s retention window (`audit_retention_days`) are listed, from both sources; `retention_start` is its start, and an earlier `from` reads as it. A receipt\'s `result` and `error` are not listed, except the server and tool of an MCP call (`mcp`): read them with GET /v1/receipts/{id}. Pass `next_cursor` back as `cursor` for the next page; it is null on the last one.\n\nWith `Accept: application/x-ndjson` the same filters stream every matching row, one JSON object per line and `limit` ignored, starting after `cursor` when one is sent. Each row also carries `cursor`, its own position. The export reads page by page to the last matching row, however many there are. The last line is `{"kind":"end","rows":N}`; a stream without it was cut short (the admin signed out, lost the role, storage failed, or the client stopped reading) and resumes with the `cursor` of the last row received. One export per workspace runs at a time in each API process; another waits its turn instead of being refused, and until then its stream carries only `{"kind":"waiting","ahead":N}` lines, N being how many exports go first, again each time that changes and every 15 seconds.\n\nOnly a workspace admin, signed in, reads it; every other member and every API key get 403, and each read, allowed or refused, leaves a decision row (`audit_log.read`). It changes nothing else.',
     scope: "read",
     // An API key reaches the policy, which refuses it whatever its scopes
     // and records the refusal.
@@ -2510,6 +2516,7 @@ export const API_ROUTE_DECLARATIONS = [
             outcome: "deny",
             reason_code: "last_admin",
             surface: "web",
+            mcp: null,
           },
         ],
         next_cursor: null,
@@ -9041,6 +9048,74 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/agents/{id}/budget-limit",
+    operationId: "getAgentBudgetLimit",
+    tag: "Agents",
+    summary: "An agent's monthly budget limit",
+    description:
+      "Admins and the agent's admins (`agent.budget_read`); anyone else is 403. An id that is no live agent of this workspace is 404. What the agent's calls are held to each month, months cut in the installation's budget time zone (`usage.time_zone`). Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the agent has no limit. `usage` is the agent's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate, `reserved` what running calls hold. `agent_stopped` judges the two together against `agent_stop_percent` of the part's limit, and `stopped` against all of it, as a reservation does.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "AgentBudgetLimitResponse",
+      description: "The agent's limit and its account this month.",
+      example: {
+        agent_id: EXAMPLE_AGENT_ID,
+        limit: { cost_usd: 50, tokens: null },
+        revision: "1764892800123456",
+        usage: {
+          period_start: "2026-12-01",
+          time_zone: "Asia/Seoul",
+          agent_stop_percent: 80,
+          estimated_call_count: 1,
+          cost_usd: {
+            spent: 41.6,
+            reserved: 0.5,
+            agent_stopped: true,
+            stopped: false,
+          },
+          tokens: {
+            spent: 1250000,
+            reserved: 8000,
+            agent_stopped: null,
+            stopped: null,
+          },
+        },
+      },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "put",
+    path: "/v1/agents/{id}/budget-limit",
+    operationId: "putAgentBudgetLimit",
+    tag: "Agents",
+    summary: "Set an agent's monthly budget limit",
+    description:
+      "Admins (`agent.budget.manage`); the agent's admins and anyone else are 403. An id that is no live agent of this workspace is 404. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. A `cost_usd` above 0 and below 0.0000005 is kept as 0, a $0 limit. It holds from the next reservation on, against what the agent's account has spent and holds this month, and is no part of a release. Writes a `set_agent_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a limit changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written. Left out, the limit is replaced whatever it is now.",
+    auth: "session",
+    body: "PutAgentBudgetLimitRequest",
+    requestExample: {
+      cost_usd: 50,
+      tokens: null,
+      expected_revision: "1764892800123456",
+    },
+    success: {
+      status: 200,
+      schema: "PutAgentBudgetLimitResponse",
+      description: "The limit now held.",
+      example: {
+        agent_id: EXAMPLE_AGENT_ID,
+        limit: { cost_usd: 50, tokens: null },
+        revision: "1764892800234567",
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+  },
+  {
+    method: "get",
     path: "/v1/agents/{id}/routines",
     operationId: "listAgentRoutines",
     tag: "Agents",
@@ -9086,7 +9161,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Make a routine: the agent's task on a schedule in a channel",
     description:
-      "Turns a routine on: at each scheduled time the agent is asked `instructions` in the binding's Slack channel, in a new thread under a notice each run, or in `thread_ts` when given. `run_token_max` (default null: none) is the tokens one run may use before its session pauses; it must be a whole number above zero. Judged as a start through the binding (`session.submit` on it); the binding must be the agent's and live, in a Slack channel (a DM binding is 400 `binding_not_channel`). However many routines the agent has, making one is not refused. A one-time routine whose time is past is 400 `no_run_left`; a time zone, date or schedule that cannot run is 400 with `details.reason_code`. Writes a `create_routine` receipt. A replayed Idempotency-Key answers the routine it made with 200. Signed in; API keys are refused.",
+      "Turns a routine on: at each scheduled time the agent is asked `instructions` in the binding's Slack channel, in a new thread under a notice each run, or in `thread_ts` when given. A `thread_ts` is asked of Slack with the agent's app: one that is not a message of the channel is 400 `thread_not_found`, and 503 when Slack could not be asked. `run_token_max` (default null: none) is the tokens one run may use before its session pauses; it must be a whole number above zero. Judged as a start through the binding (`session.submit` on it); the binding must be the agent's and live, in a Slack channel (a DM binding is 400 `binding_not_channel`). However many routines the agent has, making one is not refused. A one-time routine whose time is past is 400 `no_run_left`; a time zone, date or schedule that cannot run is 400 with `details.reason_code`. Writes a `create_routine` receipt. A replayed Idempotency-Key answers the routine it made with 200. Signed in; API keys are refused.",
     auth: "session",
     body: "CreateRoutineRequest",
     requestExample: {

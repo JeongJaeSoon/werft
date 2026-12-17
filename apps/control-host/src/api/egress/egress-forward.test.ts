@@ -331,6 +331,21 @@ describe("the proxy's question about a destination off its lists", () => {
     expect(asked).toEqual([]);
   });
 
+  test("a name longer than DNS allows is no 400: it reaches the service whole, which keeps its refusal cut", async () => {
+    const long = Array.from({ length: 6 }, () => "a".repeat(60)).join(".");
+    expect(long.length).toBeGreaterThan(253);
+    const { asked, handler } = setup(async () => ({
+      kind: "answer",
+      answer: { decision: "deny", reason: "not_listed" },
+    }));
+    const response = await handler(post({ ...question, host: long }));
+    expect([response.status, await response.json()]).toEqual([
+      200,
+      { decision: "deny", reason: "not_listed" },
+    ]);
+    expect(asked.map((one) => one.host)).toEqual([long]);
+  });
+
   test("a body over 4 KiB is refused unread", async () => {
     const { asked, handler } = setup();
     const response = await handler(

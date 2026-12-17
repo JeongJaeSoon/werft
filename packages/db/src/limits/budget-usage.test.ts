@@ -151,8 +151,8 @@ describe("a team's budget usage this month, read from its ledger account", () =>
       timeZone: "UTC",
       agentStopPercent: 80,
       estimatedCallCount: 1,
-      costUsd: { spent: 83.2, reserved: 0, agentStopped: true },
-      tokens: { spent: 1050, reserved: 0, agentStopped: null },
+      costUsd: { spent: 83.2, reserved: 0, agentStopped: true, stopped: false },
+      tokens: { spent: 1050, reserved: 0, agentStopped: null, stopped: null },
     });
   });
 
@@ -244,7 +244,7 @@ describe("a team's budget usage this month, read from its ledger account", () =>
           tokens: null,
         })
       ).costUsd,
-    ).toEqual({ spent: 70, reserved: 0, agentStopped: false });
+    ).toEqual({ spent: 70, reserved: 0, agentStopped: false, stopped: false });
   });
 
   test("a part with no limit has spent alone: no stop is judged on it", async () => {
@@ -307,8 +307,8 @@ describe("a team's budget usage this month, read from its ledger account", () =>
       timeZone: "UTC",
       agentStopPercent: 80,
       estimatedCallCount: 0,
-      costUsd: { spent: 0, reserved: 0, agentStopped: false },
-      tokens: { spent: 0, reserved: 0, agentStopped: false },
+      costUsd: { spent: 0, reserved: 0, agentStopped: false, stopped: false },
+      tokens: { spent: 0, reserved: 0, agentStopped: false, stopped: false },
     });
   });
 

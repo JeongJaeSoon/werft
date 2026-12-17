@@ -14,6 +14,7 @@ import {
   unrestoredPathsOf,
 } from "../api/neutral-event.ts";
 import type { SessionStatus } from "../api/session.ts";
+import type { BudgetOwnerKind } from "../domain/budget.ts";
 import { costUsdSchema, noticeUsd } from "../domain/cost.ts";
 import { TURN_WORKER_GONE_REASON } from "../worker-protocol/turn-reasons.ts";
 
@@ -48,8 +49,13 @@ export type TurnEventMessageKey =
   | "session.event.error.modelConnectionRemoved"
   | "session.event.error.budgetAccountUser"
   | "session.event.error.budgetAccountTeam"
+  | "session.event.error.budgetAccountAgent"
   | "session.event.error.budgetAccountUserZoned"
   | "session.event.error.budgetAccountTeamZoned"
+  | "session.event.error.budgetAccountAgentZoned"
+  | "session.event.error.budgetAccountUserDated"
+  | "session.event.error.budgetAccountTeamDated"
+  | "session.event.error.budgetAccountAgentDated"
   | "session.event.error.budgetReserve"
   | "session.event.error.sessionSpend"
   | "session.event.error.sessionUnknownPriceTokens"
@@ -133,6 +139,37 @@ export interface TurnEventContext {
 const GENERIC: TurnEventPresentation = {
   label: { key: "sessions.status.running" },
   summary: [],
+};
+
+/**
+ * A budget account refusal's words per owner; `zoned` names the month's zone,
+ * `dated` also the day it lifts on.
+ */
+export const BUDGET_ACCOUNT_EVENT_MESSAGES: Readonly<
+  Record<
+    BudgetOwnerKind,
+    {
+      plain: TurnEventMessageKey;
+      zoned: TurnEventMessageKey;
+      dated: TurnEventMessageKey;
+    }
+  >
+> = {
+  user: {
+    plain: "session.event.error.budgetAccountUser",
+    zoned: "session.event.error.budgetAccountUserZoned",
+    dated: "session.event.error.budgetAccountUserDated",
+  },
+  team: {
+    plain: "session.event.error.budgetAccountTeam",
+    zoned: "session.event.error.budgetAccountTeamZoned",
+    dated: "session.event.error.budgetAccountTeamDated",
+  },
+  agent: {
+    plain: "session.event.error.budgetAccountAgent",
+    zoned: "session.event.error.budgetAccountAgentZoned",
+    dated: "session.event.error.budgetAccountAgentDated",
+  },
 };
 
 const SUMMARY_MAX = 200;
@@ -657,7 +694,8 @@ function present(
       }
       if (
         data.code === "BUDGET_EXCEEDED" &&
-        (data.budget_owner === "user" || data.budget_owner === "team")
+        typeof data.budget_owner === "string" &&
+        Object.hasOwn(BUDGET_ACCOUNT_EVENT_MESSAGES, data.budget_owner)
       ) {
         // Only the call's reserve took the account over its line; an event
         // an older image wrote keeps none and reads as the limit reached.
@@ -668,7 +706,13 @@ function present(
           data.budget_time_zone !== "UTC"
             ? clip(data.budget_time_zone)
             : null;
-        const user = data.budget_owner === "user";
+        // The day it lifts on there; none from an image older than it.
+        const date =
+          typeof data.budget_lifts_on === "string"
+            ? clip(data.budget_lifts_on)
+            : null;
+        const words =
+          BUDGET_ACCOUNT_EVENT_MESSAGES[data.budget_owner as BudgetOwnerKind];
         return {
           label: message("session.event.kind.error"),
           summary: [
@@ -676,18 +720,11 @@ function present(
               ? message("session.event.error.budgetReserve", {
                   cost: noticeUsd(Number(reserve.data)),
                 })
-              : zone === null
-                ? message(
-                    user
-                      ? "session.event.error.budgetAccountUser"
-                      : "session.event.error.budgetAccountTeam",
-                  )
-                : message(
-                    user
-                      ? "session.event.error.budgetAccountUserZoned"
-                      : "session.event.error.budgetAccountTeamZoned",
-                    { zone },
-                  ),
+              : date !== null
+                ? message(words.dated, { date, zone: zone ?? "UTC" })
+                : zone === null
+                  ? message(words.plain)
+                  : message(words.zoned, { zone }),
           ],
           error: true,
         };

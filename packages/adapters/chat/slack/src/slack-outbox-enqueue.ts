@@ -1,4 +1,5 @@
 import {
+  BUDGET_ACCOUNT_NOTICE,
   costUsdSchema,
   DEFAULT_USER_LOCALE,
   eventText,
@@ -227,10 +228,9 @@ function budgetRefusalText(
         cost: Number(reserve.data),
       })
     : inBudgetTimeZone(
-        SLACK_NOTICE_MESSAGES[locale][
-          refusal.owner === "user" ? "budgetAccountUser" : "budgetAccountTeam"
-        ],
+        SLACK_NOTICE_MESSAGES[locale][BUDGET_ACCOUNT_NOTICE[refusal.owner]],
         refusal.timeZone,
+        refusal.liftsOn,
       );
 }
 
