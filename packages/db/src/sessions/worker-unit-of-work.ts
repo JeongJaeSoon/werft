@@ -278,7 +278,10 @@ import {
 import { sessionRepositoryOf } from "./session-repository.ts";
 import { launchAsks, launchAskUnread, seatHandoverPolls } from "./slot-room.ts";
 import { RAN_TURN_STATUSES } from "./status-sets.ts";
-import { pauseForTokensIfDue } from "./token-pause.ts";
+import {
+  pauseForTokensIfDue,
+  type RoutineRunTokensParticipation,
+} from "./token-pause.ts";
 import { insertToolCallAudits } from "./tool-call-audit.ts";
 import { handsSlotBack, newTurnHeld } from "./turn-end-return.ts";
 import {
@@ -2093,7 +2096,8 @@ function authorizeEgressLocked(
 export type WorkerSources = InputSources &
   ContinuationSources &
   Pick<SessionPlaceParticipation, "place"> &
-  CutTurnRequesterParticipation;
+  CutTurnRequesterParticipation &
+  RoutineRunTokensParticipation;
 
 /**
  * The worker's side of a session, with the surface's part in sources: what
@@ -2665,7 +2669,9 @@ export function createPostgresWorkerUnitOfWork(
         if (await engineUninstalled(tx, fenced, input.engines)) {
           return { ...none, draining: true as const };
         }
-        if (await pauseForTokensIfDue(tx, fenced, input, now)) return none;
+        if (await pauseForTokensIfDue(tx, sources, fenced, input, now)) {
+          return none;
+        }
         // A seat handover asked of this launch: told on a poll that hands
         // out nothing, taken back for a turn. A worker already going goes.
         const handover =
@@ -3401,7 +3407,14 @@ export function createPostgresWorkerUnitOfWork(
             })
             .where(openDrainReceipt(fence.sessionId));
         }
-        await pauseForTokensIfDue(tx, fenced, input, now, options.logger);
+        await pauseForTokensIfDue(
+          tx,
+          sources,
+          fenced,
+          input,
+          now,
+          options.logger,
+        );
         // The attempt's first turn was told them in its input.
         await clearToldDroppedPaths(tx, fence.sessionId, fence.attemptId);
         return {
