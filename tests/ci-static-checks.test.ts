@@ -622,8 +622,12 @@ test("a pull request that plans no integration domain skips it by an explicit ve
     // A skip with a planned domain, or anywhere but a pull request.
     for (const domains of ['["db"]', "", "[ ]"])
       expect(verdict(job, { ...env, DOMAINS: domains })).not.toBe(0);
+    // Off a pull request the ratchet is skipped, so only the empty plan
+    // decides there.
     for (const event of ["push", "workflow_dispatch"])
-      expect(verdict(job, { ...env, EVENT: event })).not.toBe(0);
+      expect(
+        verdict(job, { ...env, EVENT: event, BASELINE: "skipped" }),
+      ).not.toBe(0);
     // An empty plan whose jobs ran anyway, or failed.
     for (const result of ["success", "failure", "cancelled", ""])
       expect(verdict(job, { ...env, RESULT: result })).not.toBe(0);
