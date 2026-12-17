@@ -77,6 +77,13 @@ export type SchedulerDemand = {
    * `planLaunches`' `personFirst` seats. Left out, none.
    */
   handedOver?: number;
+  /**
+   * The sessions in line that gave their slot up by a yield within
+   * `SEAT_RULES.yieldEntrustMs` on the storage clock, counted in the whole
+   * line and not only in `waiting`: `planLaunches`' `entrusted` seats. Left
+   * out, those of `waiting`.
+   */
+  entrusted?: number;
 };
 
 /** What makes work long: a last turn that ran `turnSec`. */

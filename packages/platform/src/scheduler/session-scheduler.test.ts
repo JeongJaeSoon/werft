@@ -278,8 +278,12 @@ class MemoryStore implements SchedulerStore {
       owners: [],
       truncated: false,
       handedOver: this.handedOver,
+      ...(this.entrusted === undefined ? {} : { entrusted: this.entrusted }),
     };
   }
+
+  /** Sessions that just yielded, as the store counts them in the whole line. */
+  entrusted: number | undefined;
 
   /** Waiting sessions a person waits on. */
   readonly personSessions = new Set<string>();
@@ -9972,6 +9976,38 @@ describe("idle workers whose session left background work running", () => {
       only,
     ]);
     expect(agent).toBeDefined();
+  });
+
+  test("a slot a handover gave back is a person's after the seats the line's yields keep, as many as the store counted in the whole line", async () => {
+    // The session that just yielded stands past what the read holds: only
+    // the store's count tells of it.
+    const setUp = (entrusted: number | undefined) => {
+      const h = harness(2, IDLE);
+      const first = personWaiting(h);
+      const [key] = h.store.addUnassigned(1);
+      const second = personWaiting(h);
+      h.store.handedOver = 1;
+      h.store.entrusted = entrusted;
+      for (const id of [first, key, second]) {
+        if (id) h.store.waitedFor.set(id, MINUTE);
+      }
+      return { h, first, key, second };
+    };
+
+    // The first seat is the yield's, a short session's by the line; the
+    // handover's seat after it is the next person's.
+    const counted = setUp(1);
+    expect(
+      launchedSessions(counted.h, (await counted.h.run()).launched),
+    ).toEqual([counted.first, counted.second]);
+
+    // No yield in the whole line: the handover's seat is the first, and the
+    // second goes by the line.
+    const none = setUp(0);
+    expect(launchedSessions(none.h, (await none.h.run()).launched)).toEqual([
+      none.first,
+      none.key,
+    ]);
   });
 
   test("a handover under way counts as a slot coming back: no turn is asked to yield for the same session, and no idle worker to go", async () => {

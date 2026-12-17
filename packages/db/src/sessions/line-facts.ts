@@ -253,9 +253,19 @@ export const LINE_ORDER = sql.raw(
 );
 
 /**
+ * `yieldedJustNow` of a line entry, on the storage clock: `planLaunches`
+ * keeps a seat for each such session in line, read or not.
+ */
+const YIELDED_JUST_NOW = sql`(carries_yield AND gave_slot_by_yield
+  AND released_at >= ${DB_NOW}
+    - ${SEAT_RULES.yieldEntrustMs}::double precision * interval '1 millisecond')`;
+
+/**
  * What the line is ordered by, read and not judged: the order is
  * `planLaunches`'s. `eligible` is the condition on `unassigned_sessions` ⋈
- * `sessions` that says which sessions may launch at all.
+ * `sessions` that says which sessions may launch at all. `entrusted` is
+ * `entrustedSeats` of the whole line, not of `waiting`: a session that just
+ * yielded stands behind its owner's short sessions, past what is read.
  */
 export async function readLineFacts(
   db: Database,
@@ -278,6 +288,7 @@ export async function readLineFacts(
   waiting: WaitingSession[];
   owners: OwnerFacts[];
   truncated: boolean;
+  entrusted: number;
 }> {
   const { limit, excluding } = input;
   const personFirst = input.personFirst ?? 0;
@@ -315,13 +326,17 @@ export async function readLineFacts(
     line_rank: number | string;
     person_seat: boolean;
     person_rank: number | string;
+    entrusted: number | string;
   }>(
     await db.execute(sql`
       SELECT session_id, owner_key, source_key, line_since, released_at,
         waited_ms, returned_for_room, long_work, carries_yield,
-        gave_slot_by_yield, person_waits, line_rank, person_seat, person_rank
+        gave_slot_by_yield, person_waits, line_rank, person_seat, person_rank,
+        entrusted
       FROM (
-        SELECT w_line.*, row_number() OVER (
+        SELECT w_line.*,
+          count(*) FILTER (WHERE ${YIELDED_JUST_NOW}) OVER () AS entrusted,
+          row_number() OVER (
           PARTITION BY owner_key, source_key
           ORDER BY ${LINE_ORDER},
             GREATEST(line_since, released_at), session_id
@@ -441,5 +456,7 @@ export async function readLineFacts(
       lastSource: row.last_source,
     })),
     truncated: waitingRows.some((row) => Number(row.line_rank) > limit),
+    // The same on every row; a line with any session has a row read.
+    entrusted: Number(waitingRows[0]?.entrusted ?? 0),
   };
 }
