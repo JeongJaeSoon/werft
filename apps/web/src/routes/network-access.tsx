@@ -54,6 +54,7 @@ import {
   DenialLines,
   IpNarrowedWarning,
   NEW_ENTRY_RULES,
+  narrowsNothing,
   patternRefusal,
   RulesFields,
   RulesLine,
@@ -232,6 +233,7 @@ function NetworkAccess() {
                             : (names.get(destination.agent_id) ??
                               destination.agent_id)
                         }
+                        unnarrowed={narrowsNothing(destination, items, false)}
                         onOutcome={setOutcome}
                       />
                     ))}
@@ -260,11 +262,13 @@ function NetworkAccess() {
 function DestinationRow({
   destination,
   agentName,
+  unnarrowed,
   onOutcome,
 }: {
   readonly destination: EgressDestination;
   /** Null: the whole workspace. */
   readonly agentName: string | null;
+  readonly unnarrowed: boolean;
   readonly onOutcome: (outcome: Outcome | null) => void;
 }) {
   const { t, locale } = useI18n();
@@ -315,7 +319,7 @@ function DestinationRow({
             at: formatTimestamp(destination.created_at, locale),
           })}
         </Text>
-        <RulesLine row={destination} />
+        <RulesLine row={destination} unnarrowed={unnarrowed} />
       </RowLines>
       <RowAction
         variant="danger"

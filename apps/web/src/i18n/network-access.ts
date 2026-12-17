@@ -53,6 +53,8 @@ export const networkAccessKo = {
   "networkAccess.rules.line.methods": "메서드 {methods}",
   "networkAccess.rules.line.all": "전체 메서드",
   "networkAccess.rules.line.paths": "경로 {patterns}",
+  "networkAccess.rules.line.unnarrowed":
+    "같은 주소에 전체 메서드·전체 경로를 허용하는 줄이 있어 이 줄의 좁히기가 적용되지 않습니다. 요청은 한 줄이라도 허용하면 지나갑니다.",
   "networkAccess.error.pattern.syntax":
     "경로 패턴 {index}({pattern})의 {at}번째 글자를 읽을 수 없습니다. 앞뒤보기, 뒤참조, 게으른 반복, 이름 붙은 묶음은 받지 않습니다.",
   "networkAccess.error.pattern.too_long":
@@ -262,6 +264,8 @@ export const networkAccessEn: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.rules.line.methods": "Methods {methods}",
   "networkAccess.rules.line.all": "All methods",
   "networkAccess.rules.line.paths": "Paths {patterns}",
+  "networkAccess.rules.line.unnarrowed":
+    "Another entry for this address allows every method and path, so this entry's narrowing does not apply. A request passes if any one entry allows it.",
   "networkAccess.error.pattern.syntax":
     "Character {at} of path pattern {index} ({pattern}) cannot be read. Lookaround, backreferences, lazy repeats and named groups are not accepted.",
   "networkAccess.error.pattern.too_long":
@@ -471,6 +475,8 @@ export const networkAccessJa: Record<keyof typeof networkAccessKo, string> = {
   "networkAccess.rules.line.methods": "メソッド {methods}",
   "networkAccess.rules.line.all": "すべてのメソッド",
   "networkAccess.rules.line.paths": "パス {patterns}",
+  "networkAccess.rules.line.unnarrowed":
+    "同じアドレスにすべてのメソッドとパスを許可する行があるため、この行の絞り込みは適用されません。リクエストはいずれか 1 行が許可すれば通ります。",
   "networkAccess.error.pattern.syntax":
     "パスパターン {index}（{pattern}）の {at} 文字目を読めません。先読み・後読み、後方参照、最短一致の繰り返し、名前付きグループは受け付けません。",
   "networkAccess.error.pattern.too_long":

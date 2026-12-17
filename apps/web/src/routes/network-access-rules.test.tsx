@@ -8,6 +8,7 @@ import {
   allowRequestRules,
   isIpHost,
   NEW_ENTRY_RULES,
+  narrowsNothing,
   patternRefusal,
   rulesBody,
 } from "./network-access-rules.tsx";
@@ -91,6 +92,18 @@ describe("rulesBody", () => {
     expect(allowRequestRules([{ denied_methods: ["PROPFIND"] }])).toEqual(
       NEW_ENTRY_RULES,
     );
+  });
+
+  test("허용 요청은 proxy가 읽은 그대로의 메서드를 대문자로 바꿔 고르고, 일곱 밖이거나 공백·ASCII 밖 글자가 든 메서드는 고르지 못한다", () => {
+    expect(
+      allowRequestRules([
+        { denied_methods: ["post", "Delete", "propfind", "poſt", "patch "] },
+        { denied_methods: ["fetch", "delete"] },
+      ]),
+    ).toEqual({ choice: "custom", custom: ["POST", "DELETE"], patterns: "" });
+    expect(
+      allowRequestRules([{ denied_methods: ["propfind", "optıons"] }]),
+    ).toEqual(NEW_ENTRY_RULES);
   });
 
   test("전체 메서드에 경로가 없으면 칸을 하나도 싣지 않고, 경로가 있으면 경로만 싣는다", () => {
@@ -427,6 +440,56 @@ describe("허용 주소 줄의 메서드와 경로", () => {
       expect(row.textContent).not.toContain(INSPECTED);
       expect(row.textContent).not.toContain("메서드");
     }
+  });
+
+  test("[보안] 같은 host:port에 그 줄의 에이전트 모두에게 전체를 연 줄이 있으면 좁힌 줄 아래에 좁히기가 적용되지 않는다고 알린다", async () => {
+    const x = crypto.randomUUID();
+    const y = crypto.randomUUID();
+    const narrowed = (host: string, over: Partial<EgressDestination> = {}) =>
+      destination({ host, methods: ["GET"], ...over });
+    const open = (host: string, over: Partial<EgressDestination> = {}) =>
+      destination({ host, methods: null, path_patterns: [], ...over });
+    const c = [
+      narrowed("c.example.com"),
+      open("c.example.com", { agent_id: x }),
+    ];
+    const d = [
+      narrowed("d.example.com"),
+      open("d.example.com", { port: 8443 }),
+    ];
+    const items = [
+      narrowed("a.example.com"),
+      open("a.example.com"),
+      narrowed("b.example.com", {
+        agent_id: x,
+        methods: null,
+        path_patterns: ["^/v1/"],
+      }),
+      open("b.example.com"),
+      ...c,
+      ...d,
+      narrowed("e.example.com", { agent_id: x }),
+      open("e.example.com", { agent_id: y }),
+    ];
+    renderAt(PAGE, routes(items));
+    const rows = within(
+      await screen.findByRole("list", { name: "허용 주소" }),
+    ).getAllByRole("listitem");
+    const UNNARROWED =
+      "같은 주소에 전체 메서드·전체 경로를 허용하는 줄이 있어 이 줄의 좁히기가 적용되지 않습니다. 요청은 한 줄이라도 허용하면 지나갑니다.";
+    expect(rows).toHaveLength(items.length);
+    expect(
+      rows.flatMap((row, n) =>
+        row.textContent?.includes(UNNARROWED) ? [n] : [],
+      ),
+    ).toEqual([0, 2]);
+    // One agent's list holds only rows for it, so any open row of the
+    // address leaves its narrowed rows narrowing nothing.
+    expect(c.map((row) => narrowsNothing(row, c, true))).toEqual([true, false]);
+    expect(d.map((row) => narrowsNothing(row, d, true))).toEqual([
+      false,
+      false,
+    ]);
   });
 });
 

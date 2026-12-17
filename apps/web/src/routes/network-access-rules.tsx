@@ -55,7 +55,8 @@ export const NEW_ENTRY_RULES: RulesDraft = {
 /**
  * Where allowing a refused address starts: the methods its askers were
  * refused, picked ahead as a row of their own beside the address's rows,
- * else read-only. A refused method outside the seven cannot be picked.
+ * else read-only. The proxy keeps a method as it read it, so it is raised to
+ * upper case first; one outside the seven cannot be picked.
  */
 export function allowRequestRules(
   agents: readonly {
@@ -63,12 +64,18 @@ export function allowRequestRules(
   }[],
 ): RulesDraft {
   const refused = ENTRY_METHODS.filter((method) =>
-    agents.some((agent) => agent.denied_methods?.includes(method)),
+    agents.some((agent) =>
+      agent.denied_methods?.some((read) => asciiUpper(read) === method),
+    ),
   );
   return refused.length === 0
     ? NEW_ENTRY_RULES
     : { choice: "custom", custom: refused, patterns: "" };
 }
+
+// toUpperCase would turn some other letters into one of the seven (ſ to S).
+const asciiUpper = (text: string) =>
+  text.replace(/[a-z]/g, (letter) => letter.toUpperCase());
 
 /**
  * The body's `methods` and `path_patterns`, or null when custom picks no
@@ -263,14 +270,50 @@ function Choice({ choice }: { readonly choice: MethodChoice }) {
   );
 }
 
+type ListedRow = Pick<
+  EgressDestination,
+  "agent_id" | "host" | "port" | "methods" | "path_patterns"
+>;
+
+const narrowedRow = (row: Pick<ListedRow, "methods" | "path_patterns">) =>
+  (row.methods ?? null) !== null || (row.path_patterns ?? []).length > 0;
+
+/**
+ * Whether a narrowed row narrows nothing: a request passes when one row
+ * allows it, so a row of the same host:port open to every method and path,
+ * for every agent the narrowed row is for, lets all through. `oneAgent`: the
+ * rows are those of one agent, so each of them is for it.
+ */
+export function narrowsNothing(
+  row: ListedRow,
+  rows: readonly ListedRow[],
+  oneAgent: boolean,
+): boolean {
+  return (
+    narrowedRow(row) &&
+    rows.some(
+      (other) =>
+        !narrowedRow(other) &&
+        other.host === row.host &&
+        other.port === row.port &&
+        (oneAgent ||
+          other.agent_id === null ||
+          other.agent_id === row.agent_id),
+    )
+  );
+}
+
 /**
  * What an allowed row is narrowed to, and that Werft reads it; nothing for a
  * row open to every method and path, or one from an api without the fields.
  */
 export function RulesLine({
   row,
+  unnarrowed,
 }: {
   readonly row: Pick<EgressDestination, "methods" | "path_patterns">;
+  /** Another row lets every request through: see `narrowsNothing`. */
+  readonly unnarrowed: boolean;
 }) {
   const { t } = useI18n();
   const methods = row.methods ?? null;
@@ -298,6 +341,11 @@ export function RulesLine({
       <Text as="span" variant="meta">
         {t("networkAccess.rules.inspected")}
       </Text>
+      {unnarrowed ? (
+        <Text as="span" variant="sub" className="text-foreground">
+          {t("networkAccess.rules.line.unnarrowed")}
+        </Text>
+      ) : null}
     </>
   );
 }

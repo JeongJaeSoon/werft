@@ -394,6 +394,40 @@ describe("asking to allow a refused address", () => {
     expect(none.request.agents[0]).not.toHaveProperty("denied_methods");
   });
 
+  test("an ask an older image writes, naming no denied_methods column, reads with no methods: the column has no default", async () => {
+    await refused(ws.a, a1Release, [["git.example.com", 443, 6, "POST"]]);
+    const asked = await ask(agentAdmin(), agentsOf.a1, "git.example.com");
+    const COLUMNS = `workspace_id, agent_id, requested_by_user_id, note,
+      first_denied_at, last_denied_at, recorded_denied_turns, created_at`;
+    const gone = await pool.query<Record<string, unknown>>(
+      `DELETE FROM egress_allow_request_agents WHERE request_id = $1
+       RETURNING ${COLUMNS}`,
+      [asked.request.id],
+    );
+    const row = gone.rows[0];
+    if (row === undefined) throw new Error("no ask row");
+    // The insert an image from before the column makes.
+    await pool.query(
+      `INSERT INTO egress_allow_request_agents (request_id, ${COLUMNS})
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [
+        asked.request.id,
+        row.workspace_id,
+        row.agent_id,
+        row.requested_by_user_id,
+        row.note,
+        row.first_denied_at,
+        row.last_denied_at,
+        row.recorded_denied_turns,
+        row.created_at,
+      ],
+    );
+    const open = await requests.list(admin(), { state: "open", limit: 50 });
+    const read = open.items.find((item) => item.id === asked.request.id);
+    expect(read?.agents.map((agent) => agent.agent_id)).toEqual([agentsOf.a1]);
+    expect(read?.agents[0]).not.toHaveProperty("denied_methods");
+  });
+
   test("[보안] an API key and the API surface are refused, so are a member who does not manage the agent and an agent's admin on another agent", async () => {
     expect((await refusal(ask(adminKey(), agentsOf.a1))).code).toBe(
       "FORBIDDEN",

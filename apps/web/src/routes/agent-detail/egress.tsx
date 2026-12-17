@@ -22,7 +22,11 @@ import { SECTION_BODY } from "../../components/section-body.ts";
 import { StatusScreen } from "../../components/status-screen.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
 import { addressOf } from "../egress-allow-requests-data.ts";
-import { DenialLines, RulesLine } from "../network-access-rules.tsx";
+import {
+  DenialLines,
+  narrowsNothing,
+  RulesLine,
+} from "../network-access-rules.tsx";
 import {
   AskToAllow,
   RequestState,
@@ -114,7 +118,10 @@ function AllowedAddresses({ agentId }: { readonly agentId: string }) {
                     <Badge variant="amber">{t("agentEgress.private")}</Badge>
                   ) : null}
                 </div>
-                <RulesLine row={row} />
+                <RulesLine
+                  row={row}
+                  unnarrowed={narrowsNothing(row, items, true)}
+                />
               </RowLines>
             </RowListItem>
           ))}
