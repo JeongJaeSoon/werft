@@ -66,4 +66,4 @@ export {
   readProviderThrottles,
   recordProviderThrottle,
 } from "./provider-throttles.ts";
-export { readArchivedWorkspaceLimit } from "./workspace-limit.ts";
+export { readWorkspaceLimitMode } from "./workspace-limit.ts";

@@ -6323,9 +6323,10 @@ describe("세션 상세 레이아웃", () => {
 });
 
 describe("sessionSearch", () => {
-  test("keeps only the outputs tab; the chat and anything else read as no tab", async () => {
+  test("keeps only the outputs and details tabs; the chat and anything else read as no tab", async () => {
     const { sessionSearch } = await import("./sessions.tsx");
     expect(sessionSearch({ tab: "outputs" })).toEqual({ tab: "outputs" });
+    expect(sessionSearch({ tab: "info" })).toEqual({ tab: "info" });
     expect(sessionSearch({ tab: "chat" })).toEqual({});
     expect(sessionSearch({ tab: "nope", other: "x" })).toEqual({});
     expect(sessionSearch({})).toEqual({});

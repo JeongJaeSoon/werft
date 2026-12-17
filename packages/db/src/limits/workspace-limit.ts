@@ -2,7 +2,50 @@ import {
   type WorkspaceLimitMode,
   workspaceLimitModeSchema,
 } from "@werft-ai/contracts";
+import { and, desc, eq, gte, sql } from "drizzle-orm";
+import type { Database } from "../queries.ts";
+import { events, sessionEventArchives } from "../schema.ts";
 import type { ArchiveChunkRow, ArchivedEventCache } from "../sessions/index.ts";
+
+/**
+ * The workspace limit mode the attempt's backend reported: its event, or the
+ * archive once the event was archived.
+ */
+export async function readWorkspaceLimitMode(
+  tx: Database,
+  sessionId: string,
+  attempt: { id: string; startedAt: Date } | undefined,
+  archive: Pick<ArchivedEventCache, "lines"> | undefined,
+): Promise<WorkspaceLimitMode | undefined> {
+  if (attempt === undefined) return;
+  const [classification] = await tx
+    .select({ payload: events.payload })
+    .from(events)
+    .where(
+      and(
+        eq(events.sessionId, sessionId),
+        eq(events.attemptId, attempt.id),
+        eq(events.type, "system"),
+        sql`${events.payload}->>'subtype' = 'workspace_limit_mode'`,
+      ),
+    )
+    .orderBy(desc(events.id))
+    .limit(1);
+  const parsed = workspaceLimitModeSchema.safeParse(classification?.payload);
+  if (parsed.success) return parsed.data;
+  if (classification !== undefined || archive === undefined) return;
+  const chunks = await tx
+    .select()
+    .from(sessionEventArchives)
+    .where(
+      and(
+        eq(sessionEventArchives.sessionId, sessionId),
+        gte(sessionEventArchives.lastCreatedAt, attempt.startedAt),
+      ),
+    )
+    .orderBy(desc(sessionEventArchives.fromId));
+  return readArchivedWorkspaceLimit(archive, chunks, attempt);
+}
 
 export async function readArchivedWorkspaceLimit(
   archive: Pick<ArchivedEventCache, "lines"> | undefined,

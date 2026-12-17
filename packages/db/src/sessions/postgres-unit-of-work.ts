@@ -42,8 +42,6 @@ import {
   taskInterpretationSchema,
   turnStatusSchema,
   UNFINISHED_TURN_STATUSES,
-  type WorkspaceLimitMode,
-  workspaceLimitModeSchema,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
@@ -80,7 +78,6 @@ import {
   desc,
   eq,
   gt,
-  gte,
   inArray,
   isNotNull,
   isNull,
@@ -140,7 +137,7 @@ import { captureWorkspaceMcpStart } from "../extensions/index.ts";
 import { captureGitHubPolicyStart } from "../github/index.ts";
 import {
   budgetAccountRefused,
-  readArchivedWorkspaceLimit,
+  readWorkspaceLimitMode,
   sessionLimitRefused,
 } from "../limits/index.ts";
 import type { Database } from "../queries.ts";
@@ -210,7 +207,7 @@ import {
 } from "./session-event-archives.ts";
 import { recordStatus } from "./session-events.ts";
 import { sessionFilter } from "./session-fleet.ts";
-import { lockCopiedFork, openFork } from "./session-forks.ts";
+import { forkLinksOf, lockCopiedFork, openFork } from "./session-forks.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
 import {
   refuseWithoutSources,
@@ -2001,49 +1998,12 @@ export function createPostgresSessionReader(
             .where(eq(attempts.sessionId, sessionId))
             .orderBy(desc(attempts.leaseEpoch))
             .limit(1);
-          let workspaceLimitMode: WorkspaceLimitMode | undefined;
-          if (lastAttempt !== undefined) {
-            const [classification] = await tx
-              .select({ payload: events.payload })
-              .from(events)
-              .where(
-                and(
-                  eq(events.sessionId, sessionId),
-                  eq(events.attemptId, lastAttempt.id),
-                  eq(events.type, "system"),
-                  sql`${events.payload}->>'subtype' = 'workspace_limit_mode'`,
-                ),
-              )
-              .orderBy(desc(events.id))
-              .limit(1);
-            const parsed = workspaceLimitModeSchema.safeParse(
-              classification?.payload,
-            );
-            if (parsed.success) workspaceLimitMode = parsed.data;
-            else if (
-              classification === undefined &&
-              archiveCache !== undefined
-            ) {
-              const chunks = await tx
-                .select()
-                .from(sessionEventArchives)
-                .where(
-                  and(
-                    eq(sessionEventArchives.sessionId, sessionId),
-                    gte(
-                      sessionEventArchives.lastCreatedAt,
-                      lastAttempt.startedAt,
-                    ),
-                  ),
-                )
-                .orderBy(desc(sessionEventArchives.fromId));
-              workspaceLimitMode = await readArchivedWorkspaceLimit(
-                archiveCache,
-                chunks,
-                lastAttempt,
-              );
-            }
-          }
+          const workspaceLimitMode = await readWorkspaceLimitMode(
+            tx,
+            sessionId,
+            lastAttempt,
+            archiveCache,
+          );
           const currentExecutionId =
             row.executionId ?? lastAttempt?.executionId ?? null;
           const [execution] = await tx
@@ -2175,6 +2135,7 @@ export function createPostgresSessionReader(
               row.taskClosing === null
                 ? null
                 : await readSessionTask(tx, sessionId, closeParticipation),
+            ...(await forkLinksOf(tx, sources, row, viewer)),
           };
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },

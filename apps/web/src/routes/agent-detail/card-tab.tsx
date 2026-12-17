@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { PreviewDialog } from "../../components/agent-preview.tsx";
 import type { Outcome } from "../../components/outcome.tsx";
 import { useI18n } from "../../i18n/i18n.tsx";
+import { AgentBudget } from "./budget.tsx";
 import { CardEditor } from "./card-editor.tsx";
 import { AgentDangerZone } from "./delete-agent.tsx";
 import { EffectiveBehavior } from "./effective-behavior.tsx";
@@ -74,6 +75,7 @@ export function CardTab({
           ) : null}
         </>
       )}
+      <AgentBudget agentId={detail.agent.id} />
       {manages ? <AgentDangerZone agent={detail.agent} /> : null}
       <PreviewDialog
         release={previewing}
