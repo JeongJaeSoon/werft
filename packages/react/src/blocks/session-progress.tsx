@@ -320,9 +320,9 @@ export function SessionStepList({
       data-slot="session-steps"
       className="flex min-w-0 flex-col"
     >
-      <h3 id={titleId} className="m-0 mt-1 mb-1 font-medium text-control">
+      <h2 id={titleId} className="m-0 mt-1 mb-1 font-medium text-control">
         {t("session.steps.title")}
-      </h3>
+      </h2>
       {steps.steps.length === 0 ? (
         <Text variant="meta" className="m-0 py-2">
           {t("session.steps.empty")}

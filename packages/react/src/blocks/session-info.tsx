@@ -374,7 +374,8 @@ function SessionShare({
           as="span"
           variant="meta"
           id={failedId}
-          role="alert"
+          // The head line already announces the failure; once is enough.
+          role={labelled ? undefined : "alert"}
           className="text-muted-foreground"
         >
           {t("session.share.failed")}

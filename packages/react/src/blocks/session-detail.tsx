@@ -555,7 +555,13 @@ export function SessionDetail({
               continueTurn(step.turn.turn_id, t("session.steps.continue"))
             }
           />
-        ) : null}
+        ) : turns.error ? (
+          renderError(turns.error, () => void turns.refetch())
+        ) : (
+          <Text variant="meta" role="status" className="m-0 py-2">
+            {t("sessions.loadingMore")}
+          </Text>
+        )}
       </TabsContent>
       <TabsContent
         {...tabPanel("info")}

@@ -6591,6 +6591,22 @@ describe("세션 공유 범위", () => {
     ).toBe(true);
   });
 
+  test("상세 탭이 열려 있어도 읽지 못한 공유 범위는 한 번만 알린다", async () => {
+    renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+      ...detailRoutes,
+      [SHARE_ROUTE]: () => apiError(503, "BACKEND_UNAVAILABLE", "down"),
+    });
+    const meta = await sessionMeta();
+    expect((await within(meta).findByRole("alert")).textContent).toBe(FAILED);
+    const row = screen.getByText("공유 범위", { selector: "dt" });
+    expect(row.nextElementSibling?.textContent).toBe(`${FAILED}다시 시도`);
+    expect(
+      screen
+        .getAllByRole("alert")
+        .filter((alert) => alert.textContent === FAILED),
+    ).toHaveLength(1);
+  });
+
   test("저절로 다시 읽어 공유 범위가 나타나면 초점을 옮기지 않는다", async () => {
     let reads = 0;
     renderAt(`/sessions/${SESSION_ID}`, {
@@ -7247,6 +7263,38 @@ describe("session steps", () => {
     await waitFor(() => expect(progress.textContent).toContain("단계 1/2"), {
       timeout: 4_000,
     });
+  });
+
+  test("the activity tab says it is loading while the turns are read", async () => {
+    renderAt(`/sessions/${SESSION_ID}?tab=activity`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+        new Promise<Response>(() => {}),
+    });
+    const panel = await screen.findByRole("tabpanel", { name: "활동" });
+    expect((await within(panel).findByRole("status")).textContent).toBe(
+      "불러오는 중…",
+    );
+    expect(within(panel).queryByRole("region", { name: "단계" })).toBeNull();
+  });
+
+  test("the activity tab says when the turns could not be read, and reads them again on retry", async () => {
+    const user = await setupUser();
+    let down = true;
+    renderAt(`/sessions/${SESSION_ID}?tab=activity`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+        down
+          ? apiError(503, "BACKEND_UNAVAILABLE", "down")
+          : json(200, { items: [turn("1", "completed")], next_cursor: null }),
+    });
+    const panel = await screen.findByRole("tabpanel", { name: "활동" });
+    expect(await within(panel).findByText("불러오지 못했습니다")).toBeTruthy();
+    expect(within(panel).queryByRole("region", { name: "단계" })).toBeNull();
+    down = false;
+    await user.click(within(panel).getByRole("button", { name: "다시 시도" }));
+    const list = await within(panel).findByRole("region", { name: "단계" });
+    expect(within(list).getAllByRole("listitem")).toHaveLength(1);
   });
 
   test("lists the turns as steps, a row each with its state as a dot, and marks the current one", async () => {
