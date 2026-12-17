@@ -268,8 +268,10 @@ export const loginProvidersKo = {
     "조직 관리 키(아직 발급 안 됨)",
   "credentialLifetimes.days": "{days}일",
   "credentialLifetimes.noMaximum": "제한 없음",
-  "credentialLifetimes.noMaximumWarning":
-    "제한 없음이면 이 종류에는 따로 끝이 없습니다. 로그인은 쓰는 동안 계속 이어지고, 만료 없이 발급한 키는 폐기할 때까지 삽니다.",
+  "credentialLifetimes.noMaximumWarning.session":
+    "제한 없음이면 로그인에 따로 끝이 없습니다. 쓰는 동안 계속 이어지고, 14일 동안 쓰지 않아야 끝납니다.",
+  "credentialLifetimes.noMaximumWarning.key":
+    "제한 없음이면 이 종류의 키에 따로 끝이 없습니다. 만료 없이 발급한 키는 폐기할 때까지 삽니다.",
   "credentialLifetimes.change": "바꾸기",
   "credentialLifetimes.change.name": "{kind} 최대 수명 바꾸기",
   "credentialLifetimes.changeDescription.session":
@@ -288,6 +290,7 @@ export const loginProvidersKo = {
     "만료 없는 키 {count}개 · 마지막 사용 {at}",
   "credentialLifetimes.apply.countNeverUsed":
     "만료 없는 키 {count}개 · 쓴 기록 없음",
+  "credentialLifetimes.apply.countNone": "만료 없는 키 없음",
   "credentialLifetimes.apply.skipped": "제한 없음이라 적용하지 않습니다",
   "credentialLifetimes.apply.operator": "만료 없는 운영자 키",
   "credentialLifetimes.apply.operatorHint":
@@ -572,8 +575,10 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
     "Organization admin key (not issued yet)",
   "credentialLifetimes.days": "{days} days",
   "credentialLifetimes.noMaximum": "No maximum",
-  "credentialLifetimes.noMaximumWarning":
-    "With no maximum this kind has no end of its own: a sign-in goes on while it is used, and a key issued without an expiry lives until revoked.",
+  "credentialLifetimes.noMaximumWarning.session":
+    "With no maximum a sign-in has no end of its own: it goes on while it is used, and ends only after 14 days unused.",
+  "credentialLifetimes.noMaximumWarning.key":
+    "With no maximum this kind of key has no end of its own: a key issued without an expiry lives until revoked.",
   "credentialLifetimes.change": "Change",
   "credentialLifetimes.change.name": "Change the maximum lifetime of {kind}",
   "credentialLifetimes.changeDescription.session":
@@ -587,11 +592,12 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "credentialLifetimes.saved": "Saved the maximum lifetime of {kind}.",
   "credentialLifetimes.apply.title": "Apply to existing keys",
   "credentialLifetimes.apply.description":
-    "Gives personal and agent keys with no expiry one {days} days from now. No key ends today, and whoever sees a key finds the change in their key list.",
+    "Gives personal and agent keys with no expiry an expiry {days} days from now. No key ends today, and whoever sees a key finds the change in their key list.",
   "credentialLifetimes.apply.count":
     "Keys with no expiry: {count} · last used {at}",
   "credentialLifetimes.apply.countNeverUsed":
     "Keys with no expiry: {count} · no use recorded",
+  "credentialLifetimes.apply.countNone": "No keys without an expiry",
   "credentialLifetimes.apply.skipped": "No maximum, so not applied",
   "credentialLifetimes.apply.operator": "Operator keys with no expiry",
   "credentialLifetimes.apply.operatorHint":
@@ -600,7 +606,7 @@ export const loginProvidersEn: Record<keyof typeof loginProvidersKo, string> = {
   "credentialLifetimes.apply.action": "Apply",
   "credentialLifetimes.apply.action.name":
     "Apply the maximum lifetime to existing keys",
-  "credentialLifetimes.apply.reason.none": "No key is without an expiry.",
+  "credentialLifetimes.apply.reason.none": "Every key already has an expiry.",
   "credentialLifetimes.apply.confirmTitle":
     "Apply the maximum lifetime to existing keys?",
   "credentialLifetimes.apply.consequence":
@@ -880,8 +886,10 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "credentialLifetimes.kind.org_admin_key_max_days": "組織管理キー（未発行）",
   "credentialLifetimes.days": "{days} 日",
   "credentialLifetimes.noMaximum": "最大有効期間なし",
-  "credentialLifetimes.noMaximumWarning":
-    "最大有効期間なしにすると、この種類には独自の終わりがありません。ログインは使っている間続き、期限なしで発行したキーは取り消すまで有効です。",
+  "credentialLifetimes.noMaximumWarning.session":
+    "最大有効期間なしにすると、ログインには独自の終わりがありません。使っている間続き、14 日使わないと終わります。",
+  "credentialLifetimes.noMaximumWarning.key":
+    "最大有効期間なしにすると、この種類のキーには独自の終わりがありません。有効期限なしで発行したキーは取り消すまで有効です。",
   "credentialLifetimes.change": "変更",
   "credentialLifetimes.change.name": "{kind}の最大有効期間を変更",
   "credentialLifetimes.changeDescription.session":
@@ -897,17 +905,18 @@ export const loginProvidersJa: Record<keyof typeof loginProvidersKo, string> = {
   "credentialLifetimes.apply.description":
     "有効期限のない個人キーとエージェントキーに、今から {days} 日後の期限を付けます。今日切れるキーはなく、キーを見る人はキー一覧ですぐに分かります。",
   "credentialLifetimes.apply.count":
-    "期限のないキー {count} 件 · 最終使用 {at}",
+    "有効期限のないキー {count} 件 · 最終使用 {at}",
   "credentialLifetimes.apply.countNeverUsed":
-    "期限のないキー {count} 件 · 使用記録なし",
+    "有効期限のないキー {count} 件 · 使用記録なし",
+  "credentialLifetimes.apply.countNone": "有効期限のないキーなし",
   "credentialLifetimes.apply.skipped": "最大有効期間なしのため適用しません",
-  "credentialLifetimes.apply.operator": "期限のない運用者キー",
+  "credentialLifetimes.apply.operator": "有効期限のない運用者キー",
   "credentialLifetimes.apply.operatorHint":
     "CLI で発行したキーは変えません。取り消してから期限付きで発行し直します。",
   "credentialLifetimes.apply.operatorCount": "{count} 件",
   "credentialLifetimes.apply.action": "適用",
   "credentialLifetimes.apply.action.name": "既存のキーに最大有効期間を適用",
-  "credentialLifetimes.apply.reason.none": "期限のないキーはありません。",
+  "credentialLifetimes.apply.reason.none": "有効期限のないキーはありません。",
   "credentialLifetimes.apply.confirmTitle":
     "既存のキーに最大有効期間を適用しますか？",
   "credentialLifetimes.apply.consequence":

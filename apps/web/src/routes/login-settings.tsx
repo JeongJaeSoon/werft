@@ -438,6 +438,17 @@ export function CredentialLifetimeSettings() {
   const [noMaximum, setNoMaximum] = useState(false);
   const daysId = useId();
   const noMaximumId = useId();
+  // After an apply the preview reads again and the button is usually
+  // withheld; the keyboard goes to it or its reason, once.
+  const applyRef = useRef<HTMLButtonElement>(null);
+  const focusApply = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: tried once each read answers
+  useEffect(() => {
+    if (!focusApply.current) return;
+    focusApply.current = false;
+    if (!focusLeftBehind(true)) return;
+    focusOrReason(applyRef.current);
+  }, [preview.dataUpdatedAt]);
 
   const settled = () =>
     queryClient.invalidateQueries({ queryKey: credentialLifetimesKey(client) });
@@ -469,6 +480,7 @@ export function CredentialLifetimeSettings() {
       unwrap(client.POST("/v1/credential-lifetimes/existing-keys/apply")),
     onSuccess: (answer) => {
       setEditing(null);
+      focusApply.current = true;
       setOutcome({
         kind: "notice",
         text: t("credentialLifetimes.apply.done", {
@@ -518,12 +530,16 @@ export function CredentialLifetimeSettings() {
   ): ReactNode =>
     which === null
       ? t("credentialLifetimes.apply.skipped")
-      : which.last_used_at === null
-        ? t("credentialLifetimes.apply.countNeverUsed", { count: which.count })
-        : t("credentialLifetimes.apply.count", {
-            count: which.count,
-            at: formatTimestamp(which.last_used_at, locale),
-          });
+      : which.count === 0
+        ? t("credentialLifetimes.apply.countNone")
+        : which.last_used_at === null
+          ? t("credentialLifetimes.apply.countNeverUsed", {
+              count: which.count,
+            })
+          : t("credentialLifetimes.apply.count", {
+              count: which.count,
+              at: formatTimestamp(which.last_used_at, locale),
+            });
 
   return (
     <div className="flex flex-col gap-[var(--werft-space-block)]">
@@ -603,6 +619,7 @@ export function CredentialLifetimeSettings() {
                         : undefined
                     }
                     busy={apply.isPending}
+                    buttonRef={applyRef}
                     onClick={(button) => open("apply", button)}
                   />
                 }
@@ -633,7 +650,11 @@ export function CredentialLifetimeSettings() {
         }}
         opener={opener}
         pending={change.isPending}
-        title={kind ? kindName(kind) : ""}
+        title={
+          kind
+            ? t("credentialLifetimes.change.name", { kind: kindName(kind) })
+            : ""
+        }
         description={t(
           kind === "web_session_max_days"
             ? "credentialLifetimes.changeDescription.session"
@@ -699,7 +720,11 @@ export function CredentialLifetimeSettings() {
         {noMaximum && kind !== ALWAYS_ENDS ? (
           <Alert variant="amber">
             <AlertDescription>
-              {t("credentialLifetimes.noMaximumWarning")}
+              {t(
+                kind === "web_session_max_days"
+                  ? "credentialLifetimes.noMaximumWarning.session"
+                  : "credentialLifetimes.noMaximumWarning.key",
+              )}
             </AlertDescription>
           </Alert>
         ) : null}

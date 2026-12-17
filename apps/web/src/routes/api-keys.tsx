@@ -258,8 +258,9 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 
 /**
  * A live key that outlives its kind's maximum as it stands now: one with no
- * expiry, or one ending past its issue plus the maximum. Keys issued before
- * the maximum keep what they had until an admin applies it.
+ * expiry, or one ending later than a key issued today could. Counted from
+ * today, not from its issue, so an old key an admin applied the maximum to
+ * (now + 30 days) is inside it.
  */
 export function beyondLifetime(
   key: ApiKeyView,
@@ -272,10 +273,7 @@ export function beyondLifetime(
     ];
   if (maxDays === null) return false;
   if (key.expires_at === null) return true;
-  return (
-    new Date(key.expires_at).getTime() >
-    new Date(key.created_at).getTime() + maxDays * DAY_MS
-  );
+  return new Date(key.expires_at).getTime() > Date.now() + maxDays * DAY_MS;
 }
 
 export function expiryState(

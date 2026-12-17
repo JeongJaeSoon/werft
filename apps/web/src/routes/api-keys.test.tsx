@@ -1092,18 +1092,28 @@ describe("최대 수명과 key 목록", () => {
         pill.closest("li")?.querySelector("[data-unnamed]")?.textContent,
     );
 
-  // Created 2026-10-11 against a 365-day personal maximum.
+  const fromNow = (days: number) =>
+    new Date(Date.now() + days * DAY).toISOString();
+  // Against a 365-day personal maximum.
   const items = () => [
     personal({ id: crypto.randomUUID(), name: "never ends" }),
     personal({
       id: crypto.randomUUID(),
       name: "two years",
-      expires_at: "2028-10-11T00:00:00.000Z",
+      expires_at: fromNow(730),
     }),
     personal({
       id: crypto.randomUUID(),
       name: "inside",
-      expires_at: "2027-01-11T00:00:00.000Z",
+      expires_at: fromNow(300),
+    }),
+    // Issued long before the maximum; the admin's apply brought it inside.
+    personal({
+      id: crypto.randomUUID(),
+      name: "old, applied",
+      created_at: "2024-01-01T00:00:00.000Z",
+      expires_at: fromNow(30),
+      lifetime_applied_at: fromNow(0),
     }),
   ];
   const readsLifetimes = (calls: { path: string }[]) =>

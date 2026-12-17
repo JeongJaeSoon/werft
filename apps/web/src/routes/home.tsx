@@ -1317,7 +1317,8 @@ function GlanceCard({
               <dd
                 className={cn(
                   "m-0 inline-flex min-w-0 items-center justify-end gap-2 text-right tabular-nums",
-                  row.wraps && "shrink-0",
+                  // A long value wraps itself rather than crushing the name.
+                  row.wraps && "max-w-3/5 shrink-0",
                 )}
               >
                 {row.dot ? <StatusDot status={row.dot} /> : null}

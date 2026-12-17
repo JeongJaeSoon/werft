@@ -751,6 +751,9 @@ describe("로그인·API 키 최대 수명", () => {
     await waitFor(async () =>
       expect(withheld(await applyButton())).toBe("만료 없는 키가 없습니다."),
     );
+    // The keyboard lands on the reason, not on the page.
+    const reason = (await applyButton()).closest("[data-slot=disabled-reason]");
+    await waitFor(() => expect(document.activeElement === reason).toBe(true));
   });
 
   test("제한 없음인 종류는 적용하지 않는다고 말하고, 옮길 키가 없으면 적용을 막는다", async () => {
@@ -758,7 +761,7 @@ describe("로그인·API 키 최대 수명", () => {
     const button = await applyButton();
     expect(withheld(button)).toBe("만료 없는 키가 없습니다.");
     const area = button.closest("section") as HTMLElement;
-    expect(area.textContent).toContain("만료 없는 키 0개 · 쓴 기록 없음");
+    expect(area.textContent).toContain("만료 없는 키 없음");
     expect(area.textContent).toContain("제한 없음이라 적용하지 않습니다");
     expect(nonGets(api.calls)).toHaveLength(0);
   });
