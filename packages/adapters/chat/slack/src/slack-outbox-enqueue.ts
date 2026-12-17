@@ -15,9 +15,11 @@ import {
 } from "@werft-ai/contracts";
 import type {
   SurfaceAfterTurnReply,
+  SurfaceOutboxBody,
   SurfaceOutboxDue,
   SurfaceOutboxEntry,
   SurfaceOutboxWriter,
+  SurfaceOwnerPrompt,
   SurfaceProgressDue,
   SurfaceUnansweredTurn,
   SurfaceWorkReportDue,
@@ -887,6 +889,96 @@ export async function enqueueSlackPrompts(deps: {
           : { mention_user_ids: [row.requesterSlackUserId] }),
       },
       dedupeKey: slackPromptDedupeKey(row.sessionLinkId, row.prompt.requestId),
+      sources: row.sources,
+      sourcesTurn: row.sourcesTurn,
+    });
+  }
+  return pending.length;
+}
+
+export function slackOwnerPromptDedupeKey(
+  sessionId: string,
+  requestId: string,
+): string {
+  return `owner_prompt:${sessionId}:${requestId}`;
+}
+
+/**
+ * A line of a session attached to a thread for its requester alone, as a
+ * `notice` only that requester sees in the thread. Never posted to the
+ * thread when Slack will not show it to them: it stays on the web.
+ */
+export function slackOwnerNoticeEntry(
+  target: Pick<
+    SurfaceOwnerPrompt,
+    | "workspaceId"
+    | "agentId"
+    | "slackAppId"
+    | "installationId"
+    | "channelId"
+    | "threadTs"
+    | "sessionId"
+    | "requesterSlackUserId"
+  >,
+  body: Omit<SurfaceOutboxBody, "thread_if_refused">,
+  dedupeKey: string,
+): SurfaceOutboxEntry {
+  return {
+    workspaceId: target.workspaceId,
+    agentId: target.agentId,
+    appId: target.slackAppId,
+    installationId: target.installationId,
+    kind: "notice",
+    channelId: target.channelId,
+    threadTs: target.threadTs,
+    surfaceUserId: target.requesterSlackUserId,
+    sessionId: target.sessionId,
+    sessionLinkId: null,
+    body,
+    dedupeKey,
+  };
+}
+
+/**
+ * The cards of sessions attached to a thread for their requester alone: the
+ * card a linked thread gets, to that requester only. Its tool input and the
+ * classifier's reason are theirs to see.
+ */
+export async function enqueueSlackOwnerPrompts(deps: {
+  outbox: Pick<SurfaceOutboxDue, "unpromptedOwnerRequests"> &
+    Pick<SurfaceOutboxWriter, "enqueue">;
+  consoleOrigin: string | null;
+  limit: number;
+}): Promise<number> {
+  const pending = await deps.outbox.unpromptedOwnerRequests(deps.limit);
+  for (const row of pending) {
+    const locale = row.locale ?? DEFAULT_USER_LOCALE;
+    const link_url = sessionUrl(deps.consoleOrigin, row.sessionId);
+    const { guard } = slackOutboxGuard({
+      kind: "notice",
+      channelId: row.channelId,
+      conversationScope: row.conversationScope ?? null,
+    });
+    const message = slackPromptMessage(
+      { ...row.prompt, sessionId: row.sessionId },
+      {
+        locale,
+        requesterSlackUserId: row.requesterSlackUserId,
+        ...(link_url === undefined ? {} : { linkUrl: link_url }),
+        guard,
+      },
+    );
+    await deps.outbox.enqueue({
+      ...slackOwnerNoticeEntry(
+        row,
+        {
+          text: message.text,
+          locale,
+          blocks: message.blocks,
+          ...(link_url === undefined ? {} : { link_url }),
+        },
+        slackOwnerPromptDedupeKey(row.sessionId, row.prompt.requestId),
+      ),
       sources: row.sources,
       sourcesTurn: row.sourcesTurn,
     });

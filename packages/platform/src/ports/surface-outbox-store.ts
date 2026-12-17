@@ -641,6 +641,18 @@ export type SurfacePendingPrompt = SurfaceLinkedTurnTarget & {
 };
 
 /**
+ * A request of a session attached to a thread for its requester alone, as
+ * the card only that requester sees in the thread. The session has no link.
+ */
+export type SurfaceOwnerPrompt = Omit<
+  SurfacePendingPrompt,
+  "sessionLinkId" | "requesterSlackUserId"
+> & {
+  /** The session's requester's Slack account: the card's one reader. */
+  requesterSlackUserId: string;
+};
+
+/**
  * Which card a pressed message is said to be: a permission or question
  * card by its request, a push card by its push request, a turn's notice by
  * the turn's public id.
@@ -1110,6 +1122,12 @@ export interface SurfaceOutboxStore {
   }): Promise<SurfaceProgressLink | "earlier" | null>;
   /** Requests of live linked sessions without their `input_notice` row. */
   unpromptedRequests(limit: number): Promise<SurfacePendingPrompt[]>;
+  /**
+   * Requests of sessions attached to a thread for their requester alone
+   * (ThreadPersonalSession) without their `notice` row to that requester;
+   * none of a requester with no Slack account linked to the thread's team.
+   */
+  unpromptedOwnerRequests(limit: number): Promise<SurfaceOwnerPrompt[]>;
   /** Moves `sending` rows whose lease ran out to `uncertain`. */
   expireSending(): Promise<SurfaceOutboxLost[]>;
   /**
@@ -1181,6 +1199,7 @@ export type SurfaceOutboxDue = Pick<
   | "unpostedInstructions"
   | "unmirroredInputs"
   | "unpromptedRequests"
+  | "unpromptedOwnerRequests"
 >;
 
 /** A message's send from claim to settle, and the passes that close the rest. */

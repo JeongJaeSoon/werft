@@ -35,6 +35,7 @@ import {
   enqueueSlackCapacityWaits,
   enqueueSlackInputMirrors,
   enqueueSlackInstructions,
+  enqueueSlackOwnerPrompts,
   enqueueSlackProgress,
   enqueueSlackPrompts,
   enqueueSlackTurnAnswers,
@@ -338,6 +339,11 @@ export async function drainSlackOutbox(deps: {
     limit: deps.batchSize,
   });
   drain.enqueued += await enqueueSlackPrompts({
+    outbox: deps.outbox,
+    consoleOrigin: deps.consoleOrigin,
+    limit: deps.batchSize,
+  });
+  drain.enqueued += await enqueueSlackOwnerPrompts({
     outbox: deps.outbox,
     consoleOrigin: deps.consoleOrigin,
     limit: deps.batchSize,

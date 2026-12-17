@@ -319,6 +319,7 @@ describe("the name read when the send begins", () => {
       unansweredTurns: async () => [],
       afterTurnReplies: async () => [],
       unpromptedRequests: async () => [],
+      unpromptedOwnerRequests: async () => [],
       expireSending: async () => [],
       closeUnaddressed: async () => [],
       untoldUncertain: async () => [],

@@ -758,6 +758,7 @@ describe("Slack payload fixtures: what the drain sends", () => {
       afterTurnReplies: async () => [],
       promptCard: async () => null,
       unpromptedRequests: async () => [],
+      unpromptedOwnerRequests: async () => [],
       expireSending: async () => [],
       closeUnaddressed: async () => [],
       closeOverdueHeld: async () => 0,

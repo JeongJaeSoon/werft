@@ -490,8 +490,11 @@ export function createRowDelivery(deps: RowDeliveryDeps): RowDelivery {
       body.locale,
       slackOutboxAiLabel(claim, postedAs?.aiLabel),
     ).length;
+    // A card's text is escaped already: a prompt card, in the thread or to
+    // its requester alone.
     const rendered =
-      claim.kind === "input_notice" && claim.body.blocks !== undefined
+      (claim.kind === "input_notice" || claim.kind === "notice") &&
+      claim.body.blocks !== undefined
         ? claim.body.text
         : slackOutboxText(body, guard, reserve);
     const shown = emptied(rendered)

@@ -172,6 +172,11 @@ import {
   mirrorPosted,
 } from "./slack-input-holds.ts";
 import { entry, rowOf } from "./slack-outbox-entry.ts";
+import {
+  conversationScopeOf,
+  ownerOfAttachedThread,
+  unpromptedOwnerRequests,
+} from "./slack-owner-prompts.ts";
 import { promptCardOf, proposalCardOf } from "./slack-prompt-card.ts";
 import { ms, type Raw, released } from "./slack-shared.ts";
 import {
@@ -243,9 +248,9 @@ const workLocale = sessionNoticeLocale(
   sql`${sessionLinks.createdBy}`,
 );
 
-// The request id of a card's key: whatever follows the link id, which holds
-// no colon (slackPromptDedupeKey).
-const promptRequestId = (row: SQL, prefix: "prompt:" | "push:") => {
+// The request id of a card's key: whatever follows the link or session id,
+// which holds no colon (slackPromptDedupeKey, slackOwnerPromptDedupeKey).
+const promptRequestId = (row: SQL, prefix: `${string}prompt:` | "push:") => {
   const from = prefix.length + 1;
   return sql`substr(${row}.dedupe_key, ${sql.raw(String(from))} + position(':' in substr(${row}.dedupe_key, ${sql.raw(String(from))})))`;
 };
@@ -279,11 +284,11 @@ const channelNotWaiting = (row: SQL) => sql`(
 
 // Where a row may still go: an installation not revoked, for a session's row
 // the link it names (a row from before the column: its session's link in its
-// thread) still taking it, and for an input notice its request still
-// waiting: a card's own request, or, for a turn's notice from before the
-// cards, any of its turn's; for a task proposal's post, its proposal not
-// expired. Checked again at claim, since a row can wait out a backoff after
-// any of it changed.
+// thread) or its attached thread's requester still taking it, and for a card
+// its request still waiting: a card's own request, or, for a turn's notice
+// from before the cards, any of its turn's; for a task proposal's post, its
+// proposal not expired. Checked again at claim, since a row can wait out a
+// backoff after any of it changed.
 const addressed = (
   db: Database,
   alias: "c" | '"slack_outbox"',
@@ -317,7 +322,7 @@ const addressed = (
       AND l.channel_id = ${row}.channel_id
       AND l.thread_id = ${row}.thread_ts
       AND ${linkTakes(row)}
-  )))
+  )) OR (${row}.kind = 'notice' AND ${row}.session_link_id IS NULL AND ${ownerOfAttachedThread(row)}))
 )`;
 };
 
@@ -508,6 +513,8 @@ const requestWaits = (db: Database, alias: Exclude<OutboxAlias, "st">) => {
     ${pushRequestWaiting(promptRequestId(row, "push:"), sql`${row}.session_id`)}
   ) WHEN ${row}.kind = 'input_notice' THEN EXISTS (
     ${answerableTurnAt(db, alias)}
+  ) WHEN ${row}.kind = 'notice' AND ${row}.dedupe_key LIKE 'owner\\_prompt:%' THEN EXISTS (
+    ${answerableRequest(db, promptRequestId(row, "owner_prompt:"), sql`${row}.session_id`)}
   ) WHEN ${row}.dedupe_key LIKE 'approval_wait:%' THEN ${approvalWaits(db, row)}
   WHEN ${row}.kind = 'task_proposal' THEN ${taskProposalStateOfTurn(
     sql`${row}.conversation_turn_id`,
@@ -539,23 +546,6 @@ const CARD_RELEASED = sql`
 // change, an end state is final.
 const settledAs = (rendered: SQL) =>
   sql`CASE WHEN coalesce(${rendered}, 'open') IN ${CHOICES} THEN NULL ELSE 'settled' END`;
-
-/**
- * A session's parent conversation as the outbox claim reads it; a DM
- * conversation keeps no team of its own, so its install's is it.
- */
-const conversationScopeOf = (sessionId: SQL, installationId: SQL) =>
-  sql<SurfaceConversationScope | null>`(
-    SELECT json_build_object(
-      'kind', cv.kind,
-      'teamId', COALESCE(cv.team_id, si.team_id),
-      'channelId', cv.channel_id
-    )
-    ${fromSessions("s")}
-    JOIN conversations cv ON cv.id = s.parent_conversation_id
-    JOIN slack_installations si ON si.id = ${installationId}
-    WHERE s.id = ${sessionId}
-  )`;
 
 /** The `slack` role's redraws of posted cards (design slack-approval-ui §4). */
 function createPostgresSlackCardSettleStore(
@@ -1981,6 +1971,8 @@ export function createPostgresSlackOutboxStore(
       }
       return prompts;
     },
+
+    unpromptedOwnerRequests: (limit) => unpromptedOwnerRequests(db, limit),
 
     async promptCard(input) {
       if (!UUID.test(input.sessionId)) return null;
