@@ -31,6 +31,60 @@ const CHART_HEIGHT = "11.25rem";
 const monthDay = (date: string) =>
   `${Number(date.slice(5, 7))}/${Number(date.slice(8, 10))}`;
 
+// GET /v1/usage/series?bucket=auto answers a period of up to 31 days a day
+// at a time, and a longer one in weeks.
+const DAILY_DAYS = 31;
+
+export interface ToolCallsBucket {
+  /** The bucket's first and last UTC date. */
+  readonly first: string;
+  readonly last: string;
+  readonly days: number;
+  readonly calls: number;
+  readonly failed: number;
+}
+
+/**
+ * The period's days grouped as bucket=auto groups a series: each day up to
+ * 31 days, past that weeks counted back from the last day, so the first
+ * week may be shorter. Oldest first.
+ */
+export function toolCallBuckets(perDay: readonly Day[]): {
+  readonly week: boolean;
+  readonly buckets: readonly ToolCallsBucket[];
+} {
+  const week = perDay.length > DAILY_DAYS;
+  const size = week ? 7 : 1;
+  const buckets: ToolCallsBucket[] = [];
+  perDay.forEach((day, index) => {
+    const open = buckets.at(-1);
+    if (open === undefined || (perDay.length - index) % size === 0) {
+      buckets.push({
+        first: day.date,
+        last: day.date,
+        days: 1,
+        calls: day.calls,
+        failed: day.failed,
+      });
+      return;
+    }
+    buckets[buckets.length - 1] = {
+      first: open.first,
+      last: day.date,
+      days: open.days + 1,
+      calls: open.calls + day.calls,
+      failed: open.failed + day.failed,
+    };
+  });
+  return { week, buckets };
+}
+
+/** A day, or a week's first and last day so a short first week reads short. */
+const bucketLabel = (bucket: ToolCallsBucket) =>
+  bucket.days === 1
+    ? monthDay(bucket.first)
+    : `${monthDay(bucket.first)}–${monthDay(bucket.last)}`;
+
 export interface UsageToolCallsCardProps {
   /** GET /v1/usage/tools `per_day`, oldest first; undefined while read. */
   readonly perDay: readonly Day[] | undefined;
@@ -39,7 +93,7 @@ export interface UsageToolCallsCardProps {
 
 /**
  * Every tool's calls over the period: the calls and failures above a bar a
- * day, or the same days in a table, newest first.
+ * day (a week past 31 days), or the same buckets in a table, newest first.
  */
 export function UsageToolCallsCard({
   perDay,
@@ -53,8 +107,13 @@ export function UsageToolCallsCard({
   const days = perDay ?? [];
   const calls = days.reduce((sum, day) => sum + day.calls, 0);
   const failed = days.reduce((sum, day) => sum + day.failed, 0);
-  const byDate = new Map(days.map((day) => [day.date, day]));
-  const label = messages.chart(days.length);
+  const { week, buckets } = toolCallBuckets(days);
+  const byFirst = new Map(buckets.map((bucket) => [bucket.first, bucket]));
+  const labelOf = (first: string) => {
+    const bucket = byFirst.get(first);
+    return bucket ? bucketLabel(bucket) : monthDay(first);
+  };
+  const label = messages.chart(days.length, week);
   return (
     <UsageCard
       card="toolCalls"
@@ -106,16 +165,22 @@ export function UsageToolCallsCard({
           ) : (
             <BarChart
               label={label}
-              data={days.map((day) => ({ x: day.date, y: day.calls }))}
+              data={buckets.map((bucket) => ({
+                x: bucket.first,
+                y: bucket.calls,
+              }))}
               // A quarter of the top is a whole number of calls.
-              yMax={Math.ceil(niceMax(days.map((day) => day.calls)) / 4) * 4}
-              formatX={monthDay}
+              yMax={
+                Math.ceil(niceMax(buckets.map((bucket) => bucket.calls)) / 4) *
+                4
+              }
+              formatX={labelOf}
               formatY={format.count}
               formatTip={(d) =>
                 messages.tip(
-                  monthDay(d.x),
+                  labelOf(d.x),
                   format.count(d.y),
-                  format.count(byDate.get(d.x)?.failed ?? 0),
+                  format.count(byFirst.get(d.x)?.failed ?? 0),
                 )
               }
             />
@@ -131,20 +196,34 @@ export function UsageToolCallsCard({
           <GridTable
             aria-label={label}
             aria-busy={perDay === undefined || undefined}
-            columns="minmax(0,1fr) minmax(0,1fr)"
-            align={["start", "end"]}
+            columns={
+              week
+                ? "minmax(0,1fr) minmax(0,1fr) minmax(0,1fr)"
+                : "minmax(0,1fr) minmax(0,1fr)"
+            }
+            align={week ? ["start", "end", "end"] : ["start", "end"]}
           >
             <GridTableHeader className="sticky top-0 z-10">
-              <GridTableColumnHeader>{messages.day}</GridTableColumnHeader>
+              <GridTableColumnHeader>
+                {week ? messages.week : messages.day}
+              </GridTableColumnHeader>
+              {week ? (
+                <GridTableColumnHeader>{messages.days}</GridTableColumnHeader>
+              ) : null}
               <GridTableColumnHeader>{messages.calls}</GridTableColumnHeader>
             </GridTableHeader>
-            {[...days].reverse().map((day) => (
-              <GridTableRow key={day.date}>
+            {[...buckets].reverse().map((bucket) => (
+              <GridTableRow key={bucket.first}>
                 <GridTableCell className="tabular-nums">
-                  {monthDay(day.date)}
+                  {bucketLabel(bucket)}
                 </GridTableCell>
+                {week ? (
+                  <GridTableCell className="tabular-nums">
+                    {messages.dayCount(bucket.days)}
+                  </GridTableCell>
+                ) : null}
                 <GridTableCell className="tabular-nums">
-                  {format.count(day.calls)}
+                  {format.count(bucket.calls)}
                 </GridTableCell>
               </GridTableRow>
             ))}

@@ -11,6 +11,7 @@ const { UsageCard } = await import("./usage-card.tsx");
 const { cacheHitRate, UsageTotalsCard } = await import("./usage-totals.tsx");
 const { UsageTrendCard } = await import("./usage-trend.tsx");
 const { UsageMeter } = await import("./usage-meter.tsx");
+const { toolCallBuckets } = await import("./usage-tool-calls.tsx");
 
 function withPlatform(node: ReactNode, locale: "ko" | "en" | "ja" = "ko") {
   return render(
@@ -303,6 +304,75 @@ describe("세션 수·실행 시간·토큰 카드", () => {
       expect(getByRole("table", { name })).toBeTruthy();
       unmount();
     }
+  });
+});
+
+describe("도구 호출 묶음", () => {
+  /** `days` UTC dates from `first`: calls 1..10 again and again, a failure each fifth day. */
+  const perDay = (first: string, days: number) =>
+    Array.from({ length: days }, (_, i) => ({
+      date: new Date(Date.parse(first) + i * 86_400_000)
+        .toISOString()
+        .slice(0, 10),
+      calls: (i % 10) + 1,
+      failed: i % 5 === 0 ? 1 : 0,
+    }));
+  const spans = (days: ReturnType<typeof perDay>) =>
+    toolCallBuckets(days).buckets.map((b) => [b.first, b.last, b.days]);
+
+  test("90일은 bucket=auto의 주 13개다: 마지막 날부터 7일씩, 첫 묶음은 남은 6일이고 합은 날의 합이다", () => {
+    // The period of the server's own 90-day test, 2026-09-18 to 2026-12-16:
+    // it answers weeks starting 09-18 (6 days), 09-24, … 12-10 (7 days).
+    const days = perDay("2026-09-18", 90);
+    const { week, buckets } = toolCallBuckets(days);
+    expect(week).toBe(true);
+    expect(buckets).toHaveLength(13);
+    expect(buckets.slice(0, 2)).toEqual([
+      {
+        first: "2026-09-18",
+        last: "2026-09-23",
+        days: 6,
+        calls: 21,
+        failed: 2,
+      },
+      {
+        first: "2026-09-24",
+        last: "2026-09-30",
+        days: 7,
+        calls: 40,
+        failed: 1,
+      },
+    ]);
+    expect(buckets.at(-1)).toEqual({
+      first: "2026-12-10",
+      last: "2026-12-16",
+      days: 7,
+      calls: 49,
+      failed: 1,
+    });
+    expect(buckets.slice(1).every((b) => b.days === 7)).toBe(true);
+    expect(buckets.reduce((sum, b) => sum + b.calls, 0)).toBe(495);
+    expect(buckets.reduce((sum, b) => sum + b.failed, 0)).toBe(18);
+  });
+
+  test("31일까지는 날마다, 32일부터 주다(bucket=auto의 31일 경계)", () => {
+    expect(toolCallBuckets(perDay("2026-10-25", 30)).week).toBe(false);
+    expect(spans(perDay("2026-10-25", 30))).toHaveLength(30);
+    expect(spans(perDay("2026-10-25", 30)).at(-1)).toEqual([
+      "2026-11-23",
+      "2026-11-23",
+      1,
+    ]);
+    expect(spans(perDay("2026-10-25", 31))).toHaveLength(31);
+    expect(toolCallBuckets(perDay("2026-10-25", 32)).week).toBe(true);
+    expect(spans(perDay("2026-10-25", 32))).toEqual([
+      ["2026-10-25", "2026-10-28", 4],
+      ["2026-10-29", "2026-11-04", 7],
+      ["2026-11-05", "2026-11-11", 7],
+      ["2026-11-12", "2026-11-18", 7],
+      ["2026-11-19", "2026-11-25", 7],
+    ]);
+    expect(toolCallBuckets([]).buckets).toEqual([]);
   });
 });
 

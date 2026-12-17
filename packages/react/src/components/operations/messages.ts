@@ -273,8 +273,14 @@ export interface UsageToolCallsMessages {
   readonly chartView: string;
   readonly tableView: string;
   readonly day: string;
+  /** The table's first column when its rows are weeks. */
+  readonly week: string;
+  /** The table's column of the days in each week. */
+  readonly days: string;
+  readonly dayCount: (days: number) => string;
   readonly calls: string;
-  readonly chart: (days: number) => string;
+  /** The chart's name: per day or week, over how many days. */
+  readonly chart: (days: number, week: boolean) => string;
   readonly tip: (day: string, calls: string, failed: string) => string;
 }
 
@@ -806,8 +812,12 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         chartView: "그래프와 숫자",
         tableView: "표",
         day: "날짜",
+        week: "기간",
+        days: "일수",
+        dayCount: (days) => `${days}일`,
         calls: "도구 호출",
-        chart: (days) => `일자별 도구 호출, ${days}일`,
+        chart: (days, week) =>
+          `${week ? "주별" : "일자별"} 도구 호출, ${days}일`,
         tip: (day, calls, failed) => `${day} · 호출 ${calls} · 실패 ${failed}`,
       },
       usageBasis: {
@@ -1111,8 +1121,12 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         chartView: "グラフと数値",
         tableView: "表",
         day: "日付",
+        week: "期間",
+        days: "日数",
+        dayCount: (days) => `${days}日間`,
         calls: "ツール呼び出し",
-        chart: (days) => `日別ツール呼び出し、${days}日`,
+        chart: (days, week) =>
+          `${week ? "週別" : "日別"}ツール呼び出し、${days}日`,
         tip: (day, calls, failed) =>
           `${day} · 呼び出し ${calls} · 失敗 ${failed}`,
       },
@@ -1417,9 +1431,12 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         chartView: "Chart and figure",
         tableView: "Table",
         day: "Date",
+        week: "Period",
+        days: "Days",
+        dayCount: (days) => (days === 1 ? "1 day" : `${days} days`),
         calls: "Tool calls",
-        chart: (days) =>
-          `Tool calls per day, ${days === 1 ? "1 day" : `${days} days`}`,
+        chart: (days, week) =>
+          `Tool calls per ${week ? "week" : "day"}, ${days === 1 ? "1 day" : `${days} days`}`,
         tip: (day, calls, failed) =>
           `${day} · Calls ${calls} · Failed ${failed}`,
       },

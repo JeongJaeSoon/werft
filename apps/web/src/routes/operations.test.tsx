@@ -1307,7 +1307,7 @@ describe("사용량·한도", () => {
           ),
         );
 
-    test("기간을 따라 30일·90일의 날마다 막대와 표를 두고, 표의 합은 머리의 합과 같다", async () => {
+    test("기간을 따라 30일은 날마다, 90일은 7일씩 13묶음의 막대와 표를 두고, 표의 합은 머리의 합과 같다", async () => {
       setSystemTime(NOW);
       renderAt("/operations/tools", {
         "GET /v1/auth/me": () => json(200, me()),
@@ -1325,22 +1325,30 @@ describe("사용량·한도", () => {
 
       await user.click(screen.getByRole("button", { name: "90일" }));
       await waitFor(() => expect(figure()).toBe("495실패 18"));
-      expect(chart().getAttribute("aria-label")).toBe("일자별 도구 호출, 90일");
-      expect(bars()).toBe(90);
+      expect(chart().getAttribute("aria-label")).toBe("주별 도구 호출, 90일");
+      // Weeks back from 10/24, as bucket=auto answers 90 days: the first is 6 days.
+      expect(bars()).toBe(13);
+      expect(
+        within(chart()).getByRole("button", {
+          name: "7/27–8/1 · 호출 21 · 실패 2",
+        }),
+      ).toBeTruthy();
 
       const views = within(card() as HTMLElement).getByRole("group", {
         name: "보기",
       });
       await user.click(within(views).getByRole("button", { name: "표" }));
       const table = await within(card() as HTMLElement).findByRole("table", {
-        name: "일자별 도구 호출, 90일",
+        name: "주별 도구 호출, 90일",
       });
       const rows = tableRows(table);
-      expect(rows).toHaveLength(90);
-      // Newest first, back to the period's first day.
-      expect(rows[0]).toEqual(["10/24", "10"]);
-      expect(rows.at(-1)).toEqual(["7/27", "1"]);
-      expect(rows.reduce((sum, [, calls]) => sum + Number(calls), 0)).toBe(495);
+      expect(rows).toHaveLength(13);
+      // Newest first, back to the period's first, shorter week.
+      expect(rows[0]).toEqual(["10/18–10/24", "7일", "49"]);
+      expect(rows.at(-1)).toEqual(["7/27–8/1", "6일", "21"]);
+      expect(rows.reduce((sum, [, , calls]) => sum + Number(calls), 0)).toBe(
+        495,
+      );
       expect(figure()).toBeUndefined();
 
       await user.click(
