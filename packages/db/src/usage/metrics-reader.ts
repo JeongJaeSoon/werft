@@ -57,11 +57,11 @@ import {
 } from "../schema.ts";
 import {
   actionableOfSession,
+  INSTALLATION_STORAGE_SCOPE,
   readSchedulerPassTotals,
   type SchedulerPassTotals,
   SETTLED_TURN_STATUSES,
 } from "../sessions/index.ts";
-import { INSTALLATION_STORAGE_SCOPE } from "../sessions/input-limits.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 // A tally only grows, and its row stays while its agent's does.
