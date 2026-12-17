@@ -498,7 +498,7 @@ describe("concurrency regressions", () => {
       const sessions = await Promise.all(
         ["a1", "a2"].map(async (id) => {
           const created = await api.createSession(
-            scripted(id, [write(`.claude/${id}.txt`, `${id}\n`)], `${id} done`),
+            scripted(id, [write(`.kube/${id}.txt`, `${id}\n`)], `${id} done`),
           );
           return created.body.session_id;
         }),
