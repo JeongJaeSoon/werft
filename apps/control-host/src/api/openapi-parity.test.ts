@@ -67,6 +67,7 @@ import type {
   SkillRepositoryService,
   SkillService,
   SurfaceBindingService,
+  TaskProposalListService,
   TeamService,
   TimelineService,
   UsageService,
@@ -261,7 +262,11 @@ function apiApp() {
         router,
         {} as ConversationFollowUpService,
       );
-      registerTaskProposalStartRoutes(router, {} as ConsoleTaskProposalStart);
+      registerTaskProposalStartRoutes(
+        router,
+        {} as ConsoleTaskProposalStart,
+        {} as TaskProposalListService,
+      );
       registerDirectMessageRoutes(router, {} as DirectMessageReadService);
       registerDirectMessageWriteRoutes(router, {} as DirectMessageWriteService);
       registerMemoryRefusalRoutes(router, {} as MemoryRefusalListService);

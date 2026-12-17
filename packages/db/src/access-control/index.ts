@@ -9,6 +9,7 @@ export {
 export {
   adminByManagingRole,
   administersAsLiveMember,
+  insideAgent,
   reachesBeforePublishNow,
 } from "./administers.ts";
 export { lockedAdministers } from "./agent-admins.ts";

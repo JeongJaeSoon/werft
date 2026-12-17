@@ -125,6 +125,7 @@ export * from "./conversations/summary-folds.ts";
 export * from "./conversations/provider-call-grade.ts";
 export * from "./access-control/conversation-follow-ups.ts";
 export * from "./access-control/conversation-turn-list.ts";
+export * from "./access-control/task-proposal-list.ts";
 export * from "./memory/memory-refusal-list.ts";
 export * from "./surface/judgment-review.ts";
 export * from "./conversations/source-sets.ts";

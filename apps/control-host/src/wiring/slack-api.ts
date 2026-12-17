@@ -8,6 +8,7 @@ import {
   createPostgresAgentStore,
   createPostgresLinkedAccountStore,
   createPostgresSlackOutboxStore,
+  createPostgresTaskProposalStore,
   type Database,
 } from "@werft-ai/db";
 import {
@@ -15,16 +16,17 @@ import {
   formatTraceparent,
   type StructuredLogger,
 } from "@werft-ai/observability";
-import type {
-  AgentIdentityStore,
-  ChannelMemberStore,
-  ConversationThreadReader,
-  SecretStore,
-  SessionPlaceObserver,
-  SessionService,
-  SurfaceAppStore,
-  SurfaceBindingStore,
-  SurfaceInstallStore,
+import {
+  type AgentIdentityStore,
+  type ChannelMemberStore,
+  type ConversationThreadReader,
+  createTaskProposalListService,
+  type SecretStore,
+  type SessionPlaceObserver,
+  type SessionService,
+  type SurfaceAppStore,
+  type SurfaceBindingStore,
+  type SurfaceInstallStore,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "../api/app.ts";
 import { registerTaskProposalStartRoutes } from "../api/routes/surface/task-proposal-start.ts";
@@ -472,9 +474,13 @@ export function wireSlackPresses(
     links: createPostgresLinkedAccountStore(deps.db),
     agentStore: createPostgresAgentStore(deps.db),
   });
+  const proposalList = createTaskProposalListService({
+    authorization: deps.authorization,
+    proposals: createPostgresTaskProposalStore(deps.db),
+  });
   return {
     interactions: wireSlackInteractions(stage),
     proposalStartRoutes: (router: ApiRouter) =>
-      registerTaskProposalStartRoutes(router, proposalStart),
+      registerTaskProposalStartRoutes(router, proposalStart, proposalList),
   };
 }
