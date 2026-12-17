@@ -1,6 +1,6 @@
 {
-  "id": "7a6eb336-d6ee-4741-aaaf-172d17257aec",
-  "prevId": "64a46b99-f929-445e-b35c-9618af617d9a",
+  "id": "32c0bc13-d699-4c72-a976-4ac63ba5d600",
+  "prevId": "9856b989-0abd-4fa3-8f76-9f28adeca731",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -12827,7 +12827,7 @@
       "checkConstraints": {
         "budget_accounts_owner_kind_check": {
           "name": "budget_accounts_owner_kind_check",
-          "value": "\"budget_accounts\".\"owner_kind\" IN ('user','team')"
+          "value": "\"budget_accounts\".\"owner_kind\" IN ('user','team','agent')"
         },
         "budget_accounts_period_check": {
           "name": "budget_accounts_period_check",
@@ -13017,7 +13017,7 @@
       "checkConstraints": {
         "budget_limits_subject_check": {
           "name": "budget_limits_subject_check",
-          "value": "\"budget_limits\".\"subject\" IN ('person_default','user','team')"
+          "value": "\"budget_limits\".\"subject\" IN ('person_default','user','team','agent')"
         },
         "budget_limits_subject_id_check": {
           "name": "budget_limits_subject_id_check",

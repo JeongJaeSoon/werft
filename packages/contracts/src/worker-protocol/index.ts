@@ -5,7 +5,6 @@ import {
   mcpServerIdSchema,
   RESPONSE_LANGUAGE_VALUES,
 } from "../agents/agents.ts";
-import { runtimeEnvSchema } from "../agents/env-variables.ts";
 import { workspaceMcpLeftOutSchema } from "../agents/session-extensions.ts";
 import { surfaceKindSchema } from "../agents/surfaces.ts";
 import {
@@ -461,10 +460,6 @@ export const runtimeConfigSchema = z
     // Absent for a session created without it (revision 0), so its claims
     // and fingerprints stay what they were.
     platform_prompt: platformPromptSchema.optional(),
-    // Retired user variables: this server never sends it. Kept so a worker
-    // takes an older server's claim that still carries it, and drops it
-    // unread. Remove in the next release.
-    env: runtimeEnvSchema.optional(),
     // In the strict claim config, so a worker that does not know the field
     // refuses the claim instead of running without a required bundle.
     extensions: z

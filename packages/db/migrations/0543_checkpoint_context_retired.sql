@@ -9,6 +9,8 @@
 -- The column is nullable with no default, so no row is rewritten. The
 -- checkpoints writers would queue behind the ALTER while it waits on another
 -- session's lock, so the wait ends, and the migration is run again.
+-- The previous release reads no new column and runs on the migrated
+-- database. To go back for good: drop the column.
 SET lock_timeout = '30s';--> statement-breakpoint
 ALTER TABLE "checkpoints" ADD COLUMN IF NOT EXISTS "context_retired_at" timestamp with time zone;--> statement-breakpoint
 RESET lock_timeout;
