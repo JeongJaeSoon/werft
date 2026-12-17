@@ -174,10 +174,7 @@ export type IdentityReading =
        * routine's run: the one agent it reaches, with no person behind it.
        */
       keyAgentId?: string;
-      /**
-       * Set for a routine's run alone: the channel its routine posts in, as
-       * the routine's row has it now.
-       */
+      /** A routine's run alone: the channel its routine posts in now. */
       routineChannelId?: string;
     }
   | {
@@ -808,28 +805,21 @@ export function createAuthorizationPolicy(
     const same = (a: string | undefined, b: string) =>
       a !== undefined && a.toLowerCase() === b.toLowerCase();
     if (principal.kind !== "user") {
-      // A routine's run passes the door of the channel its routine posts in,
-      // as the routine's agent, for a decision on one session, and passes no
-      // other: the channel and the agent are the routine row's, read at this
-      // decision. A bot and an installation that names no routine pass none.
-      // Whether the one who made the routine is still in the channel is
-      // asked before each run opens, where Slack can be asked.
-      const channel = reading.routineChannelId;
+      // A routine's run passes only the door of the channel its routine posts
+      // in, as the routine's agent, for a decision on one session; a bot or
+      // an installation naming no routine passes none. Whether its maker is
+      // still in the channel is asked before each run opens.
+      const { routineChannelId: channel, keyAgentId } = reading;
       if (channel === undefined || mode !== "inline") return none;
+      const mine = (p: PrivateChannelPlace) =>
+        p.channelId === channel && same(keyAgentId, p.agentId);
       return {
         ...none,
-        seen: places
-          .filter(
-            (place) =>
-              place.channelId === channel &&
-              same(reading.keyAgentId, place.agentId),
-          )
-          .map((place) => place.conversationId),
+        seen: places.filter(mine).map((p) => p.conversationId),
       };
     }
     const members = deps.channelMembers;
-    // The signed payload stands in for the member check only; the agent
-    // access is checked all the same.
+    // The signed payload replaces the member check only, not agent access.
     const fromChannel = (place: PrivateChannelPlace) =>
       surface.kind === "slack" &&
       surface.channel_id === place.channelId &&
