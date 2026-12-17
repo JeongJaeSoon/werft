@@ -606,7 +606,7 @@ function RoutineDetailDialog({
       }}
     >
       <DialogContent
-        className="max-h-[85vh] overflow-y-auto sm:max-w-[48rem]"
+        className="max-h-[85vh] overflow-y-auto sm:max-w-[var(--werft-layout-reading-width)]"
         onCloseAutoFocus={onCloseAutoFocus}
       >
         <DialogHeader>

@@ -278,7 +278,7 @@ export function RoutineFormDialog({
         if (!open) onClose();
       }}
     >
-      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-[40rem]">
+      <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-[var(--werft-layout-reading-width)]">
         <DialogHeader>
           <DialogTitle>{t("agent.routines.form.title")}</DialogTitle>
           <DialogDescription>{t("agent.routines.form.hint")}</DialogDescription>
