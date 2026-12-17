@@ -792,7 +792,9 @@ describe("the forward token held to the address that first asked", () => {
         })
         .from(egressDenials)
         .where(eq(egressDenials.attemptId, attemptId)),
-    ).toEqual([{ host: long.slice(0, 253), hostTruncated: true, reason: null }]);
+    ).toEqual([
+      { host: long.slice(0, 253), hostTruncated: true, reason: null },
+    ]);
   });
 
   test("questions from two proxies at once bind one address and revoke once", async () => {
