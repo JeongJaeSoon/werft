@@ -78,6 +78,7 @@ function key(overrides: Partial<ApiKeyView> = {}): ApiKeyView {
     expires_at: null,
     revoked_at: null,
     last_used_at: null,
+    lifetime_applied_at: null,
     ...overrides,
   };
 }

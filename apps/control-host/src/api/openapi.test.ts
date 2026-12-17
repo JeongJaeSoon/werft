@@ -488,6 +488,8 @@ describe("OpenAPI document", () => {
         "/v1/login-providers/{id}/test/start",
         "/v1/login-settings",
         "/v1/credential-lifetimes",
+        "/v1/credential-lifetimes/existing-keys",
+        "/v1/credential-lifetimes/existing-keys/apply",
         "/v1/connections",
         "/v1/execution-queue",
         "/v1/github/webhook",
