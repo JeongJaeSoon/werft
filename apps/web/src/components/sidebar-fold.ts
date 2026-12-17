@@ -4,17 +4,21 @@ import { useSyncExternalStore } from "react";
 export const SIDEBAR_FOLD_STORAGE_KEY = "ap.sidebar";
 
 const listeners = new Set<() => void>();
-// Set only when storage refuses the write, so the button still folds this page.
+// Set only while storage refuses the write, so the button still folds this
+// page. It goes before what is stored: a refused write leaves the old choice
+// there.
 let unsaved: boolean | undefined;
 
 function chosen(): boolean {
+  if (unsaved !== undefined) return unsaved;
   try {
-    const stored = globalThis.localStorage?.getItem(SIDEBAR_FOLD_STORAGE_KEY);
-    if (stored === "folded" || stored === "open") return stored === "folded";
+    return (
+      globalThis.localStorage?.getItem(SIDEBAR_FOLD_STORAGE_KEY) === "folded"
+    );
   } catch {
-    // Storage can be blocked; the choice made on this page still applies.
+    // Storage can be blocked for reading too; the sidebar then starts open.
+    return false;
   }
-  return unsaved ?? false;
 }
 
 function subscribe(listener: () => void) {

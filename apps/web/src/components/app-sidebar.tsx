@@ -170,8 +170,9 @@ export function useNavGroups(): readonly [work: NavGroup, admin: NavGroup] {
   const workspaceManage = useHasPermission("workspace.manage");
   const retentionManage = useHasPermission("audit_retention.manage");
   const memberManage = useHasPermission("member.manage");
-  // The overview is the workspace admins' page; the router sends anyone else
-  // on from it, so the row is theirs alone.
+  // The overview is the workspace admins' page, so its row is theirs alone.
+  // The address itself still opens for anyone until the first-screen change
+  // sends everyone else on to the inbox; the two share this one condition.
   const admin: NavItem[] =
     useRole() === "admin" ? [{ to: "/", label: "nav.home", icon: House }] : [];
   admin.push(
@@ -417,8 +418,9 @@ export function AppSidebar({
     // From md the sidebar stays beside the page in this box, and the account
     // menu hangs from the box, not from the sidebar: the sidebar cuts what
     // passes its edge while it folds, and the menu and its submenus open past
-    // it, over the page (z-10).
-    <div className="md:sticky md:top-0 md:z-10 md:col-start-1 md:row-start-1 md:h-dvh">
+    // it, over the page. z-20: over a page's own sticky bars (z-10), which
+    // come later in the document, and under dialogs and toasts.
+    <div className="md:sticky md:top-0 md:z-20 md:col-start-1 md:row-start-1 md:h-dvh">
       <AppNav
         id={id}
         data-open={openBelowMd}
@@ -441,11 +443,11 @@ export function AppSidebar({
         <AppNavSwitch
           aria-label={t("shell.side")}
           value={side.label}
+          // The other side's first row. Below md the open menu stays open,
+          // showing that side's rows: the row wanted may be another of them.
           onValueChange={(label) => {
             const first = (label === work.label ? work : admin).items[0];
-            if (!first) return;
-            void navigate({ to: first.to });
-            onNavigate();
+            if (first) void navigate({ to: first.to });
           }}
         >
           <AppNavSwitchItem
@@ -882,7 +884,7 @@ function UserMenu({
               tabIndex={-1}
               className="font-normal hover:no-underline"
               // The page stays; the menu goes away with the focused item, so
-              // focus returns to the pill it opened from.
+              // focus returns to the row it opened from.
               onClick={() => {
                 setOpen(false);
                 triggerRef.current?.focus();

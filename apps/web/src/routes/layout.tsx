@@ -143,8 +143,10 @@ function useFocusOnPageChange() {
       active !== document.body &&
       active !== main &&
       active.isConnected;
+    // The sidebar open as the menu below md counts too: its switch changes
+    // the page and leaves the menu open on the other side's rows.
     const open = active?.closest(
-      '[role="menu"], [role="dialog"], [role="alertdialog"]',
+      '[role="menu"], [role="dialog"], [role="alertdialog"], [data-slot="app-sidebar"][data-open="true"]',
     );
     if (taken || open || !main) return;
     const target = main.querySelector<HTMLElement>("h1") ?? main;

@@ -7,9 +7,12 @@
   const r = (n) => Math.round(n * 2) / 2;
   const main = document.getElementById("main");
   const sidebar = document.querySelector("[data-slot=app-sidebar]");
-  const topbar = sidebar
-    ? sidebar.parentElement.querySelector(":scope > header")
-    : null;
+  // The menu line is <main>'s sibling in the shell; the sidebar stands in a
+  // box of its own.
+  const topbar =
+    sidebar && main
+      ? main.parentElement.querySelector(":scope > header")
+      : null;
   const pageBg = main
     ? getComputedStyle(main).backgroundColor
     : "rgb(255, 255, 255)";
@@ -193,9 +196,14 @@
       rows: [...sidebar.querySelectorAll("[data-slot=app-nav-item]")]
         .filter((row) => !hidden(row))
         .map((row) => ({
-          // Folded, the words are still there, only faded.
-          text: (row.innerText.trim() || row.getAttribute("title") || "")
-            .split("\n")[0]
+          // The row's words, not its avatar's letter or its count. Folded,
+          // they are still there, only faded.
+          text: (
+            row.querySelector(":scope > span:not([data-slot])")?.innerText ||
+            row.getAttribute("title") ||
+            ""
+          )
+            .trim()
             .slice(0, 28),
           current: row.getAttribute("aria-current") === "page",
           foot: Boolean(foot?.contains(row)),

@@ -689,12 +689,12 @@ describe("app shell", () => {
     ).toBe("https://jeongjaesoon.github.io/werft/ja/");
   });
 
-  test("the docs item is reached by arrow keys and hands focus back to the pill", async () => {
+  test("the docs item is reached by arrow keys and hands focus back to the person's row", async () => {
     renderAt("/", signedIn);
     const region = await screen.findByRole("region", { name: "사용자 메뉴" });
     const user = await setupUser();
-    const pill = within(region).getByRole("button", { name: /Owner/ });
-    pill.focus();
+    const row = within(region).getByRole("button", { name: /Owner/ });
+    row.focus();
     await user.keyboard("{ArrowDown}");
     // The first item has focus; up wraps to logout, up again is the docs item.
     await user.keyboard("{ArrowUp}{ArrowUp}");
@@ -704,7 +704,7 @@ describe("app shell", () => {
     await user.click(docs);
     // Not toBeNull(): Bun passes it for an element that is still there.
     expect(screen.queryByRole("menu") === null).toBe(true);
-    expect(document.activeElement === pill).toBe(true);
+    expect(document.activeElement === row).toBe(true);
   });
 
   test("following a link in the account menu puts focus on the page", async () => {
@@ -723,7 +723,7 @@ describe("app shell", () => {
   });
 
   // happy-dom has no layout; the width at 390px is measured in the browser.
-  test("below md the account menu spans the whole user bar, not the pill", async () => {
+  test("below md the account menu spans the whole foot and opens under it", async () => {
     renderAt("/", signedIn);
     const region = await screen.findByRole("region", { name: "사용자 메뉴" });
     const user = await setupUser();
@@ -758,10 +758,14 @@ describe("app shell", () => {
     const menu = screen.getByRole("menu", { name: /Owner/ });
     const box = appSidebar().parentElement as HTMLElement;
     expect(box.className.split(" ")).toContain("md:sticky");
+    // Over a page's own sticky bars (z-10), which come later in the document.
+    expect(box.className.split(" ")).toContain("md:z-20");
     const positioned: string[] = [];
     for (let el = menu.parentElement; el && el !== box; el = el.parentElement) {
       if (
-        /(^|\s)(md:)?(relative|absolute|sticky|fixed)(\s|$)/.test(el.className)
+        /(^|\s)((md|lg|xl|2xl):)?(relative|absolute|sticky|fixed)(\s|$)/.test(
+          el.className,
+        )
       )
         positioned.push(el.className);
     }
@@ -931,6 +935,68 @@ describe("folding the sidebar", () => {
     await screen.findByRole("navigation", { name: "주요 메뉴" });
     expect(appSidebar().dataset.collapsed).toBe("false");
     expect(foldButtons()).toHaveLength(0);
+  });
+
+  // A write can be refused (a full or blocked store) while the old choice
+  // still reads back: the button must not go dead.
+  test("a choice the browser refuses to keep still folds this page", async () => {
+    localStorage.setItem(SIDEBAR_FOLD_STORAGE_KEY, "open");
+    renderAt("/", signedIn);
+    const fold = await screen.findByRole("button", { name: "사이드바 접기" });
+    // happy-dom's store keeps its own setItem whatever is assigned over it,
+    // so the whole store is swapped for one that reads and refuses to write.
+    const store = Object.getOwnPropertyDescriptor(globalThis, "localStorage");
+    if (!store) throw new Error("no localStorage to swap");
+    let refused = 0;
+    Object.defineProperty(globalThis, "localStorage", {
+      configurable: true,
+      value: {
+        getItem: () => "open",
+        setItem: () => {
+          refused += 1;
+          throw new Error("the store is full");
+        },
+      },
+    });
+    const user = await setupUser();
+    try {
+      await user.click(fold);
+      expect(refused).toBe(1);
+      expect(appSidebar().dataset.collapsed).toBe("true");
+    } finally {
+      Object.defineProperty(globalThis, "localStorage", store);
+    }
+    expect(localStorage.getItem(SIDEBAR_FOLD_STORAGE_KEY)).toBe("open");
+    // Once a write goes through, what is stored is the choice again.
+    await user.click(screen.getByRole("button", { name: "사이드바 펼치기" }));
+    expect(appSidebar().dataset.collapsed).toBe("false");
+    expect(localStorage.getItem(SIDEBAR_FOLD_STORAGE_KEY)).toBe("open");
+  });
+
+  // Below md the sidebar is the open menu. The switch shows the other side's
+  // rows there and then; closing the menu would take two more taps to reach
+  // any row but the first.
+  test("below md the switch changes the side and leaves the menu open, with focus on the switch", async () => {
+    setViewport({ width: 390, height: 844 });
+    const { history } = renderAt("/", signedIn);
+    const user = await setupUser();
+    await user.click(await screen.findByRole("button", { name: "메뉴 열기" }));
+    const work = screen.getByRole("button", { name: "업무" });
+    await user.click(work);
+    await waitFor(() => expect(history.location.pathname).toBe("/dm"));
+    const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
+    await waitFor(() => expect(rows(nav)).toEqual([["대화", "/dm"]]));
+    await screen.findByRole("heading", { level: 1, name: "대화" });
+    expect(appSidebar().dataset.open).toBe("true");
+    expect(
+      screen
+        .getByRole("button", { name: "메뉴 닫기" })
+        .getAttribute("aria-expanded"),
+    ).toBe("true");
+    expect(document.activeElement === work).toBe(true);
+    // A row followed still closes it and hands focus to the page.
+    await user.click(within(nav).getByRole("link", { name: "대화" }));
+    expect(appSidebar().dataset.open).toBe("false");
   });
 
   // Folded, every icon stands on one vertical line. The part centres what
