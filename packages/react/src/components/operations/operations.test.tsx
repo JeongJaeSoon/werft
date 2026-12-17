@@ -27,7 +27,7 @@ const { UsageCostTable } = await import("./usage-cost-table.tsx");
 const { UsageInitiatorSplit } = await import("./usage-initiator-split.tsx");
 const { UsageOutcomes } = await import("./usage-outcomes.tsx");
 const { UsageDailyCost } = await import("./usage-daily-cost.tsx");
-const { UsageBasis } = await import("./usage-basis.tsx");
+const { UsageBasis, UsageReadAt } = await import("./usage-basis.tsx");
 const { UsageTokenMix } = await import("./usage-token-mix.tsx");
 const { OPERATIONS_MESSAGES, costWithUnknownPrice } = await import(
   "./messages.ts"
@@ -2008,7 +2008,7 @@ describe("UsageDailyCost", () => {
 });
 
 describe("UsageBasis", () => {
-  test("읽은 뒤에는 기준 줄이 시안처럼 텍스트 노드 하나다", () => {
+  test("기준 줄은 범위·UTC 날짜·집계 규칙을 텍스트 노드 하나로 쓴다", () => {
     const { container } = withPlatform(
       <UsageBasis
         scope="installation"
@@ -2016,8 +2016,6 @@ describe("UsageBasis", () => {
           since: "2026-09-24T00:00:00Z",
           until: "2026-10-24T00:00:00Z",
         }}
-        refreshedAt="2026-10-23T12:40:00Z"
-        timeZone="Asia/Seoul"
       />,
     );
     const line = container.querySelector("p, span, div");
@@ -2025,8 +2023,26 @@ describe("UsageBasis", () => {
       Node.TEXT_NODE,
     ]);
     expect(line?.textContent).toBe(
-      "설치 전체 · 2026-09-24 – 2026-10-23 (UTC) · 세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다 · 오후 9:40에 읽은 값",
+      "설치 전체 · 2026-09-24 – 2026-10-23 (UTC) · 세션의 비용·토큰·실행 시간은 세션을 시작한 날에, 대화 비용은 호출한 날에 붙습니다",
     );
+  });
+
+  test("읽은 시각은 시안 꼴로 UTC 날짜와 시각을 쓴다", () => {
+    const at = "2026-10-03T09:05:00Z";
+    const shown = (["ko", "ja", "en"] as const).map((locale) => {
+      const { container, unmount } = withPlatform(
+        <UsageReadAt refreshedAt={at} />,
+        locale,
+      );
+      const text = container.textContent;
+      unmount();
+      return text;
+    });
+    expect(shown).toEqual([
+      "10월 3일 09:05 기준 · UTC",
+      "10月3日 09:05 時点・UTC",
+      "As of Oct 3, 09:05 · UTC",
+    ]);
   });
 });
 
