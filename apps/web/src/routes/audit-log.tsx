@@ -22,6 +22,8 @@ import {
   Button,
   Code,
   EmptyState,
+  Field,
+  FieldLabel,
   formatTableDateTime,
   GridTable,
   GridTableCell,
@@ -38,7 +40,7 @@ import {
   TableTime,
   Text,
 } from "@werft-ai/ui";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { agentsQuery, scopedKey } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
 import {
@@ -175,18 +177,6 @@ export function filterOf(search: AuditLogSearch, now: number): Filter {
   };
 }
 
-/** The address of what the screen shows, so a reload or a link keeps it. */
-export function searchOf(filter: Filter): AuditLogSearch {
-  return {
-    ...(filter.period === "all" ? {} : { period: filter.period }),
-    ...(filter.kind ? { kind: filter.kind } : {}),
-    ...(filter.actor ? { actor_user_id: filter.actor } : {}),
-    ...(filter.agent ? { agent_id: filter.agent } : {}),
-    ...(filter.action ? { action: filter.action } : {}),
-    ...(filter.ordinary ? { include_ordinary_allows: true as const } : {}),
-  };
-}
-
 /** The choices, and the picked one a link named when they lack it. */
 function withPicked(
   choices: ListFilterChoice[],
@@ -302,8 +292,12 @@ export function AuditLogScreen() {
   }
   return (
     <Page title={t("auditLog.title")} description={t("auditLog.description")}>
-      {/* Another link opens the list afresh with its own filters. */}
-      <AuditLog key={JSON.stringify(search)} search={search} />
+      {/* Another link opens the list afresh with its own filters; the toggle
+          does not, so the switch keeps its focus. */}
+      <AuditLog
+        key={JSON.stringify({ ...search, include_ordinary_allows: undefined })}
+        search={search}
+      />
     </Page>
   );
 }
@@ -312,10 +306,14 @@ function AuditLog({ search }: { search: AuditLogSearch }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   const navigate = useNavigate();
-  const ordinaryId = useId();
-  const [filter, setFilter] = useState<Filter>(() =>
+  const [picked, setFilter] = useState<Filter>(() =>
     filterOf(search, Date.now()),
   );
+  // The address alone holds the toggle, so back and forward move it too.
+  const filter: Filter = {
+    ...picked,
+    ordinary: search.include_ordinary_allows === true,
+  };
   const [page, setPage] = useState(1);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const pages = useInfiniteQuery(auditPagesQuery(client, filter));
@@ -505,27 +503,26 @@ function AuditLog({ search }: { search: AuditLogSearch }) {
           />
         }
         filters={
-          <div className="flex h-8 items-center gap-2">
+          <Field orientation="horizontal" className="h-8 w-auto">
             <Switch
-              id={ordinaryId}
               checked={filter.ordinary}
-              onCheckedChange={(ordinary) =>
-                // Through the address, which remounts the list with it.
+              onCheckedChange={(ordinary) => {
+                setPage(1);
+                setOutcome(null);
                 void navigate({
                   to: ".",
-                  search: searchOf({ ...filter, ordinary }),
+                  search: ({ include_ordinary_allows: _, ...rest }) =>
+                    ordinary
+                      ? { ...rest, include_ordinary_allows: true as const }
+                      : rest,
                   replace: true,
-                })
-              }
+                });
+              }}
             />
-            {/* As Text's body, which renders no label. */}
-            <label
-              htmlFor={ordinaryId}
-              className="cursor-pointer whitespace-nowrap text-control text-foreground leading-5"
-            >
+            <FieldLabel className="whitespace-nowrap">
               {t("auditLog.ordinaryAllows")}
-            </label>
-          </div>
+            </FieldLabel>
+          </Field>
         }
         view={
           <ExportButton
@@ -539,7 +536,7 @@ function AuditLog({ search }: { search: AuditLogSearch }) {
         facets={facets}
         onValueChange={pickFacet}
         // The toggle is no chip; its own switch turns it off.
-        onClearAll={() => pick({ ...ALL, ordinary: filter.ordinary })}
+        onClearAll={() => pick(ALL)}
         returnFocus={filterButton}
         messages={{
           label: t("filters.chips"),

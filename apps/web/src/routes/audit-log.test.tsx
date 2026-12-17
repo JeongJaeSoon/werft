@@ -853,12 +853,35 @@ describe("설정 › 감사 기록", () => {
       expect(searches(api.calls, "/v1/audit/events")).toEqual([
         `?limit=${AUDIT_PAGE_SIZE}`,
       ]);
-      expect(
-        searches(api.calls, COUNTS_PATH).filter((search) =>
-          search.includes("include_ordinary_allows"),
-        ),
-      ).toEqual([]);
+      // As before the toggle: each count names at most its window and kind.
+      for (const search of searches(api.calls, COUNTS_PATH)) {
+        const keys = [...new URLSearchParams(search).keys()];
+        expect(keys.filter((key) => key !== "from" && key !== "kind")).toEqual(
+          [],
+        );
+      }
       expect(history.location.search).toBe("");
+    });
+
+    test("키보드로 켜고 끄는 동안 초점이 같은 스위치에 남는다", async () => {
+      const { history } = renderAt(PAGE, routes(events));
+      await table();
+      const user = await setupUser();
+      const before = await toggle();
+      before.focus();
+      await user.keyboard(" ");
+      await waitFor(() =>
+        expect(history.location.search).toBe("?include_ordinary_allows=true"),
+      );
+      await waitFor(async () =>
+        expect(within(await table()).getByText("session.read")).toBeTruthy(),
+      );
+      expect(document.activeElement).toBe(before);
+      expect(before.getAttribute("aria-checked")).toBe("true");
+      await user.keyboard(" ");
+      await waitFor(() => expect(history.location.search).toBe(""));
+      expect(document.activeElement).toBe(before);
+      expect(before.getAttribute("aria-checked")).toBe("false");
     });
 
     test("켬: 목록·개수·내보내기가 일반 허용을 묻고, 주소에 실리며, 다시 끄면 처음 요청으로 돌아간다", async () => {
@@ -911,6 +934,32 @@ describe("설정 › 감사 기록", () => {
       await waitFor(async () =>
         expect(within(await table()).queryByText("session.read")).toBeNull(),
       );
+      const countsBefore = searches(api.calls, COUNTS_PATH).length;
+      await user.click(screen.getByRole("button", { name: "필터" }));
+      await waitFor(() =>
+        expect(searches(api.calls, COUNTS_PATH).length).toBeGreaterThan(
+          countsBefore,
+        ),
+      );
+      for (const search of searches(api.calls, COUNTS_PATH).slice(
+        countsBefore,
+      )) {
+        expect(search).not.toContain("include_ordinary_allows");
+      }
+      await user.keyboard("{Escape}");
+      await user.click(screen.getByRole("button", { name: "내보내기" }));
+      await waitFor(() =>
+        expect(
+          api.calls.filter(
+            (call) => call.headers.get("accept") === CONTRACT_MEDIA_TYPE,
+          ).length,
+        ).toBe(2),
+      );
+      expect(
+        api.calls
+          .filter((call) => call.headers.get("accept") === CONTRACT_MEDIA_TYPE)
+          .at(-1)?.search,
+      ).toBe("");
     });
 
     test("켤 때 고른 다른 거르기도 주소에 실어 함께 남는다", async () => {
