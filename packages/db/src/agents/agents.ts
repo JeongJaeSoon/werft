@@ -93,6 +93,8 @@ type AgentRow = typeof agents.$inferSelect;
 
 /** The managing team's name beside an agents row; a deleted team keeps its name. */
 export const managingTeamName = sql<string>`(select ${memberTeams.name} from ${memberTeams} where ${memberTeams.id} = ${agents.managingTeamId} and ${memberTeams.workspaceId} = ${agents.workspaceId})`;
+/** Beside an agents row: its managing team is not the holding team. */
+export const audienceLimited = sql<boolean>`exists (select 1 from ${memberTeams} where ${memberTeams.id} = ${agents.managingTeamId} and ${memberTeams.workspaceId} = ${agents.workspaceId} and not ${memberTeams.holdsUnassigned})`;
 type VersionRow = typeof agentVersions.$inferSelect;
 type ReleaseRow = typeof agentReleases.$inferSelect;
 
@@ -141,6 +143,7 @@ export function agentOf(
   row: AgentRow,
   managingTeamName: string,
   ownerless: boolean,
+  audienceLimited: boolean,
   stopperName: string | null,
 ): Agent {
   return {
@@ -151,6 +154,7 @@ export function agentOf(
     description: row.description,
     managing_team_id: row.managingTeamId,
     managing_team_name: managingTeamName,
+    audience_limited: audienceLimited,
     status: row.status as Agent["status"],
     emergency_stop:
       row.emergencyStoppedAt === null || row.emergencyStopReason === null
@@ -310,6 +314,7 @@ async function detailOf(
     .select({
       agent: agents,
       teamName: managingTeamName,
+      audienceLimited,
       stopperName: emergencyStopperName,
       ownerless: ownerlessNow(db),
     })
@@ -332,7 +337,13 @@ async function detailOf(
   const read = await readReleases(db, eq(agentReleases.agentId, agent.id));
   const releases = read.filter(readable);
   return {
-    agent: agentOf(agent, row.teamName, row.ownerless, row.stopperName),
+    agent: agentOf(
+      agent,
+      row.teamName,
+      row.ownerless,
+      row.audienceLimited,
+      row.stopperName,
+    ),
     versions: versions.map(versionOf),
     releases,
     active_release:
@@ -530,6 +541,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
         .select({
           agent: agents,
           teamName: managingTeamName,
+          audienceLimited,
           stopperName: emergencyStopperName,
           ownerless: ownerlessNow(db),
           cursorAt: sql<string>`${agents.createdAt}::text`,
@@ -579,7 +591,13 @@ export function createPostgresAgentStore(db: Database): AgentStore {
       const last = page[page.length - 1];
       return {
         items: page.map((row) =>
-          agentOf(row.agent, row.teamName, row.ownerless, row.stopperName),
+          agentOf(
+            row.agent,
+            row.teamName,
+            row.ownerless,
+            row.audienceLimited,
+            row.stopperName,
+          ),
         ),
         next_cursor:
           rows.length > query.limit && last
@@ -603,6 +621,7 @@ export function createPostgresAgentStore(db: Database): AgentStore {
         .select({
           agent: agents,
           teamName: managingTeamName,
+          audienceLimited,
           stopperName: emergencyStopperName,
           ownerless: ownerlessNow(db),
           cursorAt: sql<string>`${agents.createdAt}::text`,
@@ -637,7 +656,13 @@ export function createPostgresAgentStore(db: Database): AgentStore {
         .limit(page.size)
         .catch(rethrowCursorCastError);
       return rows.map((row) => ({
-        agent: agentOf(row.agent, row.teamName, row.ownerless, row.stopperName),
+        agent: agentOf(
+          row.agent,
+          row.teamName,
+          row.ownerless,
+          row.audienceLimited,
+          row.stopperName,
+        ),
         cursor: encodeCreatedAtCursor({
           created_at: row.cursorAt,
           id: row.agent.id,

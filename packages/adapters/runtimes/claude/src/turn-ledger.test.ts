@@ -664,6 +664,82 @@ describe("approval-wait checkpoint", () => {
     // Forgotten once mirrored, whatever a later caller passes.
     expect(ledger.unmirroredResults(new Set())).toEqual(["toolu_2"]);
   });
+
+  test("tells of each answer the engine begins on its own once, at its first frame", () => {
+    const ledger = new TurnLedger("s1");
+    let began = 0;
+    ledger.onUnpromptedStart(() => {
+      began += 1;
+    });
+
+    ledger.observe({ type: "system", subtype: "init", session_id: "s1" });
+    expect(began).toBe(1);
+    ledger.observe({
+      type: "assistant",
+      session_id: "s1",
+      parent_tool_use_id: null,
+    });
+    expect(began).toBe(1);
+    ledger.observe({ type: "result", session_id: "s1" });
+    ledger.observe({
+      type: "system",
+      subtype: "task_notification",
+      session_id: "s1",
+    });
+    expect(began).toBe(2);
+  });
+
+  test("tells of no answer a pending input or a subagent begins", () => {
+    const ledger = new TurnLedger("s1");
+    let began = 0;
+    ledger.onUnpromptedStart(() => {
+      began += 1;
+    });
+
+    ledger.queued("a");
+    ledger.observe({ type: "system", subtype: "init", session_id: "s1" });
+    ledger.observe({
+      type: "result",
+      session_id: "s1",
+      user_message_uuid: "a",
+    });
+    ledger.observe({
+      type: "system",
+      subtype: "init",
+      session_id: "s1",
+      parent_tool_use_id: "toolu_task",
+    });
+    expect(began).toBe(0);
+  });
+
+  test("keeps what each live background task says it is doing", () => {
+    const ledger = new TurnLedger("s1");
+    expect(ledger.backgroundTaskDescriptions()).toEqual([]);
+
+    ledger.observe({
+      type: "system",
+      subtype: "background_tasks_changed",
+      tasks: [
+        {
+          task_id: "m1",
+          task_type: "local_bash",
+          description: "watch the build",
+        },
+        { task_id: "b1", task_type: "local_bash", description: 7 },
+      ],
+    });
+    expect(ledger.backgroundTaskDescriptions()).toEqual([
+      "watch the build",
+      "",
+    ]);
+
+    ledger.observe({
+      type: "system",
+      subtype: "background_tasks_changed",
+      tasks: [],
+    });
+    expect(ledger.backgroundTaskDescriptions()).toEqual([]);
+  });
 });
 
 describe("calls that never ran", () => {

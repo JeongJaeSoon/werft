@@ -348,6 +348,13 @@ export async function followActiveRelease(
     .where(eq(sessions.id, session.id))
     .returning();
   if (moved === undefined) return null;
+  // The models go on the record only when they differ: the release ids alone
+  // tell a reader nothing of what the session runs from here on.
+  const modelMoved =
+    placed !== null &&
+    typeof placed !== "string" &&
+    session.model !== null &&
+    placed.model !== session.model;
   await recordEvent(tx, {
     sessionId: session.id,
     type: "system",
@@ -356,6 +363,9 @@ export async function followActiveRelease(
       subtype: "agent_release_changed",
       from: session.agentReleaseId,
       to: active.id,
+      ...(modelMoved
+        ? { from_model: session.model, to_model: placed.model }
+        : {}),
     },
     turnRowId: null,
     ...(attemptId === undefined ? {} : { attemptId }),

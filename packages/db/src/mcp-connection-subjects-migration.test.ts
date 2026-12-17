@@ -7,7 +7,7 @@ import { migrate } from "./migrate.ts";
 import { MIGRATIONS_FOLDER } from "./migration-journal.ts";
 import { migrationsThrough } from "./testing/migrations-through.ts";
 
-const MIGRATION = "0543_mcp_connection_subjects";
+const MIGRATION = "0553_mcp_connection_subjects";
 
 let client: PGlite;
 let before: string;

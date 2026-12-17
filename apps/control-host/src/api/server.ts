@@ -319,6 +319,7 @@ import {
   routePackageHolds,
 } from "./egress/package-holds.ts";
 import { extensionDepsFor, skillStoresFor } from "./extension-deps.ts";
+import { egressTrustSource, toolAuditLogger } from "./gateway-wiring.ts";
 import {
   githubApiEnvWarnings,
   githubAppApiBaseFrom,
@@ -376,7 +377,7 @@ import {
   packagesMinReleaseAgeDaysOf,
 } from "./packages-config.ts";
 import { PasswordChecks } from "./password-checks.ts";
-import { createApiPool, createProbePool } from "./pool.ts";
+import { API_POOL_TIMEOUTS, createApiPool, createProbePool } from "./pool.ts";
 import { createProviderAdmin } from "./provider-admin.ts";
 import { createProviderLogin } from "./provider-login.ts";
 import { githubWebhookGateOf, slackEventsGateOf } from "./rate-limit.ts";
@@ -584,7 +585,7 @@ const objectStoreUrl =
     : (checkpointStorage.endpoint ??
       `https://${checkpointObjectStoreHost(checkpointStorage)}`);
 
-const pool = createApiPool(databaseUrl, logger);
+const pool = createApiPool(databaseUrl, logger, API_POOL_TIMEOUTS, tracer);
 // Before anything below reads it: the passes that run once per start leave
 // what they could not read to the next start.
 await startupWait(
@@ -888,7 +889,7 @@ const conversationConsole = conversationConsoleRoutes({
   postTexts: createThreadPostTexts({ threads: slackThreads, logger }),
 });
 const agentSettings = agentSettingRoutes(
-  { db, authorization, agents: agentStore },
+  { db, authorization, agents: agentStore, routineThreads: slackThreads },
   logger,
 );
 const slackInstructionsHead = createInstructionsHeadService({
@@ -1932,6 +1933,7 @@ const workers = createWorkerGateway({
   ...installedGatewayRuntimes,
   wakeup: notifier,
   telemetry: createTelemetryPolicy(tracingSettings, installationConfig),
+  egressTrust: egressTrustSource(db, logger),
   authorization,
   catalog,
   restorableRuntimes: restorableRuntimesFromEnv(process.env),
@@ -1997,17 +1999,7 @@ const workers = createWorkerGateway({
     logger.error("MCP refusal receipt not recorded", {
       error: error instanceof Error ? error.name : "error",
     }),
-  onToolAudit: ({ dropped, conflicts, unverified, sessionId, attemptId }) => {
-    // Counts only: what the worker sent is never put in a log.
-    const fields = { session_id: sessionId, attempt_id: attemptId };
-    if (dropped > 0) logger.warn("tool_audit.dropped", { ...fields, dropped });
-    if (conflicts > 0) {
-      logger.warn("tool_audit.conflict", { ...fields, conflicts });
-    }
-    if (unverified > 0) {
-      logger.warn("tool_audit.unverified", { ...fields, unverified });
-    }
-  },
+  onToolAudit: toolAuditLogger(logger),
   onTurnStopped: (refused) =>
     logger.info("Egress refused: turn stopped", {
       session_id: refused.sessionId,

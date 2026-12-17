@@ -225,16 +225,16 @@ export const sessionsKo = {
   "session.info.started": "시작 시각",
   "session.info.tokens": "토큰",
   "session.share.title": "공유 범위",
-  "session.share.private": "세션을 가진 사람만",
+  "session.share.private": "나만 보기",
+  "session.share.privateCreator": "만든 사람만 보기",
   "session.share.privateChannel": "비공개 채널의 지금 멤버",
   "session.share.people": "지정한 사람 {count}명",
   "session.share.team": "지정한 팀 {count}개",
-  "session.share.workspace": "워크스페이스",
-  "session.share.workspaceLimited": "워크스페이스(담당 팀 밖 사람은 보지 못함)",
+  "session.share.workspace": "팀이 보기(워크스페이스 모두)",
+  "session.share.workspaceLimited": "팀이 보기(이 에이전트의 팀 사람)",
   "session.share.failed": "공유 범위를 확인하지 못했습니다.",
   "session.share.retry": "다시 시도",
   "session.release.title": "이 세션이 쓰는 설정",
-  "session.release.version": "버전 {version}",
   "session.release.notActive": "지금 설정 아님",
   "session.release.unapplied.engineChanged":
     "새 설정을 적용하지 못함: 엔진이 다름",
@@ -391,6 +391,14 @@ export const sessionsKo = {
     "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
   "session.event.error.budgetAccountTeam":
     "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+  "session.event.error.budgetAccountAgent":
+    "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+  "session.event.error.budgetAccountUserZoned":
+    "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일({zone})에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+  "session.event.error.budgetAccountTeamZoned":
+    "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일({zone})에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+  "session.event.error.budgetAccountAgentZoned":
+    "에이전트의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일({zone})에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
   "session.event.error.budgetReserve":
     "이번 호출의 최대 예상 비용({cost})이 남은 예산 기준을 넘어 모델을 부르지 않았습니다.",
   "session.event.error.sessionSpend":
@@ -430,6 +438,8 @@ export const sessionsKo = {
     "{from}이(가) 허용 목록에서 빠져 같은 시리즈의 {to}(으)로 옮겼습니다. 다음 턴부터 {to}(으)로 실행됩니다.",
   "session.event.agentReleaseChanged":
     "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다.",
+  "session.event.agentReleaseChangedModel":
+    "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다. 모델: {from} → {to}",
   "session.event.workerImageReplaced":
     "worker 이미지 {from}이(가) 철회되어 {to}(으)로 띄웁니다.",
   "session.event.checkpointRestoreFallback":
@@ -717,17 +727,16 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.info.started": "Started",
   "session.info.tokens": "Tokens",
   "session.share.title": "Shared with",
-  "session.share.private": "Only the session's owner",
+  "session.share.private": "Only me",
+  "session.share.privateCreator": "Only its creator",
   "session.share.privateChannel": "Current members of the private channel",
   "session.share.people": "Named people: {count}",
   "session.share.team": "Named teams: {count}",
-  "session.share.workspace": "Workspace",
-  "session.share.workspaceLimited":
-    "Workspace (people outside the responsible team cannot see it)",
+  "session.share.workspace": "Team (everyone in the workspace)",
+  "session.share.workspaceLimited": "Team (people on this agent's team)",
   "session.share.failed": "Could not read who this session is shared with.",
   "session.share.retry": "Try again",
   "session.release.title": "Settings this session uses",
-  "session.release.version": "Version {version}",
   "session.release.notActive": "Not the current settings",
   "session.release.unapplied.engineChanged":
     "New settings not applied: they run on another engine",
@@ -884,6 +893,14 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit.",
   "session.event.error.budgetAccountTeam":
     "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit.",
+  "session.event.error.budgetAccountAgent":
+    "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit.",
+  "session.event.error.budgetAccountUserZoned":
+    "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month ({zone}), or sooner when a workspace admin raises the limit.",
+  "session.event.error.budgetAccountTeamZoned":
+    "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month ({zone}), or sooner when a workspace admin raises the limit.",
+  "session.event.error.budgetAccountAgentZoned":
+    "The agent's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month ({zone}), or sooner when a workspace admin raises the limit.",
   "session.event.error.budgetReserve":
     "This call's highest expected cost ({cost}) goes past what is left of the budget, so the model was not called.",
   "session.event.error.sessionSpend":
@@ -924,6 +941,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "{from} left the allowed list, so the session moved to {to}, the next model of the same series. It runs on {to} from this turn on.",
   "session.event.agentReleaseChanged":
     "The agent's settings changed. The session runs with the new settings from this turn on.",
+  "session.event.agentReleaseChangedModel":
+    "The agent's settings changed. The session runs with the new settings from this turn on. Model: {from} → {to}",
   "session.event.workerImageReplaced":
     "Worker image {from} was retracted, so the session launches on {to} instead.",
   "session.event.checkpointRestoreFallback":
@@ -1207,17 +1226,16 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.info.started": "開始時刻",
   "session.info.tokens": "トークン",
   "session.share.title": "共有範囲",
-  "session.share.private": "セッションの所有者のみ",
+  "session.share.private": "自分だけ",
+  "session.share.privateCreator": "作成者だけ",
   "session.share.privateChannel": "プライベートチャンネルの現在のメンバー",
   "session.share.people": "指定した人: {count} 人",
   "session.share.team": "指定したチーム: {count}",
-  "session.share.workspace": "ワークスペース",
-  "session.share.workspaceLimited":
-    "ワークスペース(担当チーム外の人は見られません)",
+  "session.share.workspace": "チーム（ワークスペースの全員）",
+  "session.share.workspaceLimited": "チーム（このエージェントのチームの人）",
   "session.share.failed": "共有範囲を確認できませんでした。",
   "session.share.retry": "再試行",
   "session.release.title": "このセッションが使う設定",
-  "session.release.version": "バージョン {version}",
   "session.release.notActive": "現在の設定ではない",
   "session.release.unapplied.engineChanged":
     "新しい設定は未適用: 別のエンジンで動く",
@@ -1368,6 +1386,14 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
   "session.event.error.budgetAccountTeam":
     "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
+  "session.event.error.budgetAccountAgent":
+    "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
+  "session.event.error.budgetAccountUserZoned":
+    "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（{zone}）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
+  "session.event.error.budgetAccountTeamZoned":
+    "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（{zone}）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
+  "session.event.error.budgetAccountAgentZoned":
+    "エージェントの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（{zone}）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
   "session.event.error.budgetReserve":
     "この呼び出しの最大見込み費用（{cost}）が予算の残りの基準を超えるため、モデルを呼び出しませんでした。",
   "session.event.error.sessionSpend":
@@ -1409,6 +1435,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "{from} が許可リストから外れたため、同じシリーズの {to} に切り替えました。このターンから {to} で実行されます。",
   "session.event.agentReleaseChanged":
     "エージェントの設定が変わりました。このターンから新しい設定で実行されます。",
+  "session.event.agentReleaseChangedModel":
+    "エージェントの設定が変わりました。このターンから新しい設定で実行されます。モデル: {from} → {to}",
   "session.event.workerImageReplaced":
     "worker イメージ {from} が撤回されたため、{to} で起動します。",
   "session.event.checkpointRestoreFallback":

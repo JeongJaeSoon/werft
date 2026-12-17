@@ -76,6 +76,22 @@ const hostPortSchema = z
     return port >= 1 && port <= 65_535;
   }, "port must be 1 to 65535");
 
+let ianaZones: ReadonlySet<string> | undefined;
+
+/**
+ * An IANA zone name as the runtime lists it, exactly: no offset such as
+ * `+09:00`, no alias the list does not carry. The database is asked too
+ * when one is saved.
+ */
+export function isIanaTimeZone(name: string): boolean {
+  ianaZones ??= new Set(["UTC", ...Intl.supportedValuesOf("timeZone")]);
+  return ianaZones.has(name);
+}
+
+export const budgetTimeZoneSchema = z
+  .string()
+  .refine(isIanaTimeZone, "must be an IANA time zone name, such as Asia/Seoul");
+
 /**
  * The settings of the whole installation an owner keeps in the console, by
  * key. `env` is the variable they were read from before: migrate carries it
@@ -87,31 +103,31 @@ const hostPortSchema = z
 export const INSTALLATION_CONFIG = {
   /** How long a registered permission or question takes answers. */
   pending_request_ttl_sec: {
-    env: "PENDING_REQUEST_TTL_SEC",
+    removedEnv: "PENDING_REQUEST_TTL_SEC",
     schema: z.number().int().min(1).max(PENDING_REQUEST_TTL_SEC_MAX),
     default: 1800,
   },
   /** Retained input bytes across the installation; the next input answers 413. */
   storage_limit_bytes: {
-    env: "STORAGE_LIMIT_BYTES",
+    removedEnv: "STORAGE_LIMIT_BYTES",
     schema: z.number().int().min(1).max(Number.MAX_SAFE_INTEGER),
     default: 1_073_741_824,
   },
   /** A session that has spent this much is dispatched nothing further. */
   session_cost_limit_usd: {
-    env: "SESSION_COST_LIMIT_USD",
+    removedEnv: "SESSION_COST_LIMIT_USD",
     schema: z.number().positive().max(SESSION_COST_LIMIT_USD_MAX),
     default: 25,
   },
   /** Provider tokens a session may use over its lifetime; 0 sets none. */
   session_token_limit: {
-    env: "SESSION_TOKEN_LIMIT",
+    removedEnv: "SESSION_TOKEN_LIMIT",
     schema: z.number().int().min(0).max(Number.MAX_SAFE_INTEGER),
     default: 0,
   },
   /** What a worker does when its workspace outgrows its quota. */
   workspace_enforce: {
-    env: "WORKSPACE_ENFORCE",
+    removedEnv: "WORKSPACE_ENFORCE",
     schema: workspaceEnforceSchema,
     default: "warn",
   },
@@ -124,7 +140,7 @@ export const INSTALLATION_CONFIG = {
    * launch.
    */
   max_turn_seconds: {
-    env: "MAX_TURN_SECONDS",
+    removedEnv: "MAX_TURN_SECONDS",
     schema: z.number().int().min(1).max(MAX_TURN_SECONDS_MAX),
     default: 3600,
   },
@@ -133,7 +149,7 @@ export const INSTALLATION_CONFIG = {
    * at the first. Fixed per worker, as the turn time is.
    */
   provider_max_retries: {
-    env: "PROVIDER_MAX_RETRIES",
+    removedEnv: "PROVIDER_MAX_RETRIES",
     schema: z.number().int().min(0).max(PROVIDER_MAX_RETRIES_MAX),
     default: 2,
   },
@@ -154,7 +170,7 @@ export const INSTALLATION_CONFIG = {
    * 0 archives nothing.
    */
   session_archive_after_days: {
-    env: "SESSION_ARCHIVE_AFTER_DAYS",
+    removedEnv: "SESSION_ARCHIVE_AFTER_DAYS",
     schema: z.union([
       z.literal(0),
       z
@@ -167,7 +183,7 @@ export const INSTALLATION_CONFIG = {
   },
   /** True only counts what archiving would move. */
   session_archive_dry_run: {
-    env: "SESSION_ARCHIVE_DRY_RUN",
+    removedEnv: "SESSION_ARCHIVE_DRY_RUN",
     schema: z.boolean(),
     default: true,
   },
@@ -211,7 +227,7 @@ export const INSTALLATION_CONFIG = {
    * restores from the checkpoint.
    */
   workspace_stopped_ttl_sec: {
-    env: "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",
+    removedEnv: "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",
     schema: z.number().int().min(0).max(WORKSPACE_TTL_SEC_MAX),
     default: 86_400,
   },
@@ -220,7 +236,7 @@ export const INSTALLATION_CONFIG = {
    * resume from; a paused session without one keeps its workspace.
    */
   workspace_paused_ttl_sec: {
-    env: "EXECUTION_WORKSPACE_PAUSED_TTL_SEC",
+    removedEnv: "EXECUTION_WORKSPACE_PAUSED_TTL_SEC",
     schema: z.number().int().min(0).max(WORKSPACE_TTL_SEC_MAX),
     default: 86_400,
   },
@@ -485,6 +501,16 @@ export const INSTALLATION_CONFIG = {
     schema: z.number().int().min(0).max(PACKAGES_MIN_RELEASE_AGE_DAYS_MAX),
     default: 7,
   },
+  /**
+   * The time zone budget accounts cut months in: team and person accounts
+   * alike, and the month an unknown price is held to. A change cuts from the
+   * 1st of the next month as the zone in force counts it; the month under
+   * way keeps the boundary it began with.
+   */
+  budget_time_zone: {
+    schema: budgetTimeZoneSchema,
+    default: "UTC",
+  },
 } as const;
 
 /** The env variable a key was read from before, if it ever was. */
@@ -608,12 +634,26 @@ export const installationConfigEntriesSchema = z
     packages_min_release_age_days: entrySchema(
       rule("packages_min_release_age_days"),
     ),
+    budget_time_zone: entrySchema(rule("budget_time_zone")),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
+  .strict();
+
+/**
+ * A saved budget time zone that does not cut months yet: until `applies_from`
+ * the month under way keeps `previous`'s boundary.
+ */
+export const budgetTimeZoneChangeSchema = z
+  .object({ previous: z.string(), applies_from: timestampSchema })
   .strict();
 
 export const installationConfigSchema = installationConfigEntriesSchema
   .extend({
     session_archive: sessionArchiveStatusSchema,
+    /**
+     * Null when the saved budget time zone already cuts months. Absent from
+     * an API older than this field.
+     */
+    budget_time_zone_change: budgetTimeZoneChangeSchema.nullable().optional(),
     /**
      * How many turns the conversation runtime runs at once, worked out from
      * its memory, as it last said when asking for a turn. Null when no
@@ -711,6 +751,7 @@ export const updateInstallationConfigRequestSchema = z
     packages_min_release_age_days: rule(
       "packages_min_release_age_days",
     ).optional(),
+    budget_time_zone: rule("budget_time_zone").optional(),
   } satisfies Record<InstallationConfigKey, z.ZodType>)
   .strict();
 
@@ -725,6 +766,7 @@ export type InstallationConfigEntries = z.infer<
   typeof installationConfigEntriesSchema
 >;
 export type SessionArchiveStatus = z.infer<typeof sessionArchiveStatusSchema>;
+export type BudgetTimeZoneChange = z.infer<typeof budgetTimeZoneChangeSchema>;
 export type InstallationConfig = z.infer<typeof installationConfigSchema>;
 export type UpdateInstallationConfigRequest = z.infer<
   typeof updateInstallationConfigRequestSchema

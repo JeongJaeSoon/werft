@@ -32,7 +32,7 @@ import {
   WEB_SESSIONS_PER_USER,
 } from "../api/auth.ts";
 import { generateInviteToken } from "../api/routes/access-control/invites.ts";
-import { withJobDatabase } from "../job-database.ts";
+import { runReported, withJobDatabase } from "../job-database.ts";
 import { LOG_SERVICES } from "../role-start.ts";
 
 // The web console's demo sign-ins for a local development stack, the same
@@ -298,5 +298,5 @@ async function main(): Promise<void> {
 
 if (import.meta.main) {
   setLogIdentity({ service: LOG_SERVICES.cli });
-  await main();
+  await runReported(main);
 }
