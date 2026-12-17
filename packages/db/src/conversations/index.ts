@@ -16,6 +16,10 @@ export {
   stopChannelConversationTurns,
 } from "./channel-turn-stops.ts";
 export {
+  insertTurnPermitIn,
+  shareAgentRow,
+} from "./conversation-call-store.ts";
+export {
   dropInputMirror,
   expireUnmirroredInputs,
   replyAwaitsMirror,

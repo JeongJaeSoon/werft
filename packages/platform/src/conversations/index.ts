@@ -5,6 +5,7 @@ export {
   type ConversationTurnSurfaceSubject,
   RETRYABLE_SESSION_CODES,
 } from "./conversation-tasks.ts";
+export { dataBlock } from "./m1-judge.ts";
 export type {
   SourceKey,
   SourcePlace,
