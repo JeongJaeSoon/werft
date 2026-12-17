@@ -72,7 +72,7 @@ routine API はサインイン済みの Web セッション（[作成](/agents/c
 
 1. `POST /v1/agents/{id}/routines` に `Idempotency-Key` ヘッダーとチャンネルの `binding_id`、`name`、`instructions`、`schedule`、IANA `time_zone` を送って作成します。このトークン数を超えるとセッションがターンの間で止まるようにするには `run_token_max`（正の整数、既定 `null`）を添えます。`thread_ts`（既定 `null`）も受け付けますが、スレッドに作成した routine はまだ実行されません。現在実行されるのはチャンネルの routine だけです。
 2. `GET /v1/agents/{id}/routines` で一覧を、`GET /v1/routines/{id}` で実行履歴（`state`: `open`・`ended`・`skipped`・`failed`）を確認します。`POST /v1/agents/{id}/routines/preview` は保存せずに、有効な routine の数（`on_count`）と 24 時間以内の予定回数（`runs_within_day`）を試算します。
-3. 一時停止は `POST /v1/routines/{id}/pause`、再開は `POST /v1/routines/{id}/resume`、削除は `DELETE /v1/routines/{id}` を使います。
+3. 一時停止は `POST /v1/routines/{id}/pause`、再開は `POST /v1/routines/{id}/resume`、削除は `DELETE /v1/routines/{id}` を使います。routine を作成した人は、チャンネルの権限がなくても一時停止できます。再開と削除は、作成した人かエージェント管理者（`routine.manage`）だけが行えます。
 
 ```bash
 curl -sS -X POST "$API/v1/agents/$AID/routines" "${WEB[@]}" \
