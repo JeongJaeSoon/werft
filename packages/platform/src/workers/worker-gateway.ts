@@ -72,7 +72,6 @@ import {
   sanitizeToolDecision,
 } from "@werft-ai/contracts";
 import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
-import { messageOf } from "@werft-ai/runtime-core";
 import {
   type AuthorizationPolicy,
   AuthorizationUndecidedError,
@@ -516,13 +515,21 @@ async function checkpointInfrastructure<T>(call: () => Promise<T>): Promise<T> {
     return await call();
   } catch (error) {
     if (error instanceof WorkerGatewayError) throw error;
-    throw new WorkerGatewayError(
-      503,
-      "BACKEND_UNAVAILABLE",
-      `Checkpoint storage could not be read: ${messageOf(error)}`,
-      true,
-    );
+    throw unreadable("Checkpoint storage", error);
   }
+}
+
+// The answer names only what could not be read: a failed query's parameters
+// are another session's data. The cause is for the API's masked log line.
+function unreadable(what: string, cause: unknown): WorkerGatewayError {
+  const error = new WorkerGatewayError(
+    503,
+    "BACKEND_UNAVAILABLE",
+    `${what} could not be read`,
+    true,
+  );
+  error.cause = cause;
+  return error;
 }
 
 // Both the replay lookup and the commit answer in the same shape.
@@ -1108,13 +1115,6 @@ export function createWorkerGateway(deps: {
   const leaseTtlMs = deps.options.leaseTtlMs ?? DEFAULT_LEASE_TTL_MS;
   const sessionTokenTtlMs =
     deps.options.sessionTokenTtlMs ?? DEFAULT_SESSION_TOKEN_TTL_MS;
-  const unreadable = (what: string, error: unknown): WorkerGatewayError =>
-    new WorkerGatewayError(
-      503,
-      "BACKEND_UNAVAILABLE",
-      `${what} could not be read: ${messageOf(error)}`,
-      true,
-    );
   const budgetNow = async (): Promise<SessionBudget> => {
     try {
       return await readSetting(deps.options.sessionBudget);
