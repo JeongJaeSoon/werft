@@ -328,27 +328,19 @@ export function queryKeysOf(client: ApiClient) {
       narrow: UsageNarrow = {},
       rows: UsageBreakdownRows = {},
     ) =>
-      rows.limit === undefined && rows.q === undefined
-        ? ([
-            s,
-            "usage-breakdown",
-            scope,
-            since,
-            until,
-            by,
-            ...narrowKey(narrow),
-          ] as const)
-        : ([
-            s,
-            "usage-breakdown",
-            scope,
-            since,
-            until,
-            by,
-            ...narrowKey(narrow),
-            rows.limit ?? null,
-            rows.q ?? null,
-          ] as const),
+      [
+        s,
+        "usage-breakdown",
+        scope,
+        since,
+        until,
+        by,
+        ...narrowKey(narrow),
+        // One object, so a search never takes a narrow's place in the key.
+        ...(rows.limit === undefined && rows.q === undefined
+          ? []
+          : [{ limit: rows.limit ?? null, q: rows.q ?? null }]),
+      ] as const,
     usageOutcomes: (
       scope: UsageSummaryScope,
       since: string,

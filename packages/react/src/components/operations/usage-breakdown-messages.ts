@@ -1,4 +1,5 @@
 import type { Locale } from "../../messages/index.ts";
+import { OPERATIONS_MESSAGES } from "./messages.ts";
 import type { UsageSplit } from "./usage-filters.tsx";
 
 export interface UsageBreakdownMessages {
@@ -19,13 +20,16 @@ export interface UsageBreakdownMessages {
   readonly ofAll: (percent: string) => string;
   readonly find: string;
   readonly noMatch: string;
+  /** Read out after a search: how many names match. */
+  readonly found: (count: string) => string;
 }
 
+// The split buttons' names.
 const HEAD = {
-  ko: { agent: "에이전트", model: "모델", user: "사람", team: "팀" },
-  en: { agent: "Agent", model: "Model", user: "Person", team: "Team" },
-  ja: { agent: "エージェント", model: "モデル", user: "人", team: "チーム" },
-} as const;
+  ko: OPERATIONS_MESSAGES.ko.usageFilters.splits,
+  en: OPERATIONS_MESSAGES.en.usageFilters.splits,
+  ja: OPERATIONS_MESSAGES.ja.usageFilters.splits,
+};
 
 export const USAGE_BREAKDOWN_MESSAGES: Readonly<
   Record<Locale, UsageBreakdownMessages>
@@ -42,6 +46,7 @@ export const USAGE_BREAKDOWN_MESSAGES: Readonly<
     ofAll: (percent) => `전체의 ${percent}`,
     find: "이름으로 찾기",
     noMatch: "맞는 이름이 없습니다",
+    found: (count) => `맞는 이름 ${count}개`,
   },
   en: {
     title: (split) => `${HEAD.en[split]} breakdown`,
@@ -55,6 +60,7 @@ export const USAGE_BREAKDOWN_MESSAGES: Readonly<
     ofAll: (percent) => `${percent} of all`,
     find: "Find by name",
     noMatch: "No name matches",
+    found: (count) => `${count} names match`,
   },
   ja: {
     // Japanese joins the split's name and 別の内訳 without a space.
@@ -69,5 +75,6 @@ export const USAGE_BREAKDOWN_MESSAGES: Readonly<
     ofAll: (percent) => `全体の${percent}`,
     find: "名前で検索",
     noMatch: "一致する名前はありません",
+    found: (count) => `一致する名前 ${count} 件`,
   },
 };

@@ -14,7 +14,7 @@ import {
   GridTableRow,
   Text,
 } from "@werft-ai/ui";
-import type { JSX, ReactElement, ReactNode } from "react";
+import type { JSX, ReactElement, ReactNode, Ref } from "react";
 import { useWerft } from "../../provider.tsx";
 import { keepWithCount } from "./keep-with-count.tsx";
 import type { UsageCostTableMessages } from "./messages.ts";
@@ -25,12 +25,18 @@ import { useOperationsMessages } from "./use-messages.ts";
 
 type Row = UsageBreakdownResponse["rows"][number];
 
-// Below 460px a row is its name over one line of its cost and sessions, as
-// on a phone: the other cells, the bar and the header go. The rows are
-// subgrids of the table, so the template changes on the table.
+// The rows are subgrids of the table, so a narrow template is set on the
+// table. In the phone form a row below 460px is its name over one line of
+// its cost and sessions: the other cells, the bar and the header go.
 const PHONE_TABLE = "[@container(width<460px)]:grid-cols-[minmax(0,1fr)]";
 const PHONE_HIDE = "[@container(width<460px)]:hidden";
 const PHONE_ONLY = "hidden [@container(width<460px)]:block";
+// Otherwise below 460px a table drops tokens, or sessions beside the
+// conversation column.
+const NARROW_TABLE =
+  "[@container(width<300px)]:grid-cols-[minmax(0,1fr)_48px_minmax(104px,max-content)] [@container(300px<=width<460px)]:grid-cols-[minmax(5rem,1fr)_48px_minmax(104px,max-content)]";
+const NARROW_TALK =
+  "[@container(width<300px)]:grid-cols-[minmax(0,1fr)_88px_minmax(80px,max-content)] [@container(300px<=width<460px)]:grid-cols-[minmax(5rem,1fr)_88px_minmax(80px,max-content)]";
 // With the conversation column a half-width table at 1280px (about 474px)
 // would wrap an agent's name, so that table drops tokens below 560px.
 const NARROW_TABLE_TALK =
@@ -49,8 +55,9 @@ export interface UsageCostTableRest {
 }
 
 export interface UsageCostTableProps {
-  /** Names the table and heads its first column: "모델별", "에이전트". */
+  /** Names the table: "에이전트 나눠 보기", "비용이 큰 에이전트". */
   readonly label: string;
+  /** Heads the first column: "에이전트". */
   readonly head: string;
   /** What the rows are; a model's name is set in mono. */
   readonly by: UsageBreakdownBy;
@@ -77,6 +84,10 @@ export interface UsageCostTableProps {
   readonly placeholderRows?: number | undefined;
   /** False inside a card that frames it already. */
   readonly framed?: boolean | undefined;
+  /** Below 460px each row is its name over a line, as on a phone. */
+  readonly phone?: boolean | undefined;
+  /** The table, which then takes focus from script. */
+  readonly tableRef?: Ref<HTMLDivElement> | undefined;
   readonly messages?: Partial<UsageCostTableMessages> | undefined;
 }
 
@@ -135,6 +146,8 @@ export function UsageCostTable({
   judgmentLink,
   placeholderRows = 3,
   framed = true,
+  phone = false,
+  tableRef,
   messages: override,
 }: UsageCostTableProps): JSX.Element {
   const { locale } = useWerft();
@@ -172,12 +185,15 @@ export function UsageCostTable({
     // Grows for a cost line whose count and words stay together.
     "minmax(112px,max-content)",
   ];
+  const hide = phone ? PHONE_HIDE : undefined;
   const tokenHide = conversation ? TALK_HIDE : PHONE_HIDE;
-  const phoneLine = (...parts: string[]) => (
-    <Text as="span" variant="meta" className={PHONE_ONLY}>
-      {parts.join(" · ")}
-    </Text>
-  );
+  const sessionHide = phone || conversation ? PHONE_HIDE : undefined;
+  const phoneLine = (...parts: string[]) =>
+    phone ? (
+      <Text as="span" variant="meta" className={PHONE_ONLY}>
+        {parts.join(" · ")}
+      </Text>
+    ) : null;
   const restShare = rest
     ? split.ofAll(
         format.percent(rest.costUsd + rest.conversationUsd, rest.totalUsd),
@@ -186,15 +202,26 @@ export function UsageCostTable({
   const shown = rows ?? Array.from({ length: placeholderRows }, () => null);
   const table = (
     <GridTable
+      ref={tableRef}
+      tabIndex={tableRef ? -1 : undefined}
       aria-label={label}
       aria-busy={loading || undefined}
-      className={cn(PHONE_TABLE, conversation && NARROW_TABLE_TALK)}
+      className={cn(
+        conversation && NARROW_TABLE_TALK,
+        phone
+          ? PHONE_TABLE
+          : conversation
+            ? NARROW_TALK
+            : tokens && NARROW_TABLE,
+      )}
       columns={columns.join(" ")}
       align={columns.map((_, i) => (i === 0 ? "start" : "end"))}
     >
-      <GridTableHeader className={PHONE_HIDE}>
+      <GridTableHeader className={hide}>
         <GridTableColumnHeader>{head}</GridTableColumnHeader>
-        <GridTableColumnHeader>{messages.sessions}</GridTableColumnHeader>
+        <GridTableColumnHeader className={sessionHide}>
+          {messages.sessions}
+        </GridTableColumnHeader>
         {tokens ? (
           <GridTableColumnHeader className={tokenHide}>
             {messages.tokens}
@@ -237,7 +264,7 @@ export function UsageCostTable({
                   {name}
                 </Value>
               </Text>
-              <div className={cn("w-full", PHONE_HIDE)}>
+              <div className={cn("w-full", hide)}>
                 <UsageMeter
                   value={row === null ? undefined : spent(row)}
                   max={max || 1}
@@ -250,7 +277,12 @@ export function UsageCostTable({
                     `${messages.sessions} ${format.count(row.session_count)}`,
                   )
                 : null}
-              {talk ? (
+              {phone && row?.unknown_price?.call_count ? (
+                <span className={PHONE_ONLY}>
+                  <UnknownCalls row={row} />
+                </span>
+              ) : null}
+              {phone && talk ? (
                 <Text as="span" variant="meta" className={PHONE_ONLY}>
                   {messages.conversation} {format.usd(talk.cost_usd)} ·{" "}
                   {judgment(
@@ -259,7 +291,7 @@ export function UsageCostTable({
                 </Text>
               ) : null}
             </GridTableCell>
-            <GridTableCell className={cn("tabular-nums", PHONE_HIDE)}>
+            <GridTableCell className={cn("tabular-nums", sessionHide)}>
               <Value loading={loading} width="1.5rem">
                 {row ? format.count(row.session_count) : null}
               </Value>
@@ -274,7 +306,7 @@ export function UsageCostTable({
             {conversation ? (
               <GridTableCell
                 lines
-                className={cn("items-end tabular-nums", PHONE_HIDE)}
+                className={cn("items-end tabular-nums", hide)}
               >
                 <Value loading={loading}>
                   {row ? format.usd(row.conversation?.cost_usd ?? 0) : null}
@@ -308,10 +340,7 @@ export function UsageCostTable({
                   : null}
               </GridTableCell>
             ) : null}
-            <GridTableCell
-              lines
-              className={cn("items-end tabular-nums", PHONE_HIDE)}
-            >
+            <GridTableCell lines className={cn("items-end tabular-nums", hide)}>
               <Value loading={loading}>{row ? cost : null}</Value>
               {row ? <UnknownCalls row={row} /> : null}
             </GridTableCell>
@@ -327,22 +356,27 @@ export function UsageCostTable({
                 <Button
                   variant="link"
                   size="sm"
-                  className="h-auto px-0"
+                  className="h-auto min-h-6 px-0"
                   onClick={onShowAll}
                 >
                   {split.showAll}
                 </Button>
               ) : null}
             </span>
-            <Text as="span" variant="meta" className={PHONE_HIDE}>
+            <Text as="span" variant="meta" className={hide}>
               {restShare}
             </Text>
             {phoneLine(
               `${messages.cost} ${format.usd(rest.costUsd)}`,
               restShare,
             )}
+            {conversation && rest.conversationUsd > 0
+              ? phoneLine(
+                  `${messages.conversation} ${format.usd(rest.conversationUsd)}`,
+                )
+              : null}
           </GridTableCell>
-          <GridTableCell className={cn("tabular-nums", PHONE_HIDE)}>
+          <GridTableCell className={cn("tabular-nums", sessionHide)}>
             {format.count(rest.sessionCount)}
           </GridTableCell>
           {tokens ? (
@@ -351,11 +385,11 @@ export function UsageCostTable({
             </GridTableCell>
           ) : null}
           {conversation ? (
-            <GridTableCell className={cn("tabular-nums", PHONE_HIDE)}>
+            <GridTableCell className={cn("tabular-nums", hide)}>
               {format.usd(rest.conversationUsd)}
             </GridTableCell>
           ) : null}
-          <GridTableCell className={cn("tabular-nums", PHONE_HIDE)}>
+          <GridTableCell className={cn("tabular-nums", hide)}>
             {format.usd(rest.costUsd)}
           </GridTableCell>
         </GridTableRow>

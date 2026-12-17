@@ -143,9 +143,14 @@ test("a breakdown's limit and name search key and ask for it; without them the k
     ),
   ];
   expect(reads.map((read) => read.queryKey.slice(1))).toEqual([
-    ["usage-breakdown", "me", since, null, "team", 11, null],
-    ["usage-breakdown", "me", since, null, "user", null, "kim"],
+    ["usage-breakdown", "me", since, null, "team", { limit: 11, q: null }],
+    ["usage-breakdown", "me", since, null, "user", { limit: null, q: "kim" }],
   ]);
+  expect(
+    keys
+      .usageBreakdown("me", since, null, "user", { agent_id: "kim" })
+      .slice(1),
+  ).toEqual(["usage-breakdown", "me", since, null, "user", null, "kim"]);
   for (const read of reads)
     await (read.queryFn as unknown as () => Promise<unknown>)();
   expect(calls.map(([, init]) => (init as { params: unknown }).params)).toEqual(

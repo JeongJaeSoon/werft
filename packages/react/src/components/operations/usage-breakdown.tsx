@@ -16,14 +16,20 @@ import {
   type UsageCostTableRest,
 } from "./usage-cost-table.tsx";
 import type { UsageSplit } from "./usage-filters.tsx";
+import { useOperationsMessages } from "./use-messages.ts";
 
 /** Rows shown before the others fold into one. */
 export const USAGE_BREAKDOWN_TOP = 10;
 /** The rows to read: one past the top, so eleven still show whole. */
 export const USAGE_BREAKDOWN_LIMIT = USAGE_BREAKDOWN_TOP + 1;
-export const USAGE_BREAKDOWN_FIND_MS = 300;
+const FIND_MS = 300;
+// The API's bound on `q`.
+const FIND_MAX = 100;
 
 type Row = UsageBreakdownResponse["rows"][number];
+
+const rowCount = (answer: UsageBreakdownResponse) =>
+  answer.rows.length + (answer.rest?.row_count ?? 0);
 
 /**
  * The rows to show: every row up to eleven, else the first ten and the
@@ -35,7 +41,7 @@ export function foldBreakdown(
   conversation: boolean,
   open: boolean,
 ): { readonly rows: readonly Row[]; readonly rest?: UsageCostTableRest } {
-  const total = answer.rows.length + (answer.rest?.row_count ?? 0);
+  const total = rowCount(answer);
   if (open || total <= USAGE_BREAKDOWN_LIMIT) return { rows: answer.rows };
   const folded = [
     ...answer.rows.slice(USAGE_BREAKDOWN_TOP),
@@ -96,6 +102,7 @@ export function UsageBreakdown({
 }: UsageBreakdownProps): JSX.Element {
   const { locale } = useWerft();
   const messages = USAGE_BREAKDOWN_MESSAGES[locale];
+  const { format } = useOperationsMessages("usageCostTable", undefined);
   const [text, setText] = useState(find ?? "");
   const report = useRef(onFind);
   report.current = onFind;
@@ -104,10 +111,17 @@ export function UsageBreakdown({
     if (!typed.current) return;
     const timer = setTimeout(
       () => report.current(text.trim() || undefined),
-      USAGE_BREAKDOWN_FIND_MS,
+      FIND_MS,
     );
     return () => clearTimeout(timer);
   }, [text]);
+  // "Show all" leaves with its row: the table takes the focus.
+  const table = useRef<HTMLDivElement>(null);
+  const opened = useRef(all);
+  useEffect(() => {
+    if (all && !opened.current) table.current?.focus();
+    opened.current = all;
+  }, [all]);
   const conversation = by !== "model";
   const shown = answer
     ? foldBreakdown(answer, conversation, all || find !== undefined)
@@ -115,17 +129,25 @@ export function UsageBreakdown({
   const findable =
     text !== "" ||
     find !== undefined ||
-    (answer !== undefined &&
-      answer.rows.length + (answer.rest?.row_count ?? 0) >
-        USAGE_BREAKDOWN_LIMIT);
+    (answer !== undefined && rowCount(answer) > USAGE_BREAKDOWN_LIMIT);
   const title = messages.title(by);
+  const matches = shown?.rows.length ?? 0;
   return (
     <UsageCard card="split" title={title}>
+      <output className="sr-only">
+        {find !== undefined && shown
+          ? matches === 0
+            ? messages.noMatch
+            : messages.found(format.count(matches))
+          : ""}
+      </output>
       {findable ? (
         <div className="px-4">
           <SearchInput
             aria-label={messages.find}
             type="search"
+            autoComplete="off"
+            maxLength={FIND_MAX}
             placeholder={messages.find}
             value={text}
             onChange={(event) => {
@@ -152,6 +174,8 @@ export function UsageBreakdown({
           onShowAll={onShowAll}
           conversation={conversation}
           framed={false}
+          phone
+          tableRef={table}
           judgmentLink={judgmentLink}
         />
       )}

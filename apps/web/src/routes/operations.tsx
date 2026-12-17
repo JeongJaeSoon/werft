@@ -822,7 +822,11 @@ export function OperationsUsageScreen() {
                   ) : undefined
                 }
                 find={shown?.splits.find}
-                onFind={setFind}
+                // The old split's card stays until the new one is read; what
+                // was typed there is not the new split's search.
+                onFind={(q) => {
+                  if ((shown?.splits.by ?? split) === split) setFind(q);
+                }}
                 all={shown?.splits.all ?? false}
                 onShowAll={() => setAll(true)}
                 judgmentLink={(agentId, children) => (

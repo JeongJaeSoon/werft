@@ -1470,6 +1470,7 @@ describe("UsageCostTable", () => {
         head="에이전트"
         by="agent"
         conversation
+        phone
         judgmentLink={(agentId, children) => (
           <a href={`/agents/${agentId}/slack#slack-judgments`}>{children}</a>
         )}

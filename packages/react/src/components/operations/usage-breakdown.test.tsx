@@ -115,6 +115,124 @@ describe("나눠 보기 카드", () => {
     expect(getByRole("searchbox", { name: "이름으로 찾기" })).toBeTruthy();
   });
 
+  test("나머지의 대화 비용은 몫과 휴대폰 줄에 들고, 모델 나눔에는 들지 않는다", () => {
+    const talk = (usd: string) => ({
+      call_count: 1,
+      cost_usd: usd,
+      cost_complete: true,
+      by_class: {
+        judgment_usd: usd,
+        turn_usd: "0",
+        summary_usd: "0",
+        other_usd: "0",
+      },
+      by_requester: { person_usd: usd, agent_usd: "0" },
+    });
+    const base = limited(12);
+    const answer: UsageBreakdownResponse = {
+      rows: base.rows.map((row, i) =>
+        i === 10 ? { ...row, conversation: talk("5.00") } : row,
+      ),
+      totals: { ...base.totals, conversation: talk("100.00") },
+      rest: {
+        ...(base.rest as NonNullable<typeof base.rest>),
+        conversation: talk("6.00"),
+      },
+    };
+    expect(foldBreakdown(answer, true, false).rest).toEqual({
+      count: 2,
+      sessionCount: 2,
+      tokenCount: 2000,
+      costUsd: 179,
+      conversationUsd: 11,
+      totalUsd: 1100,
+    });
+    expect(foldBreakdown(answer, false, false).rest).toEqual({
+      count: 2,
+      sessionCount: 2,
+      tokenCount: 2000,
+      costUsd: 179,
+      conversationUsd: 0,
+      totalUsd: 1000,
+    });
+    const { getByRole } = card(answer);
+    const table = getByRole("table", { name: "에이전트 나눠 보기" });
+    const rest = within(table)
+      .getByText("나머지 2개")
+      .closest('[role="row"]') as HTMLElement;
+    // ($179 + $11) of ($1,000 + $100).
+    expect(within(rest).getByText("비용 $179.00 · 전체의 17.3%")).toBeTruthy();
+    expect(within(rest).getByText("대화 $11.00")).toBeTruthy();
+    expect(within(rest).getByText("$11.00")).toBeTruthy();
+  });
+
+  test("휴대폰 줄에도 가격 모르는 호출 수가 남는다", () => {
+    const answer: UsageBreakdownResponse = {
+      rows: [
+        {
+          key: "a1",
+          label: "agent-1",
+          ...figures(1, "2.00"),
+          unknown_price: { call_count: 3, token_count: 30 },
+        },
+      ],
+      totals: figures(1, "2.00"),
+    };
+    const { getByRole } = card(answer);
+    const row = within(
+      getByRole("table", { name: "에이전트 나눠 보기" }),
+    ).getAllByRole("row")[1] as HTMLElement;
+    const lines = [...row.querySelectorAll('[title="+ 단가 미상 3건"]')];
+    expect(lines).toHaveLength(2);
+    expect(
+      lines.map(
+        (line) =>
+          line.parentElement?.className ===
+          "hidden [@container(width<460px)]:block",
+      ),
+    ).toEqual([true, false]);
+  });
+
+  test("모두 보기로 나머지 줄이 사라지면 초점은 표로 가고, 찾은 결과는 알림 칸에 읽힌다", () => {
+    const answer = limited(12);
+    const view = (all: boolean, find?: string) => (
+      <UsageBreakdown
+        by="agent"
+        answer={answer}
+        find={find}
+        onFind={() => {}}
+        all={all}
+        onShowAll={() => {}}
+      />
+    );
+    const { getByRole, rerender } = withPlatform(view(false));
+    getByRole("button", { name: "모두 보기" }).focus();
+    rerender(
+      <WerftProvider
+        client={{} as ApiClient}
+        locale="ko"
+        renderLink={({ children }) => <span>{children}</span>}
+      >
+        {view(true)}
+      </WerftProvider>,
+    );
+    expect(document.activeElement).toBe(
+      getByRole("table", { name: "에이전트 나눠 보기" }),
+    );
+    expect(getByRole("status").textContent).toBe("");
+    rerender(
+      <WerftProvider
+        client={{} as ApiClient}
+        locale="ko"
+        renderLink={({ children }) => <span>{children}</span>}
+      >
+        {view(true, "agent")}
+      </WerftProvider>,
+    );
+    expect(getByRole("status").textContent).toBe("맞는 이름 11개");
+    expect(getByRole("searchbox").getAttribute("maxlength")).toBe("100");
+  });
+
   test("다 연 답이나 찾은 답은 접지 않는다", () => {
     const all: UsageBreakdownResponse = {
       rows: rows(30),

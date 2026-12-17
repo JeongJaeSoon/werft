@@ -126,7 +126,6 @@ export {
   UsageBreakdown,
   type UsageBreakdownProps,
 } from "./operations/usage-breakdown.tsx";
-export type { UsageBreakdownMessages } from "./operations/usage-breakdown-messages.ts";
 export {
   UsageCard,
   type UsageCardId,

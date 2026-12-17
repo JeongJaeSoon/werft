@@ -1757,19 +1757,25 @@ describe("사용량·한도", () => {
       await user.type(find, "agent-12");
       await within(table).findByText("agent-12");
       await waitFor(() => expect(names(table)).toEqual(["agent-12"]));
+      // One read once the typing stops, without limit.
       expect(
-        api.calls.some(
-          (call) =>
-            call.path === "/v1/usage/breakdown" &&
-            new URLSearchParams(call.search).get("q") === "agent-12" &&
-            !call.search.includes("limit="),
-        ),
-      ).toBe(true);
+        api.calls
+          .filter(
+            (call) =>
+              call.path === "/v1/usage/breakdown" && call.search.includes("q="),
+          )
+          .map((call) => call.search.includes("limit=")),
+      ).toEqual([false]);
       await user.clear(find);
       await waitFor(() => expect(names(table)).toHaveLength(11));
       expect(within(table).getByText("나머지 2개")).toBeTruthy();
       await user.type(find, "nobody");
-      expect(await screen.findByText("맞는 이름이 없습니다")).toBeTruthy();
+      // Shown, and read out from the status line.
+      expect(
+        (await screen.findAllByText("맞는 이름이 없습니다")).map(
+          (line) => line.tagName,
+        ),
+      ).toEqual(["OUTPUT", "P"]);
       await user.clear(find);
       const folded = await screen.findByRole("table", {
         name: "에이전트 나눠 보기",
@@ -1783,6 +1789,62 @@ describe("사용량·한도", () => {
       expect(
         screen.getByRole("searchbox", { name: "이름으로 찾기" }),
       ).toBeTruthy();
+    });
+
+    test("다른 나눔을 고르면 막 친 찾기 글자는 그 나눔으로 가지 않고, 모두 보기도 풀린다", async () => {
+      setSystemTime(NOW);
+      let release = () => {};
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const base = routes(many(12));
+      const { api } = renderAt("/operations/usage", {
+        ...base,
+        // The card's model read waits; the token mix's, without limit, not.
+        "GET /v1/usage/breakdown": async (request: Request) => {
+          const params = new URL(request.url).searchParams;
+          if (params.get("by") === "model" && params.has("limit")) await held;
+          return base["GET /v1/usage/breakdown"](request);
+        },
+      });
+      const table = await screen.findByRole("table", {
+        name: "에이전트 나눠 보기",
+      });
+      await within(table).findByText("나머지 2개");
+      const user = await setupUser();
+      await user.click(
+        within(table).getByRole("button", { name: "모두 보기" }),
+      );
+      await waitFor(() => expect(names(table)).toHaveLength(12));
+      await user.type(
+        screen.getByRole("searchbox", { name: "이름으로 찾기" }),
+        "ab",
+      );
+      const split = screen.getByRole("group", { name: "나눠 보기" });
+      await user.click(within(split).getByRole("button", { name: "모델" }));
+      // Past the search's wait, while the old card still shows.
+      await new Promise((resolve) => setTimeout(resolve, 400));
+      release();
+      await screen.findByRole("table", { name: "모델 나눠 보기" });
+      await user.click(within(split).getByRole("button", { name: "에이전트" }));
+      const agents = await screen.findByRole("table", {
+        name: "에이전트 나눠 보기",
+      });
+      await waitFor(() => expect(names(agents)).toHaveLength(11));
+      expect(within(agents).getByText("나머지 2개")).toBeTruthy();
+      expect(
+        (
+          screen.getByRole("searchbox", {
+            name: "이름으로 찾기",
+          }) as HTMLInputElement
+        ).value,
+      ).toBe("");
+      expect(
+        api.calls.filter(
+          (call) =>
+            call.path === "/v1/usage/breakdown" && call.search.includes("q="),
+        ),
+      ).toEqual([]);
     });
   });
 
