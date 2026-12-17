@@ -10,17 +10,24 @@ test("a transcript past 80% says how far it went and how to move on, in each lan
   const value = Math.floor(512 * 1024 ** 2 * 0.8);
   const allowed = 512 * 1024 ** 2;
   expect(checkpointTranscriptNearFullNoticeText("ko", value, allowed)).toBe(
-    "대화 기록이 409.6MB로, 담을 수 있는 512MB의 80%를 넘었어요. 다 차면 이 세션은 더 이어갈 수 없어요. 지금 일을 마무리하고 새 세션으로 옮기거나, 웹 세션 화면의 '새 문맥으로 계속'으로 이어 가 주세요.",
+    "대화 기록이 409.6MB로, 담을 수 있는 512MB의 80%를 넘었어요. 그 크기에 닿으면 이 세션은 더 이어갈 수 없어요. 지금 일을 마무리하고 새 세션으로 옮기거나, 웹 세션 화면의 '새 문맥으로 계속'으로 이어 가 주세요.",
   );
   expect(checkpointTranscriptNearFullNoticeText("ja", value, allowed)).toBe(
-    "会話の記録が 409.6MB になり、入る 512MB の 80% を超えました。いっぱいになると、このセッションはこれ以上続けられません。いまの作業を仕上げて新しいセッションに移るか、Web のセッション画面の「新しい文脈で続ける」で続けてください。",
+    "会話の記録が 409.6MB になり、入る 512MB の 80% を超えました。その大きさに達すると、このセッションはこれ以上続けられません。いまの作業を仕上げて新しいセッションに移るか、Web のセッション画面の「新しい文脈で続ける」で続けてください。",
   );
   expect(checkpointTranscriptNearFullNoticeText("en", value, allowed)).toBe(
-    "The conversation's transcript comes to 409.6MB, past 80% of the 512MB it may hold. Once it is full this session cannot go on. Wrap up the work in hand and move to a new session, or carry on with “Continue with a fresh context” on the session's web page.",
+    "The conversation's transcript comes to 409.6MB, past 80% of the 512MB it may hold. Once it reaches that size this session cannot go on. Wrap up the work in hand and move to a new session, or carry on with “Continue with a fresh context” on the session's web page.",
   );
   expect(checkpointTranscriptNearFullNoticeText(null, value, allowed)).toBe(
     checkpointTranscriptNearFullNoticeText("en", value, allowed),
   );
+  for (const locale of ["ko", "ja", "en"] as const) {
+    expect(
+      checkpointTranscriptNearFullNoticeText(locale, value, allowed),
+    ).not.toMatch(
+      /\b(cap|caps|limit|limits|quota|full)\b|상한|한도|다 차면|上限|いっぱい/i,
+    );
+  }
 });
 
 test("names the limit as a person reads it, in each language", () => {

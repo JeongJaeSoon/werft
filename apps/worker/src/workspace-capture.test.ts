@@ -820,6 +820,25 @@ exec "$REAL_GIT" "$@"`);
       });
     });
 
+    // Long names stop git's listing before they can be counted.
+    const longUntrackedListing = async () => {
+      await commitFiles({ "a.txt": "a\n" });
+      const dir = join(root, "d".repeat(200));
+      await mkdir(dir);
+      for (let i = 0; i < 40; i += 1) {
+        await writeFile(join(dir, `${"f".repeat(200)}${i}`), "f");
+      }
+      return capture({ limits: { maxUntrackedFiles: 2 } });
+    };
+
+    test("an untracked listing longer than a checkpoint carries", async () => {
+      expect(await longUntrackedListing()).toEqual({
+        status: "refused",
+        reason: "more untracked files than the 2 a checkpoint carries",
+        overLimit: true,
+      });
+    });
+
     test("a bundle over the control plane's limit", async () => {
       await commitFiles({ "a.txt": "a\n" });
       expect(await capture({ limits: { maxBundleBytes: 10 } })).toMatchObject({
@@ -843,6 +862,11 @@ exec "$REAL_GIT" "$@"`);
           return capture({ limits: { maxUntrackedFiles: 2 } });
         },
         { kind: "untracked_files", value: 3, allowed: 2 },
+      ],
+      [
+        "an untracked listing",
+        longUntrackedListing,
+        { kind: "untracked_files", allowed: 2 },
       ],
       [
         "a bundle",
@@ -1202,6 +1226,20 @@ exit 91`);
         reason:
           "the untracked files are over the 8 bytes this checkpoint has left",
         overLimit: true,
+      });
+    });
+
+    // Told to the thread by reading the reason back, like the other refusals.
+    test("untracked bytes over the budget read back as what went over", async () => {
+      await commitFiles({ "a.txt": "a\n" });
+      await writeFile(join(root, "x"), "12345");
+      await writeFile(join(root, "y"), "123456");
+
+      const result = await capture({ limits: { maxUntrackedBytes: 8 } });
+      if (result.status !== "refused") throw new Error("expected a refusal");
+      expect(readCheckpointSizeRefusal(result.reason)).toEqual({
+        kind: "workspace",
+        allowed: 8,
       });
     });
 

@@ -1898,65 +1898,75 @@ describe("a publish that fails for a reason other than the mirror", () => {
   // The bundle is 12 bytes and the untracked file 10: 22 pinned. Past the
   // size check the publish reads the untracked file back, which needs procfs,
   // so only whether the size refused it is asserted.
+  const refusedForSizeAt = async (claimed: number, answered?: number) => {
+    const h = harness({
+      captureWorkspace: captured([
+        {
+          bytes: new TextEncoder().encode("0123456789"),
+          executable: false,
+          path: "big.bin",
+        },
+      ]),
+      gateway: new FakeWorkerGateway({
+        checkpoints: {
+          commit: async () => {},
+          requestCheckpoint: async (request) =>
+            request.preparation.status === "rejected"
+              ? {
+                  status: "blocked",
+                  reason: request.preparation.reason,
+                  detail: request.preparation.detail,
+                }
+              : {
+                  status: "ready",
+                  revision: 0,
+                  manifest_ref: manifestRef,
+                  ...(answered !== undefined && {
+                    checkpoint_workspace_limit_bytes: answered,
+                  }),
+                },
+          restorePlan: async () => ({ status: "none" }),
+        },
+      }),
+    });
+    const claim = {
+      ...(await claimOf(h.gateway)),
+      checkpoint_workspace_limit_bytes: claimed,
+    };
+    const plan = await h.port.restorePlan(claim, new AbortController().signal);
+    if (plan.mode !== "new" || plan.sessionStore === undefined) {
+      throw new Error("expected a fresh plan with a mirror");
+    }
+    await (plan.sessionStore as TranscriptMirror).append(root, [
+      { type: "user", uuid: "u1", message: "hi" },
+    ]);
+
+    const refusals: CaptureRefusal[] = [];
+    await h.port.capture(ready, {
+      scope: scopeOf(claim),
+      recheck: async () => ready,
+      refused: (refusal) => refusals.push(refusal),
+    });
+    return refusals.some((refusal) => refusal.reason === "workspace_too_large");
+  };
+
   test.each([
     ["raised", 20, 40, false],
     ["lowered", 40, 20, true],
   ] as const)(
     "the limit the ready answer carries, %s since the claim, is the one a capture is held to",
     async (_, claimed, answered, refusedForSize) => {
-      const h = harness({
-        captureWorkspace: captured([
-          {
-            bytes: new TextEncoder().encode("0123456789"),
-            executable: false,
-            path: "big.bin",
-          },
-        ]),
-        gateway: new FakeWorkerGateway({
-          checkpoints: {
-            commit: async () => {},
-            requestCheckpoint: async (request) =>
-              request.preparation.status === "rejected"
-                ? {
-                    status: "blocked",
-                    reason: request.preparation.reason,
-                    detail: request.preparation.detail,
-                  }
-                : {
-                    status: "ready",
-                    revision: 0,
-                    manifest_ref: manifestRef,
-                    checkpoint_workspace_limit_bytes: answered,
-                  },
-            restorePlan: async () => ({ status: "none" }),
-          },
-        }),
-      });
-      const claim = {
-        ...(await claimOf(h.gateway)),
-        checkpoint_workspace_limit_bytes: claimed,
-      };
-      const plan = await h.port.restorePlan(
-        claim,
-        new AbortController().signal,
-      );
-      if (plan.mode !== "new" || plan.sessionStore === undefined) {
-        throw new Error("expected a fresh plan with a mirror");
-      }
-      await (plan.sessionStore as TranscriptMirror).append(root, [
-        { type: "user", uuid: "u1", message: "hi" },
-      ]);
+      expect(await refusedForSizeAt(claimed, answered)).toBe(refusedForSize);
+    },
+  );
 
-      const refusals: CaptureRefusal[] = [];
-      await h.port.capture(ready, {
-        scope: scopeOf(claim),
-        recheck: async () => ready,
-        refused: (refusal) => refusals.push(refusal),
-      });
-
-      expect(
-        refusals.some((refusal) => refusal.reason === "workspace_too_large"),
-      ).toBe(refusedForSize);
+  test.each([
+    [20, true],
+    [40, false],
+  ] as const)(
+    "a ready answer with no limit, as an older control plane sends, holds a capture to the claim's %d",
+    async (claimed, refusedForSize) => {
+      expect(await refusedForSizeAt(claimed)).toBe(refusedForSize);
     },
   );
 
@@ -4312,7 +4322,7 @@ describe("SessionCheckpoints for a session without a repository", () => {
     expect(
       await readFile(join(workspace, ".git", "info", "exclude"), "utf8"),
     ).toBe(
-      "node_modules/\n.venv/\n__pycache__/\n.cache/\ndist/\nbuild/\ntarget/\n.next/\n.nuxt/\n.svelte-kit/\n.turbo/\n.gradle/\n",
+      "node_modules/\n.venv/\n__pycache__/\n.cache/\n/dist/\n/build/\n/target/\n/.next/\n/.nuxt/\n/.svelte-kit/\n/.turbo/\n/.gradle/\n",
     );
   });
 

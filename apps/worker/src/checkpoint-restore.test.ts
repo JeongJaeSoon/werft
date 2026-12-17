@@ -890,7 +890,7 @@ describe("a session without a repository, from init through a lost volume", () =
     return target;
   };
   const excludes =
-    "node_modules/\n.venv/\n__pycache__/\n.cache/\ndist/\nbuild/\ntarget/\n.next/\n.nuxt/\n.svelte-kit/\n.turbo/\n.gradle/\n";
+    "node_modules/\n.venv/\n__pycache__/\n.cache/\n/dist/\n/build/\n/target/\n/.next/\n/.nuxt/\n/.svelte-kit/\n/.turbo/\n/.gradle/\n";
 
   test("captures what the engine wrote, out/ and a symlink included, and brings it back with no origin", async () => {
     await init(root);
@@ -903,11 +903,14 @@ describe("a session without a repository, from init through a lost volume", () =
     await writeFile(join(root, "notes", "draft.txt"), "draft\n");
     await mkdir(join(root, "node_modules", "x"), { recursive: true });
     await writeFile(join(root, "node_modules", "x", "index.js"), "x\n");
-    // Build output an engine makes again, at the top or deeper down.
-    for (const built of ["dist", "app/.next", "crate/target", "web/build"]) {
+    // Build output an engine makes again, at the top.
+    for (const built of ["dist", "build", "target", ".next"]) {
       await mkdir(join(root, built), { recursive: true });
       await writeFile(join(root, built, "chunk.js"), "built\n");
     }
+    // Deeper down, a folder of the same name holds the engine's own source.
+    await mkdir(join(root, "src", "build"), { recursive: true });
+    await writeFile(join(root, "src", "build", "handwritten.py"), "print(1)\n");
 
     const first = await capturedLocal(root);
 
@@ -919,8 +922,11 @@ describe("a session without a repository, from init through a lost volume", () =
 
     // The dependency and the build output stayed out.
     expect(await git(target, "ls-files")).toBe(
-      "notes/draft.txt\nout/chart.png\nout/latest.md\nout/report.md\n",
+      "notes/draft.txt\nout/chart.png\nout/latest.md\nout/report.md\nsrc/build/handwritten.py\n",
     );
+    expect(
+      await readFile(join(target, "src", "build", "handwritten.py"), "utf8"),
+    ).toBe("print(1)\n");
     expect(await readFile(join(target, "out", "report.md"), "utf8")).toBe(
       "# 보고서\n결과\n",
     );
@@ -932,8 +938,9 @@ describe("a session without a repository, from init through a lost volume", () =
       "draft\n",
     );
     expect(existsSync(join(target, "node_modules"))).toBe(false);
-    expect(existsSync(join(target, "dist"))).toBe(false);
-    expect(existsSync(join(target, "app"))).toBe(false);
+    for (const built of ["dist", "build", "target", ".next"]) {
+      expect(existsSync(join(target, built))).toBe(false);
+    }
     expect(existsSync(join(target, "written-after-the-checkpoint.txt"))).toBe(
       false,
     );
@@ -960,7 +967,7 @@ describe("a session without a repository, from init through a lost volume", () =
     expect(await verdict(second, first)).toEqual({ status: "restorable" });
     const again = await restoredOnANewVolume(second, first);
     expect(await git(again, "ls-files")).toBe(
-      "notes/draft.txt\nout/chart.png\nout/latest.md\nout/new.md\nout/report.md\n",
+      "notes/draft.txt\nout/chart.png\nout/latest.md\nout/new.md\nout/report.md\nsrc/build/handwritten.py\n",
     );
     expect(existsSync(join(again, "node_modules"))).toBe(false);
     expect(await readFile(join(again, "out", "new.md"), "utf8")).toBe("new\n");

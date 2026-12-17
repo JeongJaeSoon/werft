@@ -231,11 +231,11 @@ const NEAR_FULL_COPY: Record<
   (value: string, allowed: string) => string
 > = {
   ko: (value, allowed) =>
-    `대화 기록이 ${value}로, 담을 수 있는 ${allowed}의 80%를 넘었어요. 다 차면 이 세션은 더 이어갈 수 없어요. 지금 일을 마무리하고 새 세션으로 옮기거나, 웹 세션 화면의 '새 문맥으로 계속'으로 이어 가 주세요.`,
+    `대화 기록이 ${value}로, 담을 수 있는 ${allowed}의 80%를 넘었어요. 그 크기에 닿으면 이 세션은 더 이어갈 수 없어요. 지금 일을 마무리하고 새 세션으로 옮기거나, 웹 세션 화면의 '새 문맥으로 계속'으로 이어 가 주세요.`,
   ja: (value, allowed) =>
-    `会話の記録が ${value} になり、入る ${allowed} の 80% を超えました。いっぱいになると、このセッションはこれ以上続けられません。いまの作業を仕上げて新しいセッションに移るか、Web のセッション画面の「新しい文脈で続ける」で続けてください。`,
+    `会話の記録が ${value} になり、入る ${allowed} の 80% を超えました。その大きさに達すると、このセッションはこれ以上続けられません。いまの作業を仕上げて新しいセッションに移るか、Web のセッション画面の「新しい文脈で続ける」で続けてください。`,
   en: (value, allowed) =>
-    `The conversation's transcript comes to ${value}, past 80% of the ${allowed} it may hold. Once it is full this session cannot go on. Wrap up the work in hand and move to a new session, or carry on with “Continue with a fresh context” on the session's web page.`,
+    `The conversation's transcript comes to ${value}, past 80% of the ${allowed} it may hold. Once it reaches that size this session cannot go on. Wrap up the work in hand and move to a new session, or carry on with “Continue with a fresh context” on the session's web page.`,
 };
 
 export function checkpointTranscriptNearFullNoticeText(

@@ -930,6 +930,30 @@ describe("a workspace over what one checkpoint may pin", () => {
       "추적하지 않는 파일이 12,000개로, 담을 수 있는 10,000개를 넘었어요. 그래서 이 작업은 자리를 계속 쓰고 있어요. 파일을 지우거나 .gitignore에 넣으면 다음 저장 때 풀려요. 그 파일들은 저장본에 담기지 않아요.",
     ]);
   });
+
+  test("a detail it cannot read, as from an older worker, tells the thread in the earlier words", async () => {
+    const w = await world();
+    const creator = await w.person("creator", { locale: "ko" });
+    await w.startSession(creator);
+    await checkpointAt(w.sessionId, 1);
+    await w.thread(creator);
+
+    await createPostgresWorkerUnitOfWork(db).checkpointStateAtomic({
+      fence: await bind(w.sessionId, "att-1"),
+      now: NOW,
+      pendingReason: "workspace_too_large",
+      workspaceLimitBytes: TEN_GB,
+      preparation: {
+        status: "rejected",
+        reason: "workspace_too_large",
+        detail: "the workspace is too large to checkpoint",
+      },
+    });
+
+    expect((await w.outbox()).map((row) => row.body.text)).toEqual([
+      "저장본이 상한(전체 10GB, 커밋 256MB)을 넘어 이 작업은 자리를 계속 쓰고 있어요. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀려요. 큰 파일을 커밋했다면 그 커밋도 되돌려야 해요.",
+    ]);
+  });
 });
 
 describe("a transcript over what a checkpoint holds", () => {
@@ -966,6 +990,29 @@ describe("a transcript over what a checkpoint holds", () => {
     const rows = await w.outbox();
     expect(rows.map((row) => row.body.text)).toEqual([
       "대화 기록이 600MB로, 담을 수 있는 512MB를 넘어 이 세션은 더 이어갈 수 없어요. 새 세션을 열거나, 웹 세션 화면의 '새 문맥으로 계속'으로 이어 가 주세요. 이전 대화 문맥은 빠지고 작업 폴더는 남아요.",
+    ]);
+  });
+
+  test("a detail it cannot read tells the thread without a number", async () => {
+    const w = await world();
+    const creator = await w.person("creator", { locale: "ko" });
+    await w.startSession(creator);
+    await checkpointAt(w.sessionId, 1);
+    await w.thread(creator);
+
+    await createPostgresWorkerUnitOfWork(db).checkpointStateAtomic({
+      fence: await bind(w.sessionId, "att-1"),
+      now: NOW,
+      pendingReason: "transcript_too_large",
+      preparation: {
+        status: "rejected",
+        reason: "transcript_too_large",
+        detail: "the transcript is too large to checkpoint",
+      },
+    });
+
+    expect((await w.outbox()).map((row) => row.body.text)).toEqual([
+      "대화 기록이 담을 수 있는 크기를 넘어 이 세션은 더 이어갈 수 없어요. 새 세션을 열거나, 웹 세션 화면의 '새 문맥으로 계속'으로 이어 가 주세요. 이전 대화 문맥은 빠지고 작업 폴더는 남아요.",
     ]);
   });
 
@@ -1037,7 +1084,7 @@ describe("a transcript past 80% of what a checkpoint holds", () => {
 
     await committed(2, WARN);
     expect((await w.outbox()).map((row) => row.body.text)).toEqual([
-      "대화 기록이 409.6MB로, 담을 수 있는 512MB의 80%를 넘었어요. 다 차면 이 세션은 더 이어갈 수 없어요. 지금 일을 마무리하고 새 세션으로 옮기거나, 웹 세션 화면의 '새 문맥으로 계속'으로 이어 가 주세요.",
+      "대화 기록이 409.6MB로, 담을 수 있는 512MB의 80%를 넘었어요. 그 크기에 닿으면 이 세션은 더 이어갈 수 없어요. 지금 일을 마무리하고 새 세션으로 옮기거나, 웹 세션 화면의 '새 문맥으로 계속'으로 이어 가 주세요.",
     ]);
 
     // start_fresh retires the warning event, so a new transcript past it is
