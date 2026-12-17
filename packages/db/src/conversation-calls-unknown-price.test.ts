@@ -37,6 +37,7 @@ import { reserveBudgetIn, saveBudgetLimit } from "./limits/budget-accounts.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
 import {
+  agents,
   budgetAccounts,
   budgetReservations,
   conversationCalls,
@@ -244,11 +245,11 @@ const callCount = async () =>
   (await db.select({ id: conversationCalls.id }).from(conversationCalls))
     .length;
 
-const costOnly = (userId: string) =>
+const costOnly = (agentId: string) =>
   saveBudgetLimit(
     db,
     WORKSPACE,
-    { kind: "user", userId },
+    { kind: "agent", agentId },
     { costUsd: 1, tokens: null },
   );
 
@@ -256,7 +257,7 @@ describe("a conversation call and a model of unknown price, by account and month
   test("an account with only a cost limit: a call for a model nothing prices is refused, with nothing held", async () => {
     const { agentId } = await agentOf();
     const userId = randomUUID();
-    await costOnly(userId);
+    await costOnly(agentId);
     expect(await issue(agentId, person(userId), UNPRICED)).toEqual({
       outcome: "refused",
       rootKind: "user",
@@ -270,7 +271,7 @@ describe("a conversation call and a model of unknown price, by account and month
   test("a priced model's calls are as before on an account whose month holds no call of unknown price", async () => {
     const { agentId } = await agentOf();
     const userId = randomUUID();
-    await costOnly(userId);
+    await costOnly(agentId);
     for (let n = 0; n < 3; n++) {
       const call = await issued(agentId, person(userId), PRICED);
       expect(await used(call, usageOf(PRICED, 900))).toMatchObject({
@@ -287,7 +288,7 @@ describe("a conversation call and a model of unknown price, by account and month
   test("a priced call answered by a model nothing prices is marked, never counted as a $0 call, and the account's next call is refused, priced or not; an unmetered one is not judged", async () => {
     const { agentId } = await agentOf();
     const userId = randomUUID();
-    await costOnly(userId);
+    await costOnly(agentId);
     const first = await issued(agentId, person(userId), PRICED);
     expect(await used(first, usageOf(UNPRICED, 900))).toMatchObject({
       outcome: "settled",
@@ -301,8 +302,13 @@ describe("a conversation call and a model of unknown price, by account and month
     expect(
       (await issue(agentId, person(userId), UNPRICED, "conn-local")).outcome,
     ).toBe("issued");
-    // Another person's account has its own month.
+    // The account is the agent's: another person's call of it is refused
+    // too, and another agent's account has its own month.
     expect((await issue(agentId, person(randomUUID()), PRICED)).outcome).toBe(
+      "refused",
+    );
+    const other = await agentOf();
+    expect((await issue(other.agentId, person(userId), PRICED)).outcome).toBe(
       "issued",
     );
   });
@@ -310,7 +316,7 @@ describe("a conversation call and a model of unknown price, by account and month
   test("a call answered by a model nothing prices that reports no tokens still refuses the account's next call", async () => {
     const { agentId } = await agentOf();
     const userId = randomUUID();
-    await costOnly(userId);
+    await costOnly(agentId);
     const first = await issued(agentId, person(userId), PRICED);
     expect(
       await used(first, { ...usageOf(UNPRICED, 0), outputTokens: 0 }),
@@ -324,7 +330,7 @@ describe("a conversation call and a model of unknown price, by account and month
   test("an unmetered connection (billing: none) calls a model nothing prices as before, again and again", async () => {
     const { agentId } = await agentOf();
     const userId = randomUUID();
-    await costOnly(userId);
+    await costOnly(agentId);
     for (let n = 0; n < 3; n++) {
       const call = await issued(
         agentId,
@@ -342,7 +348,7 @@ describe("a conversation call and a model of unknown price, by account and month
   test("a relay inside the operator's network calls a model nothing prices at no amount, again and again", async () => {
     const { agentId } = await agentOf();
     const userId = randomUUID();
-    await costOnly(userId);
+    await costOnly(agentId);
     await relayRow();
     for (let n = 0; n < 3; n++) {
       const call = await issued(
@@ -367,7 +373,7 @@ describe("a conversation call and a model of unknown price, by account and month
   test("a model the operator gave rates is issued, reserved and settled at them on a public endpoint, and the account's next call is granted", async () => {
     const { agentId } = await agentOf();
     const userId = randomUUID();
-    await costOnly(userId);
+    await costOnly(agentId);
     await db.insert(schema.providerConnections).values({
       id: "conn-rated",
       definition: {
@@ -418,7 +424,7 @@ describe("a conversation call and a model of unknown price, by account and month
   test("a report again for a call an older image settled, which stored no label, answers with the rates its connection holds now", async () => {
     const { agentId } = await agentOf();
     const userId = randomUUID();
-    await costOnly(userId);
+    await costOnly(agentId);
     await db.insert(schema.providerConnections).values({
       id: "conn-rated",
       definition: {
@@ -478,7 +484,7 @@ describe("a conversation call and a model of unknown price, by account and month
   test("on a relay inside the operator's network, an alias answered by a priced model is charged as that model", async () => {
     const { agentId } = await agentOf();
     const userId = randomUUID();
-    await costOnly(userId);
+    await costOnly(agentId);
     await relayRow();
     const call = await issued(agentId, person(userId), UNPRICED, "conn-relay");
     // 900 × $1 and 40 × $5 a million.
@@ -494,7 +500,7 @@ describe("a conversation call and a model of unknown price, by account and month
   test("a reserve an older image held for a model nothing prices refuses the next call, and a row it wrote with no mark is read as priced", async () => {
     const { agentId } = await agentOf();
     const userId = randomUUID();
-    await costOnly(userId);
+    await costOnly(agentId);
     const first = await issued(agentId, person(userId), PRICED);
     // As an older image issued it, under its allowance.
     await db
@@ -516,7 +522,7 @@ describe("a conversation call and a model of unknown price, by account and month
   test("a call an older image settled stores no label: issued for a priced model, it counts when the report came to no amount, and not when it came to one", async () => {
     const { agentId } = await agentOf();
     const userId = randomUUID();
-    await costOnly(userId);
+    await costOnly(agentId);
     const priced = await issued(agentId, person(userId), PRICED);
     await used(priced, usageOf(PRICED, 900));
     const free = await issued(agentId, person(userId), PRICED);
@@ -539,7 +545,7 @@ describe("a conversation call and a model of unknown price, by account and month
   test("a call an older image settled at no amount with no tokens, as a failed call leaves, is not counted", async () => {
     const { agentId } = await agentOf();
     const userId = randomUUID();
-    await costOnly(userId);
+    await costOnly(agentId);
     const failed = await issued(agentId, person(userId), PRICED);
     await used(failed, { ...usageOf(PRICED, 0), outputTokens: 0 });
     // As an older image's settlement leaves it.
@@ -555,7 +561,7 @@ describe("a conversation call and a model of unknown price, by account and month
   test("an account counts all its calls, however long ago in its month they were made: one judged after midnight on last month's account sums last month", async () => {
     const { agentId } = await agentOf();
     const userId = randomUUID();
-    await costOnly(userId);
+    await costOnly(agentId);
     await used(
       await issued(agentId, person(userId), PRICED),
       usageOf(UNPRICED, 900),
@@ -595,7 +601,7 @@ describe("a conversation call and a model of unknown price, by account and month
   test("a new month (UTC) starts from nothing: last month's calls count no more", async () => {
     const { agentId } = await agentOf();
     const userId = randomUUID();
-    await costOnly(userId);
+    await costOnly(agentId);
     await used(
       await issued(agentId, person(userId), PRICED),
       usageOf(UNPRICED, 900),
@@ -612,7 +618,7 @@ describe("a conversation call and a model of unknown price, by account and month
     );
   });
 
-  test("a call held on no account counts against its agent alone, by month", async () => {
+  test("an agent whose team is archived is judged on its own account, apart from another agent's", async () => {
     const one = await agentOf({ teamArchived: true });
     const other = await agentOf({ teamArchived: true });
     await used(
@@ -622,16 +628,12 @@ describe("a conversation call and a model of unknown price, by account and month
     expect(await issue(one.agentId, agentKey, PRICED)).toEqual({
       outcome: "refused",
       rootKind: "key",
-      accountId: null,
+      accountId: expect.any(String),
       by: "unknown_price_tokens",
     });
     expect((await issue(other.agentId, agentKey, PRICED)).outcome).toBe(
       "issued",
     );
-    await db.execute(
-      sql`UPDATE conversation_calls SET created_at = created_at - interval '40 days' WHERE agent_id = ${one.agentId}::uuid`,
-    );
-    expect((await issue(one.agentId, agentKey, PRICED)).outcome).toBe("issued");
   });
 
   test("a report again answers with what its first settlement stored", async () => {
@@ -811,11 +813,11 @@ describe("a conversation turn's calls and a model of unknown price", () => {
   });
 
   test("a turn's call for a model nothing prices is refused, nothing held, the permit keeping a budget refusal", async () => {
-    const { agentId, teamId, conversationId } = await agentOf();
+    const { agentId, conversationId } = await agentOf();
     await saveBudgetLimit(
       db,
       WORKSPACE,
-      { kind: "team", teamId },
+      { kind: "agent", agentId },
       { costUsd: 5, tokens: null },
     );
     const turn = await permitOf(agentId, conversationId, UNPRICED);
@@ -843,11 +845,11 @@ describe("a conversation turn's calls and a model of unknown price", () => {
   });
 
   test("once a priced turn's call is answered by a model nothing prices, the account's next call is refused, the next turn's too", async () => {
-    const { agentId, teamId, conversationId } = await agentOf();
+    const { agentId, conversationId } = await agentOf();
     await saveBudgetLimit(
       db,
       WORKSPACE,
-      { kind: "team", teamId },
+      { kind: "agent", agentId },
       { costUsd: 5, tokens: null },
     );
     const turn = await permitOf(agentId, conversationId, PRICED);
@@ -874,12 +876,45 @@ describe("a conversation turn's calls and a model of unknown price", () => {
     });
   });
 
+  test("a turn's call of an agent deleted since its permit is held on no account, and counts against that agent alone, by month", async () => {
+    const { agentId, conversationId } = await agentOf();
+    const turn = await permitOf(agentId, conversationId, PRICED);
+    await db
+      .update(agents)
+      .set({ status: "archived", deletedAt: new Date(), deletedBy: agentId })
+      .where(eq(agents.id, agentId));
+    const granted = await turn.call();
+    expect(granted.outcome).toBe("ok");
+    expect(
+      await db
+        .select({ accountId: budgetReservations.accountId })
+        .from(budgetReservations),
+    ).toEqual([{ accountId: null }]);
+    const answer = usageOf(UNPRICED, 900);
+    await store().settleAtomic({
+      ...granted.ids,
+      usage: answer,
+      priceFor: (row) =>
+        priceSettledUsage(answer, row.requestModel, row.network),
+    });
+    expect(await turn.call()).toMatchObject({
+      outcome: "refused",
+      accountId: null,
+      by: "unknown_price_tokens",
+    });
+    await db.execute(
+      sql`UPDATE conversation_calls SET created_at = created_at - interval '40 days' WHERE agent_id = ${agentId}::uuid`,
+    );
+    expect((await turn.call()).outcome).toBe("ok");
+    expect(await db.select().from(budgetAccounts)).toEqual([]);
+  });
+
   test("a turn's call its account's own limit refused keeps that beside the budget refusal", async () => {
-    const { agentId, teamId, conversationId } = await agentOf();
+    const { agentId, conversationId } = await agentOf();
     await saveBudgetLimit(
       db,
       WORKSPACE,
-      { kind: "team", teamId },
+      { kind: "agent", agentId },
       { costUsd: 0.000001, tokens: null },
     );
     const turn = await permitOf(agentId, conversationId, PRICED);
@@ -906,11 +941,11 @@ describe("a conversation turn's calls and a model of unknown price", () => {
   });
 
   test("a turn's call refused where the account had already reached its line keeps no reserve cost", async () => {
-    const { agentId, teamId, conversationId } = await agentOf();
+    const { agentId, conversationId } = await agentOf();
     await saveBudgetLimit(
       db,
       WORKSPACE,
-      { kind: "team", teamId },
+      { kind: "agent", agentId },
       { costUsd: 0, tokens: null },
     );
     const turn = await permitOf(agentId, conversationId, PRICED);
@@ -934,11 +969,11 @@ describe("a conversation turn's calls and a model of unknown price", () => {
   });
 
   test("a turn's call its account's limit and the model's unknown price both refused keeps both: a budget refusal, the unknown price beside it", async () => {
-    const { agentId, teamId, conversationId } = await agentOf();
+    const { agentId, conversationId } = await agentOf();
     await saveBudgetLimit(
       db,
       WORKSPACE,
-      { kind: "team", teamId },
+      { kind: "agent", agentId },
       { costUsd: null, tokens: 1 },
     );
     const turn = await permitOf(agentId, conversationId, UNPRICED);
@@ -966,11 +1001,11 @@ describe("a conversation turn's calls and a model of unknown price", () => {
   });
 
   test("a priced turn answered under a provider prefix is priced, and the account's next calls are granted", async () => {
-    const { agentId, teamId, conversationId } = await agentOf();
+    const { agentId, conversationId } = await agentOf();
     await saveBudgetLimit(
       db,
       WORKSPACE,
-      { kind: "team", teamId },
+      { kind: "agent", agentId },
       { costUsd: 5, tokens: null },
     );
     const turn = await permitOf(agentId, conversationId, PRICED);
@@ -996,11 +1031,11 @@ describe("a conversation turn's calls and a model of unknown price", () => {
   });
 
   test("a priced turn on an account whose month holds no call of unknown price is granted as before", async () => {
-    const { agentId, teamId, conversationId } = await agentOf();
+    const { agentId, conversationId } = await agentOf();
     await saveBudgetLimit(
       db,
       WORKSPACE,
-      { kind: "team", teamId },
+      { kind: "agent", agentId },
       { costUsd: 5, tokens: null },
     );
     const turn = await permitOf(agentId, conversationId, PRICED);
@@ -1035,12 +1070,12 @@ describe("reserveBudgetIn asks the judgment of unknown price whatever the limit 
   ] as const)(
     "limit admits %p, judgment admits %p",
     async (limitAdmits, judgmentAdmits, expected) => {
-      const teamId = randomUUID();
+      const agentId = randomUUID();
       if (!limitAdmits) {
         await saveBudgetLimit(
           db,
           WORKSPACE,
-          { kind: "team", teamId },
+          { kind: "agent", agentId },
           { costUsd: null, tokens: 1 },
         );
       }
@@ -1051,7 +1086,7 @@ describe("reserveBudgetIn asks the judgment of unknown price whatever the limit 
           {
             callId: randomUUID(),
             workspaceId: WORKSPACE,
-            choice: { rootKind: "key", owner: { kind: "team", teamId } },
+            choice: { rootKind: "key", owner: { kind: "agent", agentId } },
             reserve: { costUsd: 0, tokens: T },
             unmetered: false,
           },
@@ -1094,7 +1129,7 @@ describe("a conversation call the proxy estimated because its answer named no to
   test("answered by a model nothing prices, its tokens count, the row keeps the mark, and the next call is refused", async () => {
     const { agentId } = await agentOf();
     const userId = randomUUID();
-    await costOnly(userId);
+    await costOnly(agentId);
     const call = await issued(agentId, person(userId), PRICED);
     expect(await used(call, estimatedOf(UNPRICED))).toMatchObject({
       outcome: "settled",
@@ -1109,7 +1144,7 @@ describe("a conversation call the proxy estimated because its answer named no to
       .from(conversationCalls);
     expect(row?.usage?.estimated).toBe(true);
     expect(row?.tokens).toBe(1_000 + SIZE.maxTokens);
-    expect(await accountOf(userId)).toMatchObject({
+    expect(await accountOf(agentId)).toMatchObject({
       spentTokens: 1_000 + SIZE.maxTokens,
       spentCostUsd: 0,
     });
@@ -1122,11 +1157,11 @@ describe("a conversation call the proxy estimated because its answer named no to
   test("for a priced model, it is charged an amount and its tokens", async () => {
     const { agentId } = await agentOf();
     const userId = randomUUID();
-    await costOnly(userId);
+    await costOnly(agentId);
     const call = await issued(agentId, person(userId), PRICED);
     const settled = await used(call, estimatedOf(PRICED));
     expect(settled).toMatchObject({ outcome: "settled", pricedBy: "table" });
-    const account = await accountOf(userId);
+    const account = await accountOf(agentId);
     expect(account?.spentCostUsd).toBeGreaterThan(0);
     expect(account?.spentTokens).toBe(1_000 + SIZE.maxTokens);
   });

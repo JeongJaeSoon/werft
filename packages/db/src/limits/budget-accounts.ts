@@ -134,20 +134,20 @@ export async function budgetLimitOf(
     })
     .from(budgetLimits)
     .where(
-      owner.kind === "team"
-        ? subjectIs(workspaceId, { kind: "team", teamId: owner.teamId })
-        : or(
-            subjectIs(workspaceId, { kind: "user", userId: owner.userId }),
+      owner.kind === "user"
+        ? or(
+            subjectIs(workspaceId, owner),
             subjectIs(workspaceId, { kind: "person_default" }),
-          ),
+          )
+        : subjectIs(workspaceId, owner),
     );
   const of = (subject: string): BudgetLimit | null => {
     const row = rows.find((candidate) => candidate.subject === subject);
     return row ? { costUsd: row.costUsd, tokens: row.tokens } : null;
   };
-  return owner.kind === "team"
-    ? of("team")
-    : personLimitOf(of("user"), of("person_default"));
+  return owner.kind === "user"
+    ? personLimitOf(of("user"), of("person_default"))
+    : of(owner.kind);
 }
 
 // The month an account period covers. a0 cuts months in UTC.
@@ -167,10 +167,7 @@ async function currentPeriodStart(tx: Database): Promise<string> {
 export const toStoredCost = (costUsd: number) =>
   Math.round(costUsd * 1e6) / 1e6;
 
-/** An owner a reserve charges, or an agent whose account is read. */
-type AccountOwner = BudgetOwner | { kind: "agent"; agentId: string };
-
-function ownerColumns(owner: AccountOwner) {
+function ownerColumns(owner: BudgetOwner) {
   switch (owner.kind) {
     case "user":
       return { ownerKind: "user" as const, ownerId: owner.userId };
@@ -665,7 +662,7 @@ export type EstimatedUsageOf = (callId: AnyColumn) => SQL;
 export async function budgetUsageOf(
   db: Database,
   workspaceId: string,
-  owner: AccountOwner,
+  owner: BudgetOwner,
   limit: BudgetLimit,
   usageEstimated: EstimatedUsageOf,
 ): Promise<BudgetUsage> {

@@ -53,7 +53,6 @@ import {
   conversationTopics,
   conversationTurnPermits,
   conversationTurns,
-  memberTeams,
 } from "../schema.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -90,16 +89,9 @@ function issueIn(
     // buffer has dropped the topic its call named.
     const [taken] = await conversationCallOfKeyIn(tx, input);
     if (taken) return { outcome: "already_issued" };
-    // The agent's team, while neither is deleted or archived: as the
-    // session calls choose it (exchange-budget.ts).
     const [agent] = await tx
-      .select({
-        teamId: sql<
-          string | null
-        >`CASE WHEN ${memberTeams.archivedAt} IS NULL THEN ${memberTeams.id} END`,
-      })
+      .select({ id: agents.id })
       .from(agents)
-      .leftJoin(memberTeams, eq(memberTeams.id, agents.managingTeamId))
       .where(
         and(
           eq(agents.id, input.agentId),
@@ -146,7 +138,7 @@ function issueIn(
       CALL_LIMITS,
     );
     if (limited) return limited;
-    const choice = chooseBudgetAccount(input.root, agent.teamId);
+    const choice = chooseBudgetAccount(input.root, agent.id);
     const judge = unknownPriceJudgeIn(tx, {
       agentId: input.agentId,
       pricedBy: input.pricedBy,
@@ -1099,27 +1091,17 @@ export function createPostgresConversationCalls(
             await refuse("concurrency");
             return { ...limited, turnId: permit.turnId };
           }
-          // The agent's team, as an issue chooses it.
+          // The agent's account, as an issue chooses it; a deleted agent
+          // has none.
           const [agent] = await tx
-            .select({
-              teamId: sql<
-                string | null
-              >`CASE WHEN ${memberTeams.archivedAt} IS NULL THEN ${memberTeams.id} END`,
-            })
+            .select({ id: agents.id })
             .from(agents)
-            .leftJoin(memberTeams, eq(memberTeams.id, agents.managingTeamId))
             .where(and(eq(agents.id, permit.agentId), isNull(agents.deletedAt)))
             .limit(1);
-          const teamId = agent?.teamId ?? null;
-          // The permit kept the person whenever its root chose one.
           const choice: BudgetChoice = {
             rootKind: permit.rootKind,
             owner:
-              permit.requesterUserId !== null
-                ? { kind: "user", userId: permit.requesterUserId }
-                : teamId === null
-                  ? null
-                  : { kind: "team", teamId },
+              agent === undefined ? null : { kind: "agent", agentId: agent.id },
           };
           const judge = unknownPriceJudgeIn(tx, {
             agentId: permit.agentId,
