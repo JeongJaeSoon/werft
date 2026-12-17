@@ -233,6 +233,8 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 
 `GET /v1/sessions/counts`（HTTP API 専用）は状態別件数・`total`・`idle` のうち最終ターンが lease 喪失で中断した `cut_off` 件数を返す。各項目には `agent`（エージェント・リリース情報）、`created_by`（引き継ぎ後も不変）、`channel`（`web`・`api`・`slack`）、Slack 起点時の `slack_permalink` が含まれる。`repository` は作成時点の `id`・`full_name`・clone した `branch` のスナップショットであり、リポジトリ URL 自体は返さない。
 
+一覧と詳細の `wakeup` は、エージェントが後で確認し直すために自ら設定したリマインドを、セッションの最新 worker を基準に示す。`{ "state": "next", "at": ... }` はその worker が動作中でリマインドがまだ設定されていることを示し、`at` は最も早い時刻である。`{ "state": "paused", "at": ... }` はリマインドが実行されなかったことを示す。worker がリマインドを残したまま終了した場合、またはセッションの待機や人によるターン停止で worker がリマインドを破棄し、その後に開始したターンがない場合である。リマインドは新しい worker に引き継がれないため、続けるにはセッションにメッセージを送る。新しい worker が受け取る最初の入力の先頭には、実行されなかったリマインドの時刻が 1 行で付き、エージェントは必要なら設定し直す。設定されたリマインドがない場合、クローズ済みのセッション、記録がアーカイブ済みの場合は `null` となる。
+
 ## 共有範囲 [#공유-범위]
 
 セッションを閲覧できる呼び出し元（`sessions:read`）は共有範囲を取得できる。共有範囲の変更（`POST /v1/sessions/{id}/share`）は Web ログイン専用である（[`setSessionShare`](/reference/http-api/sessions/setSessionShare)）。

@@ -233,6 +233,8 @@ Reference: [`GET /v1/sessions`](/reference/http-api/sessions/listSessions), [`GE
 
 `GET /v1/sessions/counts` (HTTP API only) returns per-status counts, `total`, and `cut_off` (idle sessions whose last turn lost its worker lease). Each session includes `agent` (agent and release info), `created_by` (unchanged after takeover), `channel` (`web`, `api`, `slack`), and `slack_permalink` for Slack-originated sessions. `repository` snapshots `id`, `full_name`, and the cloned `branch` at creation time and never exposes the repository URL.
 
+`wakeup`, in the list and the detail, shows a wakeup the agent set for itself to check back later, as the session's latest worker holds it. `{ "state": "next", "at": ... }` means that worker is running and the wakeup is still set; `at` is the earliest one. `{ "state": "paused", "at": ... }` means a wakeup did not run: the worker ended with it still set, or the worker dropped it (the session went idle, a person stopped its turn, …) and no turn has started since. A wakeup does not carry over to a new worker, so send the session a message to go on. The first input a new worker takes starts with a line naming the times that did not run, so the agent can set them again if it still needs them. It is `null` when none is set, for a closed session, and once those records were archived.
+
 ## Share scope [#공유-범위]
 
 Anyone who can view a session (`sessions:read`) can read its share scope. Changing the share scope (`POST /v1/sessions/{id}/share`) requires web login ([`setSessionShare`](/reference/http-api/sessions/setSessionShare)).
