@@ -206,4 +206,107 @@ integration("routine claims racing on PostgreSQL", () => {
       [[null, 7_000_000_000]],
     ]);
   });
+
+  describe("two results for one routine that overlap", () => {
+    const waitForLockWaiters = async (count: number) => {
+      const deadline = Date.now() + 10_000;
+      for (;;) {
+        const [waiting] = rowsOf<{ waiting: number }>(
+          await db.execute(sql`
+            SELECT count(*)::int AS waiting FROM pg_stat_activity
+            WHERE datname = current_database() AND wait_event_type = 'Lock'`),
+        );
+        if (waiting?.waiting === count) return;
+        if (Date.now() > deadline) {
+          throw new Error(`${count} backends never waited on a lock`);
+        }
+        await new Promise((resolve) => setTimeout(resolve, 20));
+      }
+    };
+
+    /**
+     * A claim records a skipped time while the routine's open run ends failed.
+     * The claim holds the routine's row and waits for another connection's
+     * uncommitted row of the same time; the run's end starts only then, so it
+     * meets the claim's lock instead of running before or after it.
+     */
+    async function overlap(misses: number) {
+      const store = createPostgresRoutineStore(db);
+      const routine = await store.create(routineInput(world));
+      await db.execute(sql`
+        UPDATE routines SET consecutive_misses = ${misses}
+        WHERE id = ${routine.id}::uuid`);
+      const [open] = rowsOf<{ id: string }>(
+        await db.execute(sql`
+          INSERT INTO routine_runs (id, routine_id, scheduled_at, state)
+          VALUES (gen_random_uuid(), ${routine.id}::uuid,
+            now() - interval '2 hours', 'open')
+          RETURNING id`),
+      );
+      if (open === undefined) throw new Error("no open run");
+      const skippedAt = Math.floor(Date.now() / 1000) * 1000 - 3_600_000;
+
+      const other = await pool.connect();
+      try {
+        await other.query("BEGIN");
+        await other.query(
+          `INSERT INTO routine_runs (id, routine_id, scheduled_at, state,
+             reason, missed_count, ended_at)
+           VALUES (gen_random_uuid(), $1, $2::timestamptz, 'skipped',
+             'previous_run_open', 0, now())`,
+          [routine.id, new Date(skippedAt).toISOString()],
+        );
+        const claiming = store.claim(
+          () => ({
+            start: null,
+            skipped: { at: skippedAt, reason: "previous_run_open", count: 0 },
+            nextRunAt: skippedAt + DAY,
+          }),
+          { routineId: routine.id },
+        );
+        await waitForLockWaiters(1);
+        const finishing = store.finishRun(open.id, "failed", "failed");
+        await waitForLockWaiters(2);
+        await other.query("ROLLBACK");
+        const [claim, finish] = await Promise.all([claiming, finishing]);
+        return { claim, finish, routineId: routine.id };
+      } finally {
+        await other.query("ROLLBACK").catch(() => {});
+        other.release();
+      }
+    }
+
+    const readRoutine = async (routineId: string) => {
+      const [row] = rowsOf<{
+        state: string;
+        paused_reason: string | null;
+        consecutive_misses: number;
+      }>(
+        await db.execute(sql`
+          SELECT state, paused_reason, consecutive_misses
+          FROM routines WHERE id = ${routineId}::uuid`),
+      );
+      return row;
+    };
+
+    test("count both misses", async () => {
+      const { claim, finish, routineId } = await overlap(0);
+      expect([claim?.stopped, finish.stopped]).toEqual([false, null]);
+      expect(await readRoutine(routineId)).toEqual({
+        state: "on",
+        paused_reason: null,
+        consecutive_misses: 2,
+      });
+    }, 30_000);
+
+    test("pause the routine once when the second miss reaches the stop", async () => {
+      const { claim, finish, routineId } = await overlap(1);
+      expect([claim?.stopped, finish.stopped?.id]).toEqual([false, routineId]);
+      expect(await readRoutine(routineId)).toEqual({
+        state: "paused",
+        paused_reason: "misses",
+        consecutive_misses: 3,
+      });
+    }, 30_000);
+  });
 });
