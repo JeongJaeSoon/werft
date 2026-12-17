@@ -25,6 +25,7 @@ export const commonKo = {
 
   "nav.label": "주요 메뉴",
   "nav.home": "홈",
+  "nav.inbox": "수신함",
   "nav.members": "구성원",
   "nav.linkedAccounts": "연동 계정",
   "nav.loginSessions": "로그인 세션",
@@ -121,6 +122,7 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
 
   "nav.label": "Main menu",
   "nav.home": "Home",
+  "nav.inbox": "Inbox",
   "nav.members": "Members",
   "nav.linkedAccounts": "Linked accounts",
   "nav.loginSessions": "Sign-in sessions",
@@ -218,6 +220,7 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
 
   "nav.label": "メインメニュー",
   "nav.home": "ホーム",
+  "nav.inbox": "受信トレイ",
   "nav.members": "メンバー",
   "nav.linkedAccounts": "連携アカウント",
   "nav.loginSessions": "ログインセッション",
