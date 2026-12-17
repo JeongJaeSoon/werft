@@ -269,7 +269,8 @@ function Row({
         summary={
           <>
             <StatusText status={dot}>{status}</StatusText>
-            {` · ${agentName} · ${requester}`}
+            {` · ${agentName}`}
+            {session.created_by ? ` · ${requester}` : null}
           </>
         }
       >

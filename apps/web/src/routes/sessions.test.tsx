@@ -1254,6 +1254,64 @@ describe("sessions list", () => {
     ]);
   });
 
+  test("a row says its admission, preview, withheld title, archived and hidden agent", async () => {
+    const THIRD_ID = crypto.randomUUID();
+    renderAt("/sessions", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/sessions": () =>
+        json(200, {
+          items: [
+            summary(SESSION_ID, {
+              title: "미리 본 세션",
+              preview: true,
+              status: "idle",
+              admission_state: "recovery_required",
+              agent: {
+                id: OTHER_ID,
+                name: "Release helper",
+                release_version_no: 2,
+                release_label: "2026-10-30_14:30:28",
+                release_is_active: true,
+                release_unapplied_reason: null,
+                archived: true,
+              },
+            }),
+            summary(OTHER_ID, {
+              title: null,
+              title_deleted_at: AT,
+              agent_hidden: true,
+            }),
+            summary(THIRD_ID, { title: "요청자 없음" }),
+          ],
+          next_cursor: null,
+        }),
+    });
+    const row = (
+      await screen.findByRole("link", { name: opener("미리 본 세션") })
+    ).closest("tr") as HTMLElement;
+    const cells = within(row).getAllByRole("cell");
+    expect(cells[0]?.textContent).toBe(
+      "미리 본 세션미리보기쉬는 중 · Release helper",
+    );
+    expect(cells[1]?.textContent).toBe("RHRelease helper보관됨");
+    expect(cells[2]?.textContent).toBe("작업 상태: 쉬는 중복구 필요");
+    const withheld = screen
+      .getByRole("link", { name: opener("Slack에서 삭제됨") })
+      .closest("tr") as HTMLElement;
+    const hidden = within(withheld).getAllByRole("cell");
+    expect(hidden[0]?.textContent).toBe(
+      "Slack에서 삭제됨작업 중 · 볼 수 없는 에이전트",
+    );
+    expect(hidden[1]?.textContent).toBe("볼 수 없는 에이전트");
+    // No requester: the phone's line leaves it out rather than say "—".
+    const bare = screen
+      .getByRole("link", { name: opener("요청자 없음") })
+      .closest("tr") as HTMLElement;
+    expect(within(bare).getAllByRole("cell")[0]?.textContent).toBe(
+      "요청자 없음작업 중 · 에이전트 없음",
+    );
+  });
+
   test("a page none of whose rows says its cost sums to —", async () => {
     renderAt("/sessions", {
       "GET /v1/auth/me": () => json(200, memberMe()),
