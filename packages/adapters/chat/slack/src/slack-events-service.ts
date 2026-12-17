@@ -573,10 +573,11 @@ export function createSlackEventsService(deps: {
       installationId: resolved.installationId,
       slackUserId: user.id,
       kind: slackUserKindOf(user, envelope.team_id),
+      // event_time is cut to the second; the change came before its end.
       seenAt:
         envelope.event_time === undefined
           ? now()
-          : new Date(envelope.event_time * 1000),
+          : new Date((envelope.event_time + 1) * 1000),
     });
   }
 

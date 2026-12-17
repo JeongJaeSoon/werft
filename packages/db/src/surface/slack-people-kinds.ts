@@ -13,6 +13,17 @@ const MAX_AGE = sql`make_interval(secs => ${SLACK_PEOPLE_KINDS_MAX_AGE_MS / 1000
 const kinds = slackPeopleKinds;
 const reads = slackPeopleReads;
 
+// Slack tells an event's time in whole seconds, so two words within a second
+// of each other may be in either order: there a guest or external wins, the
+// kind that keeps a channel closed.
+const NEWER_WORD = sql`CASE
+  WHEN (${kinds.kind} = 'member') = (EXCLUDED.kind = 'member')
+    THEN ${kinds.seenAt} < EXCLUDED.seen_at
+  WHEN EXCLUDED.kind = 'member'
+    THEN ${kinds.seenAt} + interval '1 second' < EXCLUDED.seen_at
+  ELSE EXCLUDED.seen_at + interval '1 second' >= ${kinds.seenAt}
+END`;
+
 export function createPostgresSlackPeopleKindStore(
   db: Database,
 ): SurfacePeopleKindStore {
@@ -70,7 +81,7 @@ export function createPostgresSlackPeopleKindStore(
             WHERE span.fresh
             ON CONFLICT (installation_id, slack_user_id) DO UPDATE
               SET kind = EXCLUDED.kind, seen_at = EXCLUDED.seen_at
-              WHERE ${kinds.seenAt} < EXCLUDED.seen_at
+              WHERE ${NEWER_WORD}
             RETURNING 1
           ),
           kept AS (
@@ -88,16 +99,25 @@ export function createPostgresSlackPeopleKindStore(
     },
 
     async applyChange(input) {
-      // Only an install read whole keeps kinds: elsewhere the next whole
-      // read tells everyone at once.
+      // Kept before any whole read too, so a read already running when the
+      // event came, which began earlier, does not undo it. Ordered behind a
+      // revoke as `rememberRead` is.
+      const at = input.seenAt.toISOString();
       await db.execute(sql`
+        WITH install AS (
+          SELECT id FROM ${slackInstallations}
+          WHERE id = ${input.installationId}
+            AND status = 'verified'
+            AND verified_at < ${at}::timestamptz
+          FOR SHARE
+        )
         INSERT INTO ${kinds} (installation_id, slack_user_id, kind, seen_at)
-        SELECT installation_id, ${input.slackUserId}, ${input.kind},
-          ${input.seenAt.toISOString()}::timestamptz
-        FROM ${reads} WHERE installation_id = ${input.installationId}
+        SELECT install.id, ${input.slackUserId}, ${input.kind},
+          ${at}::timestamptz
+        FROM install
         ON CONFLICT (installation_id, slack_user_id) DO UPDATE
           SET kind = EXCLUDED.kind, seen_at = EXCLUDED.seen_at
-          WHERE ${kinds.seenAt} < EXCLUDED.seen_at`);
+          WHERE ${NEWER_WORD}`);
     },
   };
 }

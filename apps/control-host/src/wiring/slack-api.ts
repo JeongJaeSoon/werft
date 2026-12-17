@@ -7,7 +7,10 @@
 import {
   createPostgresAgentStore,
   createPostgresLinkedAccountStore,
+  createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
+  createPostgresSlackPeopleKindStore,
+  createPostgresSlackSourceMarkStore,
   type Database,
 } from "@werft-ai/db";
 import {
@@ -349,6 +352,21 @@ export interface SlackServicesStageDeps {
     Param<typeof createSlackAppService>["activeReleaseWarning"]
   >;
   logger: StructuredLogger;
+}
+
+/** The events service's stores that only close over `db`. */
+export function slackEventsStores(
+  db: Database,
+): Pick<
+  SlackServicesStageDeps,
+  "inbox" | "sourceMarks" | "mirrorEchoes" | "people"
+> {
+  return {
+    inbox: createPostgresSlackInboundEventStore(db),
+    sourceMarks: createPostgresSlackSourceMarkStore(db),
+    mirrorEchoes: createPostgresSlackOutboxStore(db),
+    people: createPostgresSlackPeopleKindStore(db),
+  };
 }
 
 export interface SlackServicesStage {

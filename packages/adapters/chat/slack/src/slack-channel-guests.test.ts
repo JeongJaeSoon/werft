@@ -220,6 +220,20 @@ describe("Slack channel guests", () => {
     expect(t.peopleCalls()).toBe(1);
   });
 
+  test("a bot of the install's team is a member: a channel of members and the team's bots is absent", async () => {
+    const t = setup(
+      {
+        U0MEMBER: MEMBER,
+        U0TEAMBOT: { teamId: TEAM, isBot: true, name: "deploy-bot" },
+      },
+      { bots: ["U0MEMBER", "U0TEAMBOT"] },
+    );
+    expect(await t.warm("bots")).toBe("absent");
+    expect(Object.fromEntries(t.kinds.people.get(INSTALL) ?? [])).toMatchObject(
+      { U0TEAMBOT: { kind: "member" } },
+    );
+  });
+
   test("a guest joining the channel (member_joined_channel) is present from the next judgment", async () => {
     const t = setup(
       { U0MEMBER: MEMBER, U0GUEST: { teamId: TEAM, isRestricted: true } },

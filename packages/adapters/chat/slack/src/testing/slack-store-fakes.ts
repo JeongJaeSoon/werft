@@ -1316,8 +1316,9 @@ export function createMemorySlackSourceMarkStore() {
 
 /**
  * The people kinds table's rules, in memory: an older word never replaces a
- * newer one, an event changes only an install read whole, and a read older
- * than the max age is not kept. `writes` counts every call that writes.
+ * newer one, within a second a guest or external wins, an event is kept
+ * before any whole read too, and a read older than the max age is not kept.
+ * `calls` counts every call that writes.
  */
 export function createMemorySlackPeopleKindStore(clock: () => number) {
   const people = new Map<
@@ -1335,9 +1336,14 @@ export function createMemorySlackPeopleKindStore(clock: () => number) {
     const known = people.get(installationId) ?? new Map();
     people.set(installationId, known);
     const held = known.get(slackUserId);
-    if (held === undefined || held.seenAt < seenAt) {
-      known.set(slackUserId, { kind, seenAt });
-    }
+    const wins =
+      held === undefined ||
+      ((held.kind === "member") === (kind === "member")
+        ? held.seenAt < seenAt
+        : kind === "member"
+          ? held.seenAt + 1_000 < seenAt
+          : seenAt + 1_000 >= held.seenAt);
+    if (wins) known.set(slackUserId, { kind, seenAt });
   };
   const store: SurfacePeopleKindStore = {
     async kindsOf(installationId, slackUserIds) {
@@ -1366,7 +1372,6 @@ export function createMemorySlackPeopleKindStore(clock: () => number) {
     },
     async applyChange(input) {
       calls.applyChange += 1;
-      if (!reads.has(input.installationId)) return;
       put(
         input.installationId,
         input.slackUserId,

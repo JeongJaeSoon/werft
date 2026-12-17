@@ -19,8 +19,9 @@ import { slackInstallations } from "./schema.ts";
  * Who each person of an install's Slack team is to it (`slackUserKindOf`):
  * a member, a guest, or of another organization. Ids and kinds only, never a
  * name or anything else of the profile. `seen_at` is when Slack said so: the
- * start of the whole read that listed them, or the event's time; an older
- * word never replaces a newer one.
+ * start of the whole read that listed them, or the end of the event's second;
+ * an older word never replaces a newer one, and within a second a guest or
+ * external wins.
  */
 export const slackPeopleKinds = pgTable(
   "slack_people_kinds",

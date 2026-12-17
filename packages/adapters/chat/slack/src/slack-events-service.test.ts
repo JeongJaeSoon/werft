@@ -1989,9 +1989,40 @@ describe("user_change and team_join", () => {
     expect(known.kinds.get("U0PERSON")).toBe("guest");
   });
 
-  test("another app's event, another agent's install or an install never read whole changes nothing", async () => {
-    const unread = world();
-    await unread.install();
+  test("an event's second counts to its end: a read the database began within the next second does not undo a demotion", async () => {
+    const w = world();
+    await w.install();
+    const agent = await w.identities.store.resolveSlackEvent({
+      appId: APP_ID,
+      teamId: TEAM,
+    });
+    if (agent.status !== "resolved") throw new Error("not installed");
+    await w.service.receive(
+      w.signed(
+        w.event(
+          slackUserEvent("user_change", "U0PERSON", {
+            teamId: TEAM,
+            email: email(),
+            isRestricted: true,
+          }),
+          { eventTime: NOW_SECONDS },
+        ),
+      ),
+    );
+    // Slack's clock and the database's differ: this first whole read may
+    // have listed the person before the change.
+    await w.people.store.rememberRead(
+      agent.installationId,
+      [{ slackUserId: "U0PERSON", kind: "member" }],
+      new Date((NOW_SECONDS + 1) * 1000 + 500),
+    );
+    const known = await w.people.store.kindsOf(agent.installationId, [
+      "U0PERSON",
+    ]);
+    expect(known.kinds.get("U0PERSON")).toBe("guest");
+  });
+
+  test("another app's event or another agent's install changes nothing", async () => {
     const event = (w: ReturnType<typeof world>, appId = APP_ID) =>
       w.event(
         slackUserEvent("user_change", "U0PERSON", {
@@ -2001,11 +2032,6 @@ describe("user_change and team_join", () => {
         }),
         { appId },
       );
-    expect(
-      await unread.service.receive(unread.signed(event(unread))),
-    ).toMatchObject({ kind: "ack", result: "applied" });
-    expect(unread.people.people.size).toBe(0);
-
     const read = world();
     await readWhole(read);
     await read.service.receive(read.signed(event(read, "A0OTHERAPP")));

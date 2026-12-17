@@ -128,8 +128,9 @@ export interface SurfacePeopleKindStore {
     startedAt: Date,
   ): Promise<"kept" | "overtaken" | "stale">;
   /**
-   * One person's kind as an event at `seenAt` told it, for an install that
-   * has had a whole read; a kind told later stays.
+   * One person's kind as an event at `seenAt` told it, for a verified
+   * install, read whole or not yet; a kind told later stays, and within a
+   * second of each other a guest or external wins.
    */
   applyChange(
     input: SurfacePersonKind & { installationId: string; seenAt: Date },
