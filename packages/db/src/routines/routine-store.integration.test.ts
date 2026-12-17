@@ -226,9 +226,12 @@ integration("routine claims racing on PostgreSQL", () => {
 
     /**
      * A claim records a skipped time while the routine's open run ends failed.
-     * The claim holds the routine's row and waits for another connection's
-     * uncommitted row of the same time; the run's end starts only then, so it
-     * meets the claim's lock instead of running before or after it.
+     * A claim passes over a routine whose row another connection holds, and a
+     * row inserted for the routine holds it too (the foreign key's lock), so
+     * the third connection moves a committed run of the routine onto the
+     * skipped time instead: that touches the run only. The claim then holds
+     * the routine's row and waits on the moved run, and the run's end, started
+     * only then, waits on the claim.
      */
     async function overlap(misses: number) {
       const store = createPostgresRoutineStore(db);
@@ -243,18 +246,25 @@ integration("routine claims racing on PostgreSQL", () => {
             now() - interval '2 hours', 'open')
           RETURNING id`),
       );
-      if (open === undefined) throw new Error("no open run");
+      const [moved] = rowsOf<{ id: string }>(
+        await db.execute(sql`
+          INSERT INTO routine_runs (id, routine_id, scheduled_at, state,
+            ended_at)
+          VALUES (gen_random_uuid(), ${routine.id}::uuid,
+            now() - interval '3 hours', 'ended', now())
+          RETURNING id`),
+      );
+      if (open === undefined || moved === undefined) {
+        throw new Error("no runs to overlap on");
+      }
       const skippedAt = Math.floor(Date.now() / 1000) * 1000 - 3_600_000;
 
       const other = await pool.connect();
       try {
         await other.query("BEGIN");
         await other.query(
-          `INSERT INTO routine_runs (id, routine_id, scheduled_at, state,
-             reason, missed_count, ended_at)
-           VALUES (gen_random_uuid(), $1, $2::timestamptz, 'skipped',
-             'previous_run_open', 0, now())`,
-          [routine.id, new Date(skippedAt).toISOString()],
+          "UPDATE routine_runs SET scheduled_at = $2::timestamptz WHERE id = $1",
+          [moved.id, new Date(skippedAt).toISOString()],
         );
         const claiming = store.claim(
           () => ({
@@ -291,7 +301,11 @@ integration("routine claims racing on PostgreSQL", () => {
 
     test("count both misses", async () => {
       const { claim, finish, routineId } = await overlap(0);
-      expect([claim?.stopped, finish.stopped]).toEqual([false, null]);
+      expect([claim?.run?.state, claim?.stopped, finish.stopped]).toEqual([
+        "skipped",
+        false,
+        null,
+      ]);
       expect(await readRoutine(routineId)).toEqual({
         state: "on",
         paused_reason: null,
@@ -301,7 +315,11 @@ integration("routine claims racing on PostgreSQL", () => {
 
     test("pause the routine once when the second miss reaches the stop", async () => {
       const { claim, finish, routineId } = await overlap(1);
-      expect([claim?.stopped, finish.stopped?.id]).toEqual([false, routineId]);
+      expect([claim?.run?.state, claim?.stopped, finish.stopped?.id]).toEqual([
+        "skipped",
+        false,
+        routineId,
+      ]);
       expect(await readRoutine(routineId)).toEqual({
         state: "paused",
         paused_reason: "misses",
