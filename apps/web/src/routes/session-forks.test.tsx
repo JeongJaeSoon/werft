@@ -185,6 +185,12 @@ describe("세션 화면: 갈라진 세션", () => {
     const forks = within(panel).getByRole("region", {
       name: "여기서 갈라진 세션 2",
     });
+    // Focus lands on the list, so the move is heard as well as seen.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(forks).getByRole("heading", { level: 2 }),
+      ),
+    );
     // Newest first, as the server sent them; each with its status.
     expect(
       within(forks)
@@ -230,6 +236,25 @@ describe("세션 화면: 갈라진 세션", () => {
     ).toEqual([["결제 웹훅 조사체크포인트 #3에서", `/sessions/${SOURCE_ID}`]]);
   });
 
+  test("최근 20개까지만 실려 오면 그보다 많을 수 있다고 센다", async () => {
+    const user = await setupUser();
+    at({
+      forked_from: null,
+      forks: Array.from({ length: 20 }, (_, at) =>
+        fork(randomUUID(), `갈래 ${at + 1}`, "idle", 1),
+      ),
+    });
+    await heading();
+    expect(forkLine()?.textContent).toBe("여기서 갈라진 세션 20개 이상");
+    await user.click(
+      screen.getByRole("button", { name: "여기서 갈라진 세션 20개 이상" }),
+    );
+    const forks = screen.getByRole("region", {
+      name: "여기서 갈라진 세션 20+",
+    });
+    expect(within(forks).getAllByRole("listitem").length).toBe(20);
+  });
+
   test("갈라진 곳도 갈라진 세션도 없으면 줄도 상세 탭도 없고, 상세 탭 주소는 대화를 연다", async () => {
     at({ forked_from: null, forks: [] }, "?tab=info");
     await heading();
@@ -267,6 +292,7 @@ describe("세션 화면: 이름 바꾸기", () => {
   test("저장이 거절되면 제목이 원래 이름으로 돌아오고 실패를 알린다", async () => {
     const user = await setupUser();
     let renamed = false;
+    let refuse: () => void = () => {};
     const { api } = renderAt(`/sessions/${SESSION_ID}`, {
       ...routes(() =>
         // After the refusal the detail is not read again: only the rename's
@@ -277,7 +303,10 @@ describe("세션 화면: 이름 바꾸기", () => {
       ),
       [`PATCH /v1/sessions/${SESSION_ID}`]: () => {
         renamed = true;
-        return apiError(403, "FORBIDDEN", "not yours to rename");
+        return new Promise<Response>((resolve) => {
+          refuse = () =>
+            resolve(apiError(403, "FORBIDDEN", "not yours to rename"));
+        });
       },
     });
     const h1 = await heading();
@@ -289,9 +318,12 @@ describe("세션 화면: 이름 바꾸기", () => {
     await user.clear(field);
     await user.type(field, "새 이름");
     await user.click(screen.getByRole("button", { name: "저장" }));
+    // The new name shows while the server is still deciding.
+    await waitFor(() => expect(h1.textContent).toContain("새 이름"));
+    refuse();
 
     const failure = await screen.findByText(
-      "이름을 바꾸지 못해 원래 이름으로 돌렸습니다. 다시 해 보세요.",
+      "이름을 바꾸지 못해 원래 이름으로 돌렸습니다. 다시 시도해 주세요.",
     );
     expect(failure.getAttribute("role")).toBe("alert");
     expect(h1.textContent).toContain("웹훅 재시도 고치기");
@@ -323,12 +355,50 @@ describe("세션 화면: 이름 바꾸기", () => {
     expect(api.calls.filter((call) => call.method === "PATCH")).toEqual([]);
   });
 
-  test("취소하면 이름 바꾸기 단추로 초점이 돌아온다", async () => {
+  test("저장하면 새 이름을 보내 제목에 두고 이름 바꾸기 단추로 초점이 돌아온다", async () => {
     const user = await setupUser();
-    at({ renamable: true });
+    let title = "웹훅 재시도 고치기";
+    const { api } = renderAt(`/sessions/${SESSION_ID}`, {
+      ...routes(() => json(200, detail({ title, renamable: true }))),
+      [`PATCH /v1/sessions/${SESSION_ID}`]: () => {
+        title = "v2 웹훅 재시도";
+        return json(200, detail({ title, renamable: true }));
+      },
+    });
+    const h1 = await heading();
+    await user.click(
+      await screen.findByRole("button", { name: "이름 바꾸기" }),
+    );
+    const field = screen.getByRole("textbox", { name: "세션 제목" });
+    await user.clear(field);
+    // Runs of spaces are sent as the server stores them.
+    await user.type(field, "  v2   웹훅 재시도 ");
+    await user.click(screen.getByRole("button", { name: "저장" }));
+
+    await waitFor(() => expect(h1.textContent).toContain("v2 웹훅 재시도"));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        screen.getByRole("button", { name: "이름 바꾸기" }),
+      ),
+    );
+    expect(
+      api.calls
+        .filter((call) => call.method === "PATCH")
+        .map((call) => call.body),
+    ).toEqual([{ title: "v2 웹훅 재시도" }]);
+    expect(screen.queryByRole("alert", { name: /이름을 바꾸지/ })).toBeNull();
+  });
+
+  test("취소하면 보내지 않고 이름 바꾸기 단추로 초점이 돌아온다", async () => {
+    const user = await setupUser();
+    const { api } = at({ renamable: true });
     await heading();
     await user.click(
       await screen.findByRole("button", { name: "이름 바꾸기" }),
+    );
+    await user.type(
+      screen.getByRole("textbox", { name: "세션 제목" }),
+      " 고침",
     );
     await user.keyboard("{Escape}");
     await waitFor(() =>
@@ -336,5 +406,55 @@ describe("세션 화면: 이름 바꾸기", () => {
         screen.getByRole("button", { name: "이름 바꾸기" }),
       ),
     );
+    expect(api.calls.filter((call) => call.method === "PATCH")).toEqual([]);
+  });
+
+  test("이름을 고치던 중 다른 세션으로 가면 그 세션에는 고치던 칸이 없다", async () => {
+    const user = await setupUser();
+    const { api } = renderAt(`/sessions/${SESSION_ID}`, {
+      ...routes(() =>
+        json(
+          200,
+          detail({
+            renamable: true,
+            forks: [fork(FORK_ID, "v2 브랜치에도 고치기", "idle", 4)],
+          }),
+        ),
+      ),
+      [`GET /v1/sessions/${FORK_ID}`]: () =>
+        json(
+          200,
+          detail({
+            id: FORK_ID,
+            title: "v2 브랜치에도 고치기",
+            renamable: true,
+            forked_from: {
+              session_id: SESSION_ID,
+              title: "웹훅 재시도 고치기",
+              revision: 4,
+              readable: true,
+            },
+          }),
+        ),
+      [`GET /v1/sessions/${FORK_ID}/pending-requests`]: () =>
+        json(200, { answerable: true, items: [] }),
+      [`GET /v1/sessions/${FORK_ID}/events`]: quietStream,
+    });
+    await heading();
+    await user.click(
+      await screen.findByRole("button", { name: "이름 바꾸기" }),
+    );
+    await user.click(
+      within(forkLine() as HTMLElement).getByRole("link", {
+        name: "v2 브랜치에도 고치기",
+      }),
+    );
+    const h1 = await screen.findByRole("heading", { level: 1 });
+    await waitFor(() =>
+      expect(h1.textContent).toContain("v2 브랜치에도 고치기"),
+    );
+    expect(screen.queryByRole("textbox", { name: "세션 제목" })).toBeNull();
+    expect(screen.getByRole("button", { name: "이름 바꾸기" })).toBeTruthy();
+    expect(api.calls.filter((call) => call.method === "PATCH")).toEqual([]);
   });
 });

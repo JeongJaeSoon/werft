@@ -553,6 +553,8 @@ export function SessionDetail({
               </span>
             </h1>
             <SessionUnderTitle
+              // A rename begun here is this session's, never the next one's.
+              key={detail.id}
               session={detail}
               onShowForks={() => changeTab("info")}
             />

@@ -84,12 +84,67 @@ export function SessionForkLine({
   const from = session.forked_from;
   const forks = session.forks ?? [];
   if (!hasForkLinks(session)) return null;
-  const dot = (
-    <span className="text-muted-foreground" aria-hidden="true">
-      ·
-    </span>
-  );
-  const many = forkCount(forks);
+  const parts: { readonly key: string; readonly node: ReactNode }[] = [];
+  if (from) {
+    parts.push({
+      key: "from",
+      node:
+        from.session_id && from.readable
+          ? around(
+              t("session.fork.headFrom"),
+              renderLink({
+                to: "session",
+                id: from.session_id,
+                className: LINK,
+                children: (
+                  <SessionName id={from.session_id} title={from.title} />
+                ),
+              }),
+            )
+          : t("session.fork.headFromHidden"),
+    });
+    parts.push({
+      key: "checkpoint",
+      node: (
+        <span className="text-muted-foreground">
+          {t("session.fork.checkpoint", { revision: from.revision })}
+        </span>
+      ),
+    });
+  }
+  const only = forks.length === 1 ? forks[0] : undefined;
+  if (only) {
+    parts.push({
+      key: "fork",
+      node: around(
+        t("session.fork.kidsOne"),
+        renderLink({
+          to: "session",
+          id: only.id,
+          className: LINK,
+          children: <SessionName id={only.id} title={only.title} />,
+        }),
+      ),
+    });
+  } else if (forks.length > 1) {
+    const many = forkCount(forks);
+    parts.push({
+      key: "forks",
+      node: (
+        <Button
+          variant="link"
+          // The line's own size and a link's look: it opens the list.
+          className="h-auto p-0 font-normal text-control underline underline-offset-2 md:text-body"
+          onClick={(event) => {
+            onShowForks();
+            focusForks(event.currentTarget.ownerDocument);
+          }}
+        >
+          {t(many.key, { count: forks.length })}
+        </Button>
+      ),
+    });
+  }
   return (
     <p
       data-slot="session-fork-line"
@@ -100,54 +155,33 @@ export function SessionForkLine({
         strokeWidth={1.5}
         aria-hidden="true"
       />
-      {from ? (
-        <>
-          <span className="min-w-0">
-            {from.session_id && from.readable
-              ? around(
-                  t("session.fork.headFrom"),
-                  renderLink({
-                    to: "session",
-                    id: from.session_id,
-                    className: LINK,
-                    children: (
-                      <SessionName id={from.session_id} title={from.title} />
-                    ),
-                  }),
-                )
-              : t("session.fork.headFromHidden")}
-          </span>
-          {dot}
-          <span className="text-muted-foreground">
-            {t("session.fork.checkpoint", { revision: from.revision })}
-          </span>
-        </>
-      ) : null}
-      {from && forks.length > 0 ? dot : null}
-      {forks.length === 1 && forks[0] ? (
-        <span className="min-w-0">
-          {around(
-            t("session.fork.kidsOne"),
-            renderLink({
-              to: "session",
-              id: forks[0].id,
-              className: LINK,
-              children: <SessionName id={forks[0].id} title={forks[0].title} />,
-            }),
-          )}
+      {/* Each dot leads the part after it, so a wrap never strands one. */}
+      {parts.map((part, at) => (
+        <span key={part.key} className="min-w-0">
+          {at > 0 ? (
+            <span className="mr-2 text-muted-foreground" aria-hidden="true">
+              ·
+            </span>
+          ) : null}
+          {part.node}
         </span>
-      ) : forks.length > 1 ? (
-        <Button
-          variant="link"
-          // The line's own size and a link's look: it opens the list.
-          className="h-auto p-0 font-normal text-control underline underline-offset-2 md:text-body"
-          onClick={onShowForks}
-        >
-          {t(many.key, { count: forks.length })}
-        </Button>
-      ) : null}
+      ))}
     </p>
   );
+}
+
+/** Names the details tab's list of forks, where the line's count lands. */
+const FORK_KIDS_ID = "session-fork-kids";
+
+/** Focus moves to the list once the tab that holds it is showing. */
+function focusForks(page: Document, framesLeft = 10) {
+  requestAnimationFrame(() => {
+    const heading = page.getElementById(FORK_KIDS_ID);
+    if (heading && !heading.closest("[hidden]")) {
+      heading.focus({ preventScroll: true });
+      heading.scrollIntoView?.({ block: "nearest" });
+    } else if (framesLeft > 0) focusForks(page, framesLeft - 1);
+  });
 }
 
 /** What stands under the session's title: its fork line and its rename. */
@@ -161,7 +195,7 @@ export function SessionUnderTitle({
 }) {
   if (!hasForkLinks(session) && session.renamable !== true) return null;
   return (
-    <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+    <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-2">
       <SessionForkLine session={session} onShowForks={onShowForks} />
       <SessionRename session={session} />
     </div>
@@ -184,7 +218,6 @@ export function SessionForkGroup({
   const { t, locale } = useBlockText();
   const { renderLink } = useWerft();
   const fromHeading = useId();
-  const forksHeading = useId();
   const from = session.forked_from;
   const forks = session.forks ?? [];
   const heading = "m-0 font-medium text-body";
@@ -238,13 +271,14 @@ export function SessionForkGroup({
         </section>
       ) : null}
       {forks.length > 0 ? (
-        <section aria-labelledby={forksHeading} className="flex flex-col gap-2">
+        <section aria-labelledby={FORK_KIDS_ID} className="flex flex-col gap-2">
           <h2
-            id={forksHeading}
+            id={FORK_KIDS_ID}
+            tabIndex={-1}
             className={`${heading} flex items-center gap-2`}
           >
             {t("session.fork.kids")}
-            <span className="font-normal text-muted-foreground">
+            <span className="font-normal text-caption text-subtle-foreground">
               {forkCount(forks).shown}
             </span>
           </h2>
@@ -342,6 +376,8 @@ export function SessionRename({
     const found = titleProblem(draft);
     if (found) {
       setProblem(found);
+      // Back in the field, its reason is read out with it.
+      field.current?.focus();
       return;
     }
     const title = normalizeSessionTitle(draft);
@@ -355,7 +391,8 @@ export function SessionRename({
         data-slot="session-rename"
         onSubmit={save}
         onKeyDown={(event) => {
-          if (event.key === "Escape") close();
+          // Escape that ends a Korean or Japanese composition keeps the form.
+          if (event.key === "Escape" && !event.nativeEvent.isComposing) close();
         }}
         className="flex w-full min-w-0 flex-col gap-1"
       >
@@ -377,10 +414,8 @@ export function SessionRename({
             // the next one together.
             className="min-w-0 flex-1 basis-full sm:basis-60"
           />
-          <Button type="submit" size="sm">
-            {t("session.rename.save")}
-          </Button>
-          <Button type="button" variant="outline" size="sm" onClick={close}>
+          <Button type="submit">{t("session.rename.save")}</Button>
+          <Button type="button" variant="outline" onClick={close}>
             {t("session.rename.cancel")}
           </Button>
         </div>
@@ -401,7 +436,8 @@ export function SessionRename({
         ref={opener}
         variant="ghost"
         size="sm"
-        className="text-muted-foreground"
+        // Its icon lines up with the line's, and it adds no height to it.
+        className="-my-1 -ml-2 text-muted-foreground"
         onClick={() => {
           rename.reset();
           setDraft(session.title ?? "");

@@ -24,7 +24,7 @@ export const sessionForksKo = {
   "session.rename.save": "저장",
   "session.rename.cancel": "취소",
   "session.rename.failed":
-    "이름을 바꾸지 못해 원래 이름으로 돌렸습니다. 다시 해 보세요.",
+    "이름을 바꾸지 못해 원래 이름으로 돌렸습니다. 다시 시도해 주세요.",
 } as const;
 
 export const sessionForksEn: Record<keyof typeof sessionForksKo, string> = {

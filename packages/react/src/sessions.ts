@@ -607,11 +607,12 @@ export function useRenameSession(id: string) {
     unknown,
     ApiError,
     Body["UpdateSessionRequest"],
-    { readonly before: [QueryKey, SessionDetail | undefined][] }
+    { readonly before: SessionDetail["title"] | undefined }
   >({
     onMutate: async ({ title }) => {
       await queryClient.cancelQueries(detail);
-      const before = queryClient.getQueriesData<SessionDetail>(detail);
+      const before =
+        queryClient.getQueriesData<SessionDetail>(detail)[0]?.[1]?.title;
       queryClient.setQueriesData<SessionDetail>(detail, (shown) =>
         shown ? { ...shown, title } : shown,
       );
@@ -621,10 +622,13 @@ export function useRenameSession(id: string) {
       unwrap(
         client.PATCH("/v1/sessions/{id}", { params: { path: { id } }, body }),
       ),
-    onError: (_error, _body, context) => {
-      for (const [key, shown] of context?.before ?? [])
-        queryClient.setQueryData(key, shown);
-    },
+    // Only the title goes back: the stream may have moved the rest meanwhile.
+    onError: (_error, _body, context) =>
+      queryClient.setQueriesData<SessionDetail>(detail, (shown) =>
+        shown && context?.before !== undefined
+          ? { ...shown, title: context.before }
+          : shown,
+      ),
     onSettled: () =>
       refreshSession(queryClient, client, id, ["list", "detail"]),
   });
