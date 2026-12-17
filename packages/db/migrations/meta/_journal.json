@@ -3181,17 +3181,31 @@
       "breakpoints": true
     },
     {
-      "idx": 553,
+      "idx": 551,
       "version": "7",
-      "when": 1797519588058,
-      "tag": "0553_mcp_connection_subjects",
+      "when": 1797516143124,
+      "tag": "0551_session_forked_from_idx",
       "breakpoints": true
     },
     {
-      "idx": 554,
+      "idx": 562,
       "version": "7",
-      "when": 1797532596222,
-      "tag": "0554_mcp_connection_auth_kinds",
+      "when": 1797519631425,
+      "tag": "0562_thread_personal_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 565,
+      "version": "7",
+      "when": 1797539127850,
+      "tag": "0565_mcp_connection_subjects",
+      "breakpoints": true
+    },
+    {
+      "idx": 566,
+      "version": "7",
+      "when": 1797540299693,
+      "tag": "0566_mcp_connection_auth_kinds",
       "breakpoints": true
     }
   ]

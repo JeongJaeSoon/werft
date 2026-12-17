@@ -266,7 +266,8 @@ export const agentWorkspaceMcpServerTools = pgTable(
 // `workspace_mcp:<server id>:<subject>`. An agent's or a person's row names
 // how it signs in (`auth_kind`); the workspace's never does, and signs in
 // with the server's `auth_kind`, so a release that reads only that column
-// reads the same credential.
+// reads the same credential. A person's row signs in with OAuth only: no
+// one pastes a key of their own.
 export const workspaceMcpConnections = pgTable(
   "workspace_mcp_connections",
   {
@@ -308,7 +309,7 @@ export const workspaceMcpConnections = pgTable(
     ),
     check(
       "workspace_mcp_connections_auth_kind_check",
-      sql`(${table.subject} = 'workspace') = (${table.authKind} IS NULL) AND (${table.authKind} IS NULL OR ${table.authKind} IN ('oauth', 'bearer'))`,
+      sql`(${table.subject} = 'workspace') = (${table.authKind} IS NULL) AND (${table.authKind} IS NULL OR ${table.authKind} IN ('oauth', 'bearer')) AND (${table.subject} !~ '^user:' OR ${table.authKind} = 'oauth')`,
     ),
     check(
       "workspace_mcp_connections_state_check",

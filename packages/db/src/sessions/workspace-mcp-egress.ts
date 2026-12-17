@@ -14,6 +14,7 @@ import {
   type McpCallRefusalRecord,
   type McpRefusalCap,
   type SessionWorkspaceMcp,
+  WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   visibleMcpTools,
   type WorkspaceMcpCallOutcome,
   type WorkspaceMcpCallRecord,
@@ -40,8 +41,6 @@ import { notDeleted } from "../soft-delete.ts";
 import { holdAttemptFence } from "./fence.ts";
 import { creatorOf, recordMcpRefusal } from "./mcp-egress.ts";
 import { insertReceipt, unlinkedReceipt } from "./receipt-writes.ts";
-
-const SUBJECT = "workspace";
 
 /**
  * Who a turn's Slack requester is to the workspace: its own credential's,

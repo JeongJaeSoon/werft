@@ -925,4 +925,53 @@ describe("how a workspace MCP connection signs in", () => {
     );
     expect(await server(["bearer", "oauth"], serverId)).toBe("accepted");
   });
+
+  test("a person's connection signs in with OAuth only: the CHECK refuses one with a token, put in or changed to; an agent's takes either", async () => {
+    const { ws, admin } = await world();
+    const serverId = await register(
+      ws,
+      admin,
+      "bearer",
+      ["bearer", "oauth"],
+      fake(),
+    );
+    const insert = (subject: string, authKind: "oauth" | "bearer") =>
+      refusedBy(
+        db
+          .insert(workspaceMcpConnections)
+          .values({ serverId, subject, authKind })
+          .execute(),
+      );
+    const person = `user:${randomUUID()}`;
+    expect(await insert(person, "bearer")).toBe(
+      "workspace_mcp_connections_auth_kind_check",
+    );
+    expect(await insert(person, "oauth")).toBe("accepted");
+    expect(
+      await refusedBy(
+        db
+          .update(workspaceMcpConnections)
+          .set({ authKind: "bearer" })
+          .where(
+            and(
+              eq(workspaceMcpConnections.serverId, serverId),
+              eq(workspaceMcpConnections.subject, person),
+            ),
+          )
+          .execute(),
+      ),
+    ).toBe("workspace_mcp_connections_auth_kind_check");
+    expect(await insert(`agent:${randomUUID()}`, "bearer")).toBe("accepted");
+    expect(await insert(`agent:${randomUUID()}`, "oauth")).toBe("accepted");
+    const rows = await db
+      .select({
+        subject: workspaceMcpConnections.subject,
+        authKind: workspaceMcpConnections.authKind,
+      })
+      .from(workspaceMcpConnections)
+      .where(eq(workspaceMcpConnections.serverId, serverId));
+    expect(rows.filter((row) => row.subject.startsWith("user:"))).toEqual([
+      { subject: person, authKind: "oauth" },
+    ]);
+  });
 });

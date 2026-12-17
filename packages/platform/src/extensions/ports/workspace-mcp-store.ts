@@ -12,15 +12,28 @@ export const WORKSPACE_MCP_WORKSPACE: WorkspaceMcpSubject = {
   kind: "workspace",
 };
 
-/** The subject as `workspace_mcp_connections.subject` and secret owners hold it. */
+/** The workspace's own subject, as `workspaceMcpSubjectRef` writes it. */
+export const WORKSPACE_MCP_WORKSPACE_REF = "workspace";
+
+/**
+ * The subject as `workspace_mcp_connections.subject` and secret owners hold
+ * it. A kind this release does not know throws: it names no one's connection,
+ * least of all the workspace's.
+ */
 export function workspaceMcpSubjectRef(subject: WorkspaceMcpSubject): string {
   switch (subject.kind) {
     case "workspace":
-      return "workspace";
+      return WORKSPACE_MCP_WORKSPACE_REF;
     case "agent":
       return `agent:${subject.agentId.toLowerCase()}`;
     case "user":
       return `user:${subject.userId.toLowerCase()}`;
+    default: {
+      const unknown: never = subject;
+      throw new Error(
+        `not a workspace MCP subject kind: ${String((unknown as { kind?: unknown }).kind)}`,
+      );
+    }
   }
 }
 
