@@ -138,6 +138,21 @@ describe("entry rules", () => {
     expect(judge(rules, "GET", "/v1%3Fadmin")).toEqual(refused("path"));
   });
 
+  test("a reserved character's encoding is not decoded, so it matches no pattern written with the character", () => {
+    const rules: EntryRule[] = [
+      {
+        kind: "allow",
+        methods: null,
+        pathPatterns: ["^/v1/a;b$", "^/v1/q\\?x$"],
+      },
+    ];
+    expect(judge(rules, "GET", "/v1/a;b")).toEqual(passed);
+    expect(judge(rules, "GET", "/v1/q?x")).toEqual(passed);
+    for (const path of ["/v1/a%3Bb", "/v1/a%3bb", "/v1/q%3Fx", "/v1/q%3fx"]) {
+      expect(judge(rules, "GET", path)).toEqual(refused("path"));
+    }
+  });
+
   test("a path that may be read otherwise is refused where paths are judged", () => {
     const rule: EntryRule = {
       kind: "allow",
