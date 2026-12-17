@@ -155,7 +155,7 @@ describe("워크스페이스 설정", () => {
         .split(" ")
         .map((id) => document.getElementById(id)?.textContent),
     ).toEqual([
-      "허용·거절한 요청 기록을 이 기간 동안 보관합니다.",
+      "감사 기록 화면에 허용·거절한 요청을 이 기간만큼 보여 줍니다. 기록은 지우지 않습니다.",
       "30일보다 짧게 할 수 없고, 어드민만 바꿀 수 있습니다.",
     ]);
     const user = await setupUser();
