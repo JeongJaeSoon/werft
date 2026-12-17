@@ -107,7 +107,7 @@ API로는 `GET /v1/teams/{team_id}/budget-limit`으로 읽고 `PUT /v1/teams/{te
 | 원인 | 세션 · API 표시 | 해제 방법 |
 | --- | --- | --- |
 | 세션 비용·토큰 한도 | `attention.code: BUDGET_EXCEEDED`, `budget_exceeded: true`, `attention.session_limit` | admin이 **실행 설정**에서 한도 상향 (다음 워커 배정 시 반영) |
-| 팀 월 예산 | `attention.code: BUDGET_EXCEEDED`, `budget_owner: team` (Slack 스레드 안내 포함) | 다음 달 1일(예산의 달 시간대, 기본 UTC — 안내 글에 시간대 이름 표시) 또는 admin이 **월 예산 한도** 상향 |
+| 팀 월 예산 | `attention.code: BUDGET_EXCEEDED`, `budget_owner: team` (Slack 스레드 안내 포함) | 다음 달 1일(예산의 달 시간대, 기본 UTC — 안내 글과 `attention.budget_lifts_on`에 풀리는 날짜, 안내 글에 시간대 이름 표시) 또는 admin이 **월 예산 한도** 상향 |
 | 단가 미상 모델 | `attention.session_limit: unknown_price_tokens` (공개 주소 과금 연결 전용) | 단가를 아는 모델로 새 세션 시작 (팀 예산 영향 시 예산의 달 시간대 기준 다음 달 1일 해제) |
 
 사설망 연결에서는 단가를 모르는 모델도 비용 0으로 계산한다. `budget_owner`는 거절한 예산 계정(`team`, `user` 또는 에이전트 월 예산의 `agent`)을 가리키며, 예산 계정 거절을 받은 Slack 멘션 턴은 재시도하지 않고 안내 한 줄만 남긴다([Slack 연동](/integrations/slack)).

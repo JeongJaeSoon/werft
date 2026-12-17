@@ -8691,6 +8691,8 @@ export interface components {
                 budget_owner?: "user" | "team" | "agent";
                 budget_reserve_cost_usd?: string;
                 budget_time_zone?: string;
+                /** Format: date */
+                budget_lifts_on?: string;
                 /** @enum {string} */
                 session_limit?: "spend" | "unknown_price_tokens";
             } | {

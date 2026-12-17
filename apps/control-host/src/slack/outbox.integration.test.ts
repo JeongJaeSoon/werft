@@ -37,6 +37,7 @@ import {
   type ConversationTopicId,
   clientMessageIdSchema,
   DEFAULT_SURFACE_CEILING,
+  inBudgetTimeZone,
   SESSION_SCOPE_VALUES,
   SLACK_INTERACTION_ACTIONS,
   SLACK_NOTICE_MESSAGES,
@@ -3483,9 +3484,18 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
         }),
       ).toBe("recorded");
     };
+    // The refusal names the day it lifts on: the 1st of the next UTC month.
+    const next = (await db.execute(sql`
+      SELECT (date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC')
+        + interval '1 month')::date::text AS day`)) as unknown as {
+      rows: { day: string }[];
+    };
+    const liftsOn = next.rows[0]?.day ?? "";
     const isBudgetLine = (text: string) =>
       Object.values(SLACK_NOTICE_MESSAGES).some((messages) =>
-        text.startsWith(messages.budgetAccountUser),
+        text.startsWith(
+          inBudgetTimeZone(messages.budgetAccountUser, "UTC", liftsOn),
+        ),
       );
 
     await refused(1);
