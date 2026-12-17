@@ -216,6 +216,11 @@ describe("formatRelativeTime", () => {
     expect(
       formatRelativeTime("2025-12-09T09:02:00+09:00", "en", NOW, form),
     ).toBe("Dec 9, 2025");
+    const lastYear = "2025-12-09T09:02:00+09:00";
+    expect(formatRelativeTime(lastYear, "ko", NOW, form)).toBe(
+      "2025년 12월 9일",
+    );
+    expect(formatRelativeTime(lastYear, "ja", NOW, form)).toBe("2025年12月9日");
   });
 
   test("Date 입력과 숫자 now를 받고, 기본 locale은 ko", () => {
