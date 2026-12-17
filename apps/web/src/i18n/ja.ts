@@ -257,6 +257,20 @@ export const slackJa = {
   "slack.reportSaved":
     "報告方式を保存しました。個別に設定していない進行中の作業にもすぐ反映されます。",
   "slack.reportFailed": "{channel} の報告方式を保存できませんでした。{reason}",
+  "slack.agentAccount.column": "エージェントのアカウント",
+  "slack.agentAccount.of": "{channel} でエージェントのアカウントを使用",
+  "slack.agentAccount.saved": "エージェントのアカウントの設定を保存しました。",
+  "slack.agentAccount.failed":
+    "{channel} のエージェントのアカウントの設定を保存できませんでした。{reason}",
+  "slack.agentAccount.external":
+    "外部の組織と共有しているチャンネルでは、エージェントのアカウントをオンにできません。",
+  "slack.agentAccount.sharingUnknown":
+    "Slack がこのチャンネルの外部共有の有無を返さなかったため、オンにしませんでした。しばらくしてからもう一度お試しください。",
+  "slack.agentAccount.paused": "停止中: ゲストがいます",
+  "slack.agentAccount.pausedAt": "{at} から停止中",
+  "slack.agentAccount.resume": "再びオンにする",
+  "slack.agentAccount.resumeOf":
+    "{channel} でエージェントのアカウントを再びオンにする",
   "slack.judgments": "判断の記録",
   "slack.judgments.hint":
     "直近{days}日間に、このエージェントがチャンネルの会話に加わるかを判断した記録です。メッセージの本文はリンクからSlackで読みます。非公開チャンネルの記録と数も表示されます。",
