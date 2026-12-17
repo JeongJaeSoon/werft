@@ -360,14 +360,19 @@ export async function runRoutinePass(
   // Slack takes a run's lines into a thread it no longer has without a
   // refusal, so the thread is asked for once per scheduled time. A Slack
   // that cannot answer now lets the run go: one failed ask loses no run.
-  const threadGone = async (routine: RoutineRecord) =>
-    routine.threadTs !== null &&
-    (await deps.threadFinder.find({
+  // A Slack that asked to wait is not asked again by this pass.
+  let slackAskedToWait = false;
+  const threadGone = async (routine: RoutineRecord) => {
+    if (routine.threadTs === null || slackAskedToWait) return false;
+    const answer = await deps.threadFinder.find({
       workspaceId: routine.workspaceId,
       agentId: routine.agentId,
       channelId: routine.channelId,
       threadTs: routine.threadTs,
-    })) === "not_found";
+    });
+    if (typeof answer === "object") slackAskedToWait = true;
+    return answer === "not_found";
+  };
 
   for (const routine of await deps.store.due(options.limit)) {
     if (now() >= options.deadline) return result;

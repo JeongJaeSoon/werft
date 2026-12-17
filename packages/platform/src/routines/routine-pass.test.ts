@@ -1823,6 +1823,31 @@ describe("runRoutinePass for a routine made in a thread", () => {
     }
   });
 
+  test("a thread gone while the run before it is still open: the time is skipped as previous_run_open, counts, and the pause line is told the thread is gone", async () => {
+    const { world, pass } = inThread({
+      routine: { consecutiveMisses: 2 },
+      notice: "pending",
+    });
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1 });
+    world.thread = "not_found";
+    world.nowMs = DUE + DAY;
+    await pass();
+    expect(world.routine).toMatchObject({
+      state: "paused",
+      pausedReason: "misses",
+    });
+    expect(world.pausedReasons).toEqual(["previous_run_open"]);
+    expect(world.pausedThreadGone).toEqual([true]);
+  });
+
+  test("a Slack that asked to wait is not asked again by the same pass", async () => {
+    const { world, deps, pass } = inThread();
+    world.thread = { retryAfterSeconds: 30 };
+    deps.store.due = async () => [world.routine, world.routine];
+    await pass();
+    expect(world.threadsAsked).toEqual([THREAD]);
+  });
+
   test("the thread there: the run goes, and Slack is asked once for its scheduled time however often the pass runs; a routine made in a channel asks nothing", async () => {
     const { world, pass } = inThread();
     expect(await pass()).toEqual({ ...NOTHING, opened: 1, started: 1 });

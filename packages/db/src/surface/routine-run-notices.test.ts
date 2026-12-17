@@ -246,6 +246,19 @@ describe("a routine's pause line", () => {
     );
   });
 
+  test("goes to the top of the channel when the thread is gone, whatever skipped the run that paused it", async () => {
+    const made = await createPostgresRoutineStore(db).create(
+      routineInput(world, { threadTs: "100.000100" }),
+    );
+    const routine = { ...made, consecutiveMisses: 3 };
+    await createPostgresRoutinePausedLines(
+      db,
+      createPostgresSlackOutboxStore(db),
+    )(routine, pausedRun(routine, "previous_run_open"), true);
+    const [line] = await lines();
+    expect(line).toMatchObject({ channel_id: "C1", thread_ts: "" });
+  });
+
   test("a place_unreachable run that did not find the thread gone keeps the plain pause words", async () => {
     const made = await createPostgresRoutineStore(db).create(
       routineInput(world, { threadTs: "100.000100" }),

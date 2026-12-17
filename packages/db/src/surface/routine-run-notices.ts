@@ -123,7 +123,9 @@ export function createPostgresRoutinePausedLines(
       kind: "routine_notice",
       channelId: routine.channelId,
       threadTs:
-        run.reason === "place_unreachable" ? "" : (routine.threadTs ?? ""),
+        threadGone || run.reason === "place_unreachable"
+          ? ""
+          : (routine.threadTs ?? ""),
       surfaceUserId: null,
       sessionLinkId: null,
       sessionId: null,
