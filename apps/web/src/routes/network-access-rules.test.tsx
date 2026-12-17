@@ -470,6 +470,8 @@ describe("허용 주소 줄의 메서드와 경로", () => {
       ...d,
       narrowed("e.example.com", { agent_id: x }),
       open("e.example.com", { agent_id: y }),
+      narrowed("f.example.com"),
+      narrowed("f.example.com", { methods: ["POST"] }),
     ];
     renderAt(PAGE, routes(items));
     const rows = within(
