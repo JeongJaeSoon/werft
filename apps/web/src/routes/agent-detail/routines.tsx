@@ -15,8 +15,6 @@ import {
 import { memberSummariesQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import {
-  Badge,
-  type BadgeProps,
   Button,
   ConfirmDialog,
   Dialog,
@@ -38,6 +36,8 @@ import {
   RowLines,
   Section,
   Skeleton,
+  type StatusDotStatus,
+  StatusText,
   TableTime,
   Text,
 } from "@werft-ai/ui";
@@ -69,23 +69,30 @@ const PAUSED_REASON = {
   misses: "agent.routines.paused.misses",
 } as const satisfies Record<NonNullable<Routine["paused_reason"]>, MessageKey>;
 
+interface StateView {
+  readonly label: MessageKey;
+  readonly dot: StatusDotStatus;
+}
+
 const STATE = {
-  on: { label: "agent.routines.state.on", variant: "green" },
-  paused: { label: "agent.routines.state.paused", variant: "amber" },
-} as const satisfies Record<
-  Routine["state"],
-  { label: MessageKey; variant: BadgeProps["variant"] }
->;
+  on: { label: "agent.routines.state.on", dot: "done" },
+  paused: { label: "agent.routines.state.paused", dot: "idle" },
+} as const satisfies Record<Routine["state"], StateView>;
+const STATE_UNKNOWN: StateView = {
+  label: "agent.routines.state.unknown",
+  dot: "idle",
+};
 
 const RUN_STATE = {
-  open: { label: "agent.routines.run.state.open", variant: "blue" },
-  ended: { label: "agent.routines.run.state.ended", variant: "green" },
-  skipped: { label: "agent.routines.run.state.skipped", variant: "gray" },
-  failed: { label: "agent.routines.run.state.failed", variant: "red" },
-} as const satisfies Record<
-  RoutineRun["state"],
-  { label: MessageKey; variant: BadgeProps["variant"] }
->;
+  open: { label: "agent.routines.run.state.open", dot: "run" },
+  ended: { label: "agent.routines.run.state.ended", dot: "done" },
+  skipped: { label: "agent.routines.run.state.skipped", dot: "idle" },
+  failed: { label: "agent.routines.run.state.failed", dot: "failed" },
+} as const satisfies Record<RoutineRun["state"], StateView>;
+const RUN_STATE_UNKNOWN: StateView = {
+  label: "agent.routines.run.state.unknown",
+  dot: "idle",
+};
 
 const RUN_REASON = {
   previous_run_open: "agent.routines.run.reason.previous_run_open",
@@ -423,13 +430,15 @@ function placeText(t: Translate, view: RowView, row: Routine) {
 
 function StateCell({ row }: { readonly row: Routine }) {
   const { t } = useI18n();
-  const state = Object.hasOwn(STATE, row.state) ? STATE[row.state] : null;
+  const state = Object.hasOwn(STATE, row.state)
+    ? STATE[row.state]
+    : STATE_UNKNOWN;
   const reason = labelOf(PAUSED_REASON, row.paused_reason);
   return (
     <RowLines>
-      <Badge variant={state?.variant ?? "gray"} data-state={row.state}>
-        {t(state?.label ?? "agent.routines.state.unknown")}
-      </Badge>
+      <StatusText status={state.dot} data-state={row.state}>
+        {t(state.label)}
+      </StatusText>
       {row.state === "paused" && reason ? (
         <Text variant="meta" className="whitespace-normal">
           {t(reason)}
@@ -469,6 +478,10 @@ function ToggleButton({
   );
 }
 
+// The table, its column heads and rows answer to the prototype's slot names,
+// the ones scripts/verify/design-compare.mjs reads.
+const HEAD_SLOT = { "data-slot": "table-head" } as const;
+
 // Name and maker | schedule | posts to | next run | state | actions.
 const COLUMNS =
   "minmax(0,1.2fr) minmax(0,1.4fr) minmax(0,1fr) max-content minmax(0,1fr) max-content";
@@ -498,19 +511,30 @@ function RoutineTable({
       align={["start", "start", "start", "start", "start", "end"]}
       narrowAt={640}
       narrowCards={true}
+      data-slot="table"
     >
       <GridTableHeader>
-        <GridTableColumnHeader>{column.name}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.schedule}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.place}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.next}</GridTableColumnHeader>
-        <GridTableColumnHeader>{column.state}</GridTableColumnHeader>
-        <GridTableColumnHeader>
+        <GridTableColumnHeader {...HEAD_SLOT}>
+          {column.name}
+        </GridTableColumnHeader>
+        <GridTableColumnHeader {...HEAD_SLOT}>
+          {column.schedule}
+        </GridTableColumnHeader>
+        <GridTableColumnHeader {...HEAD_SLOT}>
+          {column.place}
+        </GridTableColumnHeader>
+        <GridTableColumnHeader {...HEAD_SLOT}>
+          {column.next}
+        </GridTableColumnHeader>
+        <GridTableColumnHeader {...HEAD_SLOT}>
+          {column.state}
+        </GridTableColumnHeader>
+        <GridTableColumnHeader {...HEAD_SLOT}>
           <span className="sr-only">{column.actions}</span>
         </GridTableColumnHeader>
       </GridTableHeader>
       {rows.map((row) => (
-        <GridTableRow key={row.id} data-state={row.state}>
+        <GridTableRow key={row.id} data-slot="table-row" data-state={row.state}>
           <GridTableCell className="min-w-0">
             <RowLines>
               <Text as="span" className="min-w-0 truncate" title={row.name}>
@@ -765,7 +789,7 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
         const reason = labelOf(RUN_REASON, run.reason);
         const state = Object.hasOwn(RUN_STATE, run.state)
           ? RUN_STATE[run.state]
-          : null;
+          : RUN_STATE_UNKNOWN;
         // The server's one row for the times it was down.
         const serverDown =
           run.state === "skipped" && run.reason === "server_down";
@@ -776,13 +800,13 @@ function RunTable({ runs }: { readonly runs: readonly RoutineRun[] }) {
             </GridTableCell>
             <GridTableCell cardLabel={column.result} className="min-w-0">
               <RowLines>
-                <Badge variant={state?.variant ?? "gray"}>
+                <StatusText status={state.dot}>
                   {serverDown
                     ? t("agent.routines.run.serverDown", {
                         count: run.missed_count,
                       })
-                    : t(state?.label ?? "agent.routines.run.state.unknown")}
-                </Badge>
+                    : t(state.label)}
+                </StatusText>
                 {reason && !serverDown ? (
                   <Text variant="meta" className="whitespace-normal">
                     {t(reason)}

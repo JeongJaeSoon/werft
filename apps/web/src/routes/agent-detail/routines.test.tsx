@@ -133,6 +133,12 @@ const table = () =>
     name: "정해진 시간 실행",
   }) as Promise<HTMLElement>;
 
+/** The state as a dot and its word, and the dot's colour name. */
+const stateOf = (row: HTMLElement) => ({
+  text: row.querySelector("[data-slot=status-text]")?.textContent,
+  dot: row.querySelector("[data-slot=status-dot]")?.getAttribute("data-status"),
+});
+
 const bodyRows = (list: HTMLElement, count: number) =>
   waitFor(() => {
     const found = within(list).getAllByRole("row").slice(1);
@@ -185,6 +191,14 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
       expect(first.textContent).toContain("#deploys, 회차마다 새 스레드"),
     );
     expect(first.textContent).toContain("켜짐");
+    // A state is a dot and a word, not a badge; the table carries the
+    // prototype's slot names for the design check.
+    expect(stateOf(first)).toEqual({ text: "켜짐", dot: "done" });
+    expect(stateOf(second)).toEqual({ text: "멈춤", dot: "idle" });
+    expect(list.querySelector("[data-slot=badge]")).toBeNull();
+    expect(list.getAttribute("data-slot")).toBe("table");
+    expect(list.querySelectorAll("[data-slot=table-head]").length).toBe(6);
+    expect(list.querySelectorAll("[data-slot=table-row]").length).toBe(2);
     expect(
       within(first).getByRole("button", { name: "어제 실패한 배포 멈춤" }),
     ).toBeDefined();
@@ -634,8 +648,92 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
     expect(rows[2]?.textContent).not.toContain("건너뜀");
     expect(rows[3]?.textContent).toContain("건너뜀");
     expect(rows[3]?.textContent).toContain("앞 회차가 아직 열려 있었습니다");
+    expect(rows.map((row) => stateOf(row as HTMLElement).dot)).toEqual([
+      "done",
+      "failed",
+      "idle",
+      "idle",
+    ]);
+    expect(runs.querySelector("[data-slot=badge]")).toBeNull();
     await user.click(dialog.getByRole("button", { name: "닫기" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  });
+
+  test("a state, reason, schedule or run a later server adds still lists and opens, as unknown", async () => {
+    // Production only warns on an answer outside the contract. A name that
+    // is on every object (toString, __proto__) must not read as a known one.
+    const line = routine({
+      name: "새 상태",
+      state: "archived" as Routine["state"],
+      schedule: { kind: "cron" } as unknown as Routine["schedule"],
+    });
+    renderAt(
+      TAB,
+      {
+        ...agentServer().routes,
+        ...managerRoutes,
+        [`GET ${LIST}`]: () =>
+          listed([
+            line,
+            routine({ state: "__proto__" as Routine["state"] }),
+            routine({
+              state: "paused",
+              paused_reason: "toString" as Routine["paused_reason"],
+            }),
+            routine({
+              state: "paused",
+              paused_reason: "constructor" as Routine["paused_reason"],
+            }),
+          ]),
+        [`GET ${routinePath(line.id)}`]: () =>
+          json(200, {
+            routine: line,
+            runs: [
+              run({ state: "queued" as Run["state"] }),
+              run({
+                state: "failed",
+                reason: "toString" as Run["reason"],
+              }),
+            ],
+            next_cursor: null,
+          }),
+      },
+      "ko",
+      "warn",
+    );
+    const rows = await bodyRows(await table(), 4);
+    expect(stateOf(rows[0] as HTMLElement)).toEqual({
+      text: "알 수 없음",
+      dot: "idle",
+    });
+    expect(rows[0]?.textContent).toContain("알 수 없는 일정 (Asia/Seoul)");
+    expect(stateOf(rows[1] as HTMLElement)).toEqual({
+      text: "알 수 없음",
+      dot: "idle",
+    });
+    for (const row of [rows[2], rows[3]]) {
+      expect(stateOf(row as HTMLElement)).toEqual({
+        text: "멈춤",
+        dot: "idle",
+      });
+      expect(row?.textContent).not.toContain("멈췄습니다");
+    }
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "새 상태 회차 기록" }));
+    const dialog = within(await screen.findByRole("dialog"));
+    const runRows = await bodyRows(
+      dialog.getByRole("table", { name: "회차 기록" }),
+      2,
+    );
+    expect(stateOf(runRows[0] as HTMLElement)).toEqual({
+      text: "알 수 없음",
+      dot: "idle",
+    });
+    expect(stateOf(runRows[1] as HTMLElement)).toEqual({
+      text: "실패",
+      dot: "failed",
+    });
+    expect(runRows[1]?.textContent).not.toContain("팀 예산이 모자랐습니다");
   });
 
   for (const [locale, title, schedule, maker] of [
