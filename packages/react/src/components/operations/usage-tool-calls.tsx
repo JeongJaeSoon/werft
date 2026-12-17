@@ -107,7 +107,8 @@ export function UsageToolCallsCard({
             <BarChart
               label={label}
               data={days.map((day) => ({ x: day.date, y: day.calls }))}
-              yMax={niceMax(days.map((day) => day.calls))}
+              // A quarter of the top is a whole number of calls.
+              yMax={Math.ceil(niceMax(days.map((day) => day.calls)) / 4) * 4}
               formatX={monthDay}
               formatY={format.count}
               formatTip={(d) =>
