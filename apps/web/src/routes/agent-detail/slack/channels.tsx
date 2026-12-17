@@ -256,11 +256,30 @@ function agentAccountRefusal(error: unknown, t: Translate): string {
   return slackFailure(error, t);
 }
 
+/** When a guest paused the channel's agent account; null while it is not. */
+function guestPausedAt(row: Binding): string | null {
+  return row.agent_account === true
+    ? (row.agent_account_guest_paused_at ?? null)
+    : null;
+}
+
+/** The pause as the channel's own state, beside its other badges. */
+function GuestPauseLine({ at }: { readonly at: string }) {
+  const { t, locale } = useI18n();
+  return (
+    <Text as="span" variant="sub">
+      {t("slack.agentAccount.pausedAt", {
+        at: formatTableDateTime(at, locale),
+      })}
+    </Text>
+  );
+}
+
 /**
- * Whether the channel's MCP calls may use the agent's own account, and a
- * guest's pause beside it. Only turning the account on again ends a pause,
- * and the server decides whether that is allowed while guests remain, so
- * the row always offers it and shows the server's refusal.
+ * Whether the channel's MCP calls may use the agent's own account. Only
+ * turning it on again ends a guest's pause, and the server decides whether
+ * that is allowed while guests remain, so a paused row always offers it and
+ * shows the server's refusal.
  */
 function AgentAccountCell({
   row,
@@ -278,50 +297,37 @@ function AgentAccountCell({
   readonly refusalId: string | undefined;
   readonly onChange: (on: boolean) => void;
 }) {
-  const { t, locale } = useI18n();
+  const { t } = useI18n();
   const on = row.agent_account === true;
-  const pausedAt = on ? row.agent_account_guest_paused_at : null;
+  if (!manages)
+    return (
+      <Text as="span" variant="sub">
+        {t(on ? "slack.on" : "slack.off")}
+      </Text>
+    );
   return (
-    <div className="flex min-w-0 flex-col items-start gap-1">
-      {manages ? (
-        <span className="flex items-center gap-2">
-          <Switch
-            aria-label={t("slack.agentAccount.of", { channel: name })}
-            checked={on}
-            aria-disabled={busy}
-            aria-invalid={refusalId !== undefined}
-            aria-describedby={refusalId}
-            onCheckedChange={onChange}
-          />
-          {refusalId ? (
-            <Badge variant="red">{t("slack.listenRefused")}</Badge>
-          ) : null}
-        </span>
-      ) : (
-        <Text as="span" variant="sub">
-          {t(on ? "slack.on" : "slack.off")}
-        </Text>
-      )}
-      {pausedAt ? (
-        <>
-          <Badge variant="amber">{t("slack.agentAccount.paused")}</Badge>
-          <Text as="span" variant="sub">
-            {t("slack.agentAccount.pausedAt", {
-              at: formatTableDateTime(pausedAt, locale),
-            })}
-          </Text>
-          {manages ? (
-            <RowAction
-              aria-label={t("slack.agentAccount.resumeOf", { channel: name })}
-              disabled={busy}
-              onClick={() => onChange(true)}
-            >
-              {t("slack.agentAccount.resume")}
-            </RowAction>
-          ) : null}
-        </>
+    <span className="flex flex-wrap items-center gap-2">
+      <Switch
+        aria-label={t("slack.agentAccount.of", { channel: name })}
+        checked={on}
+        aria-disabled={busy}
+        aria-invalid={refusalId !== undefined}
+        aria-describedby={refusalId}
+        onCheckedChange={onChange}
+      />
+      {guestPausedAt(row) ? (
+        <RowAction
+          aria-label={t("slack.agentAccount.resumeOf", { channel: name })}
+          disabled={busy}
+          onClick={() => onChange(true)}
+        >
+          {t("slack.agentAccount.resume")}
+        </RowAction>
       ) : null}
-    </div>
+      {refusalId ? (
+        <Badge variant="red">{t("slack.listenRefused")}</Badge>
+      ) : null}
+    </span>
   );
 }
 
@@ -779,6 +785,7 @@ export function SlackChannels({
                               id: row.external_surface_id ?? "",
                             });
                   const trouble = joinTroubleOf(row);
+                  const paused = guestPausedAt(row);
                   const meta =
                     row.status === "gone" ? (
                       <Text as="span" variant="sub">
@@ -831,6 +838,11 @@ export function SlackChannels({
                                 {t("slack.emergencyStop.badge")}
                               </Badge>
                             ) : null}
+                            {paused ? (
+                              <Badge variant="amber">
+                                {t("slack.agentAccount.paused")}
+                              </Badge>
+                            ) : null}
                             {row.status === "pending_approval" ? (
                               <Badge variant="amber">
                                 {t("slack.pendingApproval")}
@@ -842,6 +854,7 @@ export function SlackChannels({
                             ) : null}
                           </div>
                           {meta}
+                          {paused ? <GuestPauseLine at={paused} /> : null}
                         </div>
                       </GridTableCell>
                       <GridTableCell cardLabel={t("slack.listenColumn")}>

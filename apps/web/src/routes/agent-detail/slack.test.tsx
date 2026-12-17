@@ -996,7 +996,7 @@ describe("Slack management", () => {
       ]);
     });
 
-    test("a guest's pause shows beside the switch with when, and turning it back on sends the account on", async () => {
+    test("a guest's pause shows on the channel with when, and turning it back on sends the account on", async () => {
       let row: typeof BINDING = PAUSED;
       const { api } = renderAt(DETAIL, {
         ...routes(APP, true),
@@ -1015,7 +1015,7 @@ describe("Slack management", () => {
       const list = await screen.findByRole("table", { name: "연결된 채널" });
       await within(list).findByText("멈춤: 게스트가 있습니다");
       expect(within(list).getByText(/^.+부터 멈춤$/)).toBeDefined();
-      // The stored switch stays on: the pause is shown beside it.
+      // The stored switch stays on: the pause is the channel's state.
       expect(
         within(list)
           .getByRole("switch", { name: "채널 ID: C123에서 에이전트 계정 사용" })
