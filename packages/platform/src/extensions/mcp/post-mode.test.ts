@@ -32,3 +32,31 @@ test.each(TABLE)(
     expect(personalPostMode({ chosen, reviewAll, guests })).toBe(mode);
   },
 );
+
+// A stored row can carry what the types rule out; only "allow" opens.
+test.each([null, undefined, "", "Review", "allow_once"])(
+  "chosen %p outside the enum, switch off, guests absent → review",
+  (chosen) => {
+    expect(
+      personalPostMode({
+        chosen: chosen as unknown as PersonalPostMode,
+        reviewAll: false,
+        guests: "absent",
+      }),
+    ).toBe("review");
+  },
+);
+
+// The switch is on only for a stored true, as the setting reads it.
+test.each(["true", 1, {}])(
+  "review switch %p that is not true, chosen allow, guests absent → allow",
+  (reviewAll) => {
+    expect(
+      personalPostMode({
+        chosen: "allow",
+        reviewAll: reviewAll as unknown as boolean,
+        guests: "absent",
+      }),
+    ).toBe("allow");
+  },
+);

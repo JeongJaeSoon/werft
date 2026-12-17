@@ -114,8 +114,19 @@ test("only an active admin turns the review on and off, beside the other setting
     result: { personal_mcp_review_all: true },
   });
 
-  expect(await set(admin, false)).toEqual(expect.any(String));
+  const offReceiptId = await set(admin, false);
+  expect(offReceiptId).toEqual(expect.any(String));
   expect(await setting.reviewAll(workspaceId)).toBe(false);
+  // Turning review off is what the audit log must show.
+  const [offReceipt] = await db
+    .select()
+    .from(receipts)
+    .where(eq(receipts.id, offReceiptId ?? ""));
+  expect(offReceipt).toMatchObject({
+    operation: "set_personal_mcp_review_all",
+    actor: expect.objectContaining({ actor_user_id: admin }),
+    result: { personal_mcp_review_all: false },
+  });
   // An admin of one workspace is no one in another, and nothing is recorded.
   expect(await set(admin, true, await workspace())).toBeNull();
   expect((await db.select().from(receipts)).length).toBe(2);

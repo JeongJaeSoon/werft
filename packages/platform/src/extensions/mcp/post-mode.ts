@@ -18,6 +18,11 @@ export function personalPostMode(input: {
   reviewAll: boolean;
   guests: PersonalPostGuests;
 }): PersonalPostMode {
-  if (input.chosen === "review" || input.reviewAll) return "review";
-  return input.guests === "absent" ? "allow" : "review";
+  // Callers read these from stored rows, so a value outside the types
+  // (null, a newer enum) lands on review rather than on allow.
+  return input.chosen === "allow" &&
+    input.reviewAll !== true &&
+    input.guests === "absent"
+    ? "allow"
+    : "review";
 }

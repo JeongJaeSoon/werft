@@ -12,6 +12,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type AuditRetentionStore,
+  type AuthorizationPolicy,
   createAuthorizationPolicy,
   type DecisionLog,
   type PersonalMcpReviewSettingStore,
@@ -475,6 +476,48 @@ test("a member or an API key is refused the review switch before the body is rea
       expect(response.status, JSON.stringify(auth)).toBe(403);
       expect(await errorCode(response)).toBe("FORBIDDEN");
     }
+  expect(reviewAll.get(WORKSPACE)).toBe(false);
+  expect(reviewWrites).toEqual([]);
+});
+
+test("an API key is refused the review switch even by a policy that allows it, so the actor stays a person", async () => {
+  const allowing: AuthorizationPolicy = {
+    authorize: async () => ({
+      outcome: "allow",
+      reason_code: "ok",
+      effective_scopes: [],
+      policy_version: "test",
+      decision_id: crypto.randomUUID(),
+    }),
+  };
+  const permissive = createApiApp({
+    identity,
+    keyStore,
+    registerRoutes: (router) =>
+      registerWorkspaceRoutes(router, {
+        authorization: allowing,
+        retention,
+        slackGuests,
+        webFetchPreflight,
+        personalMcpReview,
+      }),
+  });
+  reviewAll.set(WORKSPACE, false);
+  reviewWrites.length = 0;
+  const response = await permissive.request(
+    `/v1/workspaces/${WORKSPACE}/personal-mcp-review`,
+    {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${key.plaintext}`,
+        [CSRF_HEADER_NAME]: CSRF_HEADER_VALUE,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ personal_mcp_review_all: true }),
+    },
+  );
+  expect(response.status).toBe(403);
+  expect(await errorCode(response)).toBe("FORBIDDEN");
   expect(reviewAll.get(WORKSPACE)).toBe(false);
   expect(reviewWrites).toEqual([]);
 });
