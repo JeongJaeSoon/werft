@@ -93,7 +93,7 @@ export function SessionForkLine({
   return (
     <p
       data-slot="session-fork-line"
-      className="m-0 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-control text-foreground md:text-body"
+      className="m-0 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-control text-foreground leading-5 md:text-body"
     >
       <GitBranch
         className="size-4 shrink-0"
@@ -103,19 +103,19 @@ export function SessionForkLine({
       {from ? (
         <>
           <span className="min-w-0">
-            {around(
-              t("session.fork.headFrom"),
-              from.session_id && from.readable
-                ? renderLink({
+            {from.session_id && from.readable
+              ? around(
+                  t("session.fork.headFrom"),
+                  renderLink({
                     to: "session",
                     id: from.session_id,
                     className: LINK,
                     children: (
                       <SessionName id={from.session_id} title={from.title} />
                     ),
-                  })
-                : t("session.fork.hidden"),
-            )}
+                  }),
+                )
+              : t("session.fork.headFromHidden")}
           </span>
           {dot}
           <span className="text-muted-foreground">
@@ -161,7 +161,7 @@ export function SessionUnderTitle({
 }) {
   if (!hasForkLinks(session) && session.renamable !== true) return null;
   return (
-    <div className="mt-1 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
+    <div className="mt-2 flex min-w-0 flex-wrap items-center gap-x-4 gap-y-1">
       <SessionForkLine session={session} onShowForks={onShowForks} />
       <SessionRename session={session} />
     </div>
@@ -169,7 +169,7 @@ export function SessionUnderTitle({
 }
 
 const ROW =
-  "flex min-h-[var(--werft-row-min-height)] min-w-0 items-center gap-3 border-b py-2.5 text-control";
+  "flex min-h-[var(--werft-row-min-height)] min-w-0 items-center gap-3 border-b py-2.5 text-control text-foreground";
 
 /**
  * The top of the details tab: the session it was forked from and the ones
@@ -373,7 +373,9 @@ export function SessionRename({
               setDraft(event.target.value);
               setProblem(null);
             }}
-            className="min-w-0 flex-1 basis-60"
+            // A narrow screen gives the title the whole line, the buttons
+            // the next one together.
+            className="min-w-0 flex-1 basis-full sm:basis-60"
           />
           <Button type="submit" size="sm">
             {t("session.rename.save")}

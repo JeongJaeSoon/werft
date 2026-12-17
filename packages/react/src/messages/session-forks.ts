@@ -5,6 +5,7 @@
 export const sessionForksKo = {
   "session.tabs.info": "상세",
   "session.fork.headFrom": "{title}에서 갈라짐",
+  "session.fork.headFromHidden": "볼 수 없는 세션에서 갈라짐",
   "session.fork.hidden": "볼 수 없는 세션",
   "session.fork.checkpoint": "체크포인트 #{revision}",
   "session.fork.fromCheckpoint": "체크포인트 #{revision}에서",
@@ -29,6 +30,7 @@ export const sessionForksKo = {
 export const sessionForksEn: Record<keyof typeof sessionForksKo, string> = {
   "session.tabs.info": "Details",
   "session.fork.headFrom": "Forked from {title}",
+  "session.fork.headFromHidden": "Forked from a session you cannot see",
   "session.fork.hidden": "A session you cannot see",
   "session.fork.checkpoint": "Checkpoint #{revision}",
   "session.fork.fromCheckpoint": "From checkpoint #{revision}",
@@ -53,6 +55,7 @@ export const sessionForksEn: Record<keyof typeof sessionForksKo, string> = {
 export const sessionForksJa: Record<keyof typeof sessionForksKo, string> = {
   "session.tabs.info": "詳細",
   "session.fork.headFrom": "{title} から分岐",
+  "session.fork.headFromHidden": "閲覧できないセッションから分岐",
   "session.fork.hidden": "閲覧できないセッション",
   "session.fork.checkpoint": "チェックポイント #{revision}",
   "session.fork.fromCheckpoint": "チェックポイント #{revision} から",
