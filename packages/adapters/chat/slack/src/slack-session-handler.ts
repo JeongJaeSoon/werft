@@ -39,7 +39,6 @@ import type {
 } from "@werft-ai/platform";
 import {
   type AuthorizationPolicy,
-  agentForSlackEvent,
   type Caller,
   CarriedInboundChanged,
   InboundPostTaken,
@@ -67,6 +66,7 @@ import {
   type SlackThreadApi,
 } from "./slack-config-api.ts";
 import {
+  agentForSlackEvent,
   authorizeSlackInput,
   type SlackInput,
   slackBatchCallerOf,
