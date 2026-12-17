@@ -10435,7 +10435,7 @@
       "checkConstraints": {
         "mcp_account_asks_offered_check": {
           "name": "mcp_account_asks_offered_check",
-          "value": "cardinality(\"mcp_account_asks\".\"offered\") BETWEEN 1 AND 3 AND \"mcp_account_asks\".\"offered\" <@ ARRAY['agent', 'personal', 'decline']::text[]"
+          "value": "cardinality(\"mcp_account_asks\".\"offered\") BETWEEN 1 AND 5 AND \"mcp_account_asks\".\"offered\" <@ ARRAY['agent', 'personal', 'allow', 'review', 'decline']::text[]"
         },
         "mcp_account_asks_state_check": {
           "name": "mcp_account_asks_state_check",

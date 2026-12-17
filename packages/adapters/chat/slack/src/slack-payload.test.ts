@@ -6,6 +6,7 @@ import { describe, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
+  type McpAskChoice,
   type PendingQuestion,
   routineNoticeText,
   SLACK_NOTICE_MESSAGES,
@@ -404,7 +405,7 @@ describe("Slack payload fixtures: cards", () => {
     const card = (
       locale: UserLocale,
       reason: "failed" | "write",
-      offered: ("agent" | "personal" | "decline")[],
+      offered: McpAskChoice[],
     ) =>
       slackMcpAskCard({
         locale,
@@ -425,6 +426,12 @@ describe("Slack payload fixtures: cards", () => {
       ),
       write: Object.fromEntries(
         LOCALES.map((locale) => [locale, card(locale, "write", ["decline"])]),
+      ),
+      channel: Object.fromEntries(
+        LOCALES.map((locale) => [
+          locale,
+          card(locale, "failed", ["allow", "review", "decline"]),
+        ]),
       ),
     });
   });

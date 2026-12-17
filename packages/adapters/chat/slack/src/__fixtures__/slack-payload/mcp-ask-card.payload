@@ -1,4 +1,261 @@
 {
+  "channel": {
+    "en": {
+      "blocks": [
+        {
+          "elements": [
+            {
+              "text": "Only <@U0ASKER> can see this",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "text": {
+            "text": "The account this channel uses couldn't do that in Linear. Try again with another account? The answer goes to <@U0ASKER> only.",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "mcp_ask.allow",
+              "text": {
+                "emoji": false,
+                "text": "Allow",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"allow\"}"
+            },
+            {
+              "action_id": "mcp_ask.review",
+              "text": {
+                "emoji": false,
+                "text": "Review before posting",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"review\"}"
+            },
+            {
+              "action_id": "mcp_ask.decline",
+              "text": {
+                "emoji": false,
+                "text": "Don't",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"decline\"}"
+            }
+          ],
+          "type": "actions"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "The check for sensitive content is a screen, not a guarantee. To see everything first, choose [Review before posting].",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "mcp_ask.remember",
+              "options": [
+                {
+                  "text": {
+                    "emoji": false,
+                    "text": "Do the same for Linear next time",
+                    "type": "plain_text"
+                  },
+                  "value": "remember"
+                }
+              ],
+              "type": "checkboxes"
+            }
+          ],
+          "type": "actions"
+        }
+      ],
+      "text": "The account this channel uses couldn't do that in Linear. Try again with another account? The answer goes to <@U0ASKER> only."
+    },
+    "ja": {
+      "blocks": [
+        {
+          "elements": [
+            {
+              "text": "<@U0ASKER>さんだけに表示されています",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "text": {
+            "text": "このチャンネルで使うアカウントではLinearで実行できませんでした。別のアカウントでもう一度試しますか？回答は<@U0ASKER>さんだけに送ります。",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "mcp_ask.allow",
+              "text": {
+                "emoji": false,
+                "text": "許可",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"allow\"}"
+            },
+            {
+              "action_id": "mcp_ask.review",
+              "text": {
+                "emoji": false,
+                "text": "確認してから投稿",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"review\"}"
+            },
+            {
+              "action_id": "mcp_ask.decline",
+              "text": {
+                "emoji": false,
+                "text": "行わない",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"decline\"}"
+            }
+          ],
+          "type": "actions"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "機密かどうかのチェックはふるいであり、保証ではありません。すべて先に確認するには[確認してから投稿]を選びます。",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "mcp_ask.remember",
+              "options": [
+                {
+                  "text": {
+                    "emoji": false,
+                    "text": "Linearは次回も同じにする",
+                    "type": "plain_text"
+                  },
+                  "value": "remember"
+                }
+              ],
+              "type": "checkboxes"
+            }
+          ],
+          "type": "actions"
+        }
+      ],
+      "text": "このチャンネルで使うアカウントではLinearで実行できませんでした。別のアカウントでもう一度試しますか？回答は<@U0ASKER>さんだけに送ります。"
+    },
+    "ko": {
+      "blocks": [
+        {
+          "elements": [
+            {
+              "text": "<@U0ASKER>님에게만 보여요",
+              "type": "mrkdwn"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "text": {
+            "text": "이 채널에서 쓰는 계정으로는 Linear에서 하지 못했어요. 다른 계정으로 다시 해 볼까요? 답은 <@U0ASKER>님에게만 보내요.",
+            "type": "mrkdwn"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "mcp_ask.allow",
+              "text": {
+                "emoji": false,
+                "text": "허락",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"allow\"}"
+            },
+            {
+              "action_id": "mcp_ask.review",
+              "text": {
+                "emoji": false,
+                "text": "검토 뒤 올리기",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"review\"}"
+            },
+            {
+              "action_id": "mcp_ask.decline",
+              "text": {
+                "emoji": false,
+                "text": "하지 않기",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"a\":\"019a0000-0000-7000-8000-0000000000a5\",\"c\":\"decline\"}"
+            }
+          ],
+          "type": "actions"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "민감한지 보는 검사는 거름망이지 보장이 아닙니다. 모두 먼저 보려면 [검토 뒤 올리기]를 고릅니다.",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "mcp_ask.remember",
+              "options": [
+                {
+                  "text": {
+                    "emoji": false,
+                    "text": "Linear는 다음에도 이렇게 하기",
+                    "type": "plain_text"
+                  },
+                  "value": "remember"
+                }
+              ],
+              "type": "checkboxes"
+            }
+          ],
+          "type": "actions"
+        }
+      ],
+      "text": "이 채널에서 쓰는 계정으로는 Linear에서 하지 못했어요. 다른 계정으로 다시 해 볼까요? 답은 <@U0ASKER>님에게만 보내요."
+    }
+  },
   "failed": {
     "en": {
       "blocks": [

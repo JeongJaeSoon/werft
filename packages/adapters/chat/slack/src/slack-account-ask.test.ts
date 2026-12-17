@@ -72,6 +72,54 @@ describe("the card a turn's requester alone sees", () => {
     );
   });
 
+  test("their own account in a channel is three buttons, allow, review and decline, with the screen's caveat and no console link", () => {
+    const card = slackMcpAskCard({
+      ...base,
+      offered: ["allow", "review", "decline"],
+    });
+    expect(actionIds(card.blocks)).toEqual([
+      undefined,
+      "mcp_ask.allow",
+      "mcp_ask.review",
+      "mcp_ask.decline",
+      undefined,
+      "mcp_ask.remember",
+    ]);
+    expect(
+      elementsOf(card.blocks)
+        .filter((element) => element.type === "button")
+        .map((element) => [
+          element.text?.text,
+          JSON.parse(element.value ?? ""),
+        ]),
+    ).toEqual([
+      ["허락", { a: askId, c: "allow" }],
+      ["검토 뒤 올리기", { a: askId, c: "review" }],
+      ["하지 않기", { a: askId, c: "decline" }],
+    ]);
+    expect(card.blocks[3]).toEqual({
+      type: "context",
+      elements: [
+        {
+          type: "plain_text",
+          text: "민감한지 보는 검사는 거름망이지 보장이 아닙니다. 모두 먼저 보려면 [검토 뒤 올리기]를 고릅니다.",
+          emoji: false,
+        },
+      ],
+    });
+  });
+
+  test("without [allow] beside [review] the caveat is not shown", () => {
+    for (const offered of [
+      ["review", "decline"],
+      ["allow", "decline"],
+    ] as McpAskChoice[][]) {
+      const card = slackMcpAskCard({ ...base, offered });
+      expect(JSON.stringify(card.blocks)).not.toContain("거름망");
+      expect(actionIds(card.blocks)).not.toContain("mcp_ask.connect");
+    }
+  });
+
   test("an account it cannot use has no button; without their own account the console link stands in", () => {
     const card = slackMcpAskCard({ ...base, offered: ["decline"] });
     expect(actionIds(card.blocks)).toEqual([
@@ -263,8 +311,28 @@ describe("a press of the card, judged against the stored question", () => {
     expect(chosen).toHaveLength(1);
   });
 
+  test.each(["allow", "review", "decline"] as const)(
+    "the requester's press of %s on the channel card is taken",
+    async (choice) => {
+      ask = { ...ask, offered: ["allow", "review", "decline"] };
+      expect(
+        await judge({ value: JSON.stringify({ a: askId, c: choice }) }),
+      ).toBe("chosen");
+      expect(chosen).toEqual([{ id: askId, choice, remember: true }]);
+    },
+  );
+
   test("another person pressing the same value is refused, and nothing is chosen", async () => {
     expect(await judge({ slackUserId: "U0OTHER" })).toBe("not_requester");
+    ask = { ...ask, offered: ["allow", "review", "decline"] };
+    for (const c of ["allow", "review"]) {
+      expect(
+        await judge({
+          slackUserId: "U0OTHER",
+          value: JSON.stringify({ a: askId, c }),
+        }),
+      ).toBe("not_requester");
+    }
     expect(chosen).toEqual([]);
   });
 
@@ -294,6 +362,7 @@ describe("a press of the card, judged against the stored question", () => {
 
   test.each([
     ["a choice the card did not offer", { c: "personal" }],
+    ["an [allow] the card did not offer", { c: "allow" }],
     ["a question that does not exist", { a: "unknown" }],
     ["a field beside the two", { extra: "1" }],
     ["a choice no card has", { c: "workspace" }],

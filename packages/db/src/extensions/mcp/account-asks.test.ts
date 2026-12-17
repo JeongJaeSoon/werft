@@ -185,6 +185,29 @@ describe("MCP account questions as the database keeps them", () => {
     expect(row).toEqual({ chosen: "agent", remember: true, at: true });
   });
 
+  test("a channel card offering allow, review and decline keeps them and takes review", async () => {
+    const store = createPostgresMcpAccountAskStore(db);
+    const { ask } = await world();
+    const id = await store.open({
+      ...ask,
+      offered: ["agent", "allow", "review", "decline"],
+    });
+    expect((await store.forPress(id))?.offered).toEqual([
+      "agent",
+      "allow",
+      "review",
+      "decline",
+    ]);
+    expect(await store.choose({ id, choice: "review", remember: false })).toBe(
+      true,
+    );
+    const [row] = await db
+      .select({ chosen: mcpAccountAsks.chosen })
+      .from(mcpAccountAsks)
+      .where(eq(mcpAccountAsks.id, id));
+    expect(row).toEqual({ chosen: "review" });
+  });
+
   test("a question past its time reads expired by the database's clock and takes no choice", async () => {
     const store = createPostgresMcpAccountAskStore(db);
     const { ask } = await world();
@@ -204,7 +227,7 @@ describe("MCP account questions as the database keeps them", () => {
     expect((await store.forPress(id))?.standing).toBe("expired");
   });
 
-  test("the table refuses an offer outside the three, an empty one, and a choice the state does not say", async () => {
+  test("the table refuses an offer outside its choices, an empty one, and a choice the state does not say", async () => {
     const store = createPostgresMcpAccountAskStore(db);
     const { ask } = await world();
     await expect(

@@ -364,7 +364,7 @@ export const mcpAccountAsks = pgTable(
     index("mcp_account_asks_server_idx").on(table.serverId),
     check(
       "mcp_account_asks_offered_check",
-      sql`cardinality(${table.offered}) BETWEEN 1 AND 3 AND ${table.offered} <@ ARRAY['agent', 'personal', 'decline']::text[]`,
+      sql`cardinality(${table.offered}) BETWEEN 1 AND 5 AND ${table.offered} <@ ARRAY['agent', 'personal', 'allow', 'review', 'decline']::text[]`,
     ),
     check(
       "mcp_account_asks_state_check",

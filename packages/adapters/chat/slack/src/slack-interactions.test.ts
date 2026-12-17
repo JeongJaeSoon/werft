@@ -2595,41 +2595,59 @@ describe("a press on the MCP account question, as Slack sends it", () => {
     expect(called("ephemeral")).toEqual([]);
   });
 
-  test("a teammate's press of the same value is refused and told to them alone", async () => {
-    const teammate: SlackInteractionDeps["links"] = {
-      async resolveLinkedSubject(ref) {
-        const subject = await deps().links.resolveLinkedSubject({
-          ...ref,
-          externalUserId: LINKED,
-        });
-        return subject.status === "linked" && ref.externalUserId === STRANGER
-          ? { ...subject, userId: OTHER_USER }
-          : subject;
-      },
-    };
-    const outcome = await sendAlone(
-      alone(
-        SLACK_INTERACTION_ACTIONS.mcpAskAgent,
-        { a: askId, c: "agent" },
-        STRANGER,
-      ),
-      { mcpAsks: asks, links: teammate },
-    );
-    expect((outcome as { result: string }).result).toBe(
-      "mcp_ask:not_requester",
-    );
-    expect(chosen).toEqual([]);
-    const told = called("ephemeral");
-    expect(told).toHaveLength(1);
-    expect(told[0]?.args[1]).toMatchObject({
-      channelId: CHANNEL,
-      userId: STRANGER,
-      threadTs: THREAD_TS,
-    });
-    expect(JSON.stringify(told[0]?.args)).toContain(
-      SLACK_NOTICE_MESSAGES.en.mcpAskNotYours,
-    );
-  });
+  test.each([
+    [SLACK_INTERACTION_ACTIONS.mcpAskAllow, "allow"],
+    [SLACK_INTERACTION_ACTIONS.mcpAskReview, "review"],
+  ] as const)(
+    "the requester's press of %s on the channel card is taken",
+    async (actionId, choice) => {
+      ask = { ...ask, offered: ["allow", "review", "decline"] };
+      const outcome = await sendAlone(alone(actionId, { a: askId, c: choice }));
+      expect((outcome as { result: string }).result).toBe("mcp_ask:chosen");
+      expect(chosen).toEqual([{ id: askId, choice, remember: true }]);
+      expect(called("ephemeral")).toEqual([]);
+    },
+  );
+
+  test.each([
+    [SLACK_INTERACTION_ACTIONS.mcpAskAgent, "agent"],
+    [SLACK_INTERACTION_ACTIONS.mcpAskAllow, "allow"],
+    [SLACK_INTERACTION_ACTIONS.mcpAskReview, "review"],
+  ] as const)(
+    "a teammate's press of %s with the requester's value is refused and told to them alone",
+    async (actionId, choice) => {
+      ask = { ...ask, offered: ["agent", "allow", "review", "decline"] };
+      const teammate: SlackInteractionDeps["links"] = {
+        async resolveLinkedSubject(ref) {
+          const subject = await deps().links.resolveLinkedSubject({
+            ...ref,
+            externalUserId: LINKED,
+          });
+          return subject.status === "linked" && ref.externalUserId === STRANGER
+            ? { ...subject, userId: OTHER_USER }
+            : subject;
+        },
+      };
+      const outcome = await sendAlone(
+        alone(actionId, { a: askId, c: choice }, STRANGER),
+        { mcpAsks: asks, links: teammate },
+      );
+      expect((outcome as { result: string }).result).toBe(
+        "mcp_ask:not_requester",
+      );
+      expect(chosen).toEqual([]);
+      const told = called("ephemeral");
+      expect(told).toHaveLength(1);
+      expect(told[0]?.args[1]).toMatchObject({
+        channelId: CHANNEL,
+        userId: STRANGER,
+        threadTs: THREAD_TS,
+      });
+      expect(JSON.stringify(told[0]?.args)).toContain(
+        SLACK_NOTICE_MESSAGES.en.mcpAskNotYours,
+      );
+    },
+  );
 
   test.each([
     [

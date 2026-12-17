@@ -1,4 +1,5 @@
 import {
+  MCP_ASK_CHOICES,
   type McpAskChoice,
   SLACK_INTERACTION_ACTIONS,
   type SlackNoticeMessage,
@@ -31,6 +32,10 @@ type AskCopy = {
   personal: string;
   /** "personal" on the card about a write. */
   personalWrite: string;
+  allow: string;
+  review: string;
+  /** Under the buttons when both [allow] and [review] are on them. */
+  screen: string;
   decline: string;
   connect: string;
   remember: string;
@@ -48,6 +53,10 @@ export const SLACK_MCP_ASK_MESSAGES: Readonly<Record<UserLocale, AskCopy>> = {
     agent: "에이전트 계정으로",
     personal: "내 개인 계정으로",
     personalWrite: "내 계정으로 하기",
+    allow: "허락",
+    review: "검토 뒤 올리기",
+    screen:
+      "민감한지 보는 검사는 거름망이지 보장이 아닙니다. 모두 먼저 보려면 [검토 뒤 올리기]를 고릅니다.",
     decline: "하지 않기",
     connect: "콘솔에서 {server} 연결하기",
     remember: "{server}는 다음에도 이렇게 하기",
@@ -61,6 +70,10 @@ export const SLACK_MCP_ASK_MESSAGES: Readonly<Record<UserLocale, AskCopy>> = {
     agent: "エージェントのアカウントで",
     personal: "自分の個人アカウントで",
     personalWrite: "自分のアカウントで行う",
+    allow: "許可",
+    review: "確認してから投稿",
+    screen:
+      "機密かどうかのチェックはふるいであり、保証ではありません。すべて先に確認するには[確認してから投稿]を選びます。",
     decline: "行わない",
     connect: "コンソールで{server}を連携する",
     remember: "{server}は次回も同じにする",
@@ -74,6 +87,10 @@ export const SLACK_MCP_ASK_MESSAGES: Readonly<Record<UserLocale, AskCopy>> = {
     agent: "With the agent's account",
     personal: "With my own account",
     personalWrite: "Do it with my account",
+    allow: "Allow",
+    review: "Review before posting",
+    screen:
+      "The check for sensitive content is a screen, not a guarantee. To see everything first, choose [Review before posting].",
     decline: "Don't",
     connect: "Connect {server} in the console",
     remember: "Do the same for {server} next time",
@@ -83,8 +100,13 @@ export const SLACK_MCP_ASK_MESSAGES: Readonly<Record<UserLocale, AskCopy>> = {
 const CHOICE_ACTIONS: Readonly<Record<McpAskChoice, string>> = {
   agent: SLACK_INTERACTION_ACTIONS.mcpAskAgent,
   personal: SLACK_INTERACTION_ACTIONS.mcpAskPersonal,
+  allow: SLACK_INTERACTION_ACTIONS.mcpAskAllow,
+  review: SLACK_INTERACTION_ACTIONS.mcpAskReview,
   decline: SLACK_INTERACTION_ACTIONS.mcpAskDecline,
 };
+
+/** The choices that use the requester's own account. */
+const OWN_ACCOUNT: readonly McpAskChoice[] = ["personal", "allow", "review"];
 
 /** The presses that choose; the checkbox and the link choose nothing. */
 export const MCP_ASK_CHOICE_ACTIONS: ReadonlySet<string> = new Set(
@@ -115,19 +137,21 @@ export function slackMcpAskCard(input: {
   const label: Record<McpAskChoice, string> = {
     agent: copy.agent,
     personal: input.reason === "write" ? copy.personalWrite : copy.personal,
+    allow: copy.allow,
+    review: copy.review,
     decline: copy.decline,
   };
-  const buttons = (["agent", "personal", "decline"] as const)
-    .filter((choice) => input.offered.includes(choice))
-    .map((choice) =>
-      button(
-        label[choice],
-        CHOICE_ACTIONS[choice],
-        JSON.stringify({ a: input.askId, c: choice }),
-      ),
-    );
+  const buttons = MCP_ASK_CHOICES.filter((choice) =>
+    input.offered.includes(choice),
+  ).map((choice) =>
+    button(
+      label[choice],
+      CHOICE_ACTIONS[choice],
+      JSON.stringify({ a: input.askId, c: choice }),
+    ),
+  );
   const connect =
-    !input.offered.includes("personal") &&
+    !OWN_ACCOUNT.some((choice) => input.offered.includes(choice)) &&
     input.connectUrl !== undefined &&
     isSafeLink(input.connectUrl)
       ? [
@@ -146,6 +170,9 @@ export function slackMcpAskCard(input: {
     },
     { type: "section", text: { type: "mrkdwn", text: said } },
     { type: "actions", elements: [...buttons, ...connect] },
+    ...(input.offered.includes("allow") && input.offered.includes("review")
+      ? [{ type: "context", elements: [plain(copy.screen)] }]
+      : []),
     {
       type: "actions",
       elements: [

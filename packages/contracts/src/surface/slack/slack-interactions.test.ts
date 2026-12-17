@@ -87,13 +87,19 @@ describe("a press on a message one person alone sees", () => {
 describe("the MCP account question's button value", () => {
   const a = crypto.randomUUID();
 
-  test("names the question and one of the three choices, and nothing more", () => {
-    expect(slackMcpAskValueSchema.parse({ a, c: "personal" })).toEqual({
-      a,
-      c: "personal",
-    });
+  test("names the question and one of its choices, and nothing more", () => {
+    for (const c of [
+      "agent",
+      "personal",
+      "allow",
+      "review",
+      "decline",
+    ] as const) {
+      expect(slackMcpAskValueSchema.parse({ a, c })).toEqual({ a, c });
+    }
     for (const value of [
       { a, c: "workspace" },
+      { a, c: "Allow" },
       { a, c: "agent", r: "1" },
       { a: "not-a-uuid", c: "agent" },
       { c: "agent" },

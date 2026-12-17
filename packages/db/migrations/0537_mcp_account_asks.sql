@@ -26,7 +26,7 @@ CREATE TABLE IF NOT EXISTS "mcp_account_asks" (
 	"chosen" text,
 	"remember" boolean,
 	"chosen_at" timestamp with time zone,
-	CONSTRAINT "mcp_account_asks_offered_check" CHECK (cardinality("mcp_account_asks"."offered") BETWEEN 1 AND 3 AND "mcp_account_asks"."offered" <@ ARRAY['agent', 'personal', 'decline']::text[]),
+	CONSTRAINT "mcp_account_asks_offered_check" CHECK (cardinality("mcp_account_asks"."offered") BETWEEN 1 AND 5 AND "mcp_account_asks"."offered" <@ ARRAY['agent', 'personal', 'allow', 'review', 'decline']::text[]),
 	CONSTRAINT "mcp_account_asks_state_check" CHECK ("mcp_account_asks"."state" IN ('open', 'chosen') AND ("mcp_account_asks"."state" = 'chosen') = ("mcp_account_asks"."chosen" IS NOT NULL) AND ("mcp_account_asks"."chosen" IS NULL) = ("mcp_account_asks"."remember" IS NULL) AND ("mcp_account_asks"."chosen" IS NULL) = ("mcp_account_asks"."chosen_at" IS NULL) AND ("mcp_account_asks"."chosen" IS NULL OR "mcp_account_asks"."chosen" = ANY("mcp_account_asks"."offered"))),
 	CONSTRAINT "mcp_account_asks_slack_check" CHECK ("mcp_account_asks"."requester_slack_user_id" ~ '^[A-Za-z0-9]{1,64}$' AND "mcp_account_asks"."slack_team_id" ~ '^[A-Za-z0-9]{1,64}$' AND "mcp_account_asks"."slack_channel_id" ~ '^[A-Za-z0-9]{1,64}$' AND "mcp_account_asks"."slack_thread_ts" ~ '^[0-9]{1,20}\.[0-9]{1,20}$'),
 	CONSTRAINT "mcp_account_asks_expiry_check" CHECK ("mcp_account_asks"."expires_at" > "mcp_account_asks"."opened_at")

@@ -51,6 +51,8 @@ export const SLACK_INTERACTION_ACTIONS = {
    */
   mcpAskAgent: "mcp_ask.agent",
   mcpAskPersonal: "mcp_ask.personal",
+  mcpAskAllow: "mcp_ask.allow",
+  mcpAskReview: "mcp_ask.review",
   mcpAskDecline: "mcp_ask.decline",
   mcpAskRemember: "mcp_ask.remember",
   mcpAskConnect: "mcp_ask.connect",
@@ -85,7 +87,17 @@ export const slackProposalValueSchema = z.object({ p: z.uuid() }).strict();
 /** A routine's [Pause] value: the routine, whose runs share no one session. */
 export const slackRoutineValueSchema = z.object({ t: z.uuid() }).strict();
 
-export const MCP_ASK_CHOICES = ["agent", "personal", "decline"] as const;
+/**
+ * `allow`: the requester's account, its result posted to the thread unless
+ * a check holds it for them first. `review`: every result held for them.
+ */
+export const MCP_ASK_CHOICES = [
+  "agent",
+  "personal",
+  "allow",
+  "review",
+  "decline",
+] as const;
 export type McpAskChoice = (typeof MCP_ASK_CHOICES)[number];
 
 /**
