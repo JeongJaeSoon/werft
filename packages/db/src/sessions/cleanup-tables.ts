@@ -34,6 +34,8 @@ export const SESSION_TABLES_ON_PURGE = {
   conversation_judgments: "keep",
   conversation_turn_sessions: "keep",
   conversation_turns: "keep",
+  // An audit of what the session reached; audit retention takes it, not this.
+  egress_accesses: "keep",
   egress_denials: "purge",
   events: "purge",
   executions: "purge",

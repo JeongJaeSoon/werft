@@ -1,6 +1,6 @@
 {
-  "id": "977ce11b-664c-4aaf-9a1f-b2af4aa0a407",
-  "prevId": "82dcbf04-6f24-481c-b4ff-1673556a5e12",
+  "id": "253324ca-49d1-4b5b-aa68-1db308dbecb7",
+  "prevId": "977ce11b-664c-4aaf-9a1f-b2af4aa0a407",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -21947,6 +21947,259 @@
         "control_intents_interrupt_target_check": {
           "name": "control_intents_interrupt_target_check",
           "value": "\"control_intents\".\"kind\" <> 'interrupt' OR (\"control_intents\".\"target_turn_id\" IS NOT NULL AND \"control_intents\".\"attempt_id\" IS NOT NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.egress_access_reporters": {
+      "name": "egress_access_reporters",
+      "schema": "",
+      "columns": {
+        "instance_id": {
+          "name": "instance_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "last_sequence": {
+          "name": "last_sequence",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reported_at": {
+          "name": "reported_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.egress_accesses": {
+      "name": "egress_accesses",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempt_id": {
+          "name": "attempt_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "turn_id": {
+          "name": "turn_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "route": {
+          "name": "route",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "route_ref": {
+          "name": "route_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "host": {
+          "name": "host",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "port": {
+          "name": "port",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "network": {
+          "name": "network",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "first_allowed_at": {
+          "name": "first_allowed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "last_at": {
+          "name": "last_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "connections": {
+          "name": "connections",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "bytes_sent": {
+          "name": "bytes_sent",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "bytes_received": {
+          "name": "bytes_received",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        }
+      },
+      "indexes": {
+        "egress_accesses_agent_idx": {
+          "name": "egress_accesses_agent_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "last_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "egress_accesses_session_idx": {
+          "name": "egress_accesses_session_idx",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "first_allowed_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "egress_accesses_session_id_sessions_id_fk": {
+          "name": "egress_accesses_session_id_sessions_id_fk",
+          "tableFrom": "egress_accesses",
+          "tableTo": "sessions",
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "egress_accesses_attempt_id_attempts_id_fk": {
+          "name": "egress_accesses_attempt_id_attempts_id_fk",
+          "tableFrom": "egress_accesses",
+          "tableTo": "attempts",
+          "columnsFrom": ["attempt_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "egress_accesses_turn_id_turns_id_fk": {
+          "name": "egress_accesses_turn_id_turns_id_fk",
+          "tableFrom": "egress_accesses",
+          "tableTo": "turns",
+          "columnsFrom": ["turn_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "egress_accesses_turn_route_key": {
+          "name": "egress_accesses_turn_route_key",
+          "nullsNotDistinct": true,
+          "columns": [
+            "attempt_id",
+            "turn_id",
+            "route",
+            "route_ref",
+            "host",
+            "port"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "egress_accesses_route_check": {
+          "name": "egress_accesses_route_check",
+          "value": "\"egress_accesses\".\"route\" IN ('forward', 'repository', 'packages') AND (\"egress_accesses\".\"route\" = 'forward') = (\"egress_accesses\".\"route_ref\" IS NULL)"
+        },
+        "egress_accesses_network_check": {
+          "name": "egress_accesses_network_check",
+          "value": "\"egress_accesses\".\"network\" IN ('public', 'private')"
+        },
+        "egress_accesses_port_check": {
+          "name": "egress_accesses_port_check",
+          "value": "\"egress_accesses\".\"port\" BETWEEN 1 AND 65535"
+        },
+        "egress_accesses_totals_check": {
+          "name": "egress_accesses_totals_check",
+          "value": "\"egress_accesses\".\"connections\" >= 0 AND \"egress_accesses\".\"bytes_sent\" >= 0 AND \"egress_accesses\".\"bytes_received\" >= 0"
         }
       },
       "isRLSEnabled": false

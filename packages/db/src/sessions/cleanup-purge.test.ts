@@ -296,6 +296,11 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     VALUES (gen_random_uuid(), ${id}, ${attemptId}, ${turnId},
       'example.invalid', 443)`);
   await db.execute(sql`
+    INSERT INTO egress_accesses (id, session_id, attempt_id, turn_id, route,
+      host, port, network, connections)
+    VALUES (gen_random_uuid(), ${id}, ${attemptId}, ${turnId}, 'forward',
+      'api.example.invalid', 443, 'public', 3)`);
+  await db.execute(sql`
     INSERT INTO session_title_requests (session_id, attempt_id, token_hash,
       auth_revision, issued_title, expires_at)
     VALUES (${id}, ${attemptId}, ${randomBytes(32)}, 0, ${words}, now())`);
@@ -484,6 +489,7 @@ async function keptRowsOf(s: Seeded): Promise<Record<string, number>> {
     "session_links",
     "conversation_inputs",
     "session_cleanups",
+    "egress_accesses",
   ]) {
     const column =
       table === "sessions"
@@ -735,7 +741,12 @@ describe("the rows of a purged session", () => {
     await fill(s);
     await deleted(s.sessionId);
     const before = await keptRowsOf(s);
-    expect(before).toMatchObject({ sessions: 1, turns: 2, attempts: 1 });
+    expect(before).toMatchObject({
+      sessions: 1,
+      turns: 2,
+      attempts: 1,
+      egress_accesses: 1,
+    });
     await run();
     expect(await keptRowsOf(s)).toEqual(before);
   });
