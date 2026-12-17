@@ -152,6 +152,7 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
           }).onConflictDoNothing();
           return refused;
         }
+        const dedupeKey = threadPostDedupeKey({ ...to, ...input });
         const [row] = await tx
           .insert(slackOutbox)
           .values({
@@ -172,11 +173,19 @@ export function createPostgresThreadPostStore(db: Database): ThreadPostStore {
               posted_by: to.postedBy,
               ...(to.locale === null ? {} : { locale: to.locale }),
             },
-            dedupeKey: threadPostDedupeKey({ ...to, ...input }),
+            dedupeKey,
           })
           .onConflictDoNothing({ target: slackOutbox.dedupeKey })
           .returning({ id: slackOutbox.id });
-        if (!row) return "duplicate";
+        if (!row) {
+          // Pending, sending or uncertain may yet be (or be) in the thread;
+          // a failed row is the outbox's end and is never sent again.
+          const [earlier] = await tx
+            .select({ status: slackOutbox.status })
+            .from(slackOutbox)
+            .where(eq(slackOutbox.dedupeKey, dedupeKey));
+          return earlier?.status === "failed" ? "undelivered" : "duplicate";
+        }
         await insertRequestReceipt(tx, {
           ...receipt,
           id: randomUUID(),

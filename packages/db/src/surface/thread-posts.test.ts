@@ -195,6 +195,47 @@ describe("a post of a session attached to a thread", () => {
     expect(await receiptRows()).toHaveLength(1);
   });
 
+  test("the same text again, after Slack finally refused its row, is told it was not posted, and nothing more goes", async () => {
+    const of = await session();
+    expect(await post(of, "The summary.")).toBe("posted");
+    // Retries spent: the outbox's end for a send Slack would not take.
+    await client.query(
+      "UPDATE slack_outbox SET status = 'failed', attempts = 5, error_code = 'channel_not_found'",
+    );
+    expect(await post(of, "The summary.")).toBe("undelivered");
+    expect(await post(of, "The summary.", "req_other")).toBe("undelivered");
+    expect(
+      (await outboxRows()).map((row) => [row.dedupe_key, row.status]),
+    ).toEqual([
+      [
+        `thread_post:C0ROOM:1700000000.000100:${of.sessionId}:${sha("The summary.")}`,
+        "failed",
+      ],
+    ]);
+    expect(await receiptRows()).toHaveLength(1);
+  });
+
+  for (const [status, attempts, errorCode, retryIn] of [
+    ["pending", 2, "ratelimited", "1 minute"],
+    ["pending", 3, "internal_error", "10 seconds"],
+    ["sending", 1, null, null],
+    ["uncertain", 1, "lease_expired", null],
+  ] as const) {
+    test(`the same text again, while its row is ${status} after ${attempts} tries, is told it was posted`, async () => {
+      const of = await session();
+      expect(await post(of, "The summary.")).toBe("posted");
+      await client.query(
+        `UPDATE slack_outbox SET status = $1, attempts = $2, error_code = $3, next_attempt_at = now() + $4::interval,
+           claim_token = CASE WHEN $1 = 'sending' THEN gen_random_uuid() END,
+           lease_expires_at = CASE WHEN $1 = 'sending' THEN now() + interval '1 minute' END`,
+        [status, attempts, errorCode, retryIn],
+      );
+      expect(await post(of, "The summary.")).toBe("duplicate");
+      expect(await outboxRows()).toHaveLength(1);
+      expect(await receiptRows()).toHaveLength(1);
+    });
+  }
+
   test("another text is another post, and another session's same text is its own", async () => {
     const of = await session();
     expect(await post(of, "The summary.")).toBe("posted");
