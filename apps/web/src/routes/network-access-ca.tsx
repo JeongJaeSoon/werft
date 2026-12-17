@@ -232,6 +232,7 @@ export function InspectedHttps() {
           </RowListItem>
         ))}
       </RowList>
+      <Text variant="sub">{t("networkAccess.ca.expiry")}</Text>
       <ConfirmDialog
         open={asking !== null}
         onOpenChange={(open) => (open ? null : setAsking(null))}

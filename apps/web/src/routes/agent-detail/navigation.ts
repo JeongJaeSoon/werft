@@ -11,6 +11,7 @@ export const AGENT_TABS = [
   "overview",
   "conversations",
   "proposals",
+  "routines",
   "card",
   "release",
   "access",

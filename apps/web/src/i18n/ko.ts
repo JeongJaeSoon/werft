@@ -14,11 +14,13 @@ import { agentNewKo } from "./agent-new.ts";
 import { agentOverviewKo } from "./agent-overview.ts";
 import { agentProposalsKo } from "./agent-proposals.ts";
 import { agentReleasesKo } from "./agent-releases.ts";
+import { agentRoutinesKo } from "./agent-routines.ts";
 import { agentSettingsKo } from "./agent-settings.ts";
 import { agentSkillsKo } from "./agent-skills.ts";
 import { apiKeysKo } from "./api-keys.ts";
 import { auditLogKo } from "./audit-log.ts";
 import { authKo } from "./auth.ts";
+import { budgetTimeZoneKo } from "./budget-time-zone.ts";
 import { commonKo } from "./common.ts";
 import { dmKo } from "./dm.ts";
 import { errorsKo } from "./errors.ts";
@@ -489,6 +491,7 @@ export const ko = {
   ...loginMethodsKo,
   ...loginProvidersKo,
   ...executionLimitsKo,
+  ...budgetTimeZoneKo,
   ...auditLogKo,
   ...outputsKo,
   ...sessionTaskKo,
@@ -513,6 +516,7 @@ export const ko = {
   ...agentConversationsKo,
   ...agentFollowUpsKo,
   ...agentProposalsKo,
+  ...agentRoutinesKo,
   ...agentMemoryKo,
   ...memoryAccessKo,
   ...usageKo,

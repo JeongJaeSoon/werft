@@ -54,13 +54,16 @@ async function mapped<T>(work: () => Promise<T>): Promise<T> {
     return await work();
   } catch (error) {
     if (error instanceof WorkerGatewayError) {
-      throw new ApiHttpError(
+      const answer = new ApiHttpError(
         error.status,
         error.code,
         error.message,
         error.retryable,
         error.retryAfterSeconds,
       );
+      // Left out of the answer; the app's error hook logs it.
+      answer.cause = error.cause;
+      throw answer;
     }
     throw error;
   }

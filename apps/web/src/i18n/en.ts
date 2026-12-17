@@ -14,11 +14,13 @@ import { agentNewEn } from "./agent-new.ts";
 import { agentOverviewEn } from "./agent-overview.ts";
 import { agentProposalsEn } from "./agent-proposals.ts";
 import { agentReleasesEn } from "./agent-releases.ts";
+import { agentRoutinesEn } from "./agent-routines.ts";
 import { agentSettingsEn } from "./agent-settings.ts";
 import { agentSkillsEn } from "./agent-skills.ts";
 import { apiKeysEn } from "./api-keys.ts";
 import { auditLogEn } from "./audit-log.ts";
 import { authEn } from "./auth.ts";
+import { budgetTimeZoneEn } from "./budget-time-zone.ts";
 import { commonEn } from "./common.ts";
 import { dmEn } from "./dm.ts";
 import { errorsEn } from "./errors.ts";
@@ -487,6 +489,7 @@ export const en: Record<MessageKey, string> = {
   ...loginSessionsEn,
   ...dmEn,
   ...executionLimitsEn,
+  ...budgetTimeZoneEn,
   ...auditLogEn,
   ...outputsEn,
   ...sessionTaskEn,
@@ -511,6 +514,7 @@ export const en: Record<MessageKey, string> = {
   ...agentConversationsEn,
   ...agentFollowUpsEn,
   ...agentProposalsEn,
+  ...agentRoutinesEn,
   ...agentMemoryEn,
   ...memoryAccessEn,
   ...usageEn,
