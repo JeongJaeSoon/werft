@@ -246,7 +246,9 @@ describe("audit rows and the role the apps connect as", () => {
 
   test("under a release before the one that keeps audit rows, whose reconciler still deletes egress refusals, they stay its to delete until the function carries the mark", async () => {
     const db = await database();
-    await db.query("COMMENT ON FUNCTION authz_decisions_expire(integer) IS NULL");
+    await db.query(
+      "COMMENT ON FUNCTION authz_decisions_expire(integer) IS NULL",
+    );
     await ensureAppRole(db, { role: APP_ROLE, password: APP_PASSWORD });
     expect(await refusal(db, "DELETE FROM egress_denials")).toBeNull();
     expect(await refusal(db, "DELETE FROM authz_decisions")).toBe(

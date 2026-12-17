@@ -5,4 +5,5 @@
 ### 운영자가 할 일
 
 - 감사 표를 지우지 않으므로 DB와 백업이 감사 행만큼 계속 커진다. 디스크와 백업 크기를 지켜본다.
-- 업그레이드 도중 앞선 판 control-host의 reconciler가 도는 동안에는 `egress_denials`의 `DELETE`가 남고, 새 판 migrate 뒤에 거둔다. 앞선 판 reconciler는 그 뒤 control-host가 바뀔 때까지 막힌 주소 지우기에서 권한 오류로 그 패스를 실패로 센다.
+- 업그레이드 도중 앞선 판 control-host의 reconciler가 도는 동안에는 `egress_denials`의 `DELETE`가 남고, 새 판 migrate 뒤에 거둔다.
+- **migrate가 끝나면 control-host를 곧바로 올린다.** 그 뒤 앞선 판 reconciler는 막힌 주소 지우기에서 권한 오류(`42501`)를 받아 그 pass를 실패로 끝내 unhealthy가 되고, 실패가 3번 이어지면 그 role이 다시 시작한다. 그 지우기 뒤의 단계(웹 세션 삭제, 복사된 세션 변수 값 지우기, 오래 안 쓴 세션 정리, exchange·budget 정산 등)는 새 control-host가 뜰 때까지 미뤄진다. 잃는 것은 없고 새 reconciler가 이어 한다.

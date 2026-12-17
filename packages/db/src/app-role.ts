@@ -77,13 +77,24 @@ const URL_SAFE = /^[A-Za-z0-9._~-]+$/;
 const SCRAM_ITERATIONS = 4096;
 const LOCK_KEY = "db:app-role";
 /**
+ * The comment the kept-rows migration puts on the retention functions. The
+ * check reads it as an exact string: a later migration that rewrites this
+ * comment must not change its text, or egress_denials gets its DELETE back
+ * without any error.
+ */
+const KEPT_MARK = "audit rows kept: deletes nothing";
+/**
  * The audit tables, none of whose rows is ever deleted. A release before
  * deleted some itself, and this file runs under that release's image too, so
  * a table's right stays until the migration that stopped that release's
  * deleting has left its sign: the function named, and the comment on it when
  * one is named.
+ *
+ * A missing function reads as that earlier release. The release that drops
+ * authz_decisions_expire and tool_call_audits_expire must therefore set these
+ * three `after` entries to null in the same change, or the tables are granted
+ * DELETE again once the functions are gone.
  */
-const KEPT_MARK = "audit rows kept: deletes nothing";
 const AUDIT_TABLES: readonly {
   table: string;
   after: { fn: string; mark: string | null } | null;

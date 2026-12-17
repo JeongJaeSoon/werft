@@ -297,6 +297,18 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     VALUES (gen_random_uuid(), ${id}, ${attemptId}, ${turnId},
       'example.invalid', 443)`);
   await db.execute(sql`
+    INSERT INTO tool_call_audits (owner_id, session_id, turn_id, attempt_id,
+      call_key, phase, tool_name, decision, basis, source, record_version)
+    VALUES (${ownerId}, ${id}, ${turnId}, ${attemptId}, ${randomUUID()},
+      'decided', 'Bash', 'allow', 'trusted_tool', 'worker_report', 1)`);
+  await db.execute(sql`
+    INSERT INTO authz_decisions (id, owner_id, surface, action, resource_kind,
+      resource_id, session_id, outcome, reason_code, policy_version,
+      request_id)
+    VALUES (gen_random_uuid(), ${ownerId}, '{"kind":"api"}'::jsonb,
+      'session.read', 'session', ${sessionId}, ${id}, 'deny', 'role', 'v1',
+      ${randomUUID()})`);
+  await db.execute(sql`
     INSERT INTO egress_accesses (id, session_id, attempt_id, turn_id, route,
       host, port, network, connections)
     VALUES (gen_random_uuid(), ${id}, ${attemptId}, ${turnId}, 'forward',
@@ -485,6 +497,8 @@ async function keptRowsOf(s: Seeded): Promise<Record<string, number>> {
     "attempts",
     "provider_usage",
     "egress_denials",
+    "tool_call_audits",
+    "authz_decisions",
     "tool_calls",
     "tool_descriptions",
     "pull_requests",
@@ -749,6 +763,8 @@ describe("the rows of a purged session", () => {
       attempts: 1,
       egress_accesses: 1,
       egress_denials: 1,
+      tool_call_audits: 1,
+      authz_decisions: 1,
     });
     await run();
     expect(await keptRowsOf(s)).toEqual(before);

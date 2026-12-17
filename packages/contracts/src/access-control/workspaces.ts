@@ -98,7 +98,7 @@ const workspaceSettingsFields = (
   kill_switch: z.boolean().default(false),
   daily_cost_limit_usd: z.number().nonnegative().nullable().default(null),
   idle_pause_minutes: z.number().int().positive().default(30),
-  /** How long `authz_decisions` rows are kept before the reconciler deletes them. */
+  /** The window the audit log lists; no audit row is deleted when it passes. */
   audit_retention_days: auditRetentionDaysSchema.default(
     AUDIT_RETENTION_DEFAULT_DAYS,
   ),
