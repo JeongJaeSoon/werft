@@ -15,6 +15,7 @@ import type {
   CheckpointObjectStore,
   CheckpointOutput,
   CheckpointPreparation,
+  CheckpointRemoteBase,
   CompatibilityMismatch,
   ObjectHead,
   ObjectRef,
@@ -232,7 +233,7 @@ export type SessionOutputBodyResult =
 
 export type PushBundlesResult =
   /** The bundle files, oldest first, each hashed to its manifest digest. */
-  | { files: string[]; status: "ready" }
+  | { files: string[]; remoteBase?: CheckpointRemoteBase; status: "ready" }
   | { reason: string; status: "unavailable" };
 
 export type CheckpointServiceDependencies = {
@@ -695,6 +696,7 @@ function createCheckpointCore(deps: CheckpointServiceDependencies) {
     const runtimeFault = runtimeProblem(manifest.runtime, codec.engine);
     if (runtimeFault !== undefined) return rejected(runtimeFault);
     if (input.confined === true) {
+      if (manifest.version === 3) return rejected("no verifier for version 3");
       const unbuilt = unbuiltChain(manifest, input.builtOn);
       if (unbuilt !== undefined) return rejected(unbuilt);
       const over = await workspaceOverLimit(manifest);
