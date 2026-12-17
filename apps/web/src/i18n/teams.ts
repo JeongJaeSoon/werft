@@ -81,6 +81,31 @@ export const teamsKo = {
     "이 팀이 담당 팀인 에이전트 {count}개가 있어 삭제하지 못했습니다. 각 에이전트의 담당 팀을 먼저 바꾸세요.",
   "teams.deleteManagesList": "이 팀이 담당 팀인 에이전트",
   "teams.deleteManagesMore": "그 밖에 {count}개",
+  "teams.directory.title": "팀",
+  "teams.directory.intro":
+    "워크스페이스의 모든 팀과 팀원입니다. 에이전트는 팀이 맡고, 한 사람은 여러 팀에 속할 수 있습니다.",
+  "teams.directory.listLabel": "모든 팀",
+  "teams.directory.column.lead": "리드",
+  "teams.directory.column.agents": "맡은 에이전트",
+  "teams.directory.mine": "내 팀",
+  "teams.directory.role.lead": "리드",
+  "teams.directory.role.member": "멤버",
+  "teams.directory.noLead": "없음",
+  "teams.directory.me": "(나)",
+  "teams.directory.noName": "이름 없음",
+  "teams.directory.myRole": "나는 {role}",
+  "teams.directory.agentsHidden":
+    "이 팀이 맡은 에이전트는 그 팀 사람과 관리자에게만 보입니다.",
+  "teams.directory.agentsNone": "맡은 에이전트가 없습니다.",
+  "teams.directory.adminNote":
+    "팀을 만들거나 사람을 넣고 빼는 일은 관리자가 합니다.",
+  "teams.directory.manage": "관리에서 바꾸기",
+  "teams.directory.pick": "팀을 고르면 팀원과 맡은 에이전트가 보입니다.",
+  "teams.directory.detailLabel": "팀 정보",
+  "teams.menu.mine": "내 팀",
+  "teams.menu.none": "아직 속한 팀이 없습니다",
+  "teams.menu.more": "내 팀 {count}개 더",
+  "teams.menu.all": "모든 팀 보기",
 };
 
 export const teamsEn: Record<keyof typeof teamsKo, string> = {
@@ -166,6 +191,31 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
     "The team was not deleted: it is the responsible team of {count} agents. Give each of them another responsible team first.",
   "teams.deleteManagesList": "Agents this team manages",
   "teams.deleteManagesMore": "{count} more",
+  "teams.directory.title": "Teams",
+  "teams.directory.intro":
+    "Every team in the workspace and who is in it. Teams manage agents, and a person can be in more than one team.",
+  "teams.directory.listLabel": "All teams",
+  "teams.directory.column.lead": "Lead",
+  "teams.directory.column.agents": "Agents managed",
+  "teams.directory.mine": "My team",
+  "teams.directory.role.lead": "Lead",
+  "teams.directory.role.member": "Member",
+  "teams.directory.noLead": "None",
+  "teams.directory.me": "(you)",
+  "teams.directory.noName": "No name",
+  "teams.directory.myRole": "You are {role}",
+  "teams.directory.agentsHidden":
+    "The agents this team manages are visible only to its people and the admins.",
+  "teams.directory.agentsNone": "This team manages no agents.",
+  "teams.directory.adminNote": "Admins create teams and add or remove people.",
+  "teams.directory.manage": "Change in admin",
+  "teams.directory.pick":
+    "Pick a team to see its people and the agents it manages.",
+  "teams.directory.detailLabel": "Team details",
+  "teams.menu.mine": "My teams",
+  "teams.menu.none": "You are not in a team yet",
+  "teams.menu.more": "{count} more of my teams",
+  "teams.menu.all": "View all teams",
 };
 
 export const teamsJa: Record<keyof typeof teamsKo, string> = {
@@ -252,4 +302,30 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
     "このチームが担当チームのエージェントが {count} 件あるため、削除できませんでした。先に各エージェントの担当チームを変更してください。",
   "teams.deleteManagesList": "このチームが担当チームのエージェント",
   "teams.deleteManagesMore": "ほか {count} 件",
+  "teams.directory.title": "チーム",
+  "teams.directory.intro":
+    "ワークスペースのすべてのチームとそのメンバーです。エージェントはチームが担当し、1 人が複数のチームに所属できます。",
+  "teams.directory.listLabel": "すべてのチーム",
+  "teams.directory.column.lead": "リード",
+  "teams.directory.column.agents": "担当エージェント",
+  "teams.directory.mine": "自分のチーム",
+  "teams.directory.role.lead": "リード",
+  "teams.directory.role.member": "メンバー",
+  "teams.directory.noLead": "なし",
+  "teams.directory.me": "(自分)",
+  "teams.directory.noName": "名前なし",
+  "teams.directory.myRole": "自分は{role}",
+  "teams.directory.agentsHidden":
+    "このチームが担当するエージェントは、そのチームの人と管理者にだけ表示されます。",
+  "teams.directory.agentsNone": "担当エージェントはありません。",
+  "teams.directory.adminNote":
+    "チームの作成や人の追加・削除は管理者が行います。",
+  "teams.directory.manage": "管理で変更",
+  "teams.directory.pick":
+    "チームを選ぶと、メンバーと担当エージェントが表示されます。",
+  "teams.directory.detailLabel": "チーム情報",
+  "teams.menu.mine": "自分のチーム",
+  "teams.menu.none": "まだ所属しているチームはありません",
+  "teams.menu.more": "自分のチームをあと {count} 件",
+  "teams.menu.all": "すべてのチームを見る",
 };
