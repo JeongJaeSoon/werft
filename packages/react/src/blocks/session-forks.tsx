@@ -160,7 +160,7 @@ export function SessionForkLine({
             </span>
           ) : (
             <GitBranch
-              className="mr-2 inline size-4 align-[-3px]"
+              className="mr-2 inline size-4 align-middle"
               strokeWidth={1.5}
               aria-hidden="true"
             />
