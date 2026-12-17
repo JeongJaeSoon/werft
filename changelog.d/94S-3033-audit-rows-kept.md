@@ -1,6 +1,6 @@
 ### 보안
 
-- **감사 기록을 워크스페이스 보존 기간이 지나도 DB에서 지우지 않는다**. 권한 판정(`authz_decisions`), 도구 감사(`tool_call_audits`), 막힌 주소(`egress_denials`)를 reconciler가 더는 지우지 않고, 앱 role은 `egress_denials`도 지울 수 없다. 보존 기간(`audit_retention_days`)은 감사 기록 화면에 보이는 기간이다. 함수 `authz_decisions_expire`·`tool_call_audits_expire`는 이름만 남아 아무 행도 지우지 않고, 다음 판에 지운다.
+- **감사 기록을 워크스페이스 보존 기간이 지나도 DB에서 지우지 않는다.**(JeongJaeSoon/werft#3630) 권한 판정(`authz_decisions`), 도구 감사(`tool_call_audits`), 막힌 주소(`egress_denials`)를 reconciler가 더는 지우지 않고, 앱 role은 `egress_denials`도 지울 수 없다. 보존 기간(`audit_retention_days`)은 감사 기록 화면에 보이는 기간이다. 함수 `authz_decisions_expire`·`tool_call_audits_expire`는 이름만 남아 아무 행도 지우지 않고, 다음 판에 지운다.
 
 ### 운영자가 할 일
 
