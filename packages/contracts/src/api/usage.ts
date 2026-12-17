@@ -518,6 +518,9 @@ const usageToolFiguresShape = {
  * tool called in the period, so one may name a tool `tools` does not list;
  * its `figures` are that tool's, as a row of `tools` would give them. A
  * server older than `figures` sends none and names only tools it lists.
+ * `per_day` sums every tool called, listed or not, per UTC date the period
+ * touches, zeros included; it is left out when the period spans more than
+ * USAGE_PERIOD_MAX_DAYS days, and a server older than it sends none.
  */
 export const usageToolsResponseSchema = z
   .object({
@@ -543,6 +546,17 @@ export const usageToolsResponseSchema = z
         })
         .strict(),
     ),
+    per_day: z
+      .array(
+        z
+          .object({
+            date: z.iso.date(),
+            calls: countSchema,
+            failed: countSchema,
+          })
+          .strict(),
+      )
+      .optional(),
   })
   .strict();
 

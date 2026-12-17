@@ -4,6 +4,7 @@ import {
   memberLimitsResponseSchema,
   scopesForRole,
   sessionUsageResponseSchema,
+  USAGE_PERIOD_MAX_DAYS,
   type UsageToolsResponse,
   usageAchievementsQuerySchema,
   usageAchievementsResponseSchema,
@@ -384,7 +385,10 @@ function service(
           nextCursor: "next",
         };
       },
-      usageToolDays: async () => [{ date: "2026-10-01", calls: 1 }],
+      usageToolDays: async (filter, tools) => {
+        askedDays.push({ filter, tools });
+        return [{ date: "2026-10-01", calls: 1, failed: 1 }];
+      },
       usageOutcomes: async (filter, period) => {
         asked.push(filter);
         const figures = {
@@ -423,6 +427,7 @@ function service(
 }
 
 const askedCalls: UsageToolCallsFilter[] = [];
+const askedDays: unknown[] = [];
 
 const query = (scope: "installation" | "me") =>
   usageSummaryQuerySchema.parse({ scope, since: "2026-10-01" });
@@ -623,6 +628,7 @@ describe("usage service", () => {
       testCaller(WORKSPACE),
     ]) {
       asked.length = 0;
+      askedDays.length = 0;
       queueFlowAsked.length = 0;
       for (const read of [
         () => service().getInstallationLimits(caller),
@@ -641,6 +647,7 @@ describe("usage service", () => {
         expect((error as SessionServiceError).code).toBe("FORBIDDEN");
       }
       expect(asked).toEqual([]);
+      expect(askedDays).toEqual([]);
       expect(queueFlowAsked).toEqual([]);
     }
     asked.length = 0;
@@ -748,12 +755,21 @@ describe("usage service", () => {
 
   test("tools for scope=me count what the caller started, as the summary does, with a description only where one was declared", async () => {
     asked.length = 0;
+    askedDays.length = 0;
     const body = await service().getUsageTools(
       user("member"),
       toolsQuery("me"),
     );
     const me = { kind: "user" as const, ownerId: WORKSPACE, userId: USER };
+    // Every tool's days: the same scope and period, no name.
+    expect(askedDays).toEqual([
+      {
+        filter: me,
+        tools: { period: { since: new Date("2026-10-01T00:00:00Z") } },
+      },
+    ]);
     expect(usageToolsResponseSchema.parse(body)).toEqual({
+      per_day: [{ date: "2026-10-01", calls: 1, failed: 1 }],
       tools: [
         tool("Bash", { calls: 3 }),
         tool("mcp__docs__find", { calls: 3, description: "Finds a page" }),
@@ -774,6 +790,33 @@ describe("usage service", () => {
       ],
     });
     expect(asked).toEqual([me, me]);
+  });
+
+  test("tools over a period longer than USAGE_PERIOD_MAX_DAYS answer as before, without per_day", async () => {
+    const until = new Date("2026-10-01T00:00:00Z");
+    const period = (days: number) =>
+      usageToolsQuerySchema.parse({
+        scope: "installation",
+        since: new Date(until.getTime() - days * 86_400_000).toISOString(),
+        until: until.toISOString(),
+      });
+    askedDays.length = 0;
+    const longer = await service().getUsageTools(
+      user("admin"),
+      period(USAGE_PERIOD_MAX_DAYS + 1),
+    );
+    expect(askedDays).toEqual([]);
+    expect(usageToolsResponseSchema.parse(longer)).not.toHaveProperty(
+      "per_day",
+    );
+    const bounded = await service().getUsageTools(
+      user("admin"),
+      period(USAGE_PERIOD_MAX_DAYS),
+    );
+    expect(askedDays).toHaveLength(1);
+    const { per_day: perDay, ...rest } = bounded;
+    expect(perDay).toEqual([{ date: "2026-10-01", calls: 1, failed: 1 }]);
+    expect(longer).toEqual(rest);
   });
 
   test("tool calls read the caller's scope and show sessions as the caller sees them", async () => {

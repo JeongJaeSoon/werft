@@ -482,9 +482,12 @@ export interface UsageReader extends LimitsReader {
     filter: UsageSummaryFilter,
     calls: UsageToolCallsFilter,
   ): Promise<{ calls: UsageToolCallRecord[]; nextCursor: string | null }>;
-  /** Every UTC date the period touches, oldest first, zeros included. */
+  /**
+   * Every UTC date the period touches, oldest first, zeros included; without
+   * `name`, every tool's calls summed.
+   */
   usageToolDays(
     filter: UsageSummaryFilter,
-    tools: UsageToolsFilter & { name: string },
-  ): Promise<{ date: string; calls: number }[]>;
+    tools: UsageToolsFilter & { name?: string },
+  ): Promise<{ date: string; calls: number; failed: number }[]>;
 }

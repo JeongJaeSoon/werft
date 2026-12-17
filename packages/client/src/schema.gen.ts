@@ -13407,6 +13407,12 @@ export interface components {
                     max_ms: number;
                 };
             }[];
+            per_day?: {
+                /** Format: date */
+                date: string;
+                calls: number;
+                failed: number;
+            }[];
         };
         UsageToolCallsResponse: {
             calls: {
