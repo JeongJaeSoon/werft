@@ -41,6 +41,11 @@ import {
   agentCredentialsKo,
 } from "./agent-credentials.ts";
 import {
+  agentEmergencyStopEn,
+  agentEmergencyStopJa,
+  agentEmergencyStopKo,
+} from "./agent-emergency-stop.ts";
+import {
   agentFollowUpsEn,
   agentFollowUpsJa,
   agentFollowUpsKo,
@@ -68,6 +73,11 @@ import { agentSkillsEn, agentSkillsJa, agentSkillsKo } from "./agent-skills.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
+import {
+  budgetTimeZoneEn,
+  budgetTimeZoneJa,
+  budgetTimeZoneKo,
+} from "./budget-time-zone.ts";
 import { commonEn, commonJa, commonKo } from "./common.ts";
 import { dmEn, dmJa, dmKo } from "./dm.ts";
 import { en, slackEn } from "./en.ts";
@@ -441,22 +451,22 @@ describe("i18n", () => {
     const expected = {
       ko: {
         all: workspaceMcpKo,
-        http: "(http는 운영자가 사설 목록에 둔 호스트만 됩니다)",
-        insecure: "사설 목록",
+        http: "(http는 사설 주소로만 풀리는 서버만 됩니다)",
+        insecure: "사설 주소로만 풀리는 호스트",
         invalid:
           "URL이 올바르지 않습니다. URL 형식이어야 하고, 계정 정보(user@)나 #이 없어야 하며, https 주소는 IP 주소가 아닌 호스트 이름이어야 합니다.",
       },
       en: {
         all: workspaceMcpEn,
-        http: "(http works only for a host the operator put on the private allowlist)",
-        insecure: "private allowlist",
+        http: "(http works only for a server that resolves to private addresses alone)",
+        insecure: "a host that resolves to private addresses alone",
         invalid:
           "That is not a valid URL. It must be a URL with no credentials (user@) and no #, and an https address must use a host name, not an IP address.",
       },
       ja: {
         all: workspaceMcpJa,
-        http: "（http は運用者がプライベート許可リストに入れたホストに限られます）",
-        insecure: "プライベート許可リスト",
+        http: "（http はプライベートアドレスにだけ解決されるサーバーに限られます）",
+        insecure: "プライベートアドレスにだけ解決されるホスト",
         invalid:
           "URL が正しくありません。URL の形式で、認証情報（user@）や # を含まず、https のアドレスは IP アドレスではなくホスト名である必要があります。",
       },
@@ -506,9 +516,11 @@ describe("i18n", () => {
         loginSessionsKo,
         dmKo,
         executionLimitsKo,
+        budgetTimeZoneKo,
         auditLogKo,
         outputsKo,
         sessionTaskKo,
+        agentEmergencyStopKo,
         sessionCleanupsKo,
         runtimePackagesKo,
         apiKeysKo,
@@ -565,9 +577,11 @@ describe("i18n", () => {
         loginSessionsJa,
         dmJa,
         executionLimitsJa,
+        budgetTimeZoneJa,
         auditLogJa,
         outputsJa,
         sessionTaskJa,
+        agentEmergencyStopJa,
         sessionCleanupsJa,
         runtimePackagesJa,
         apiKeysJa,
@@ -624,9 +638,11 @@ describe("i18n", () => {
         loginSessionsEn,
         dmEn,
         executionLimitsEn,
+        budgetTimeZoneEn,
         auditLogEn,
         outputsEn,
         sessionTaskEn,
+        agentEmergencyStopEn,
         sessionCleanupsEn,
         runtimePackagesEn,
         apiKeysEn,
@@ -807,6 +823,21 @@ describe("no profile in copy", () => {
         expect(table[key]).toContain(where);
         expect(table[key]).not.toContain(fullPathStart);
       }
+    },
+  );
+
+  // The send and approve buttons say what the personal chat says after ten
+  // seconds in line, minus its promise to answer, which a button has not made.
+  test.each([
+    ["ko", sessionsKo, dmKo],
+    ["en", sessionsEn, dmEn],
+    ["ja", sessionsJa, dmJa],
+  ] as const)(
+    "%s button wait line is the first sentence of the chat's queued line",
+    (_locale, sessions, dm) => {
+      expect(
+        dm["dm.wait.queued"].startsWith(sessions["session.wait.queued"]),
+      ).toBe(true);
     },
   );
 });

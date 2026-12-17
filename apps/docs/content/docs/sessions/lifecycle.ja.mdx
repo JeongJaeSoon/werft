@@ -98,8 +98,10 @@ curl -sS "$API/v1/sessions/$SID/turns" -H "Authorization: Bearer $KEY" | jq -c '
 
 進行中状態は `queued`・`running`・`needs_input`、終了状態は `completed`・`failed`・`interrupted`・`cancelled`・`outcome_unknown` です。`completed` はエンジンが正常終了した意味にとどまるため、依頼の達成は `result` ではなく `assistant`・`tool_result` イベントで確認します。
 
-- **worker の途切れ**: lease を失った場合は `failed`（`terminal_reason: worker_ownership_lost`、受付 `WORKER_OWNERSHIP_LOST`）、OOM・強制終了・ノード喪失などは `failed`（`terminal_reason: worker_gone`）で終わります。セッションは `idle` のまま最後の checkpoint から続けられ、コンソールに **中断** と **続きから進める**（`POST /v1/sessions/{id}/turns/{turn_id}/continue`、Slack スレッドも同様）が出ます。何度押しても新規ターンは 1 つだけ追加され、後続ターンがすでにあると `409 CONTROL_SUPERSEDED` です。後続ターンには途切れたターンの入力が先頭に一度だけ付加されます（`prepended_turn_id`、原文削除や続きから進めるで作成したターンは除外）。人の要求による終了（`terminate`・`close`・実行権限取り消し・対象ターンの `interrupt`）の途中で worker が消えた場合のみ `outcome_unknown` と `recovery_required` になります。
+- **worker の途切れ**: lease を失った場合は `failed`（`terminal_reason: worker_ownership_lost`、受付 `WORKER_OWNERSHIP_LOST`）、OOM・強制終了・ノード喪失などは `failed`（`terminal_reason: worker_gone`）で終わります。セッションは `idle` のまま最後の checkpoint から続けられ、やり直さない途切れたターンではコンソールに **中断** と **続きから進める**（`POST /v1/sessions/{id}/turns/{turn_id}/continue`、Slack スレッドも同様）が出ます。何度押しても新規ターンは 1 つだけ追加され、後続ターンがすでにあると `409 CONTROL_SUPERSEDED` です。後続ターンには途切れたターンの入力が先頭に一度だけ付加されます（`prepended_turn_id`、原文削除や続きから進めるで作成したターンは除外）。途切れたターンが外に届いた痕跡を残していれば、同じ作業が二度行われるおそれがあるため付加しません。その依頼がまだ必要なら送り直します。人の要求による終了（`terminate`・`close`・実行権限取り消し・対象ターンの `interrupt`）の途中で worker が消えた場合のみ `outcome_unknown` と `recovery_required` になります。
+- **途切れたターンの自動やり直し**: 途切れたターンが外に届いた痕跡（許可アドレスへ出る呼び出しを許可された印、受け付けた MCP ツール呼び出し）を残していなければ、プラットフォームがその入力そのままで新しいターンをキューに入れ、30 秒後（二度目に途切れたときは 60 秒後）に次の worker が最後の checkpoint から続けます。一つの依頼は最初の実行を含めて 3 回まで動きます。3 は自動のやり直しが終わる位置で、受け付ける作業の数ではなく、人が押す **続きから進める** と新しいメッセージは回数に関係なく受け付けます。Slack スレッドには最初に途切れたときに「作業中のターンが途切れたため、再試行します。」の一行だけが投稿され、3 回目も途切れると最後のターンに「作業中のターンが途切れ、再試行しましたが続けられませんでした。」と **続きから進める** ボタンが投稿されます。誰がセッションを始めたか（人、API key、エージェント、ルーティン）に関係なく同じです。ただし、ターンを求めた側が今そのエージェントを使えないとき（ユーザーやメンバーシップが無効、API key の取り消し・期限切れ、ルーティンが停止、Slack bot が許可リストから外れた）、エージェントがアーカイブされたとき、セッションが一時停止中のときはやり直しません。痕跡のある途切れたターンも自動ではやり直されません。運用者が upgrade の最後に書く時刻（`cut_turn_retry_since`、[Compose upgrade の 4 段階目](/run-server/self-hosting/upgrade-compose#4-끊긴-턴-재시도-시각-적기)）より前に始まったターンは痕跡があるものとみなし、値がなければ再試行は行われません。そのターンを動かした worker が起動時に外へ出る呼び出しのトークンを自分のアドレスに結び付けられなかったとき（結び付けが失敗した、または応答を受け取れなかった）、そのトークンが別のアドレスで使われて取り消されたときも、呼び出しが印なしで出た可能性があるため痕跡があるものとみなします。最後の checkpoint より後にそのターンが行ったことは残っている場合があるので確認します。
 - **停滞ターン**: 1 ターンのツール呼び出し回数は数えず、長時間ターンはターン時間経過後に次のツール手前で止めて継続します。モデルのストリーミング出力もツール出力もないまま `turn_stall_after_sec`（既定 30 分、人への回答待ちやエンジン投入前を除く、単一の長いツール呼び出しは含む）を経過すると `failed`（`terminal_reason: turn_stalled`）で終わり Slack スレッドに 1 行残ります。猶予内にエンジンが応答しなければ `outcome_unknown` です。
+- **保存サーバーの障害**: ターンの途中でオブジェクトストレージが応答しなくなると（接続拒否、名前解決の失敗、応答ヘッドを受け取る前のタイムアウト、応答ヘッドを受け取る前の接続切断）、worker は会話記録の書き込みを保持したまま再送し、復旧すれば順番どおりに書き込んでターンをそのまま終えます。2 分を超えて復旧しない場合、そのターンは `failed`（`terminal_reason: storage_unavailable`）で終わり、worker は終了します。ストレージが応答しなくなってからターンが実際に終わるまで、最大で約 3 分 30 秒かかることがあります。ストレージが失敗を返した場合（5xx など）はこれに当たらず、これまでどおり checkpoint が止まり、新しい入力は `409 CHECKPOINT_UNAVAILABLE` で拒否されます（終了した worker がそのターンの結果を不明のまま残した場合は `409 RECOVERY_REQUIRED`）。そのターンで変更したファイルは保存されません。セッションは `idle` のまま最後の checkpoint から続けられ、worker の途切れと同じく **続きから進める** が出て、次のターンの先頭に途切れたターンの入力が一度だけ付加されます（外に届いた痕跡を残したターンは付加しません）。自動での再実行は行いません。
 - **Slack チャンネル緊急停止**: 管理者がエージェントの Slack タブから理由付きで **緊急停止**（`POST /v1/agents/{id}/slack-bindings/{binding_id}/emergency-stop`）を実行すると、同じ Slack team 内の全インストールで対象チャンネルが同時に止まります。実行中ターンは `failed`（`terminal_reason: emergency_stopped`）、待機入力は取り消され、checkpoint のあるセッションは `pause_reason: emergency_stopped` で一時停止します。停止中のメッセージと再開は `403 FORBIDDEN` です。解除は理由付きで `POST /v1/agents/{id}/slack-bindings/{binding_id}/reenable`（セッション詳細の `emergency_stop_binding_id`、非公開チャンネルは最大 5 分キャッシュの現在メンバーも可能、API キー不可）を呼び、その後手動で再開します。再開後の次のメッセージには途切れた入力を先頭付加しません（`prepend_skip_reason: emergency_stopped`）。
 
 ## 実行中のターンを止める（`interrupt`）
@@ -211,9 +213,26 @@ curl -sS "$API/v1/usage/summary?scope=me&since=2026-10-01&group_by=agent" -H "Au
 
 ## ホームタイムライン
 
-Web コンソールのホームにある **前回の確認以降**（`GET /v1/timeline`、Web ログイン専用、API キーは `403`）は、前回確認以降の変化（セッション開始、ターン終了、承認リクエスト・質問、公開チャンネル返信）をエージェントごとに 1 行で表示します。初回は直近 7 日間を表示し、フィルターなしで 1 ページ目を読むと基準時刻が更新されます（**さらに表示** を開かなかった分は次回再表示されず、本文は含まれません）。
+Webコンソールのホームにある **前回の確認以降**（`GET /v1/timeline`、Web ログイン専用、API キーは `403`）は、前回確認以降の変化（セッション開始、ターン終了、承認リクエスト・質問、公開チャンネル返信）をエージェントごとに 1 行で表示します。初回は直近 7 日間を表示し、フィルターなしで 1 ページ目を読むと基準時刻が更新されます（**さらに表示** を開かなかった分は次回再表示されず、本文は含まれません）。
 
 公開チャンネルの返信は workspace admin と対象エージェント管理者のみ閲覧でき、非公開チャンネル・DM はホームではなく **会話** タブで確認します。会話タブ上部の **1対1の会話** トグルは全員が確認でき管理者のみ切り替えられます。詳細画面では非公開チャンネル・DM の本文と判断理由は参加者だけに表示され（非参加者には「この会話の内容は参加者だけが見られます」、ツール名は管理者に表示）、Slack 本文は Werft に保存されず必要時に取得またはリンクのみ表示します。
+
+## 見守っていること [#follow-ups]
+
+エージェントが Slack スレッドで後からもう一度確認すると決めたリマインドは、エージェント詳細の **会話** タブにある **見守っていること** セクションにまとまります（スレッドごとに続いているリマインドは最大 1 件）。閲覧できる会話の項目だけが表示され、非公開チャンネルのメモはそのチャンネルのメンバーにだけ表示されます。現在、再確認の実行ステップは判断結果をサーバーログに記録するだけで、実際にエージェントを呼び起こす動作は行いません。
+
+1. エージェント詳細の **会話** タブを開き、**見守っていること** セクションへ移動します。
+2. **続いているもの** と **終わったもの** を切り替えます。**続いているもの** では行ごとに **メモ**（状態 **見守り中**）、**次のリマインド**、**依頼した人**、**スレッド**（**Slackスレッド** リンク）が表示され、**終わったもの** では **終わり方**（`woken`・`cancelled`・`replaced`・`dropped` と理由）、**終了**、**依頼した人**、**スレッド** が表示されます。
+3. 続いているリマインドを止めるには、該当行の **オフにする** を押します。**オフにする** はそのエージェントの管理者（`routine.manage`）と最初に依頼した Werft ユーザーだけが実行できます。
+
+API はサインイン済みの Web セッション（[作成](/agents/create#ログイン) の `WEB` ヘッダー）から呼び出せ、API キーは拒否されます。`GET /v1/agents/{id}/follow-ups` は `state=pending` または `state=ended` で絞り込み、`cursor` と `next_cursor` で次ページを取得でき、`pending_count` も返します。`POST /v1/agents/{id}/follow-ups/{follow_up_id}/cancel` はリマインドを `cancelled`（`end_reason: "cancelled_by_person"`）で終了してメモを消します（すでに終わっている場合はそのまま返り、`receipt_id` は `null` です）。
+
+```bash
+curl -sS "$API/v1/agents/$AID/follow-ups?state=pending" "${WEB[@]}" \
+  | jq '{pending_count, items: [.items[] | {id, due_at, note, withheld, url: .slack_thread.url}]}'
+curl -sS -X POST "$API/v1/agents/$AID/follow-ups/$FID/cancel" "${WEB[@]}" \
+  | jq '{state: .follow_up.state, receipt_id}'
+```
 
 ## ブロックした宛先
 

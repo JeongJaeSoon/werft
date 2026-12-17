@@ -58,6 +58,27 @@ Values come from digests reread and verified from the registry by `promote`, and
 
 Installers obtain image lines for [single-server installation](/run-server/self-hosting/single-server) from this manifest.
 
+<a id="이미지-출처-확인" />
+## Verify where an image came from
+
+Published images carry build provenance (SLSA build provenance) signed by the Images workflow run that built them. Both the index digest and the manifest digest of each architecture are covered. Each per-architecture manifest digest also carries the image's package list (an SPDX SBOM). The signature uses a short-lived Sigstore certificate obtained with the run's GitHub OIDC token, so there is no public key to distribute. Attestations are stored only in GitHub attestations, not in the registry, so image digests and tags are unchanged. A release that release-detect finds only adds tags to digests `main` built, so that release digest's attestations are those of that `main` run. A release made by pushing a `v*` tag directly builds the images again, and the publish job of that run attests that build. Releases and digests published before this feature have no attestations.
+
+Verification is optional; no installation step requires it. It needs `gh`. Put values from `release-manifest.json` in the digests below. `SIGNER` pins the signing certificate's identity to this repository's Images workflow running on `main` or a `v*` tag. A signature made on a pull request branch of the same repository, or any other ref, does not pass. `gh` does not accept this regex together with `--signer-workflow`, so the workflow path is part of `SIGNER`.
+
+```bash
+SIGNER='^https://github\.com/JeongJaeSoon/werft/\.github/workflows/images\.yml@refs/(heads/main|tags/v.+)$'
+IMAGE=ghcr.io/jeongjaesoon/werft-worker@sha256:<images.worker.digest>
+gh attestation verify "oci://$IMAGE" -R JeongJaeSoon/werft \
+  --cert-identity-regex "$SIGNER"   # provenance: built by this repository's Images workflow on main or a v* tag
+PLATFORM=ghcr.io/jeongjaesoon/werft-worker@sha256:<images.worker.platforms.amd64>
+gh attestation verify "oci://$PLATFORM" -R JeongJaeSoon/werft \
+  --cert-identity-regex "$SIGNER" \
+  --predicate-type https://spdx.dev/Document/v2.3 \
+  --format json --jq '.[0].verificationResult.statement.predicate.packages | length'   # SBOM package count
+```
+
+Attestations are looked up by digest, so an image copied to your own registry is verified with the same command, with that address after `oci://`. The command fails for a digest without attestations; treat such a digest as having no evidence that this repository's workflow built it.
+
 <a id="main-패키지와-릴리스" />
 ## Main packages and releases
 

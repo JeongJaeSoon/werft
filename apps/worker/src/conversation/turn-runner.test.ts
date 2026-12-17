@@ -1160,3 +1160,114 @@ describe("a By The Way turn's engine tools", () => {
     expect(CONVERSATION_BUILTIN_TOOLS).toEqual([]);
   });
 });
+
+// The conversation runtime's own bearer sits in PID 1's environment (tini),
+// which any process of the runtime's uid can read. Nothing an agent's turn
+// is given can read a file or run a command, so no turn reaches it; a turn
+// that could would need that closed first.
+const PID1_GUARD =
+  "PID 1(tini) environ의 runtime 토큰을 먼저 막아라(94S-3003 0단계 1.3)";
+
+function heldTo(what: string, actual: unknown, expected: unknown): void {
+  if (!Bun.deepEquals(actual, expected)) {
+    throw new Error(`${PID1_GUARD}: ${what} ${JSON.stringify(actual)}`);
+  }
+}
+
+describe("what a conversation turn's engine can reach", () => {
+  // Every decision and repository read tool a turn may be given.
+  const widest: ConversationRuntimeTurn = {
+    ...turn,
+    decision_tools: [
+      "reply",
+      "route_to_task",
+      "spawn_task",
+      "no_reply",
+      "propose_task",
+    ],
+    repository_read_tools: [
+      "list_repositories",
+      "read_repository_tree",
+      "read_repository_file",
+      "read_pull_request",
+      "read_ci_status",
+    ],
+  };
+
+  test("no built-in tool of the engine is ever given", () => {
+    heldTo("built-in tools", CONVERSATION_BUILTIN_TOOLS, []);
+  });
+
+  test("the widest turn's engine has the runtime's own tool server alone, no shell or file tool in it", async () => {
+    const { module, seen } = scripted([said("ok"), ended(), ended()]);
+    expect((await runnerOf(module).run(widest, live())).outcome).toBe(
+      "completed",
+    );
+    const start = seen.start;
+    heldTo("engine tools", start?.config.tools, [
+      "mcp__conversation__read_thread",
+      "mcp__conversation__read_channel_summary",
+      "mcp__conversation__read_turns",
+      "mcp__conversation__list_open_tasks",
+      "mcp__conversation__read_task_progress",
+      "mcp__conversation__list_repositories",
+      "mcp__conversation__read_repository_tree",
+      "mcp__conversation__read_repository_file",
+      "mcp__conversation__read_pull_request",
+      "mcp__conversation__read_ci_status",
+      "mcp__conversation__reply",
+      "mcp__conversation__route_to_task",
+      "mcp__conversation__spawn_task",
+      "mcp__conversation__no_reply",
+      "mcp__conversation__propose_task",
+    ]);
+    heldTo("MCP servers", start?.bundle.mcpServers, []);
+    heldTo("plugins", start?.bundle.extensions, undefined);
+    heldTo(
+      "local tool servers",
+      start?.bundle.localToolServers?.map((server) => server.name),
+      ["conversation"],
+    );
+    heldTo(
+      "the runtime's own tools",
+      start?.bundle.localToolServers?.[0]?.tools.map((tool) => tool.name),
+      [
+        "read_thread",
+        "read_channel_summary",
+        "read_turns",
+        "list_open_tasks",
+        "read_task_progress",
+        "list_repositories",
+        "read_repository_tree",
+        "read_repository_file",
+        "read_pull_request",
+        "read_ci_status",
+        "reply",
+        "route_to_task",
+        "spawn_task",
+        "no_reply",
+        "propose_task",
+      ],
+    );
+    const shellOrFile = [
+      "Bash",
+      "BashOutput",
+      "KillShell",
+      "Read",
+      "Write",
+      "Edit",
+      "MultiEdit",
+      "NotebookEdit",
+      "Glob",
+      "Grep",
+      "LS",
+    ];
+    heldTo(
+      "shell or file tools",
+      (start?.config.tools ?? []).filter((tool) =>
+        shellOrFile.some((name) => tool === name || tool.endsWith(`__${name}`)),
+      ),
+      [],
+    );
+  });
+});

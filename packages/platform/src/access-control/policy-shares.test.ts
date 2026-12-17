@@ -606,6 +606,9 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
       async listOpen() {
         return [];
       },
+      async listStopCancelled() {
+        return [];
+      },
       async listOpenAcross() {
         return [];
       },
@@ -682,6 +685,9 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
         async listOpen() {
           return [];
         },
+        async listStopCancelled() {
+          return [];
+        },
         async listOpenAcross() {
           return [];
         },
@@ -731,6 +737,9 @@ describe("the pending requests a viewer is offered (94S-798)", () => {
       authorization: createAuthorizationPolicy({ identity, agents, sessions }),
       store: {
         async listOpen() {
+          return [];
+        },
+        async listStopCancelled() {
           return [];
         },
         async listOpenAcross() {

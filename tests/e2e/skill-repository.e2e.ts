@@ -14,10 +14,11 @@ import { docker, dockerWith } from "./docker.ts";
  * GitHub through the fake (MOCK_GITHUB_API_URL in tests/e2e/compose.yml),
  * which serves a public anthropics/skills. The owner adds it, switches one
  * skill on, approves the version the check leaves waiting and requires it of
- * the agent; a session reads the skill. Switched
- * off, a new session starts without it, and the session that pinned it still
- * reads it after a pause and resume, though upstream has moved on to a newer
- * current version meanwhile.
+ * the agent; a session reads the skill. Upstream moves on to a newer current
+ * version, which the session does not take while the agent requires the
+ * version it named; once the agent follows the current version, the
+ * session's next turn reads the newer one. Switched off, a new session starts
+ * without it, and so does the next turn of the session that had it.
  */
 const stack = await e2eStack();
 const api = new Api(stack);
@@ -36,6 +37,8 @@ const skillMd = (marker: string) =>
 // unpacks it (apps/worker/src/extension-bundles.ts).
 const skillFile = (digest: string) =>
   `"$HOME/.ext/${digest}/skills/${SKILL}/SKILL.md"`;
+// The same file in whichever bundle the worker unpacked.
+const anySkillFile = `"$HOME"/.ext/*/skills/${SKILL}/SKILL.md`;
 
 type Detail = {
   repository: {
@@ -250,7 +253,7 @@ afterAll(async () => {
 
 describe("a skill repository over public HTTP", () => {
   test(
-    "add → switch on → approve → require of the agent → a session reads it → upstream moves on → check now → approve → switch off → a new session has none → the pinned session, resumed, still reads the version it pinned",
+    "add → switch on → approve → require of the agent → a session reads it → upstream moves on → check now → approve → the session still reads the version the agent names → follow the current version → the session's next turn reads the newer one → switch off → a new session has none → the session's next turn has none either",
     async () => {
       await registerAuthorApp();
 
@@ -318,12 +321,39 @@ describe("a skill repository over public HTTP", () => {
 
       // 5. upstream moves on: a check leaves the new commit's content
       // waiting, the version before it current until a manager approves it;
-      // approved, it is the skill's current version, which the pinned
-      // session must not take.
+      // approved, it is the skill's current version, which the session's
+      // next turn does not take: the agent requires the version it named.
       pushed = true;
       await pushUpstream(skillMd(NEXT_MARKER));
       await web(200, "POST", `${repository}/check`);
       await approveWaiting(repository, listed.id, versionId);
+      const kept = await api.send(
+        pinnedId,
+        scripted("s2b", [bash(`cat ${skillFile(digest)}`)], "read it again"),
+      );
+      const keptRead = await printed(pinnedId, kept.turn_id);
+      expect(keptRead).toContain(MARKER);
+      expect(keptRead).not.toContain(NEXT_MARKER);
+      expect(await extensionsOf(pinnedId)).toEqual(pinned);
+
+      // 5b. the agent follows the current version instead: the session's
+      // next turn reads the newer one, on the worker that turn sends it to.
+      await web(200, "PUT", `/v1/agents/${agentId}/skills/${NAME}`, {
+        follow: true,
+        mode: "required",
+      });
+      const followed = await api.send(
+        pinnedId,
+        scripted("s2c", [bash(`cat ${anySkillFile}`)], "read the current one"),
+      );
+      const followedRead = await printed(pinnedId, followed.turn_id);
+      expect(followedRead).toContain(NEXT_MARKER);
+      expect(followedRead).not.toContain(MARKER);
+      const current = await extensionsOf(pinnedId);
+      expect(current).toEqual([
+        expect.objectContaining({ name: NAME, scope: "agent" }),
+      ]);
+      expect(current?.[0]?.digest).not.toBe(digest);
 
       // 6. switch off.
       await web(200, "PUT", switchPath, { enabled: false });
@@ -349,36 +379,25 @@ describe("a skill repository over public HTTP", () => {
       expect(without).toContain("pinned-absent");
       expect(without).not.toContain("pinned-present");
 
-      // 8. the first session, paused and resumed on a new worker, still has
-      // the version it pinned, not the newer current one.
-      await api.sessionUntil(pinnedId, "is idle", (s) => s.status === "idle");
-      const pause = await api.control(pinnedId, "pause", {
-        expected_revision: (await api.session(pinnedId)).revision,
-        reason: "e2e",
-      });
-      expect(pause.status).toBe(202);
-      await api.sessionUntil(
+      // 8. the first session's next turn runs the agent's skills as they are
+      // now: the worker that held the skill is sent away, and the one the
+      // turn runs on unpacks no version of it.
+      const after = await api.send(
         pinnedId,
-        "is paused",
-        (s) => s.admission_state === "paused",
+        scripted(
+          "s4",
+          [
+            bash(
+              `ls ${anySkillFile} >/dev/null 2>&1 && echo pinned-present || echo pinned-absent`,
+            ),
+          ],
+          "looked for the skill again",
+        ),
       );
-      const resume = await api.control(pinnedId, "resume", {
-        expected_revision: (await api.session(pinnedId)).revision,
-      });
-      expect(resume.status).toBe(202);
-      await api.sessionUntil(
-        pinnedId,
-        "is active again",
-        (s) => s.admission_state === "active",
-      );
-      const again = await api.send(
-        pinnedId,
-        scripted("s4", [bash(`cat ${skillFile(digest)}`)], "read it again"),
-      );
-      const pinnedRead = await printed(pinnedId, again.turn_id);
-      expect(pinnedRead).toContain(MARKER);
-      expect(pinnedRead).not.toContain(NEXT_MARKER);
-      expect(await extensionsOf(pinnedId)).toEqual(pinned);
+      const afterRead = await printed(pinnedId, after.turn_id);
+      expect(afterRead).toContain("pinned-absent");
+      expect(afterRead).not.toContain("pinned-present");
+      expect(await extensionsOf(pinnedId)).toEqual([]);
     },
     TIMEOUT,
   );

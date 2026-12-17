@@ -4,6 +4,8 @@ import {
   GITHUB_CEILING_NONE,
   GITHUB_FEATURES_NONE,
   runtimeConfigSchema,
+  WORKER_HEARTBEAT_INTERVAL_MS,
+  WORKER_LEASE_SAFETY_MARGIN_MS,
 } from "@werft-ai/contracts";
 import type { SessionAttributionRecord } from "../action/ports/session-attribution.ts";
 import { repositoryBinding } from "../catalog/bindings.ts";
@@ -48,6 +50,7 @@ import { runtimeConfigOfSpec } from "./runtime-config-of-spec.ts";
 import {
   type CheckpointProtocol,
   createWorkerGateway,
+  DEFAULT_LEASE_TTL_MS,
   hashWorkerToken,
   WorkerGatewayError,
   withSettingsNamedFor,
@@ -160,6 +163,8 @@ function notified(stopWaiting?: AbortSignal) {
     naps: [] as number[],
     waiters: [] as { sessionId: string; signal: AbortSignal; wake(): void }[],
     queued: false,
+    /** What the next fenced reads say of a seat handover, one each. */
+    handover: [] as ({ handoverUnread: true } | { stopBackground: true })[],
     listening: true,
     async napping(count: number) {
       for (let tries = 0; harness.naps.length < count; tries += 1) {
@@ -178,6 +183,7 @@ function notified(stopWaiting?: AbortSignal) {
           outcome: "ok",
           leaseExpiresAt: new Date(input.now.getTime() + 30_000),
           input: harness.queued ? GO(input.now) : null,
+          ...harness.handover.shift(),
         };
       },
       async nextInputPending() {
@@ -722,6 +728,47 @@ describe("WorkerGateway", () => {
       true,
       true,
       true,
+    ]);
+  });
+
+  test("a fenced read that found a seat handover's launch row held is made again at the poll's next wake, the short interval on, and tells the worker once the row is free", async () => {
+    const poll = notified();
+    poll.handover.push(
+      { handoverUnread: true },
+      { handoverUnread: true },
+      { stopBackground: true },
+    );
+    const polling = poll.instance.nextInput(principal, {
+      ...scope,
+      wait_ms: 20_000,
+    });
+    await poll.napping(1);
+    // Nothing is handed out, and the wait is not the 5 s of a poll nothing
+    // is queued for: the lock-free question is not even asked.
+    expect(poll.naps).toEqual([250]);
+    expect(poll.order).toEqual(["armed", "fenced"]);
+
+    // The wait over (a wake stands in for the 250 ms), the fenced read is
+    // made again without the lock-free question, which knows of no miss.
+    poll.waiters[0]?.wake();
+    await poll.napping(2);
+    expect(poll.naps).toEqual([250, 250]);
+    expect(poll.order).toEqual(["armed", "fenced", "armed", "fenced"]);
+
+    poll.waiters[1]?.wake();
+    expect(await polling).toEqual({
+      input: null,
+      lease_expires_at: "2026-09-22T00:00:30.000Z",
+      stop_background: true,
+    });
+    expect(poll.naps).toEqual([250, 250]);
+    expect(poll.order).toEqual([
+      "armed",
+      "fenced",
+      "armed",
+      "fenced",
+      "armed",
+      "fenced",
     ]);
   });
 
@@ -3138,6 +3185,62 @@ describe("WorkerGateway", () => {
     ]);
   });
 
+  test("a gateway built without leaseTtlMs hands the store a 30 s lease on both the claim and the heartbeat", async () => {
+    const at = new Date("2026-09-22T00:00:00Z");
+    const asked: { claim: number[]; heartbeat: number[] } = {
+      claim: [],
+      heartbeat: [],
+    };
+    const instance = createWorkerGateway({
+      work: work({
+        claimAtomic: async (input) => {
+          asked.claim.push(input.leaseTtlMs);
+          return {
+            outcome: "claimed",
+            binding: testBinding({
+              sessionId: scope.session_id,
+              leaseExpiresAt: new Date(input.now.getTime() + input.leaseTtlMs),
+              leaseRemainingMs: input.leaseTtlMs,
+            }),
+          };
+        },
+        heartbeatAtomic: async (input) => {
+          asked.heartbeat.push(input.leaseTtlMs);
+          return {
+            outcome: "ok",
+            leaseExpiresAt: new Date(input.now.getTime() + input.leaseTtlMs),
+            leaseRemainingMs: input.leaseTtlMs,
+            authRevision: 0,
+            controlPending: false,
+          };
+        },
+      }),
+      catalog: testCatalog({}),
+      checkpoints: acceptAllCheckpoints,
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        now: () => at,
+      },
+    });
+    const claimed = await instance.bootstrapClaim(
+      { kind: "bootstrap" },
+      {
+        execution_id: "e",
+        execution_generation: 1,
+        credential: { kind: "launch_nonce", nonce: "n" },
+      },
+    );
+    const beat = await instance.heartbeat(BEARER, {
+      ...scope,
+      attempt_state: "running",
+    });
+    expect(asked).toEqual({ claim: [30_000], heartbeat: [30_000] });
+    expect(claimed.lease_remaining_ms).toBe(30_000);
+    expect(claimed.lease_expires_at).toBe("2026-09-22T00:00:30.000Z");
+    expect(beat.lease_remaining_ms).toBe(30_000);
+    expect(beat.lease_expires_at).toBe("2026-09-22T00:00:30.000Z");
+  });
+
   test("a checkpoint store that throws is a retryable 503, a verdict stays a 409", async () => {
     const outage = new Error("S3 answered 503 SlowDown");
     const throwing = createWorkerGateway({
@@ -3370,7 +3473,6 @@ describe("authorizeEgress", () => {
     const gates = {
       privateUpstream: {
         deny: async () => OWN,
-        operatorListed: () => false,
       },
       publicUpstream: {
         judge: async (url: string) => {
@@ -4520,5 +4622,19 @@ describe("egress and claim through the real GitHub gate", () => {
     await expect(
       gateway.authorizeEgress({ token: "tok", purpose: "repository" }),
     ).rejects.toMatchObject({ status: 409, code: "CATALOG_MISMATCH" });
+  });
+});
+
+describe("the lease the gateway grants", () => {
+  test("is 30 seconds", () => {
+    expect(DEFAULT_LEASE_TTL_MS).toBe(30_000);
+  });
+
+  test("outlasts the worker's safety margin plus one beat interval", () => {
+    // At or under both, every attempt gives its lease up at or near its
+    // first beat.
+    expect(DEFAULT_LEASE_TTL_MS).toBeGreaterThan(
+      WORKER_LEASE_SAFETY_MARGIN_MS + WORKER_HEARTBEAT_INTERVAL_MS,
+    );
   });
 });

@@ -12,6 +12,7 @@ import { createDatabaseAddresses } from "./database-addresses.ts";
 import {
   componentHostNames,
   createInstallationHosts,
+  type InstallationHostsWatch,
   inspectedByDeployment,
   installationHostNames,
   MAX_DENIED_HOSTS,
@@ -4633,6 +4634,24 @@ describe("the containers that report none are read by the scheduler", () => {
     expect(await check("http://10.244.46.10:8080/mcp")).toEqual({
       network: "private",
     });
+    // The object store's own grant asks without the store, as the API wires
+    // it: the address its name answers with is private there, and its
+    // address on the added network stays held.
+    const hosts = own(told);
+    const withoutStore = (watch?: InstallationHostsWatch) =>
+      hosts(watch, { except: "localstack" });
+    expect(
+      await connectionNetworkCheck(
+        withoutStore,
+        lookup,
+      )("http://localstack:4566"),
+    ).toEqual({ network: "private" });
+    const denied = await withoutStore();
+    expect(denied).not.toContain("172.30.0.7");
+    expect(denied).toContain("10.244.46.7");
+    expect(await check("http://localstack:4566/v1")).toEqual({
+      problem: "address_not_allowed",
+    });
     // What the scheduler did not read is unknown to the list, as before it
     // read anything.
     const before = connectionNetworkCheck(
@@ -4641,6 +4660,130 @@ describe("the containers that report none are read by the scheduler", () => {
     );
     expect(await before("http://172.30.45.3:3000/mcp")).toEqual({
       network: "private",
+    });
+  });
+
+  describe("the object store's own ask, where the scheduler reads the store's container", () => {
+    // The store's container on the default network and on one attached
+    // beside it, with everything else the scheduler read.
+    const STORE = "172.30.0.7";
+    const rows = [scheduler, read([STORE, "10.244.46.7", ...THERE])];
+    const withStore = (
+      store: string[],
+      reported: {
+        component: string;
+        addresses: string[];
+        live: boolean;
+      }[] = rows,
+    ) => {
+      const lookup = answersOf({
+        ...names,
+        localstack: store,
+        "alias.corp": [STORE],
+      });
+      const hosts = createInstallationHosts({
+        ...base,
+        names: ["localstack"],
+        lookup,
+        reported: async () => reported,
+      });
+      return {
+        hosts,
+        // As the API wires them: the store's judgment asks without the
+        // store, a connection's or an MCP server's with it.
+        store: connectionNetworkCheck(
+          (watch) => hosts(watch, { except: "localstack" }),
+          lookup,
+        ),
+        registered: connectionNetworkCheck(hosts, lookup),
+      };
+    };
+
+    test("the address its name answers with is left out of what was read too, so its grant is judged private; every other ask holds it, and a connection or MCP server there is refused as before", async () => {
+      const { hosts, store, registered } = withStore([STORE]);
+      const own = await hosts(undefined, { except: "localstack" });
+      expect(own).not.toContain(STORE);
+      expect(own).not.toContain("localstack");
+      expect(await store("http://localstack:4566")).toEqual({
+        network: "private",
+      });
+      // After the store's ask as before it: nothing of it outlives the call.
+      const whole = await hosts();
+      expect(whole).toContain(STORE);
+      expect(whole).toContain("localstack");
+      for (const target of [
+        "http://localstack:4566/v1",
+        "http://localstack:8080/mcp",
+        `http://${STORE}:4566/mcp`,
+        "http://alias.corp:4566/v1",
+      ]) {
+        expect([target, await registered(target)]).toEqual([
+          target,
+          { problem: "address_not_allowed" },
+        ]);
+      }
+    });
+
+    test("nothing else is left out: the rest of what was read, the store's address on another network, and an address another name or a reporting process holds", async () => {
+      const { hosts } = withStore([STORE]);
+      const own = await hosts(undefined, { except: "localstack" });
+      for (const address of ["10.244.46.7", ...THERE]) {
+        expect(own).toContain(address);
+      }
+      // maintenance's name holds the address the store's name answers with.
+      const shared = withStore(["172.30.0.11"]);
+      expect(await shared.hosts(undefined, { except: "localstack" })).toContain(
+        "172.30.0.11",
+      );
+      expect(await shared.store("http://localstack:4566")).toEqual({
+        problem: "address_not_allowed",
+      });
+      // A scheduler still reporting holds it as its own.
+      const reporting = withStore(
+        ["172.30.0.12"],
+        [scheduler, read(["172.30.0.12", ...THERE])],
+      );
+      expect(
+        await reporting.hosts(undefined, { except: "localstack" }),
+      ).toContain("172.30.0.12");
+      expect(await reporting.store("http://localstack:4566")).toEqual({
+        problem: "address_not_allowed",
+      });
+    });
+
+    // What is left open: the mark is for the store's one host:port, so this
+    // is one port of that container.
+    test("a store name that answers with another read container's address leaves that one out alone, and the store's own container stays held", async () => {
+      const { hosts, registered } = withStore(["172.30.45.3"]);
+      const own = await hosts(undefined, { except: "localstack" });
+      expect(own).not.toContain("172.30.45.3");
+      for (const address of [STORE, "10.244.46.7", "10.244.46.11"]) {
+        expect(own).toContain(address);
+      }
+      expect(await registered("http://172.30.45.3:3000/mcp")).toEqual({
+        problem: "address_not_allowed",
+      });
+    });
+
+    test("while the hosts cannot be told the store's judgment waits, never refuses: its address read is not known to its own ask, and is to any other", async () => {
+      // The scheduler that read them went silent: no list.
+      const silent = [scheduler, read([STORE, ...THERE], false)];
+      const { hosts, store, registered } = withStore([STORE], silent);
+      const known: string[] = [];
+      expect(
+        await hosts(
+          { known: (keys) => known.push(...keys) },
+          { except: "localstack" },
+        ),
+      ).toBeNull();
+      expect(known).not.toContain(STORE);
+      expect(known).toContain("172.30.45.3");
+      expect(await store("http://localstack:4566")).toEqual({
+        problem: "installation_hosts_unavailable",
+      });
+      expect(await registered("http://alias.corp:4566/v1")).toEqual({
+        problem: "address_not_allowed",
+      });
     });
   });
 

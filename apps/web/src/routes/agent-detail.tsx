@@ -14,7 +14,6 @@ import {
   AlertDescription,
   AlertTitle,
   Button,
-  buttonVariants,
   Page,
   Tabs,
   TabsContent,
@@ -22,7 +21,6 @@ import {
   TabsTrigger,
   Link as TextLink,
 } from "@werft-ai/ui";
-import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { agentQuery } from "../api/queries.ts";
 import {
@@ -49,6 +47,10 @@ import { AgentNotFound } from "./agent-detail/agent-not-found.tsx";
 import { CardTab } from "./agent-detail/card-tab.tsx";
 import { ConversationsTab } from "./agent-detail/conversations.tsx";
 import { saveFailureText } from "./agent-detail/effective-behavior.tsx";
+import {
+  EmergencyStopBanner,
+  useCanEmergencyStop,
+} from "./agent-detail/emergency-stop.tsx";
 import { GitHubPanel, SlackPanel } from "./agent-detail/lazy-tabs.tsx";
 import { MemoryTab } from "./agent-detail/memory.tsx";
 import {
@@ -156,6 +158,8 @@ function AgentView({
   const access = useAgentAccess(agent);
   const administers = useAgentAdmin(agent) === "admin";
   const manages = access === "manage";
+  const canStop = useCanEmergencyStop(administers);
+  const agentName = useRef<HTMLSpanElement>(null);
   const releaseTab = useRef<HTMLButtonElement>(null);
   const credentialsTitle = useRef<HTMLHeadingElement>(null);
   const activation = useReleaseActivation({
@@ -261,7 +265,6 @@ function AgentView({
           manages={manages}
           placed={placed}
           onOutcome={outcomeAt("card")}
-          toRelease={toRelease}
         />
       </TabsContent>
       <TabsContent {...tabPanel("release")}>
@@ -315,14 +318,19 @@ function AgentView({
   const description = agent.description ?? shownVersion(detail)?.card.role;
   return (
     <Page
-      // Below 1024 the two buttons leave the name too little room to keep
-      // its tag beside it, so they go under the title, the way back at the
-      // row's right end.
+      // Below 1024 the button leaves the name too little room to keep its
+      // tag beside it, so it goes under the title.
       stackBelow="lg"
       title={
         <span className="flex min-w-0 items-center gap-3">
           <AgentAvatar name={agent.name} />
-          <span className="min-w-0 [overflow-wrap:anywhere]">{agent.name}</span>
+          <span
+            ref={agentName}
+            tabIndex={-1}
+            className="min-w-0 outline-none [overflow-wrap:anywhere]"
+          >
+            {agent.name}
+          </span>
         </span>
       }
       titleAside={<AgentStateBadge agent={agent} />}
@@ -331,21 +339,12 @@ function AgentView({
           <span className="[overflow-wrap:anywhere]">{description}</span>
         ) : undefined
       }
+      // The way back is the trail above the title alone.
       actions={
-        // The way back ends the row, the command before it.
-        <div className="flex flex-1 flex-wrap items-start gap-2">
-          <NewSessionButton start={newSession} />
-          <Link
-            to="/agents"
-            className={buttonVariants({
-              variant: "outline",
-              className: "ms-auto",
-            })}
-          >
-            <ArrowLeft strokeWidth={1.5} aria-hidden="true" />
-            {t("agent.back")}
-          </Link>
-        </div>
+        <NewSessionButton
+          start={newSession}
+          audienceLimited={agent.audience_limited}
+        />
       }
     >
       <NewSessionReason
@@ -353,6 +352,14 @@ function AgentView({
         action={newSession.fixedOnReleaseTab ? releaseLink : undefined}
       />
       <OutcomeLine outcome={placed?.at === "page" ? placed.outcome : null} />
+      <EmergencyStopBanner
+        agent={agent}
+        canAct={canStop}
+        landing={agentName}
+        onDone={(text) =>
+          onPlaced({ at: "page", outcome: { kind: "notice", text } })
+        }
+      />
       <OwnerlessAlert agent={agent} onAdmins={() => open("admins")} />
       {manages &&
       agent.active_release_id === null &&

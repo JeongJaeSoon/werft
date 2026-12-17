@@ -14,6 +14,7 @@ export type Team = {
   createdBy: string | null;
   createdAt: Date;
   revision: number;
+  /** Active people only: a disabled member is in no team's count. */
   memberCount: number;
 };
 

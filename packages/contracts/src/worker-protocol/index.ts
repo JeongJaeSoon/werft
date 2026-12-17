@@ -5,7 +5,6 @@ import {
   mcpServerIdSchema,
   RESPONSE_LANGUAGE_VALUES,
 } from "../agents/agents.ts";
-import { runtimeEnvSchema } from "../agents/env-variables.ts";
 import { workspaceMcpLeftOutSchema } from "../agents/session-extensions.ts";
 import { surfaceKindSchema } from "../agents/surfaces.ts";
 import {
@@ -62,7 +61,7 @@ import {
   timestampSchema,
   turnIdSchema,
 } from "../shared/index.ts";
-import { workerCapabilitiesSchema } from "./capabilities.ts";
+import { egressTrustSchema, workerCapabilitiesSchema } from "./capabilities.ts";
 import {
   imagePackagesClaimSchema,
   imagePackagesRoute,
@@ -80,6 +79,7 @@ import {
 import { workerScopeSchema } from "./worker-scope.ts";
 
 export * from "./capabilities.ts";
+export * from "./claim-git-identity.ts";
 export * from "./image-packages.ts";
 export * from "./image-runtime.ts";
 export * from "./tool-call-audit.ts";
@@ -461,10 +461,6 @@ export const runtimeConfigSchema = z
     // Absent for a session created without it (revision 0), so its claims
     // and fingerprints stay what they were.
     platform_prompt: platformPromptSchema.optional(),
-    // Retired user variables: this server never sends it. Kept so a worker
-    // takes an older server's claim that still carries it, and drops it
-    // unread. Remove in the next release.
-    env: runtimeEnvSchema.optional(),
     // In the strict claim config, so a worker that does not know the field
     // refuses the claim instead of running without a required bundle.
     extensions: z
@@ -494,9 +490,9 @@ export const specDigestSchema = z
 export const leaseRemainingMsSchema = z.number().int().nonnegative();
 
 // The worker's lease clock: how often it beats, and how long before the lease
-// runs out it gives the lease up. The API refuses a HEARTBEAT_TTL_SEC that
-// cannot cover both: with less, every attempt gives its lease up at or near
-// its first beat.
+// runs out it gives the lease up. The lease the API grants (platform's
+// DEFAULT_LEASE_TTL_MS) outlasts both, which its tests hold: with less, every
+// attempt gives its lease up at or near its first beat.
 // A beat that cannot renew — its session row held by another transaction —
 // costs the next one a whole interval, so the default lease's 20s budget
 // rides out a stall of that budget less one interval: 18s here. A database
@@ -557,24 +553,6 @@ export const claimGitSchema = z
 export const claimGitAuthorSchema = z
   .object({ name: trailerValueSchema, email: trailerValueSchema })
   .strict();
-
-/**
- * The emails of the co-author lines engines add on their own, which no
- * session commit keeps. The one list: claims
- * hand it to the worker's hook, and the push check reads it here. A list only
- * grows while an image that still adds a removed email may run.
- */
-export const ENGINE_COAUTHOR_EMAILS = ["noreply@anthropic.com"] as const;
-
-/**
- * The author and committer of a worker image's commits when a claim names no
- * App bot (apps/worker/Dockerfile sets the same pair in the image's git
- * config). A push expects it for such a claim.
- */
-export const IMAGE_GIT_AUTHOR = {
-  name: "Werft",
-  email: "noreply@werft.invalid",
-} as const;
 
 export const claimGitStripSchema = z
   .array(
@@ -749,6 +727,7 @@ export const bootstrapClaimResponseSchema = workerScopeSchema.extend({
   // No credential route takes it; the proxy reads it off a request no operator
   // list allows, to ask for allowed addresses. Top-level: older workers drop it.
   egress_report: egressTokenAuthSchema.optional(),
+  egress_trust: egressTrustSchema.optional(),
   image_packages_wanted: z.literal(true).optional(),
 });
 
@@ -810,11 +789,11 @@ export const nextInputResponseSchema = z.object({
     })
     .nullable(),
   lease_expires_at: timestampSchema,
-  // Nothing more is coming to this attempt: release and exit rather than
-  // hold the execution slot. `reason` says why when it is not the attempt's
-  // own drain. Optional so older workers still parse it.
+  // Nothing more comes to this attempt: release and exit. `reason` says why
+  // when it is not its own drain. Optional so older workers still parse it.
   draining: z.boolean().optional(),
   reason: z.enum(["BUDGET_EXCEEDED"]).optional(),
+  stop_background: z.literal(true).optional(), // a person waits for the slot
 });
 
 // Why a run refuses to be checkpointed right now, or why the publisher
@@ -953,7 +932,7 @@ export const registerPendingRequestSchema = workerScopeSchema
     // a tool run that the checkpoint does not hold. A server older than the
     // field refuses the body, so servers deploy first.
     checkpoint: checkpointRefSchema
-      .extend({ answers_through: z.number().int().nonnegative() })
+      .extend({ answers_through: z.number().int().nonnegative().max(INT4_MAX) })
       .strict()
       .optional(),
     // Why the request goes without the approval-wait checkpoint the worker
@@ -1087,7 +1066,7 @@ export const pendingControlRequestSchema = workerScopeSchema
     // The poller is the one that parses the answers it gets back, so it
     // declares here what it parses (see `workerCapabilitiesSchema`).
     capabilities: workerCapabilitiesSchema.optional(),
-    answers_after: z.number().int().nonnegative(),
+    answers_after: z.number().int().nonnegative().max(INT4_MAX),
     settled: z
       .array(pendingSettlementSchema)
       .max(PENDING_SETTLEMENTS_MAX)

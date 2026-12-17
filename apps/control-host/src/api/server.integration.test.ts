@@ -999,17 +999,11 @@ integration("API server on PostgreSQL", () => {
   );
 
   test(
-    "no master key or a bad HEARTBEAT_TTL_SEC stops the server",
+    "no master key stops the server",
     async () => {
       const keyless = await refusedStart({ PLATFORM_SECRET_KEY: "" });
       expect(keyless.exitCode).not.toBe(0);
       expect(keyless.stderr).toContain("PLATFORM_SECRET_KEY is required");
-
-      const ttl = await refusedStart({ HEARTBEAT_TTL_SEC: "30s" });
-      expect(ttl.exitCode).not.toBe(0);
-      expect(ttl.stderr).toContain(
-        "HEARTBEAT_TTL_SEC must be a number of seconds above 12",
-      );
     },
     TEST_TIMEOUT_MS,
   );
@@ -1018,7 +1012,6 @@ integration("API server on PostgreSQL", () => {
     "refuses to start on API settings that used to become defaults, naming each",
     async () => {
       const refused = await refusedStart({
-        HEARTBEAT_TTL_SEC: "10",
         LOG_LEVEL: "inf0",
         AUTH_IP_REQUEST_LIMIT: "25O",
       });
@@ -1026,11 +1019,7 @@ integration("API server on PostgreSQL", () => {
       expect(refused.stderr).toContain(
         "Refusing to start: API settings are invalid",
       );
-      for (const name of [
-        "HEARTBEAT_TTL_SEC",
-        "LOG_LEVEL",
-        "AUTH_IP_REQUEST_LIMIT",
-      ]) {
+      for (const name of ["LOG_LEVEL", "AUTH_IP_REQUEST_LIMIT"]) {
         expect(refused.stderr).toContain(name);
       }
     },

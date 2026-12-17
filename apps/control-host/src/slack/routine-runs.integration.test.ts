@@ -349,6 +349,17 @@ type Fixture = Awaited<ReturnType<typeof agentInSlack>>;
 
 const INSTRUCTIONS = "List the pull requests that wait for review.";
 
+/**
+ * A daily time in UTC half a day from now. These tests set a routine's due
+ * time back from the clock, to a time its schedule does not name; a scheduled
+ * time between that and the pass is a second time passed, which is the server
+ * down and no run. Any fixed time comes between them once a day.
+ */
+const halfADayAway = () =>
+  new Date(Date.now() + 12 * 3_600_000)
+    .toISOString()
+    .slice(11, 16) as RoutineLocalTime;
+
 const routineOf = (fixture: Fixture, more: Partial<RoutineCreateInput> = {}) =>
   createPostgresRoutineStore(db).create({
     id: randomUUID(),
@@ -357,8 +368,8 @@ const routineOf = (fixture: Fixture, more: Partial<RoutineCreateInput> = {}) =>
     createdByUserId: fixture.ownerId,
     name: "Monday pull requests",
     instructions: INSTRUCTIONS,
-    schedule: { kind: "daily", time: "09:00" as RoutineLocalTime },
-    timeZone: "Asia/Seoul" as RoutineTimeZone,
+    schedule: { kind: "daily", time: halfADayAway() },
+    timeZone: "UTC" as RoutineTimeZone,
     installationId: fixture.installationId,
     channelId: CHANNEL,
     threadTs: null,
@@ -939,7 +950,8 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       sessionId: null,
       noticeTs: null,
     });
-    expect(record?.missedCount).toBeGreaterThanOrEqual(2);
+    // The due time, and the daily time a day and a half and half a day ago.
+    expect(record?.missedCount).toBe(3);
     expect((await stateOf(fixture, down.id)).misses).toBe(0);
     expect(await noticesOf(down.id)).toEqual([]);
     expect((await runsOf(down.id)).length).toBe(1);

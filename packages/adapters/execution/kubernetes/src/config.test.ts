@@ -23,7 +23,9 @@ describe("kubernetesConfigFromEnv", () => {
       namespace: "agents",
       nodeSelector: {},
       objectStore: { bucket: "sessions", region: "ap-northeast-1" },
+      previousNamespace: null,
       requestTimeoutMs: 30_000,
+      runtimeClassName: null,
       stopTimeoutSeconds: 120,
       storageClass: null,
       tmpfsSizeBytes: 256 * 1024 * 1024,
@@ -64,9 +66,11 @@ describe("kubernetesConfigFromEnv", () => {
         EXECUTION_INSTALLATION_ID: "prod-1",
         EXECUTION_K8S_IMAGE_PULL_SECRETS: "ecr, other ,",
         EXECUTION_K8S_NAMESPACE: "workers",
+        EXECUTION_K8S_PREVIOUS_NAMESPACE: "werft",
         EXECUTION_K8S_STORAGE_CLASS: "gp3",
         EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB: "512",
         EXECUTION_K8S_WORKER_NODE_SELECTOR: '{"pool":"workers"}',
+        EXECUTION_K8S_WORKER_RUNTIME_CLASS: "gvisor",
         EXECUTION_K8S_WORKER_SERVICE_ACCOUNT: "ap-worker",
         EXECUTION_K8S_WORKER_TOLERATIONS:
           '[{"key":"workers","operator":"Exists","effect":"NoSchedule"}]',
@@ -79,7 +83,9 @@ describe("kubernetesConfigFromEnv", () => {
       imagePullSecrets: ["ecr", "other"],
       installationId: "prod-1",
       namespace: "workers",
+      previousNamespace: "werft",
       nodeSelector: { pool: "workers" },
+      runtimeClassName: "gvisor",
       storageClass: "gp3",
       tolerations: [
         { effect: "NoSchedule", key: "workers", operator: "Exists" },
@@ -92,6 +98,14 @@ describe("kubernetesConfigFromEnv", () => {
   test.each([
     [{}, "EXECUTION_K8S_NAMESPACE is required outside a cluster"],
     [{ EXECUTION_K8S_NAMESPACE: "Workers" }, "is not a namespace name"],
+    [
+      { EXECUTION_K8S_NAMESPACE: "w", EXECUTION_K8S_PREVIOUS_NAMESPACE: "w" },
+      "EXECUTION_K8S_PREVIOUS_NAMESPACE w is not a namespace name other than",
+    ],
+    [
+      { EXECUTION_K8S_NAMESPACE: "w", EXECUTION_K8S_PREVIOUS_NAMESPACE: "W" },
+      "EXECUTION_K8S_PREVIOUS_NAMESPACE W is not a namespace name other than",
+    ],
     [
       { EXECUTION_K8S_NAMESPACE: "w", EXECUTION_INSTALLATION_ID: "Prod_1" },
       "must be a lowercase DNS label",
@@ -120,6 +134,13 @@ describe("kubernetesConfigFromEnv", () => {
         EXECUTION_K8S_IMAGE_PULL_SECRETS: "Bad_Name",
       },
       "EXECUTION_K8S_IMAGE_PULL_SECRETS Bad_Name is not a Kubernetes object name",
+    ],
+    [
+      {
+        EXECUTION_K8S_NAMESPACE: "w",
+        EXECUTION_K8S_WORKER_RUNTIME_CLASS: "gVisor",
+      },
+      "EXECUTION_K8S_WORKER_RUNTIME_CLASS gVisor is not a Kubernetes object name",
     ],
     [
       { EXECUTION_K8S_NAMESPACE: "w", EXECUTION_WORKSPACE_QUOTA_MB: "512" },

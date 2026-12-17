@@ -43,6 +43,7 @@ test("query keys", () => {
     agentAdmins: keys.agentAdmins("id-1"),
     team: keys.team("id-1"),
     session: keys.session("id-1"),
+    consoleFrame: keys.consoleFrame("id-1"),
     takeovers: keys.takeovers({ agentId: "id-1" }),
     agentSessions: keys.agentSessions("id-1"),
     sessionUsage: keys.sessionUsage("id-1"),
@@ -57,6 +58,24 @@ test("query keys", () => {
     usagePeople: keys.usagePeople("2026-07-26", null, "id-1"),
     usageOutcomes: keys.usageOutcomes("me", "2026-07-26", null),
   }).toMatchSnapshot();
+});
+
+test("an answer's lists and the console frame are keyed as the reads that fill them", () => {
+  const client = scoped({});
+  const keys = queries.queryKeysOf(client);
+  expect(queries.answerListKeys(client, "id-1")).toEqual({
+    pending: queries.pendingRequestsQuery(client, "id-1").queryKey,
+    answerable: queries.answerablePendingRequestsQuery(client).queryKey,
+    waiting: queries.waitingSessionsQuery(client).queryKey,
+  });
+  expect(queries.consoleFrameKey(client, "id-1")).toEqual(
+    keys.consoleFrame("id-1"),
+  );
+  expect(queries.consoleFramesKey(client)).toEqual(keys.consoleFrames);
+  expect(queries.consoleFrameFilter(client, "id-1")).toEqual({
+    queryKey: keys.consoleFrame("id-1"),
+    exact: true,
+  });
 });
 
 test("a query outside the sign-in check refuses a client with no scope", () => {

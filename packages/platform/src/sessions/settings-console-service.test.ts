@@ -163,7 +163,6 @@ function service(
     store,
     leftOut: () => (options.leftOut ?? []).map((entry) => ({ entry })),
     secretStoreOn: options.secretStoreOn ?? true,
-    credentialHosts: ["api.anthropic.com:443"],
     reread: async () => {
       rereads += 1;
     },
@@ -626,7 +625,8 @@ describe("settings console service", () => {
       leftOut: ["connection:broken"],
     });
     const listed = await settings.listConnections(caller("admin"));
-    expect(listed.credential_hosts).toEqual(["api.anthropic.com:443"]);
+    // No operator's list opens a connection: the field stays, always null.
+    expect(listed.credential_hosts).toBeNull();
     expect(
       listed.items.map((item) => [item.id, item.origin, item.state]),
     ).toEqual([

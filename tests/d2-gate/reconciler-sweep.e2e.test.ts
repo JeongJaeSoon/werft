@@ -23,7 +23,8 @@ import {
  * R1. a worker that stops heartbeating (docker pause) loses its lease; the
  *     periodic pass fences it and asks for its removal, and the scheduler
  *     removes it and fails the open turn as gone, the session kept: no
- *     person asked for that stop;
+ *     person asked for that stop. The turn left no trace of reaching
+ *     outside, so its input is queued again;
  * R2. a worker that keeps heartbeating but cannot end an interrupted turn
  *     (its finalize refused by the fault injector) is sent down the
  *     terminate path once the interrupt is past its deadline, and the
@@ -199,6 +200,14 @@ describe.skipIf(env === null)("periodic reconciler sweep", () => {
         outcome_unknown: false,
       });
       expect(session.admission_state).toBe("active");
+      // It left no trace of reaching outside: the platform queued its input
+      // again by itself, to launch after the backoff.
+      expect(
+        await one<{ status: string; prepend_skip_reason: string | null }>(
+          "SELECT status, prepend_skip_reason FROM turns WHERE session_id = $1 AND sequence = 2",
+          [sessionId],
+        ),
+      ).toEqual({ status: "queued", prepend_skip_reason: "retry" });
       // One step for the reconciler's fence, one for the scheduler's
       // confirmed removal; a second fence would make it three.
       expect(session.lease_epoch).toBe(before.lease_epoch + 2);

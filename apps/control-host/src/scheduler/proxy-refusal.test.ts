@@ -9,7 +9,7 @@ describe("proxyRefusalNotice", () => {
     expect(
       proxyRefusalNotice({ kind: "not_allowlisted", said: "HTTP 403" }),
     ).toBe(
-      `the egress proxy refused the worker's bootstrap-claim (HTTP 403): its EGRESS_PRIVATE_ALLOWLIST must name the host and port of WORKER_GATEWAY_URL. ${see}`,
+      `the egress proxy refused the worker's bootstrap-claim (HTTP 403): its WORKER_GATEWAY_URL must name the same host and port as the scheduler's. ${see}`,
     );
     expect(
       proxyRefusalNotice({
@@ -17,7 +17,7 @@ describe("proxyRefusalNotice", () => {
         said: "destination is not allowlisted",
       }),
     ).toBe(
-      `the egress proxy refused the worker's bootstrap-claim (destination is not allowlisted): its EGRESS_PRIVATE_ALLOWLIST must name the host and port of WORKER_GATEWAY_URL. ${see}`,
+      `the egress proxy refused the worker's bootstrap-claim (destination is not allowlisted): its WORKER_GATEWAY_URL must name the same host and port as the scheduler's. ${see}`,
     );
     expect(proxyRefusalNotice({ kind: "unconfirmed" })).toBe(
       `the worker's bootstrap-claim was answered with HTTP 403 before it reached the gateway; if the egress proxy refused it, its Egress denied log line has the reason. ${see}`,

@@ -8,6 +8,10 @@ import {
 } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
+import {
+  SLACK_APP_SECRET_PURPOSE_VALUES,
+  type SlackAppSecretPurpose,
+} from "@werft-ai/contracts";
 import { SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
@@ -361,6 +365,7 @@ describe("finishDelete", () => {
     });
     if (finished.outcome !== "deleted") throw new Error("not deleted");
     expect(finished.botToken).toBe(bot);
+    expect(finished.botTokenUnreadable).toBe(false);
     expect(finished.app.state).toBe("deleted");
     expect(finished.closed).toEqual({
       installations: 1,
@@ -373,6 +378,7 @@ describe("finishDelete", () => {
       outcome: "failed",
       failed_steps: ["auth.revoke"],
       message: "clean up in Slack",
+      bot_token_unreadable: false,
     });
     const [receipt] = await rows<{
       operation: string;
@@ -386,6 +392,7 @@ describe("finishDelete", () => {
       app_id: seeded.appId,
       agent_id: AGENT,
       closed: finished.closed,
+      bot_token_unreadable: false,
       slack_cleanup: { outcome: "failed", failed_steps: ["auth.revoke"] },
     });
     expect(JSON.stringify(receipt)).not.toContain(bot);
@@ -395,6 +402,134 @@ describe("finishDelete", () => {
       ]),
     ).toEqual([]);
   });
+
+  test("secrets sealed under another key drop unopened: deleting becomes deleted and the receipt says the token went unrevoked", async () => {
+    const store = createPostgresSlackAppStore(db, key);
+    const otherKey = SecretKey.fromHex(
+      randomBytes(32).toString("hex"),
+      "OTHER_KEY",
+    );
+    const sealed = Object.fromEntries(
+      SLACK_APP_SECRET_PURPOSE_VALUES.map((purpose) => [
+        purpose,
+        `${purpose}-${randomUUID()}`,
+      ]),
+    );
+    await db.transaction(async (tx) => {
+      for (const [purpose, value] of Object.entries(sealed)) {
+        await writeSecretInTx(
+          tx,
+          otherKey,
+          {
+            workspaceId: WORKSPACE,
+            owner: { kind: "slack_app", id: seeded.slackAppId },
+            purpose: purpose as SlackAppSecretPurpose,
+          },
+          value,
+        );
+      }
+    });
+    const begun = await store.beginDelete({
+      workspaceId: WORKSPACE,
+      slackAppId: seeded.slackAppId,
+      actor: null,
+    });
+    expect(begun.outcome).toBe("begun");
+    const finished = await store.finishDelete({
+      workspaceId: WORKSPACE,
+      slackAppId: seeded.slackAppId,
+      actor: null,
+    });
+    if (finished.outcome !== "deleted") throw new Error("not deleted");
+    expect(finished.botToken).toBeNull();
+    expect(finished.botTokenUnreadable).toBe(true);
+    expect(
+      await rows("SELECT state FROM slack_apps WHERE id = $1", [
+        seeded.slackAppId,
+      ]),
+    ).toEqual([{ state: "deleted" }]);
+    expect(
+      await rows("SELECT 1 FROM secret_values WHERE owner_ref LIKE $1", [
+        `%${seeded.slackAppId}%`,
+      ]),
+    ).toEqual([]);
+    const [receipt] = await rows<{ result: Record<string, unknown> }>(
+      "SELECT result FROM receipts WHERE id = $1",
+      [finished.receiptId],
+    );
+    expect(receipt?.result).toMatchObject({
+      slack_app_id: seeded.slackAppId,
+      bot_token_unreadable: true,
+    });
+    for (const value of Object.values(sealed)) {
+      expect(JSON.stringify(receipt)).not.toContain(value);
+    }
+  });
+
+  // Only a value that does not open may be dropped unread; any other failure
+  // reading the bot token must refuse the delete, or a token the server could
+  // have revoked is lost without a word.
+  const readFailures: Array<[string, Error]> = [
+    ["a TypeError", new TypeError("cannot read properties of undefined")],
+    [
+      "a database-shaped error",
+      Object.assign(new Error("canceling statement due to statement timeout"), {
+        code: "57014",
+      }),
+    ],
+  ];
+  test.each(readFailures)(
+    "a bot token read that fails with %s is not a token that does not open: the delete is refused and nothing is dropped",
+    async (_name, failure) => {
+      for (const purpose of SLACK_APP_SECRET_PURPOSE_VALUES) {
+        await db.transaction((tx) =>
+          writeSecretInTx(
+            tx,
+            key,
+            {
+              workspaceId: WORKSPACE,
+              owner: { kind: "slack_app", id: seeded.slackAppId },
+              purpose,
+            },
+            `${purpose}-${randomUUID()}`,
+          ),
+        );
+      }
+      const input = {
+        workspaceId: WORKSPACE,
+        slackAppId: seeded.slackAppId,
+        actor: null,
+      };
+      expect(
+        (await createPostgresSlackAppStore(db, key).beginDelete(input)).outcome,
+      ).toBe("begun");
+      const before = await snapshot();
+      const receipts = await rows("SELECT id FROM receipts ORDER BY id");
+      // Same version as `key`, so the read gets as far as opening the bytes.
+      const failing = Object.assign(Object.create(key) as SecretKey, {
+        bytes() {
+          throw failure;
+        },
+      });
+      await expect(
+        createPostgresSlackAppStore(db, failing).finishDelete(input),
+      ).rejects.toBe(failure);
+      expect(
+        await rows("SELECT state FROM slack_apps WHERE id = $1", [
+          seeded.slackAppId,
+        ]),
+      ).toEqual([{ state: "deleting" }]);
+      expect(
+        await rows("SELECT 1 FROM secret_values WHERE owner_ref LIKE $1", [
+          `%${seeded.slackAppId}%`,
+        ]),
+      ).toHaveLength(SLACK_APP_SECRET_PURPOSE_VALUES.length);
+      expect(await rows("SELECT id FROM receipts ORDER BY id")).toEqual(
+        receipts,
+      );
+      expect(await snapshot()).toEqual(before);
+    },
+  );
 
   test("a failure partway leaves every row as it was", async () => {
     const store = createPostgresSlackAppStore(db, key);

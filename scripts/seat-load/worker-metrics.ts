@@ -12,6 +12,7 @@ import {
   isRetryable,
   WorkerGatewayRequestError,
 } from "@werft-ai/runtime-core";
+import { retryingFetch } from "../../apps/web/src/api/retry.ts";
 import {
   leaseTimeLeft,
   nextHeartbeatDelay,
@@ -35,7 +36,10 @@ export const dist = (values: number[]) => ({
   p50: q(values, 0.5),
   p95: q(values, 0.95),
   p99: q(values, 0.99),
-  max: values.length ? Number(Math.max(...values).toFixed(1)) : null,
+  // Not Math.max(...values): a s2000 run's beats overflow the call stack.
+  max: values.length
+    ? Number(values.reduce((a, b) => Math.max(a, b)).toFixed(1))
+    : null,
 });
 
 /**
@@ -330,4 +334,83 @@ export function rssByConnections(
       rss_mib_p50: q(mib, 0.5),
       rss_mib_max: Number(Math.max(...mib).toFixed(1)),
     }));
+}
+
+/**
+ * Whose turn a pool checkout is, by the request it serves: what finishes
+ * work already running, what a person waits on, and the rest. The product
+ * has no such order yet; this is the table the order is to follow, so a run
+ * shows each grade's waits before and after.
+ */
+export type Grade = "1_finalize" | "2_person" | "3_other";
+export function requestGrade(path: string): Grade {
+  if (path.startsWith("/v1/")) return "2_person";
+  if (
+    path === "/internal/worker/finalize" ||
+    path === "/internal/worker/release"
+  )
+    return "1_finalize";
+  return "3_other";
+}
+
+export type HumanKind = "read" | "send";
+const humanCounts = () => ({
+  requests: 0,
+  // Every 503 an attempt got, the ones the web's rule sent again included.
+  received_503: 0,
+  // 503s still the answer once the web's rule was done: what a screen shows.
+  left_503: 0,
+  // No answer at all, after the rule's own retries.
+  failed: 0,
+});
+
+/**
+ * A logged-in person's requests, each sent through the web console's own
+ * retrying fetch, so a 503 the console would send again and one it would
+ * show are counted apart. The rule is imported, not copied: when the
+ * console's rule changes, the next run measures the new one.
+ */
+export class HumanLine {
+  readonly counts = { read: humanCounts(), send: humanCounts() };
+  readonly ms: Record<HumanKind, number[]> = { read: [], send: [] };
+  readonly statuses = new Map<string, number>();
+  constructor(
+    private readonly fetch: (request: Request) => Promise<Response>,
+    private readonly delaysMs?: readonly number[],
+    private readonly now: () => number = () => performance.now(),
+  ) {}
+
+  async send(kind: HumanKind, request: Request): Promise<Response | null> {
+    const counts = this.counts[kind];
+    counts.requests += 1;
+    const counted = async (attempt: Request) => {
+      const response = await this.fetch(attempt);
+      if (response.status === 503) counts.received_503 += 1;
+      return response;
+    };
+    const started = this.now();
+    try {
+      const response = await retryingFetch(counted, this.delaysMs)(request);
+      this.ms[kind].push(this.now() - started);
+      const key = `${kind} ${response.status}`;
+      this.statuses.set(key, (this.statuses.get(key) ?? 0) + 1);
+      if (response.status === 503) counts.left_503 += 1;
+      return response;
+    } catch {
+      counts.failed += 1;
+      return null;
+    }
+  }
+
+  summary() {
+    const of = (kind: HumanKind) => ({
+      ...this.counts[kind],
+      ms: this.ms[kind].length === 0 ? noData : dist(this.ms[kind]),
+    });
+    return {
+      read: of("read"),
+      send: of("send"),
+      statuses: Object.fromEntries(this.statuses),
+    };
+  }
 }

@@ -3032,6 +3032,132 @@
       "when": 1797361723183,
       "tag": "0527_routine_failed_run_reasons",
       "breakpoints": true
+    },
+    {
+      "idx": 528,
+      "version": "7",
+      "when": 1797368244973,
+      "tag": "0528_conversation_runtime_tokens",
+      "breakpoints": true
+    },
+    {
+      "idx": 529,
+      "version": "7",
+      "when": 1797368300000,
+      "tag": "0529_conversation_turn_queue_runtime_token",
+      "breakpoints": true
+    },
+    {
+      "idx": 530,
+      "version": "7",
+      "when": 1797376042534,
+      "tag": "0530_scheduler_pass_totals",
+      "breakpoints": true
+    },
+    {
+      "idx": 531,
+      "version": "7",
+      "when": 1797377068648,
+      "tag": "0531_cut_turn_retry",
+      "breakpoints": true
+    },
+    {
+      "idx": 532,
+      "version": "7",
+      "when": 1797378765798,
+      "tag": "0532_session_owner_awaiting_input_idx",
+      "breakpoints": true
+    },
+    {
+      "idx": 533,
+      "version": "7",
+      "when": 1797380747360,
+      "tag": "0533_session_count_samples",
+      "breakpoints": true
+    },
+    {
+      "idx": 534,
+      "version": "7",
+      "when": 1797385282990,
+      "tag": "0534_provider_line_owner",
+      "breakpoints": true
+    },
+    {
+      "idx": 535,
+      "version": "7",
+      "when": 1797390485741,
+      "tag": "0535_worker_credentials_egress_address_index",
+      "breakpoints": true
+    },
+    {
+      "idx": 536,
+      "version": "7",
+      "when": 1797395066886,
+      "tag": "0536_agent_emergency_stop",
+      "breakpoints": true
+    },
+    {
+      "idx": 537,
+      "version": "7",
+      "when": 1797408995804,
+      "tag": "0537_credential_lifetimes",
+      "breakpoints": true
+    },
+    {
+      "idx": 538,
+      "version": "7",
+      "when": 1797411185464,
+      "tag": "0538_execution_revoked_by",
+      "breakpoints": true
+    },
+    {
+      "idx": 539,
+      "version": "7",
+      "when": 1797420743813,
+      "tag": "0539_session_admin_stop",
+      "breakpoints": true
+    },
+    {
+      "idx": 540,
+      "version": "7",
+      "when": 1797444057148,
+      "tag": "0540_conversation_repository_read_tallies",
+      "breakpoints": true
+    },
+    {
+      "idx": 541,
+      "version": "7",
+      "when": 1797449737061,
+      "tag": "0541_new_session_share_scope",
+      "breakpoints": true
+    },
+    {
+      "idx": 542,
+      "version": "7",
+      "when": 1797467162554,
+      "tag": "0542_budget_agent_account",
+      "breakpoints": true
+    },
+    {
+      "idx": 543,
+      "version": "7",
+      "when": 1797498338806,
+      "tag": "0543_launch_seat_handover",
+      "breakpoints": true
+    },
+    {
+      "idx": 545,
+      "version": "7",
+      "when": 1797503464740,
+      "tag": "0545_checkpoint_context_retired",
+      "breakpoints": true
+    },
+    {
+      "idx": 546,
+      "version": "7",
+      "when": 1797505950408,
+      "tag": "0546_attempt_egress_ca_fingerprints",
+      "breakpoints": true
     }
   ]
 }
