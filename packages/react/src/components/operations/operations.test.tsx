@@ -2160,6 +2160,31 @@ describe("UsageTokenMix", () => {
     ]);
   });
 
+  test("1시간 칸이 캐시 쓰기보다 크게 와도 세부는 캐시 쓰기 안에 머물고, 막대는 보이는 몫을 읽는다", () => {
+    const { getByRole } = withPlatform(
+      <UsageTokenMix
+        totals={{ ...mixed, cache_creation_1h_input_tokens: 150 }}
+      />,
+    );
+    const rows = rowsOf(getByRole("table", { name: "토큰 구성과 캐시" }));
+    expect(
+      rows.slice(3, 5).map(([name, , tokens, share]) => [name, tokens, share]),
+    ).toEqual([
+      ["그 가운데 5분 캐시", "0", "캐시 쓰기의 0%"],
+      ["그 가운데 1시간 캐시", "100", "캐시 쓰기의 100%"],
+    ]);
+    expect(
+      getByRole("meter", { name: "1시간 캐시 토큰 비율" }).getAttribute(
+        "aria-valuetext",
+      ),
+    ).toBe("캐시 쓰기의 100%");
+    expect(
+      getByRole("meter", { name: "캐시 읽기 토큰 비율" }).getAttribute(
+        "aria-valuetext",
+      ),
+    ).toBe("60%");
+  });
+
   test("옛 API가 1시간 칸 없이 답하거나 캐시 쓰기가 0이면 세부 줄이 없고, 출력이 0이면 입력 대 출력 줄이 없다", () => {
     const { cache_creation_1h_input_tokens: _, ...old } = mixed;
     for (const shown of [
