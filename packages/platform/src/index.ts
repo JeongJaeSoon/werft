@@ -151,6 +151,7 @@ export * from "./routines/routine-pass.ts";
 export * from "./routines/routine-run-place.ts";
 export * from "./routines/routine-run-queue.ts";
 export * from "./routines/routine-service.ts";
+export * from "./routines/routine-stop.ts";
 export * from "./conversations/ports/conversation-proposal-store.ts";
 export * from "./checkpoints/ports/checkpoint-collection.ts";
 export * from "./checkpoints/ports/checkpoint-store.ts";
