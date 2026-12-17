@@ -24,6 +24,12 @@ export type KubernetesBackendConfig = {
   /** Where worker Pods, their nonce Secrets and workspace PVCs live. */
   namespace: string;
   /**
+   * Where they lived before the chart moved them to `namespace`. Read until
+   * it holds none of this installation's workers or workspaces; a session
+   * whose workspace is still there keeps launching there.
+   */
+  previousNamespace?: string | null;
+  /**
    * Identifies this control host in a namespace other installations may
    * share. Only resources labelled with it are listed, adopted or removed.
    * A DNS label, since it goes into every resource name.
@@ -48,6 +54,11 @@ export type KubernetesBackendConfig = {
   imagePullSecrets: string[];
   nodeSelector: Record<string, string>;
   tolerations: Toleration[];
+  /**
+   * A RuntimeClass the cluster operator made (gVisor, for one); null runs
+   * the Pod on the node's default runtime.
+   */
+  runtimeClassName: string | null;
   /** The workspace PVC's requested size; enforcement depends on storage. */
   workspaceSizeBytes: number;
   /** Operator declaration covering all workspace PVCs, including existing ones. */
@@ -151,6 +162,7 @@ export function kubernetesConfigFromEnv(
       nonEmpty(environment.EXECUTION_INSTALLATION_ID) ??
       DEFAULT_INSTALLATION_ID,
     namespace,
+    previousNamespace: nonEmpty(environment.EXECUTION_K8S_PREVIOUS_NAMESPACE),
     nodeSelector: jsonSetting(
       environment,
       "EXECUTION_K8S_WORKER_NODE_SELECTOR",
@@ -161,6 +173,7 @@ export function kubernetesConfigFromEnv(
       region: required(environment, "AWS_REGION"),
     },
     requestTimeoutMs: DEFAULT_REQUEST_TIMEOUT_MS,
+    runtimeClassName: nonEmpty(environment.EXECUTION_K8S_WORKER_RUNTIME_CLASS),
     stopTimeoutSeconds: DEFAULT_STOP_TIMEOUT_SECONDS,
     storageClass: nonEmpty(environment.EXECUTION_K8S_STORAGE_CLASS),
     tmpfsSizeBytes: 256 * 1024 * 1024,
@@ -191,6 +204,15 @@ export function validateKubernetesConfig(
       `EXECUTION_K8S_NAMESPACE ${config.namespace} is not a namespace name`,
     );
   }
+  const previous = config.previousNamespace ?? null;
+  if (
+    previous !== null &&
+    (!DNS_LABEL.test(previous) || previous === config.namespace)
+  ) {
+    throw new Error(
+      `EXECUTION_K8S_PREVIOUS_NAMESPACE ${previous} is not a namespace name other than EXECUTION_K8S_NAMESPACE`,
+    );
+  }
   if (!INSTALLATION_ID.test(config.installationId)) {
     throw new Error(
       `EXECUTION_INSTALLATION_ID ${config.installationId} must be a lowercase DNS label of at most 32 characters in kubernetes mode`,
@@ -199,6 +221,7 @@ export function validateKubernetesConfig(
   for (const [name, value] of [
     ["EXECUTION_K8S_WORKER_SERVICE_ACCOUNT", config.workerServiceAccount],
     ["EXECUTION_K8S_STORAGE_CLASS", config.storageClass],
+    ["EXECUTION_K8S_WORKER_RUNTIME_CLASS", config.runtimeClassName],
     ...config.imagePullSecrets.map(
       (secret) => ["EXECUTION_K8S_IMAGE_PULL_SECRETS", secret] as const,
     ),

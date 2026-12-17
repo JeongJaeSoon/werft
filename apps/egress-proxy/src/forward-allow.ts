@@ -7,6 +7,7 @@ import type {
   installationRefusal,
   privateRefusal,
 } from "./credential.ts";
+import { type EntryRule, entryRulesOf } from "./entry-rules.ts";
 import { addressKey, hostKey, nat64Ipv4 } from "./host-key.ts";
 import { classifyAddress } from "./ip-address.ts";
 import type { ProxyLogger } from "./logger.ts";
@@ -38,7 +39,20 @@ export type ForwardGrant = {
   credentialHosts: string[];
   /** Ask the installation's hosts again once a private connection stands. */
   recheck: boolean;
+  /**
+   * Every entry for the address when one names methods or paths: each
+   * request is judged by them, and a tunnel, which this proxy does not
+   * open, cannot be.
+   */
+  rules?: EntryRule[];
 };
+
+/**
+ * What this proxy keeps to, told in every question. With "entry-rules" the
+ * API answers an address an entry narrows with its rules, rather than not
+ * at all.
+ */
+export const FORWARD_FEATURES = ["entry-rules"];
 
 export type ForwardAnswer =
   | { kind: "allow"; grant: ForwardGrant }
@@ -71,18 +85,44 @@ export type ForwardBindQuestion = { token: string; client: string };
 export type ForwardBound = "bound" | "refused" | "revoked" | "unread";
 
 /**
- * A destination on the proxy's own lists, marked on the asking attempt's
- * open turn: `open` once marked, or when there is no live attempt or turn to
- * mark; `stale` when the attempt no longer holds its session; `unread` when
- * no answer that can be acted on came, an older API's refusal of the
- * question among them.
+ * A destination on the proxy's own lists, asked about for whose request it
+ * is; no turn is marked. Allowed, it says whose request it was seen as: the
+ * attempt the token named (`token`), the one attempt bound to the peer
+ * (`address`), or no one, the lists opening it alone (`none`); `open` when
+ * the API's allow does not say (an older API). `stale` when the attempt no
+ * longer holds its session or its token is dead; `shared_address` when more
+ * than one attempt is bound to the peer, so whose request it is cannot be
+ * told; `unread` when no answer that can be acted on came, an older API's
+ * refusal of the question among them.
  */
-export type ForwardMarked = "open" | "stale" | "unread";
+export type ForwardMarked =
+  | ForwardMarkedBy
+  | "open"
+  | "stale"
+  | "shared_address"
+  | "unread";
+
+export type ForwardMarkedBy = "token" | "address" | "none";
+
+const MARKED_BY = new Set<unknown>(["token", "address", "none"]);
+
+/** A request that carried no token, known only by the peer it came from. */
+export type ForwardAddressQuestion = Omit<ForwardQuestion, "token">;
 
 export type ForwardAllow = {
   ask(question: ForwardQuestion): Promise<ForwardAnswer>;
-  /** Asked for every connection, never remembered: each turn needs its mark. */
+  /**
+   * Asked for every connection, never remembered: an attempt may be fenced
+   * out of its session between two.
+   */
   mark(question: ForwardQuestion): Promise<ForwardMarked>;
+  /**
+   * The same for a request without a token: every attempt bound to its peer
+   * is asked about, and nothing is marked. The answer does not depend on the
+   * destination, so connections from one peer that ask while a question is
+   * out share its answer; none is kept once it comes.
+   */
+  markAt(question: ForwardAddressQuestion): Promise<ForwardMarked>;
   /** Asked once, never remembered: binding is the authorizer's alone. */
   bind(question: ForwardBindQuestion): Promise<ForwardBound>;
   /**
@@ -132,7 +172,7 @@ export function forwardAnswerOf(
   if (typeof body !== "object" || body === null || Array.isArray(body)) {
     return null;
   }
-  const { decision, network, deny, credential_hosts, recheck, reason } =
+  const { decision, network, deny, credential_hosts, recheck, reason, rules } =
     body as Record<string, unknown>;
   if (decision === "deny") {
     return typeof reason === "string" && DENY_REASONS.has(reason)
@@ -147,6 +187,8 @@ export function forwardAnswerOf(
   if (denied === null || denied.length === 0) return null;
   const credentialHosts = denyOf(credential_hosts);
   if (credentialHosts === null) return null;
+  const entryRules = rules === undefined ? undefined : entryRulesOf(rules);
+  if (entryRules === null) return null;
   return {
     kind: "allow",
     grant: {
@@ -154,6 +196,7 @@ export function forwardAnswerOf(
       deny: denied,
       credentialHosts,
       recheck: network === "private" && recheck === true,
+      ...(entryRules === undefined ? {} : { rules: entryRules }),
     },
   };
 }
@@ -218,8 +261,8 @@ export function createForwardAllow(options: {
   /** One POST, tried again once only when it failed before any answer. */
   async function post(
     question:
-      | ForwardQuestion
-      | (ForwardQuestion & { mark: true })
+      | (ForwardQuestion & { features: string[] })
+      | ((ForwardQuestion | ForwardAddressQuestion) & { mark: true })
       | (ForwardBindQuestion & { start: true }),
   ): Promise<Response> {
     const signal = AbortSignal.timeout(askMs);
@@ -246,7 +289,7 @@ export function createForwardAllow(options: {
     let answer: ForwardAnswer;
     let status: number | null = null;
     try {
-      const response = await post(question);
+      const response = await post({ ...question, features: FORWARD_FEATURES });
       status = response.status;
       if (status === 404) {
         await response.body?.cancel();
@@ -363,6 +406,12 @@ export function createForwardAllow(options: {
         for (const key of lookup.seen([]) ?? []) keys.add(key);
       }),
     );
+    // A NAT64 answer is reached at the IPv4 address it carries, which an
+    // address the judge is asked about may be written as.
+    for (const key of [...keys]) {
+      const carried = nat64Ipv4(key);
+      if (carried !== null) keys.add(carried);
+    }
     return keys;
   }
 
@@ -544,7 +593,9 @@ export function createForwardAllow(options: {
     return bound;
   }
 
-  async function mark(question: ForwardQuestion): Promise<ForwardMarked> {
+  async function mark(
+    question: ForwardQuestion | ForwardAddressQuestion,
+  ): Promise<ForwardMarked> {
     let status: number | null = null;
     let marked: ForwardMarked = "unread";
     try {
@@ -552,10 +603,21 @@ export function createForwardAllow(options: {
       status = response.status;
       if (status === 200) {
         const body: unknown = await response.json().catch(() => null);
-        const said = body as { decision?: unknown; reason?: unknown } | null;
-        if (said?.decision === "allow") marked = "open";
-        else if (said?.decision === "deny" && said.reason === "stale") {
-          marked = "stale";
+        const said = body as {
+          decision?: unknown;
+          reason?: unknown;
+          marked?: unknown;
+        } | null;
+        if (said?.decision === "allow") {
+          // Not guessed when not said: the line leaves it out.
+          marked = MARKED_BY.has(said.marked)
+            ? (said.marked as ForwardMarkedBy)
+            : "open";
+        } else if (
+          said?.decision === "deny" &&
+          (said.reason === "stale" || said.reason === "shared_address")
+        ) {
+          marked = said.reason;
         }
       } else {
         await response.body?.cancel();
@@ -571,9 +633,21 @@ export function createForwardAllow(options: {
     return marked;
   }
 
+  const markingAt = new Map<string, Promise<ForwardMarked>>();
+  function markAt(question: ForwardAddressQuestion): Promise<ForwardMarked> {
+    const asking = markingAt.get(question.client);
+    if (asking !== undefined) return asking;
+    const marked = mark(question).finally(() => {
+      markingAt.delete(question.client);
+    });
+    markingAt.set(question.client, marked);
+    return marked;
+  }
+
   return {
     ask,
     mark,
+    markAt,
     bind,
     judge,
     deniedNow,

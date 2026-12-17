@@ -248,6 +248,24 @@ async function moves(sessionId: string) {
     .map(({ from, to }) => ({ from, to }));
 }
 
+/** The models each pin move records, oldest first; `{}` when it names none. */
+async function movedModels(sessionId: string) {
+  return (
+    await db
+      .select({ payload: schema.events.payload })
+      .from(schema.events)
+      .where(eq(schema.events.sessionId, sessionId))
+      .orderBy(asc(schema.events.id))
+  )
+    .map((event) => event.payload as Record<string, unknown>)
+    .filter((payload) => payload.subtype === "agent_release_changed")
+    .map(({ from_model, to_model }) =>
+      from_model === undefined && to_model === undefined
+        ? {}
+        : { from_model, to_model },
+    );
+}
+
 /** The dedupe key of every notice in the session's thread, oldest first. */
 async function told(sessionId: string) {
   return (
@@ -281,6 +299,9 @@ describe("a session whose agent's settings changed while its worker ran a turn",
       reason: null,
     });
     expect(await moves(sessionId)).toEqual([{ from: relA, to: relB }]);
+    expect(await movedModels(sessionId)).toEqual([
+      { from_model: "claude-sonnet-5", to_model: "claude-opus-5" },
+    ]);
 
     await confirmExecutionGone(db, first.worker.executionId);
     const second = await claim(sessionId);
@@ -293,6 +314,19 @@ describe("a session whose agent's settings changed while its worker ran a turn",
     ]);
     // Pinned once: the claim found nothing left to follow.
     expect(await moves(sessionId)).toEqual([{ from: relA, to: relB }]);
+  });
+
+  test("records no models on a move to a release of the same model", async () => {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA);
+    const first = await claim(sessionId);
+    await runTurn(first.worker);
+    const relB = await activated(relA, {});
+    await send(sessionId, "second input");
+    expect(await poll(first.worker)).toMatchObject(DRAINING);
+
+    expect(await moves(sessionId)).toEqual([{ from: relA, to: relB }]);
+    expect(await movedModels(sessionId)).toEqual([{}]);
   });
 
   test("hands the worker the turn it already holds again, and leaves the pin as it is", async () => {
@@ -603,6 +637,22 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
     const relA =
       Object.keys(held).length === 0 ? made : await activated(made, {}, held);
     const by = await person(db, workspaceId, "admin");
+    // A server of the workspace, which every session of its agents takes at
+    // its start, and again at each turn boundary.
+    if (servers.wiki) {
+      await db.insert(schema.workspaceMcpServers).values({
+        id: randomUUID(),
+        workspaceId,
+        name: "wiki",
+        url: "https://wiki.example.invalid/mcp",
+        authKind: "none",
+        toolDefault: "allow_all",
+        tools: [
+          { name: "read", description: null },
+          { name: "search", description: null },
+        ],
+      });
+    }
     const uow = createPostgresSessionUnitOfWork(db);
     const accepted = await uow.acceptInputAtomic({
       limits: LIMITS,
@@ -616,28 +666,14 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
     });
     if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
     const sessionId = accepted.response.session_id;
-    await db
-      .update(schema.sessions)
-      .set({
-        ...(servers.wiki
-          ? {
-              workspaceMcpStart: {
-                servers: [
-                  {
-                    id: randomUUID(),
-                    name: "wiki",
-                    url: "https://wiki.example.invalid/mcp",
-                    tools: WIKI_TOOLS,
-                  },
-                ],
-              },
-            }
-          : {}),
-        // The agent's own GitHub settings: the built-in server with its
-        // fixed tools, whatever the release pins.
-        ...(servers.github ? { githubPolicySource: "agent" } : {}),
-      })
-      .where(eq(schema.sessions.id, sessionId));
+    // The agent's own GitHub settings: the built-in server with its fixed
+    // tools, whatever the release pins.
+    if (servers.github) {
+      await db
+        .update(schema.sessions)
+        .set({ githubPolicySource: "agent" })
+        .where(eq(schema.sessions.id, sessionId));
+    }
     const first = await claim(sessionId, gateway, carries);
     await runTurn(first.worker);
     await confirmExecutionGone(db, first.worker.executionId);

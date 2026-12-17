@@ -136,7 +136,9 @@ export async function collectWorkspaces(
     // unowned by the time it was listed. A workspace younger than the age
     // gate may be a launch's whose worker is not made yet: not judged.
     const oldest = Date.now() - minAgeMs;
-    workspaces = (await listWorkspaces.call(backend)).filter(
+    const listed = await listWorkspaces.call(backend);
+    summary.workspacesScanned = listed.length;
+    workspaces = listed.filter(
       (workspace) => workspace.createdAt.getTime() <= oldest,
     );
     if (workspaces.length === 0) return;

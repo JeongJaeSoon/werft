@@ -1,5 +1,8 @@
 import type { CheckpointRef, WorkerScope } from "@werft-ai/contracts";
-import { BACKGROUND_TASKS_STOPPED_SUBTYPE } from "@werft-ai/contracts";
+import {
+  BACKGROUND_TASKS_STOPPED_SUBTYPE,
+  SEAT_HANDOVER_REASON,
+} from "@werft-ai/contracts";
 import {
   type AgentRun,
   type CheckpointCaptureKind,
@@ -58,6 +61,13 @@ export type OwedCaptureDeps = {
   withRetry<T>(call: () => Promise<T>, giveUp?: () => boolean): Promise<T>;
 };
 
+/** Why an idle worker goes: handed over to a waiting person, or idleness. */
+export function idleStopReason(handover: boolean, idleMs: number): string {
+  return handover
+    ? "Background work stopped to give the slot to a waiting person"
+    : `No input for ${Math.round(idleMs / 1000)}s`;
+}
+
 /**
  * The checkpoint the last finalized turn is owed, taken outside a turn: once
  * the run is quiet, while input is held for a failed publish, before an idle
@@ -76,10 +86,32 @@ export class OwedCapture {
   private drainCapturing = false;
   /** The background_tasks_stopped notice went out for this attempt. */
   private backgroundStopAnnounced = false;
+  /**
+   * Commands a stop named before a drain cut it short, in the order they were
+   * named; the one notice the drain's pass sends carries them too.
+   */
+  private cutShortCommands: string[] = [];
   /** The last capture was given up for an answer the engine began during it. */
   private captureCutInto = false;
+  /**
+   * Why nothing this run holds can be checkpointed again: its mirror answered
+   * the engine for a batch and then lost it to a storage outage. Unlike a
+   * mirror error it is not recorded against the session, which goes on from
+   * its last checkpoint once this attempt is gone.
+   */
+  storageLost: string | undefined;
+  private tellStorageLost: () => void = () => {};
+  private readonly storageGone = new Promise<null>((resolve) => {
+    this.tellStorageLost = () => resolve(null);
+  });
 
   constructor(private readonly deps: OwedCaptureDeps) {}
+
+  /** Told once: the mirror tells of its first lost batch only. */
+  loseStorage(reason: string): void {
+    this.storageLost = reason;
+    this.tellStorageLost();
+  }
 
   /**
    * Takes the checkpoint lease with the verdict, so nothing
@@ -94,7 +126,9 @@ export class OwedCapture {
     // A run that takes no checkpoints finalizes without one, not as a
     // capture that failed.
     const { effective } = await run.ready();
-    if (!effective.checkpoint) return { lease: null, ref: null };
+    if (!effective.checkpoint || this.storageLost !== undefined) {
+      return { lease: null, ref: null };
+    }
     const { lease, preparation: runPreparation } =
       await run.leaseCheckpoint("turn_end");
     // Whatever the engine said on its own before the lease is in this capture.
@@ -129,7 +163,7 @@ export class OwedCapture {
           detail: preparation.detail,
         });
       }
-      ref = await this.deps.checkpoints.capture(preparation, {
+      const capturing = this.deps.checkpoints.capture(preparation, {
         scope: { ...this.deps.scope },
         recheck: () => run.prepareCheckpoint("turn_end"),
         ...(workerState === undefined ? {} : { workerState }),
@@ -139,6 +173,11 @@ export class OwedCapture {
         },
         abandoned: this.deps.abandonment.signal,
       });
+      // Not waited for once the mirror is lost to a storage outage: what it
+      // still uploads commits nothing, and against a store that does not
+      // answer its requests would first run out their own bounds.
+      capturing.catch(() => {});
+      ref = await Promise.race([capturing, this.storageGone]);
       // The lease keeps tools and input out, not the engine's own answer to
       // a task that ended meanwhile (the order of a task leaving the run's
       // list and its notification is not promised). A capture that answer
@@ -436,6 +475,7 @@ export class OwedCapture {
       return;
     }
     owed.failures += 1;
+    owed.refused = refusal.reason;
     if (mode !== "hold") {
       owed.mode = mode;
       return;
@@ -546,10 +586,13 @@ export class OwedCapture {
    * decision, so the worker stays on (`uncovered`) and the session's next
    * input carries on here; the debt is tried again at the next idle
    * timeout, and once a capture lands, or a turn's own does, it may go.
+   * `overMs` is how far past the idle timeout this is, or null when a person
+   * waits for the slot: the grace is over at once and the stopped commands
+   * say so. That is no drain: a capture that fails keeps the worker on too.
    */
   async readyToIdleOut(
     run: AgentRun,
-    overMs: number,
+    overMs: number | null,
   ): Promise<"exit" | "uncovered" | "wait"> {
     // The last turn is covered: nothing to capture, so nothing to wait for.
     this.oweForOutput();
@@ -564,9 +607,10 @@ export class OwedCapture {
       (verdict.status === "rejected" && verdict.reason === "background_writer");
     if (background) {
       if (
-        overMs < config.idleBackgroundGraceMs ||
+        (overMs !== null && overMs < config.idleBackgroundGraceMs) ||
         config.afterIdleGrace === "wait"
       ) {
+        if (overMs === null) this.handoverKept("not_stopped");
         if (!this.idleGraceLogged) {
           this.idleGraceLogged = true;
           this.deps.logger.info("worker.idle.background_grace", {
@@ -577,7 +621,11 @@ export class OwedCapture {
         }
         return "wait";
       }
-      await this.stopBackground(run, below);
+      await this.stopBackground(
+        run,
+        below,
+        overMs === null ? SEAT_HANDOVER_REASON : undefined,
+      );
       if (this.deps.stopping !== undefined) return "exit";
     }
     this.captureCutInto = false;
@@ -599,7 +647,27 @@ export class OwedCapture {
       metric: "idle_stop_blocked_total",
       value: 1,
     });
+    if (overMs === null) this.handoverKept("capture_failed", owed);
     return "uncovered";
+  }
+
+  /**
+   * Counts a seat handover this worker kept its slot through: it is set to
+   * stop its background work for no one, or the capture after the stop
+   * failed, for the reason the last capture gave when it gave one.
+   */
+  private handoverKept(
+    reason: "capture_failed" | "not_stopped",
+    owed?: OwedCheckpoint,
+  ): void {
+    this.deps.logger.info("worker.handover.kept", {
+      reason,
+      ...(owed === undefined
+        ? {}
+        : { turn_id: owed.turnId, capture_refused: owed.refused ?? null }),
+      metric: "seat_handover_kept_total",
+      value: 1,
+    });
   }
 
   /**
@@ -616,7 +684,11 @@ export class OwedCapture {
    * by command name only. What they wrote since the last commit is owed a
    * capture, taken once the run has gone quiet.
    */
-  private async stopBackground(run: AgentRun, below: number[]): Promise<void> {
+  private async stopBackground(
+    run: AgentRun,
+    below: number[],
+    reason?: typeof SEAT_HANDOVER_REASON,
+  ): Promise<void> {
     const engines = this.deps.options.engines;
     const config = this.outsideTurn;
     const naming = engines?.commands?.(below);
@@ -663,12 +735,20 @@ export class OwedCapture {
       commands,
       processes: below.length,
       left: left?.length ?? null,
+      ...(reason === undefined ? {} : { reason }),
     });
     // A stop that cut this short leaves the work to the drain's own pass,
     // which announces it; an attempt announces it once.
-    if (this.halted) return;
+    if (this.halted) {
+      this.cutShortCommands = [
+        ...new Set([...this.cutShortCommands, ...commands]),
+      ];
+      return;
+    }
     if (below.length > 0 && !this.backgroundStopAnnounced) {
       this.backgroundStopAnnounced = true;
+      const named = [...new Set([...this.cutShortCommands, ...commands])];
+      this.cutShortCommands = [];
       this.deps.publisher?.publish(
         [
           {
@@ -677,7 +757,8 @@ export class OwedCapture {
             data: {
               type: "system",
               subtype: BACKGROUND_TASKS_STOPPED_SUBTYPE,
-              commands,
+              commands: named,
+              ...(reason === undefined ? {} : { reason }),
             },
           },
         ],

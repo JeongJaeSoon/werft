@@ -87,7 +87,11 @@ function routineView(routine: RoutineRecord, readable: boolean): Routine {
     run_token_max: routine.runTokenMax,
     state: routine.state,
     paused_reason: routine.pausedReason,
-    next_run_at: routine.nextRunAt === null ? null : iso(routine.nextRunAt),
+    // A paused routine keeps its next time for resuming, but will not run then.
+    next_run_at:
+      routine.state === "paused" || routine.nextRunAt === null
+        ? null
+        : iso(routine.nextRunAt),
     consecutive_misses: routine.consecutiveMisses,
     created_by_user_id: routine.createdByUserId,
     created_at: iso(routine.createdAt),
@@ -95,9 +99,10 @@ function routineView(routine: RoutineRecord, readable: boolean): Routine {
 }
 
 /**
- * Routines from the console. Making one, and stopping one, is judged as a
- * start in its channel; turning one on again and deleting it is for those
- * with `routine.manage` on its agent and the person who made it. Reading,
+ * Routines from the console. Making one is judged as a start in its channel;
+ * stopping one is also for those with `routine.manage` on its agent and the
+ * person who made it, who need no channel; turning one on again and deleting
+ * it are for those with `routine.manage` and the person who made it. Reading,
  * instructions included, is for whoever sees the agent.
  */
 export function createRoutineService(deps: {
@@ -198,11 +203,15 @@ export function createRoutineService(deps: {
     }
   };
 
+  const madeBy = (caller: Caller, routine: RoutineRecord) => {
+    const person = personOf(caller);
+    return person !== null && person === routine.createdByUserId;
+  };
+
   /** routine.manage on its agent, or the person who made it. */
   const requireOwnerOrManager = (caller: Caller, routine: RoutineRecord) =>
     unlessUnseen(caller, routine.agentId, async () => {
-      const person = personOf(caller);
-      if (person !== null && person === routine.createdByUserId) return;
+      if (madeBy(caller, routine)) return;
       await requirePermitted(authorization, caller, "routine.manage", {
         kind: "agent",
         id: routine.agentId,
@@ -326,28 +335,33 @@ export function createRoutineService(deps: {
       };
     },
 
-    /** Anyone who may start work in its channel, or who manages it. */
+    /**
+     * Anyone who may start work in its channel, who manages it, or who made
+     * it: a maker who lost the channel can still stop their own routine.
+     */
     async pause(
       caller: Caller,
       routineId: string,
     ): Promise<RoutineReceiptResponse> {
       const routine = await liveRoutine(caller, routineId);
-      const binding = (await manages(caller, routine.agentId))
-        ? null
-        : await bindings.findLiveSlackChannel(
-            routine.installationId,
-            routine.channelId,
-          );
-      await unlessUnseen(caller, routine.agentId, () =>
-        requirePermitted(
-          authorization,
-          caller,
-          binding === null ? "routine.manage" : "session.submit",
-          binding === null
-            ? { kind: "agent", id: routine.agentId }
-            : { kind: "surface_binding", id: binding.id },
-        ),
-      );
+      if (!madeBy(caller, routine)) {
+        const binding = (await manages(caller, routine.agentId))
+          ? null
+          : await bindings.findLiveSlackChannel(
+              routine.installationId,
+              routine.channelId,
+            );
+        await unlessUnseen(caller, routine.agentId, () =>
+          requirePermitted(
+            authorization,
+            caller,
+            binding === null ? "routine.manage" : "session.submit",
+            binding === null
+              ? { kind: "agent", id: routine.agentId }
+              : { kind: "surface_binding", id: binding.id },
+          ),
+        );
+      }
       return moved(caller, routine, { to: "paused" });
     },
 

@@ -151,7 +151,9 @@ kubectl -n werft exec deploy/werft-api -c api -- \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover
 ```
 
-The plaintext key appears on stdout only once; stderr reports the key id. Deliver the plaintext securely to the intended user without storing it in public logs. Per-user key owner identifiers are separate from web console accounts. Limit each API key's scopes to the tasks it needs.
+The plaintext key appears on stdout only once; stderr reports the key id and, as `expires_at`, when the key expires. Deliver the plaintext securely to the intended user without storing it in public logs. Per-user key owner identifiers are separate from web console accounts. Limit each API key's scopes to the tasks it needs.
+
+A key expires 90 days after it is issued. `--expires-in-days <days>` names another length, up to the installation's maximum for that kind of key (365 days unless an admin changed it); past the maximum the command makes no key and exits 1. See [Maximum lifetime of sign-ins and API keys](#로그인과-키의-최대-수명).
 
 <a id="3-폐기-연락과-실행-권한" />
 ### 3. Revocation contacts and execution grants
@@ -172,6 +174,10 @@ Replace API_CONTAINER with the API container id identified from this installatio
 | key revoke | Blocks subsequent API authentication with that key. It does not stop sessions already executing |
 | grants revoke | Revokes the specified session's execution grant and credentials and requests execution termination |
 | grants restore | Restores the execution grant after execution is confirmed absent. It does not revive a revoked API key |
+
+A workspace admin does the same revoke and restore from a signed-in web session, without entering a container: send `{"reason": "<text>"}` to `POST /v1/admin/sessions/{id}/execution-revocation` and `POST /v1/admin/sessions/{id}/execution-restore`. It reaches only that workspace's sessions, and only by a session id already known. It works whatever the session's share scope or private channel, and neither the answer nor the records carry the session's content. An API key cannot call it.
+
+A session the host operator revoked with `grants revoke` is restored only by the operator with `grants restore`. An admin's restore of it is refused with 409 `REQUEST_STALE` (`details.reason_code` is `operator_revoked`) and changes nothing. A revocation with no record of who made it counts as the operator's. The `reason` stays on the session's events, where anyone who can see the session, members included, reads it.
 
 <a id="4-개인-key" />
 ### 4. Personal keys
@@ -195,7 +201,7 @@ An admin calls `POST /v1/members/{user_id}/disable` (body `{}` or `{"reason": "�
 - Open sessions that person requested wait for takeover. They finish only the running turn, and new messages are refused with `409 TAKEOVER_REQUIRED`. An admin lists them with `GET /v1/takeovers` and takes one over with `POST /v1/sessions/{id}/takeover`, becoming its requester.
 - `POST /v1/members/{user_id}/enable` restores only the membership. Revoked sign-in sessions, personal keys and Slack links do not come back, so the person signs in again and gets new keys. Sessions nobody took over yet go back to that person.
 - To block the whole account, use `POST /v1/users/{user_id}/disable` and `/enable`. It is allowed only when the target belongs only to workspaces where the caller is an admin.
-- There is no sync with an external directory (SCIM). Removing a person from your company SSO is not reflected here, so call this API separately.
+- There is no sync with an external directory (SCIM). Removing a person from your company SSO is not reflected here, so call this API separately. Until you do, the [maximum lifetime of a sign-in](#로그인과-키의-최대-수명) bounds how long their sign-in lasts, and their Slack link keeps working.
 
 <a id="6-감사-기록과-보존-기간" />
 ### 6. Audit log and retention
@@ -227,6 +233,25 @@ A person sees and ends only their own sign-ins, from a sign-in session of their 
 - `DELETE /v1/auth/me/login-sessions/{id}` ends that one sign-in, and `POST /v1/auth/me/login-sessions/revoke-others` ends every one but the sign-in asking. Ending the sign-in asking also clears that browser's cookie.
 - An ended sign-in gets `401` from its next request. A session screen (event stream) open under that sign-in closes as soon as the sign-in ends and receives no event that comes after. The same holds for a sign-in ended by logout, a password reset or admin recovery.
 - Some sign-ins end without the person ending them, and the same holds for all of them: those ended by disabling a member or an account, turning SSO off, removing a sign-in method or closing password sign-in, and the oldest sign-in, pushed out when a new one takes a person past 10.
+
+<a id="로그인과-키의-최대-수명" />
+#### Maximum lifetime of sign-ins and API keys
+
+The installation has a maximum, in days, for a sign-in and for each kind of API key. An admin reads and changes them from a sign-in session with `GET` and `PATCH /v1/credential-lifetimes`; an API key cannot (`403`). No environment variable sets them.
+
+| Kind | Field | Default | Allowed |
+| --- | --- | --- | --- |
+| Sign-in (cookie) | `web_session_max_days` | 90 | 1 to 365, or `null` for no maximum |
+| Personal key | `personal_key_max_days` | 365 | 1 to 365, or `null` |
+| Agent key | `agent_key_max_days` | 365 | 1 to 365, or `null` |
+| Operator key (key CLI, `<owner_id>`) | `operator_key_max_days` | 365 | 1 to 365, or `null` |
+| Organization admin key (not issued yet) | `org_admin_key_max_days` | 90 | 1 to 365; `null` is refused |
+
+- **Sign-ins.** A sign-in still ends after 14 days without use. It also ends when it reaches the maximum counted from the sign-in itself, however much it is used. The person then signs in again; agent sessions keep running on the server meanwhile. The maximum is read on every request, so a lowered value holds at once, and a sign-in already older than it signs in again on its next request.
+- **Keys.** The maximum is put on a key when it is issued. A key issued without an expiry gets 90 days, or the maximum when that is shorter, and an expiry later than the maximum is refused (`400 BAD_REQUEST`, `details.reason_code: expires_beyond_max`). A key that exists is not changed by a new maximum, whatever expiry it has or lacks.
+- **No maximum.** With `null`, that kind has no end of its own: a sign-in slides for as long as it is used, and a key issued without an expiry lives until revoked.
+- **Receipt.** Each change leaves a `set_credential_lifetimes` receipt with every kind's days before and after.
+- **What the sign-in maximum covers.** With password sign-in closed (`emergency_only`), signing in again is when your company's provider is asked whether the person still has an account. With passwords open, a person removed from the provider can still sign in with their password, so disable the member ([step 5](#5-멤버-내보내기와-인수)).
 
 <a id="9-slack-운영자-cli" />
 ### 9. Slack operator CLI

@@ -472,6 +472,33 @@ describe("WorkerHost workspace quota", () => {
     expect(h.gateway.finalized).toHaveLength(1);
   });
 
+  test("a sample past the limit while the cut is under way does not cut the turn again", async () => {
+    let interrupts = 0;
+    const h = quotaHarness("fail", 50, {
+      wrap: (run) =>
+        Object.assign(Object.create(run) as AgentRun, {
+          interrupt: async () => {
+            interrupts += 1;
+            await Bun.sleep(100);
+            return run.interrupt();
+          },
+        }),
+    });
+    h.gateway.enqueue("write a large file");
+    const running = h.host.runLoop();
+    await waitFor(() => h.runtime.inputs.length === 1, "the input");
+    h.emit(101);
+    await waitFor(() => interrupts === 1, "the limit's interrupt");
+    h.emit(150);
+
+    const summary = await running;
+
+    expect(summary.turns).toEqual([
+      { turnId: "1", status: "failed", reason: "workspace_quota_exceeded" },
+    ]);
+    expect(interrupts).toBe(1);
+  });
+
   test("a user's interrupt after the cut leaves the turn to the limit", async () => {
     const held: Array<() => void> = [];
     let free = false;

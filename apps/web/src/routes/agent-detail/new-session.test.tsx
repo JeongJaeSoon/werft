@@ -35,6 +35,7 @@ import {
   me,
   memberMe,
   RECEIPT_ID,
+  type Recorded,
   SCOPE,
 } from "../../test-support/fake-api.ts";
 import { appHarness } from "../../test-support/render-app.tsx";
@@ -197,6 +198,7 @@ describe("이 에이전트로 새 세션", () => {
     expect(sent[0]?.body).toEqual({
       agent_release_id: server.detail().active_release?.id,
       message: "요약해 줘",
+      share_scope: "workspace",
     });
     expect(sent[0]?.headers.get("Idempotency-Key")).toBeTruthy();
   });
@@ -220,6 +222,7 @@ describe("이 에이전트로 새 세션", () => {
       ).toEqual({
         agent_release_id: server.detail().active_release?.id,
         message: "요약해 줘",
+        share_scope: "workspace",
       }),
     );
     expect(within(dialog).queryByRole("switch")).toBe(null);
@@ -402,7 +405,7 @@ describe("이 에이전트로 새 세션", () => {
     await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
     await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
     expect((await within(dialog).findByRole("alert")).textContent).toContain(
-      "notes 스킬을 쓰려면 릴리스의 도구에 Skill이 있어야 합니다.",
+      "notes 스킬을 쓰려면 지금 설정의 도구에 Skill이 있어야 합니다.",
     );
   });
 
@@ -475,6 +478,7 @@ describe("이 에이전트로 새 세션", () => {
     expect(sent[3]?.body).toEqual({
       agent_release_id: NEWER_RELEASE,
       message: "요약해 줘",
+      share_scope: "workspace",
     });
   });
 
@@ -514,6 +518,7 @@ describe("이 에이전트로 새 세션", () => {
     expect(sent[1]?.body).toEqual({
       agent_release_id: server.detail().active_release?.id,
       message: "요약해 줘 짧게",
+      share_scope: "workspace",
     });
   });
 
@@ -577,7 +582,7 @@ describe("이 에이전트로 새 세션", () => {
     test("릴리스가 없다", async () => {
       renderAt(DETAIL, { ...meAs(me()), ...agentServer().routes });
       await expectBlocked(
-        "게시하기 전에는 세션을 시작할 수 없습니다. 미리 써 본 뒤 게시하면 시작할 수 있습니다.",
+        "게시하기 전에는 세션을 시작할 수 없습니다. 시험해 본 뒤 게시하면 시작할 수 있습니다.",
       );
     });
 
@@ -608,7 +613,7 @@ describe("이 에이전트로 새 세션", () => {
     });
 
     const connectionReason =
-      "활성 릴리스의 모델 연결이 꺼졌거나 그 모델이 연결에서 빠져 세션을 시작할 수 없습니다. 쓸 수 있는 연결과 모델로 다시 릴리스하세요.";
+      "지금 설정의 모델 연결이 꺼졌거나 그 모델이 연결에서 빠져 세션을 시작할 수 없습니다. 쓸 수 있는 연결과 모델로 바꿔 저장하세요.";
 
     test("연결이 목록에 없다", async () => {
       const server = await released();
@@ -702,7 +707,7 @@ describe("이 에이전트로 새 세션", () => {
     const keys = Object.keys(agentsKo).filter((key) =>
       key.startsWith("agent.newSession."),
     ) as (keyof typeof agentsKo)[];
-    expect(keys).toHaveLength(12);
+    expect(keys).toHaveLength(21);
     for (const key of keys) {
       expect(agentsEn[key]?.trim()).toBeTruthy();
       expect(agentsJa[key]?.trim()).toBeTruthy();
@@ -710,6 +715,276 @@ describe("이 에이전트로 새 세션", () => {
       expect(agentsJa[key] === agentsKo[key]).toBe(false);
     }
   });
+});
+
+describe("새 세션의 누가 보나", () => {
+  const WHO = agentsKo["agent.newSession.share"];
+  const ONLY_ME = agentsKo["agent.newSession.share.private"];
+  const TEAM = agentsKo["agent.newSession.share.workspace"];
+  const meWith = (scope: "private" | "workspace") => ({
+    ...me(),
+    session_defaults: { share_scope: scope },
+  });
+  const radio = (dialog: HTMLElement, name: string) =>
+    within(within(dialog).getByRole("radiogroup", { name: WHO })).getByRole(
+      "radio",
+      { name },
+    );
+  const checked = (dialog: HTMLElement) =>
+    within(within(dialog).getByRole("radiogroup", { name: WHO }))
+      .getAllByRole("radio")
+      .filter((item) => item.getAttribute("aria-checked") === "true")
+      .map((item) => item.getAttribute("value"));
+  const hintOf = (dialog: HTMLElement) => {
+    const group = within(dialog).getByRole("radiogroup", { name: WHO });
+    const id = group.getAttribute("aria-describedby") ?? "";
+    return document.getElementById(id)?.textContent;
+  };
+  /** A hint in the new-session window, which keeps the choice and says so. */
+  const keptHint = (
+    key:
+      | "agent.newSession.share.privateHint"
+      | "agent.newSession.share.teamHint"
+      | "agent.newSession.share.workspaceHint",
+  ) => `${agentsKo[key]} ${agentsKo["agent.newSession.share.kept"]}`;
+  const posted = (api: { calls: readonly Recorded[] }) =>
+    api.calls.filter(
+      (call) => call.method === "POST" && call.path === "/v1/sessions",
+    );
+
+  test("처음 쓰는 사람(기억 없음)은 팀이 보기를 고른 채 열리고 워크스페이스 안내를 보이며 workspace로 보낸다", async () => {
+    const server = await released();
+    const { api, history } = renderAt(DETAIL, {
+      ...meAs(me()),
+      ...server.routes,
+      "POST /v1/sessions": created,
+    });
+    const { user, dialog } = await openDialog();
+    expect(checked(dialog)).toEqual(["workspace"]);
+    expect(hintOf(dialog)).toBe(
+      keptHint("agent.newSession.share.workspaceHint"),
+    );
+    await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
+    await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
+    await waitFor(() =>
+      expect(history.location.pathname).toBe(`/sessions/${SESSION_ID}`),
+    );
+    expect(posted(api).map((call) => call.body)).toEqual([
+      {
+        agent_release_id: server.detail().active_release?.id,
+        message: "요약해 줘",
+        share_scope: "workspace",
+      },
+    ]);
+  });
+
+  test("기억이 나만 보기인 사람의 대화상자는 나만 보기를 고른 채 열리고 private로 보낸다", async () => {
+    const server = await released();
+    const { api, history } = renderAt(DETAIL, {
+      ...meAs(meWith("private")),
+      ...server.routes,
+      "POST /v1/sessions": created,
+    });
+    const { user, dialog } = await openDialog();
+    expect(checked(dialog)).toEqual(["private"]);
+    expect(hintOf(dialog)).toBe(keptHint("agent.newSession.share.privateHint"));
+    expect(hintOf(dialog)).toContain(
+      "나중에 팀과 이어가려면 새 팀 세션을 엽니다.",
+    );
+    await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
+    await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
+    await waitFor(() =>
+      expect(history.location.pathname).toBe(`/sessions/${SESSION_ID}`),
+    );
+    expect(posted(api)[0]?.body).toMatchObject({ share_scope: "private" });
+  });
+
+  test("나만 보기로 만든 뒤 /v1/auth/me를 다시 읽어, 다음 대화상자는 나만 보기를 고른 채 열린다", async () => {
+    const server = await released();
+    let saved: "private" | "workspace" | undefined;
+    const { api, history } = renderAt(DETAIL, {
+      "GET /v1/auth/me": () =>
+        json(200, saved === undefined ? me() : meWith(saved)),
+      ...server.routes,
+      "POST /v1/sessions": async (request) => {
+        saved = ((await request.json()) as { share_scope: typeof saved })
+          .share_scope;
+        return created();
+      },
+    });
+    const first = await openDialog();
+    expect(checked(first.dialog)).toEqual(["workspace"]);
+    await first.user.click(radio(first.dialog, ONLY_ME));
+    await first.user.type(
+      within(first.dialog).getByLabelText(MESSAGE),
+      "요약해 줘",
+    );
+    await first.user.click(
+      within(first.dialog).getByRole("button", { name: SUBMIT }),
+    );
+    await waitFor(() =>
+      expect(history.location.pathname).toBe(`/sessions/${SESSION_ID}`),
+    );
+    await waitFor(() =>
+      expect(
+        api.calls.filter((call) => call.path === "/v1/auth/me").length,
+      ).toBeGreaterThan(1),
+    );
+    history.push(DETAIL);
+    const second = await openDialog();
+    await waitFor(() => expect(checked(second.dialog)).toEqual(["private"]));
+  });
+
+  test("관리 팀이 있는 에이전트에서 팀이 보기는 그 팀 사람이 본다고 안내하고, 나만 보기로 바꾸면 그 안내로 바뀐다", async () => {
+    const server = await released();
+    const detail = server.detail();
+    renderAt(DETAIL, {
+      ...meAs(me()),
+      ...server.routes,
+      [`GET ${PATH}`]: () =>
+        json(200, {
+          ...detail,
+          agent: { ...detail.agent, audience_limited: true },
+        }),
+    });
+    const { user, dialog } = await openDialog();
+    expect(hintOf(dialog)).toBe(keptHint("agent.newSession.share.teamHint"));
+    await user.click(radio(dialog, ONLY_ME));
+    expect(checked(dialog)).toEqual(["private"]);
+    expect(hintOf(dialog)).toBe(keptHint("agent.newSession.share.privateHint"));
+  });
+
+  test("키보드만으로 화살표로 고르고, 화면 읽기는 묶음 이름 누가 보나를 읽는다", async () => {
+    const server = await released();
+    const { api } = renderAt(DETAIL, {
+      ...meAs(me()),
+      ...server.routes,
+      "POST /v1/sessions": created,
+    });
+    const { user, dialog } = await openDialog();
+    const group = within(dialog).getByRole("radiogroup", { name: WHO });
+    expect(group).toBeTruthy();
+    // Tab from the message lands on the chosen value, as the group's one stop.
+    await user.click(within(dialog).getByLabelText(MESSAGE));
+    await user.tab();
+    expect(document.activeElement === radio(dialog, TEAM)).toBe(true);
+    // Radix moves focus on a timer and checks the radio only while the arrow
+    // is still down, as a person's key is; the key is let go after.
+    await user.keyboard("{ArrowLeft>}");
+    await waitFor(() => expect(checked(dialog)).toEqual(["private"]));
+    await user.keyboard("{/ArrowLeft}");
+    expect(document.activeElement === radio(dialog, ONLY_ME)).toBe(true);
+    await user.keyboard("{ArrowRight>}");
+    await waitFor(() => expect(checked(dialog)).toEqual(["workspace"]));
+    await user.keyboard("{/ArrowRight}");
+    expect(api.calls.some((call) => call.method === "POST")).toBe(false);
+  });
+
+  test("응답을 못 받은 뒤 누가 보나를 바꾸면 새 키로 바꾼 본문을 보내고 409가 나지 않는다", async () => {
+    const server = await released();
+    const keys = new Map<string, unknown>();
+    const answers = [
+      () => {
+        throw new TypeError("connection lost");
+      },
+    ];
+    const { api, history } = renderAt(DETAIL, {
+      ...meAs(me()),
+      ...server.routes,
+      "POST /v1/sessions": async (request) => {
+        const body = await request.json();
+        const key = request.headers.get("Idempotency-Key") ?? "";
+        const sentBefore = keys.get(key);
+        keys.set(key, body);
+        const answer = answers.shift();
+        if (answer) return answer();
+        // The server's own rule: one key, one body.
+        if (
+          sentBefore !== undefined &&
+          JSON.stringify(sentBefore) !== JSON.stringify(body)
+        )
+          return apiError(409, "IDEMPOTENCY_CONFLICT", "another body");
+        return created();
+      },
+    });
+    const { user, dialog } = await openDialog();
+    await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
+    const send = async () =>
+      user.click(within(dialog).getByRole("button", { name: SUBMIT }));
+    await send();
+    await within(dialog).findByRole("alert");
+    await user.click(radio(dialog, ONLY_ME));
+    await send();
+    await waitFor(() =>
+      expect(history.location.pathname).toBe(`/sessions/${SESSION_ID}`),
+    );
+    const sent = posted(api);
+    expect(sent).toHaveLength(2);
+    expect(
+      sent[1]?.headers.get("Idempotency-Key") ===
+        sent[0]?.headers.get("Idempotency-Key"),
+    ).toBe(false);
+    expect(sent.map((call) => call.body)).toEqual([
+      {
+        agent_release_id: server.detail().active_release?.id,
+        message: "요약해 줘",
+        share_scope: "workspace",
+      },
+      {
+        agent_release_id: server.detail().active_release?.id,
+        message: "요약해 줘",
+        share_scope: "private",
+      },
+    ]);
+  });
+
+  test("고르고 닫았다가 다시 열면 고른 값은 지워지고 기억한 값으로 시작한다", async () => {
+    const server = await released();
+    renderAt(DETAIL, {
+      ...meAs(meWith("workspace")),
+      ...server.routes,
+      "POST /v1/sessions": created,
+    });
+    const first = await openDialog();
+    await first.user.click(radio(first.dialog, ONLY_ME));
+    expect(checked(first.dialog)).toEqual(["private"]);
+    await first.user.keyboard("{Escape}");
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog") === null).toBe(true),
+    );
+    await first.user.click(await button());
+    const again = await screen.findByRole("dialog");
+    expect(checked(again)).toEqual(["workspace"]);
+  });
+
+  for (const unknown of ["team", "toString"]) {
+    test(`서버가 모르는 값 ${unknown}을 주면 팀이 보기가 골라지고 workspace로 보낸다`, async () => {
+      const server = await released();
+      // Production only warns on an answer off the contract, so it still
+      // reaches the screen.
+      const { api, history } = renderAt(
+        DETAIL,
+        {
+          ...meAs({
+            ...me(),
+            session_defaults: { share_scope: unknown as never },
+          }),
+          ...server.routes,
+          "POST /v1/sessions": created,
+        },
+        "ko",
+        "warn",
+      );
+      const { user, dialog } = await openDialog();
+      expect(checked(dialog)).toEqual(["workspace"]);
+      await user.type(within(dialog).getByLabelText(MESSAGE), "요약해 줘");
+      await user.click(within(dialog).getByRole("button", { name: SUBMIT }));
+      await waitFor(() =>
+        expect(history.location.pathname).toBe(`/sessions/${SESSION_ID}`),
+      );
+      expect(posted(api)[0]?.body).toMatchObject({ share_scope: "workspace" });
+    });
+  }
 });
 
 describe("이 판이 읽을 수 없는 릴리스", () => {
@@ -829,7 +1104,7 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
       expect(shown?.textContent).toBe(OLDER);
       expect(shown.className).toContain("max-w-[19ch]");
       const copy = within(alert).getByRole("button", {
-        name: "릴리스 ID 복사",
+        name: "설정 ID 복사",
       });
       await user.click(copy);
       await waitFor(() => expect(written).toEqual([OLDER]));
@@ -1139,10 +1414,10 @@ describe("이 판이 읽을 수 없는 릴리스", () => {
     },
   );
 
-  test("복사 버튼의 이름은 세 언어에서 릴리스 ID를 복사한다고 고정한다", () => {
-    expect(agentsKo["release.copyId"]).toBe("릴리스 ID 복사");
-    expect(agentsEn["release.copyId"]).toBe("Copy release ID");
-    expect(agentsJa["release.copyId"]).toBe("リリース ID をコピー");
+  test("복사 버튼의 이름은 세 언어에서 설정 ID를 복사한다고 고정한다", () => {
+    expect(agentsKo["release.copyId"]).toBe("설정 ID 복사");
+    expect(agentsEn["release.copyId"]).toBe("Copy settings ID");
+    expect(agentsJa["release.copyId"]).toBe("設定 ID をコピー");
   });
 
   test("안내는 세 언어 모두 고치는 법을 담는다", () => {

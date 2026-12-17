@@ -5,7 +5,7 @@ description: 저장소 지정·생략, 미리보기 세션, Idempotency-Key, 목
 
 SDK·HTTP API 개발자와 웹 콘솔 사용자가 저장소 유무, 모델, 미리보기 조건에 맞춰 세션을 시작하고 조회·공유하는 방법을 안내한다.
 
-세션은 에이전트의 활성 release로 실행되는 대화다. 세션을 만들면 첫 메시지가 turn 1로 접수되고 scheduler가 작업용 worker 컨테이너를 띄운다(필요 scope: `sessions:write`). 아래 SDK 예제는 [SDK 설치](/getting-started/quickstart#create-a-client)에서 만든 `werft` 클라이언트를, HTTP API 예제는 `API`·`KEY` 셸 변수와 `WERFT_AGENT_RELEASE_ID` 환경 변수를 사용한다([에이전트 만들기와 배포](/agents/create)).
+세션은 에이전트의 활성 release로 실행되는 대화다. 세션을 만들면 첫 메시지가 turn 1로 접수되고 scheduler가 작업용 worker 컨테이너를 띄운다(필요 scope: `sessions:write`). 아래 SDK 예제는 [SDK 설치](/getting-started/quickstart#create-a-client)에서 만든 `werft` 클라이언트를, HTTP API 예제는 `API`·`KEY` 셸 변수와 `WERFT_AGENT_RELEASE_ID` 환경 변수를 사용한다([에이전트 만들기와 설정](/agents/create)).
 
 <Callout>
 예제의 `GATE-SPEC {…}` 문자열은 [개발용 서버](/run-server/dev-server)의 fake 모델이 읽는 대본이다. 실제 모델로 띄운 서버에서는 일반 지시 문장을 보낸다.
@@ -14,8 +14,8 @@ SDK·HTTP API 개발자와 웹 콘솔 사용자가 저장소 유무, 모델, 미
 ## 웹 콘솔에서 시작하기
 
 1. 왼쪽 사이드바에서 **에이전트**를 열고 사용할 에이전트 상세 화면으로 이동한다.
-2. **이 에이전트로 새 세션**을 누르고 첫 메시지를 보낸다.
-3. 활성 release 없음·일시 정지·권한 없음처럼 미리 알 수 있는 상태에서는 버튼이 비활성화되고 사유가 표시되며, 자격 연결 누락 같은 실행 거절은 대화상자에 사유가 뜬다.
+2. **이 에이전트로 새 세션**을 누르고 첫 메시지를 쓴 뒤, **누가 보나**에서 **나만 보기**(만든 사람만)나 **팀이 보기**(`workspace`, 워크스페이스 전체이며 아래 표의 `team`과 다르다)를 골라 보낸다. 고른 것은 사람마다 워크스페이스별로 기억되어 다음 대화상자의 기본값이 된다. 처음에는 **팀이 보기**다.
+3. 게시 전(아직 쓰는 설정이 없음)·일시 정지·권한 없음처럼 미리 알 수 있는 상태에서는 버튼이 비활성화되고 사유가 표시되며, 자격 연결 누락 같은 실행 거절은 대화상자에 사유가 뜬다.
 
 ## API·SDK로 세션 만들기
 
@@ -130,7 +130,7 @@ curl -sS "$API/v1/sessions/$NOREPO" -H "Authorization: Bearer $KEY" | jq -c '{re
 
 ## 미리보기
 
-에이전트 관리자는 release를 게시하기 전에 `"preview": true`로 미리보기 세션을 열어 혼자 시험할 수 있다([게시하기 전에 미리 써 보기](/agents/create#게시하기-전에-미리-써-보기)).
+에이전트 관리자는 release를 게시하기 전에 `"preview": true`로 미리보기 세션을 열어 혼자 시험할 수 있다([게시하기 전에 시험하기](/agents/create#게시하기-전에-미리-써-보기)).
 
 - **보낸 release에 고정**: 한 번도 활성화하지 않은 release로도 시작하며, 일반 세션과 달리 활성 release가 바뀌어도 턴 경계에서 따라가지 않는다.
 - **웹 로그인 관리자 전용**: API 키나 Slack에서 보내면 `400 BAD_REQUEST`(`reason_code: preview_web_only`)다. 에이전트 바깥쪽 사람은 `404`, 읽기만 가능한 사람은 `403 FORBIDDEN`(`reason_code: role`)을 받는다.
@@ -272,6 +272,15 @@ curl -sS "$API/v1/sessions/$SID/share" -H "Authorization: Bearer $KEY" | jq -c '
 | `people` | 만든 사람과 `user_ids`에 지정된 사람 |
 | `team` | 만든 사람과 `team_ids` 팀의 현재 구성원 |
 | `private_channel` | 현재 비공개 Slack 채널 멤버 중 에이전트 사용 가능자 |
+
+세션을 만들 때 `share_scope`(`private`·`workspace`)를 보내면 그 범위로 열리고, 생략하면 `workspace`다. 웹 로그인으로 보낸 값만 그 사람의 다음 기본값(`GET /v1/auth/me`의 `session_defaults.share_scope`)으로 기억된다. API 키로 보낸 값과 나중의 범위 변경은 기억을 바꾸지 않고, 서버가 기억한 값을 생략한 요청에 채우지도 않는다.
+
+지금 `private`인 세션은 넓히지 못한다. 다른 범위로 바꾸려 하면 누가 요청하든(만든 사람, 워크스페이스 admin, 에이전트 관리자) `409 REVISION_CONFLICT`(`reason_code: private_session`)로 거절된다. 나만 보는 세션은 만든 사람의 계정으로 읽은 내용을 담을 수 있기 때문이다. 팀이 보던 세션을 `private`로 좁히는 것은 되고, 좁힌 뒤에는 그대로 남는다. 이 규칙 전 판에서 이미 넓혀 둔 세션은 그 범위 그대로이며 팀 세션처럼 바꿀 수 있다.
+
+웹 콘솔에서는 사람이 만든 세션의 주인에게만 세션 머리의 공유 범위 옆에 단추가 보인다.
+
+- 팀이 보는 세션: **바꾸기**에서 **팀이 보기**, **고른 팀**(내가 속한 팀에서 고름; 내가 속하지 않은 팀은 그대로 둠), **나만 보기** 가운데 고른다. 지정한 사람에게 보이는 세션은 그 사람을 그대로 두는 칸이 더 있다. **나만 보기**를 고르면 다시 넓힐 수 없다는 안내가 나온다.
+- 나만 보는 세션: **팀 세션으로 이어가기**가 같은 에이전트의 새 세션 창을 **팀이 보기**를 고른 채 연다. 지난 대화는 넘어가지 않으니 필요한 내용은 첫 메시지에 적는다. 원래 세션은 나만 보기로 남는다.
 
 비공개 Slack 채널에서 생긴 세션은 `private_channel`로 묶이며(만든 사람이 `private`로 좁힌 경우에도 채널 멤버 검사가 먼저 적용됨), 채널을 나가면 만든 사람과 워크스페이스 admin도 볼 수 없다(admin은 사유를 적은 [감사 읽기](/reference/http-api/admin/auditReadSession)만 가능). 개인·에이전트 API 키로는 목록과 `/v1/sessions/{id}` 아래 모든 경로가 `404`이며, 공유 범위 변경은 `409 REVISION_CONFLICT`(`reason_code: private_channel_session`)로 거절된다.
 

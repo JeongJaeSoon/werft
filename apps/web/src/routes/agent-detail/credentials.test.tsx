@@ -213,13 +213,13 @@ async function releasedTwice(server: ReturnType<typeof agentServer>) {
   await save({ ...first.card, instructions: "환불도 맡는다." });
 }
 
-const FIRST = `릴리스 2026-10-11_10:00:00 · ${CONNECTION}(으)로 되돌리기`;
+const FIRST = `2026-10-11_10:00:00 · ${CONNECTION}의 설정으로 되돌리기`;
 
 async function rollBackToFirst(user: Awaited<ReturnType<typeof setupUser>>) {
   await user.click(await screen.findByRole("button", { name: FIRST }));
   await user.click(
     within(await screen.findByRole("dialog")).getByRole("button", {
-      name: "되돌리기",
+      name: "이 설정으로 되돌리기",
     }),
   );
 }
@@ -234,12 +234,12 @@ describe("CREDENTIAL_UNBOUND 안내", () => {
 
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(
-      "연결되지 않은 자격이 있어 활성화하지 못했습니다",
+      "연결되지 않은 자격이 있어 이 설정을 쓰지 못했습니다",
     );
     expect(alert.textContent).toContain("github/app, slack:bot");
     // Shown in the releases section, where the button was pressed.
     const releases = screen
-      .getByRole("heading", { name: "릴리스", level: 2 })
+      .getByRole("heading", { name: "변경 이력", level: 2 })
       .closest("section") as HTMLElement;
     expect(releases.contains(alert)).toBe(true);
     expect(document.activeElement?.contains(alert)).toBe(true);
@@ -252,7 +252,7 @@ describe("CREDENTIAL_UNBOUND 안내", () => {
     expect(document.activeElement === heading).toBe(true);
     const section = await step();
     expect(
-      within(section).getAllByText("활성화에 필요 · 연결 안 됨").length,
+      within(section).getAllByText("설정을 쓰려면 필요 · 연결 안 됨").length,
     ).toBe(2);
 
     await user.click(
@@ -264,11 +264,11 @@ describe("CREDENTIAL_UNBOUND 안내", () => {
     );
     await within(section).findByText("slack:bot을(를) 연결했습니다.");
 
-    await user.click(screen.getByRole("tab", { name: "릴리스" }));
+    await user.click(screen.getByRole("tab", { name: "변경 이력" }));
     await rollBackToFirst(user);
     expect(await screen.findByText(/되돌렸습니다/)).toBeDefined();
     expect(
-      screen.queryByText("연결되지 않은 자격이 있어 활성화하지 못했습니다"),
+      screen.queryByText("연결되지 않은 자격이 있어 이 설정을 쓰지 못했습니다"),
     ).toBeNull();
     expect(api.calls.filter((c) => c.path.endsWith("/activate")).length).toBe(
       2,
@@ -300,7 +300,7 @@ describe("CREDENTIAL_UNBOUND 안내", () => {
     await rollBackToFirst(user);
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(
-      "이 릴리스가 쓰는 자격 증명 github/app이(가)",
+      "이 설정이 쓰는 자격 증명 github/app이(가)",
     );
     await user.click(
       within(alert).getByRole("button", { name: "자격 증명 연결로 가기" }),
@@ -331,7 +331,7 @@ describe("CREDENTIAL_UNBOUND 안내", () => {
     await rollBackToFirst(user);
     const alert = await screen.findByRole("alert");
     expect(alert.textContent).toContain(
-      "이 릴리스가 쓰는 자격 증명 중 연결되지 않은 것이 있습니다",
+      "이 설정이 쓰는 자격 증명 중 연결되지 않은 것이 있습니다",
     );
     expect(
       within(alert).getByRole("button", { name: "자격 증명 연결로 가기" }),
@@ -340,7 +340,7 @@ describe("CREDENTIAL_UNBOUND 안내", () => {
 });
 
 describe("켜기까지", () => {
-  test("자격 연결을 읽지 못하면 그 단계는 확인할 수 없다고 하고, 릴리스 단계가 릴리스 탭으로 잇는다", async () => {
+  test("자격 연결을 읽지 못하면 그 단계는 확인할 수 없다고 하고, 게시 전이면 비어 있는 변경 이력으로 잇지 않는다", async () => {
     const server = serverNaming("github/app");
     renderAt(`/agents/${AGENT_ID}`, {
       ...meOk,
@@ -364,10 +364,10 @@ describe("켜기까지", () => {
       "자격 증명 연결, 연결 상태를 불러오지 못했습니다.",
     );
     expect(
-      within(release as HTMLElement).getByRole("button", {
-        name: "릴리스 탭으로",
+      within(release as HTMLElement).queryByRole("button", {
+        name: "변경 이력 탭으로",
       }),
-    ).toBeDefined();
+    ).toBeNull();
     expect(within(section).getByText("할 일 있음")).toBeDefined();
   });
 });

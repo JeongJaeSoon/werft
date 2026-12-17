@@ -1,7 +1,8 @@
-import type { SessionReader } from "@werft-ai/platform";
+import type { SecretKey, SessionReader } from "@werft-ai/platform";
 import { createPostgresMemberStore as createMemberStoreWith } from "./access-control/members.ts";
 import { createPullRequestDrainWith } from "./action/pull-request-drain.ts";
 import { conversationTurnEnded } from "./conversations/conversation-turns.ts";
+import { rewrapInstallationMasterKeyWith } from "./conversations/master-key-rewrap.ts";
 import { conversationSessionSourceParticipation as sessionSources } from "./conversations/session-source-participation.ts";
 import {
   conversationIsDm,
@@ -16,6 +17,7 @@ import {
 } from "./limits/exchange-budget.ts";
 import { createProviderExchangeLedger as createProviderExchangeLedgerWith } from "./limits/provider-exchanges.ts";
 import type { Database } from "./queries.ts";
+import { routineCutTurnRequester } from "./routines/cut-turn-requester.ts";
 import { createPostgresSchedulerStore as createSchedulerStoreWith } from "./scheduler/scheduler-store.ts";
 import {
   remindParkedGroups as remindParkedGroupsWith,
@@ -24,7 +26,9 @@ import {
 import { createPostgresSessionCleanupAdmin as createSessionCleanupAdminWith } from "./sessions/cleanup-admin.ts";
 import { createPostgresSessionPurge as createSessionPurgeWith } from "./sessions/cleanup-purge.ts";
 import { createPostgresSessionCleanup as createSessionCleanupWith } from "./sessions/cleanup-sweep.ts";
+import { createPostgresConsoleChanges as createConsoleChangesWith } from "./sessions/console-changes.ts";
 import { createPostgresSessionControl as createSessionControlWith } from "./sessions/control-unit-of-work.ts";
+import { egressCaKeyRewrap } from "./sessions/egress-ca.ts";
 import { settleEstimatedIn } from "./sessions/ended-attempt-exchanges.ts";
 import { createPostgresTurnInterrupts as createTurnInterruptsWith } from "./sessions/interrupt-control.ts";
 import { expireParkedGroups as expireParkedGroupsWith } from "./sessions/parked-group.ts";
@@ -49,7 +53,10 @@ import {
 } from "./surface/approval-wait-notices.ts";
 import { slackSessionStopParticipation } from "./surface/channel-stop.ts";
 import { linkedOutsidePublicChannel } from "./surface/closed-slack-place.ts";
-import { emergencyStopBindingOf } from "./surface/emergency-stop-hold.ts";
+import {
+  emergencyStopBindingOf,
+  emergencyStopHolds,
+} from "./surface/emergency-stop-hold.ts";
 import { slackSessionCleanupNotices } from "./surface/session-cleanup-notice.ts";
 import { slackSessionCloseParticipation } from "./surface/session-close-participation.ts";
 import { slackSessionInputParticipation } from "./surface/session-input-participation.ts";
@@ -130,6 +137,7 @@ export { createPostgresMentionTurnStatuses } from "./conversations/mention-turn-
 export { providerCallGradeOf } from "./conversations/provider-call-grade.ts";
 export { createProviderLine } from "./conversations/provider-line-ask.ts";
 export { createPostgresRoutineRunTurns } from "./conversations/routine-run-turns.ts";
+export { createPostgresConversationRuntimeTokenStore } from "./conversations/runtime-tokens.ts";
 export * from "./conversations/session-parents.ts";
 export * from "./conversations/session-work.ts";
 export { takeMentionCarried } from "./conversations/slack-turn-inputs.ts";
@@ -184,6 +192,7 @@ export { createPostgresRoutineStore } from "./routines/index.ts";
 export * from "./scheduler/pass-lock.ts";
 export * from "./scheduler/scheduler-store.ts";
 export * from "./schema.ts";
+export type { MasterKeyRewrap } from "./secrets/master-key-rewrap.ts";
 export { createPostgresSecretStore } from "./secrets/secret-values.ts";
 export * from "./sessions/achievement-judgments.ts";
 export * from "./sessions/achievement-rules.ts";
@@ -191,6 +200,7 @@ export { SESSION_DEFER_REASON_SQL } from "./sessions/cleanup-sweep.ts";
 export * from "./sessions/commit-attributions.ts";
 export * from "./sessions/component-addresses.ts";
 export * from "./sessions/control-unit-of-work.ts";
+export { markCutTurnRetrySince } from "./sessions/cut-turn-retry-since.ts";
 export * from "./sessions/database-server-addresses.ts";
 export { createPostgresEgressAllowRequestStore } from "./sessions/egress-allow-requests.ts";
 export { createPostgresEgressCaStore } from "./sessions/egress-ca.ts";
@@ -203,7 +213,10 @@ export {
   recordEgressDenial,
 } from "./sessions/egress-denials.ts";
 export {
+  allowedEgressAddressesByWorkspace,
   createPostgresEgressDestinationStore,
+  type EgressAllowlistCarry,
+  type EgressCarryJudge,
   savedRedirectHosts,
 } from "./sessions/egress-destinations.ts";
 export {
@@ -324,8 +337,9 @@ export const providerExchangeStores = (
 
 /**
  * The session reads: a deleted source withholds what it gave, a task's
- * detail counts its threads' activity, and a session's detail names the
- * binding whose emergency stop holds its channel.
+ * detail counts its threads' activity, and a session's detail says whether
+ * an emergency stop holds it and names the binding whose stop holds its
+ * channel.
  */
 export const createPostgresSessionReader = (
   db: Database,
@@ -341,15 +355,17 @@ export const createPostgresSessionReader = (
     ...reader,
     async getSession(ownerId, sessionId, viewer) {
       const session = await reader.getSession(ownerId, sessionId, viewer);
-      return (
-        session && {
-          ...session,
-          emergency_stop_binding_id: await emergencyStopBindingOf(
-            db,
-            session.id,
-          ),
-        }
-      );
+      if (!session) return session;
+      // A stop refuses start_fresh whatever the session's state says.
+      const held = await emergencyStopHolds(db, session.id);
+      return {
+        ...session,
+        emergency_stop_binding_id: await emergencyStopBindingOf(db, session.id),
+        emergency_stopped: held,
+        ...(held && session.start_fresh_available !== undefined
+          ? { start_fresh_available: false }
+          : {}),
+      };
     },
   };
 };
@@ -360,6 +376,22 @@ export const createPostgresSessionReader = (
  */
 export const createPostgresMemberStore = (db: Database) =>
   createMemberStoreWith(db, disconnectWorkspaceMcpOf);
+
+/**
+ * Every table the master key seals in, the authorities' keys opened and
+ * sealed in their store alone. Put together here: the sessions index does
+ * not load the store, which access-control loads it through.
+ */
+export const rewrapInstallationMasterKey = (
+  db: Database,
+  oldKey: SecretKey,
+  newKey: SecretKey,
+) =>
+  rewrapInstallationMasterKeyWith(db, oldKey, newKey, {
+    table: "egress_cas",
+    skipsUnopenable: false,
+    ...egressCaKeyRewrap,
+  });
 
 /**
  * The owner's controls: a resume or recovery waits on a channel's stop, and
@@ -378,8 +410,15 @@ export const createPostgresSessionControl = (
     options,
   );
 
-/** What the worker's side reads of a session's sources and Slack place. */
-const workerSources = { ...sessionSources, ...slackSessionPlaceParticipation };
+/**
+ * What the worker's side reads of a session's sources and Slack place, and
+ * whether a cut-off turn's routine still runs.
+ */
+const workerSources = {
+  ...sessionSources,
+  ...slackSessionPlaceParticipation,
+  ...routineCutTurnRequester,
+};
 
 /** The requester's stops: cancelled input changes the thread's status. */
 export const createPostgresSessionStops = (db: Database) =>
@@ -437,6 +476,10 @@ export const createPostgresPendingRequests = (db: Database) =>
 export const createPostgresSessionFleet = (db: Database) =>
   createSessionFleetWith(db, sessionSources);
 
+/** The console stream's reads, with the same sources withheld. */
+export const createPostgresConsoleChanges = (db: Database) =>
+  createConsoleChangesWith(db, sessionSources);
+
 /** The reconciler's pass over lapsed parks: a turn carried on keeps its sources. */
 export const expireParkedGroups = (
   db: Database,
@@ -477,6 +520,7 @@ export const settleDeadUnknownBudget = (
   input: Parameters<typeof settleDeadUnknownBudgetWith>[2],
 ) => settleDeadUnknownBudgetWith(db, { conversationTurnEnded }, input);
 
+export * from "./agents/agent-emergency-stop.ts";
 export * from "./agents/dm-enabled.ts";
 export * from "./sessions/image-packages.ts";
 export * from "./sessions/repository-attachments.ts";

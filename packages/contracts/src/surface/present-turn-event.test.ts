@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   APPROVAL_CHECKPOINT_FAILURE_VALUES,
+  readStoredEvent,
   repositoryRestoreFailedEventDataSchema,
   SESSION_EVENT_NAMES,
   type SessionEventName,
@@ -351,6 +352,27 @@ describe("presentTurnEvent", () => {
     ]);
   });
 
+  test("a cut-off turn run again by itself says so, and its last run says the retries ended", () => {
+    const summary = (retry: string | undefined) =>
+      presentTurnEvent({
+        event: "status",
+        data: {
+          phase: "idle",
+          code: "WORKER_OWNERSHIP_LOST",
+          admission_state: "active",
+          terminal_reason: "worker_gone",
+          ...(retry === undefined ? {} : { retry }),
+        },
+      }).summary;
+    expect(summary("again")).toEqual([
+      { key: "session.event.cutTurnRetrying" },
+    ]);
+    expect(summary("gave_up")).toEqual([
+      { key: "session.event.cutTurnGaveUp" },
+    ]);
+    expect(summary(undefined)).toEqual([{ key: "session.event.workerGone" }]);
+  });
+
   test("a stored status failure whose code this build no longer words still reads as a failure, by its code", () => {
     expect(
       presentTurnEvent({
@@ -699,6 +721,21 @@ describe("presentTurnEvent", () => {
     expect(
       presentTurnEvent({
         event: "system",
+        data: {
+          ...moved,
+          from_model: "claude-sonnet-5",
+          to_model: "claude-opus-5",
+        },
+      }).summary,
+    ).toEqual([
+      {
+        key: "session.event.agentReleaseChangedModel",
+        params: { from: "claude-sonnet-5", to: "claude-opus-5" },
+      },
+    ]);
+    expect(
+      presentTurnEvent({
+        event: "system",
         data: { type: "system", subtype: "agent_release_changed" },
       }),
     ).toMatchObject({ summary: [{ text: "agent_release_changed" }] });
@@ -800,6 +837,55 @@ describe("presentTurnEvent", () => {
         },
       ],
     });
+  });
+
+  // What a web that knows none of the wakeup notices does with them: the
+  // stored row reads, and it shows as a system line named by its subtype.
+  test.each([
+    ["wakeup_set", { at: "2027-01-15T08:00:00.000Z" }],
+    ["wakeup_dropped", { at: "2027-01-15T08:00:00.000Z", reason: "idle_exit" }],
+    ["wakeup_fired", { at: "2027-01-15T08:00:00.000Z" }],
+  ])(
+    "a %s notice reads and shows by its name to a reader that does not know it",
+    (subtype, fields) => {
+      const data = { type: "system", subtype, ...fields, after_turn: true };
+      const stored = readStoredEvent("system", data);
+
+      expect(stored.readable).toBe(true);
+      expect(presentTurnEvent(stored.payload)).toEqual({
+        label: { key: "session.event.kind.system" },
+        summary: [{ text: subtype }],
+      });
+    },
+  );
+
+  test("background work stopped to give the slot to a waiting person says so, still naming only the checked commands", () => {
+    const stopped = (reason: unknown) =>
+      presentTurnEvent({
+        event: "system",
+        data: {
+          type: "system",
+          subtype: "background_tasks_stopped",
+          commands: ["npm", "npm run dev --token=[REDACTED]", "tsc"],
+          reason,
+        },
+      });
+    expect(stopped("seat_handover")).toEqual({
+      label: { key: "session.event.kind.system" },
+      summary: [
+        {
+          key: "session.event.backgroundTasksStopped.seatHandover",
+          params: { commands: "npm, tsc" },
+        },
+      ],
+    });
+    // A reason it does not know is read as the idle grace's stop.
+    expect(stopped("something_new")?.summary).toEqual([
+      {
+        key: "session.event.backgroundTasksStopped",
+        params: { commands: "npm, tsc" },
+      },
+    ]);
   });
 
   test("an attached repository not fetched again at its commit names both", () => {

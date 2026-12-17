@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { teamMemberViewSchema } from "./teams.ts";
+import {
+  getTeamResponseSchema,
+  listTeamsResponseSchema,
+  teamMemberPublicViewSchema,
+  teamMemberViewSchema,
+} from "./teams.ts";
 import { memberViewSchema } from "./workspaces.ts";
 
 const USER = "0b8f6a4e-1c2d-4e3f-8a9b-000000000002";
@@ -34,5 +39,56 @@ describe("teamMemberViewSchema disabled_at", () => {
     expect(teamMemberViewSchema.shape.disabled_at.toJSONSchema()).toEqual(
       memberViewSchema.shape.disabled_at.toJSONSchema(),
     );
+  });
+});
+
+describe("what every member reads of a team carries no email", () => {
+  const team = {
+    id: crypto.randomUUID(),
+    workspace_id: crypto.randomUUID(),
+    name: "research",
+    member_count: 1,
+    created_by: null,
+    created_at: "2026-10-23T09:00:00Z",
+    revision: 1,
+  };
+
+  test("the list names no one in a team", () => {
+    const page = { items: [team], next_cursor: null };
+    expect(listTeamsResponseSchema.safeParse(page).success).toBe(true);
+    for (const extra of [{ email: base.email }, { members: [] }]) {
+      expect(
+        listTeamsResponseSchema.safeParse({
+          ...page,
+          items: [{ ...team, ...extra }],
+        }).success,
+      ).toBe(false);
+    }
+  });
+
+  test("a public member is a name and a team role, nothing more", () => {
+    const one = {
+      user_id: crypto.randomUUID(),
+      display_name: null,
+      role: "lead",
+    };
+    expect(teamMemberPublicViewSchema.safeParse(one).success).toBe(true);
+    for (const extra of [
+      { email: base.email },
+      { added_by: null },
+      { added_at: base.added_at },
+      { disabled_at: null },
+    ]) {
+      expect(
+        teamMemberPublicViewSchema.safeParse({ ...one, ...extra }).success,
+      ).toBe(false);
+    }
+    // A member with an email reads as the whole view or not at all.
+    expect(
+      getTeamResponseSchema.safeParse({
+        ...team,
+        members: [{ ...one, email: base.email }],
+      }).success,
+    ).toBe(false);
   });
 });

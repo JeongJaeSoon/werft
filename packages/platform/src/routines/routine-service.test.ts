@@ -140,6 +140,7 @@ function world(allowed: readonly string[], routines: RoutineRecord[] = []) {
     remove: unused,
     attachRunSession: unused,
     finishRun: unused,
+    runBudgetRefused: unused,
     skipRun: unused,
     runs: unused,
     find: async (workspaceId, id) =>
@@ -429,18 +430,95 @@ describe("making a routine", () => {
 });
 
 describe("stopping, turning on again and deleting", () => {
-  test("a stop is for whoever may start work in its channel, or who manages it", async () => {
+  test("a stop is for whoever may start work in its channel, who manages it, or who made it", async () => {
     const made = routine();
     const { service, moves } = world(
-      [startIn(BINDING, READER), manageAgent(MANAGER), readAgent(MAKER)],
+      [startIn(BINDING, READER), manageAgent(MANAGER), readAgent(OUTSIDER)],
       [made],
     );
     expect([
       await outcome(service.pause(person(READER), made.id)),
       await outcome(service.pause(person(MANAGER), made.id)),
       await outcome(service.pause(person(MAKER), made.id)),
-    ]).toEqual(["ok", "ok", "FORBIDDEN role"]);
-    expect(moves).toEqual([`${made.id} paused`, `${made.id} paused`]);
+      await outcome(service.pause(person(OUTSIDER), made.id)),
+    ]).toEqual(["ok", "ok", "ok", "FORBIDDEN role"]);
+    expect(moves).toEqual([
+      `${made.id} paused`,
+      `${made.id} paused`,
+      `${made.id} paused`,
+    ]);
+  });
+
+  test("the maker stops their routine with neither routine.manage nor a start in its channel, and gets no instructions back without reading the agent", async () => {
+    const made = routine();
+    const { service, moves } = world([], [made]);
+    const stopped = await service.pause(person(MAKER), made.id);
+    expect(stopped.routine).toMatchObject({
+      state: "paused",
+      instructions: null,
+    });
+    expect(moves).toEqual([`${made.id} paused`]);
+  });
+
+  test("someone who did not make the routine and holds neither permission is refused, and nothing moves", async () => {
+    const made = routine();
+    const { service, moves } = world([readAgent(OUTSIDER)], [made]);
+    expect(await outcome(service.pause(person(OUTSIDER), made.id))).toBe(
+      "FORBIDDEN role",
+    );
+    expect(moves).toEqual([]);
+  });
+
+  test("a routine with no recorded maker is not made by a Slack installation or a key that names no person, so none of them stops, turns on or deletes it", async () => {
+    const orphan = routine({
+      createdByUserId: null,
+      state: "paused",
+      pausedReason: "person",
+    });
+    const scopes = ["sessions:read" as const, "sessions:write" as const];
+    const installation = callerFor(
+      {
+        kind: "installation",
+        id: crypto.randomUUID(),
+        owner_id: WORKSPACE,
+        workspace_id: WORKSPACE,
+        scopes,
+      },
+      { kind: "slack", agent_id: AGENT, channel_id: "C1" },
+      crypto.randomUUID(),
+    );
+    const key = (stored?: { creatorId: string | null; agentId?: string }) =>
+      callerFor(
+        {
+          kind: "api_key",
+          id: crypto.randomUUID(),
+          owner_id: WORKSPACE,
+          workspace_id: WORKSPACE,
+          scopes,
+        },
+        { kind: "api" },
+        crypto.randomUUID(),
+        stored,
+      );
+    const callers = [
+      installation,
+      key(),
+      key({ creatorId: null, agentId: AGENT }),
+      key({ creatorId: MAKER }),
+    ];
+    const { service, moves } = world(
+      callers.map((c) => readAgent(String(c.subject.principal?.id))),
+      [orphan],
+    );
+    const tries = callers.flatMap((caller) => [
+      service.pause(caller, orphan.id),
+      service.resume(caller, orphan.id),
+      service.remove(caller, orphan.id),
+    ]);
+    expect(await Promise.all(tries.map(outcome))).toEqual(
+      Array(tries.length).fill("FORBIDDEN role"),
+    );
+    expect(moves).toEqual([]);
   });
 
   test("turning on again and deleting are for its maker and its managers only", async () => {
@@ -499,6 +577,42 @@ describe("stopping, turning on again and deleting", () => {
       Array(8).fill("NOT_FOUND"),
     );
     expect([asked, moves]).toEqual([[], []]);
+  });
+
+  test("a paused routine shows no next run time, though it keeps one; one that is on shows its own", async () => {
+    const next = NOW + 3_600_000;
+    const paused = routine({
+      state: "paused",
+      pausedReason: "misses",
+      nextRunAt: next,
+    });
+    const on = routine({ nextRunAt: next });
+    const { service } = world(
+      [readAgent(READER), startIn(BINDING, READER)],
+      [paused, on],
+    );
+    const shown = async (id: string) =>
+      (await service.get(person(READER), id, { limit: 50 })).routine
+        .next_run_at;
+    expect([await shown(paused.id), await shown(on.id)]).toEqual([
+      null,
+      new Date(next).toISOString(),
+    ]);
+    expect(
+      (await service.list(person(READER), AGENT)).items.map((r) => [
+        r.state,
+        r.next_run_at,
+      ]),
+    ).toEqual([
+      ["paused", null],
+      ["on", new Date(next).toISOString()],
+    ]);
+    // Stopping answers the routine as it now is.
+    expect((await service.pause(person(READER), on.id)).routine).toMatchObject({
+      state: "paused",
+      next_run_at: null,
+    });
+    expect(paused.nextRunAt).toBe(next);
   });
 });
 

@@ -5,6 +5,7 @@ import { agentAccessKo } from "./agent-access.ts";
 import { agentAdminsKo } from "./agent-admins.ts";
 import { agentConversationsKo } from "./agent-conversations.ts";
 import { agentCredentialsKo } from "./agent-credentials.ts";
+import { agentEmergencyStopKo } from "./agent-emergency-stop.ts";
 import { agentFollowUpsKo } from "./agent-follow-ups.ts";
 import { agentGitHubKo } from "./agent-github.ts";
 import { agentListKo } from "./agent-list.ts";
@@ -17,6 +18,7 @@ import { agentSkillsKo } from "./agent-skills.ts";
 import { apiKeysKo } from "./api-keys.ts";
 import { auditLogKo } from "./audit-log.ts";
 import { authKo } from "./auth.ts";
+import { budgetTimeZoneKo } from "./budget-time-zone.ts";
 import { commonKo } from "./common.ts";
 import { dmKo } from "./dm.ts";
 import { errorsKo } from "./errors.ts";
@@ -148,16 +150,16 @@ export const slackKo = {
     "Slack이 이 앱의 설정 갱신에 답하지 않았습니다. 새로 더해진 이벤트를 받지 못할 수 있습니다. 다시 확인을 누르세요. 누르지 않으면 서버가 다음에 시작할 때 다시 시도합니다.",
   "slack.repositoryRequired.title": "Slack에서는 세션을 시작할 수 없습니다",
   "slack.repositoryRequired.body":
-    "활성 릴리스({release})로는 Slack 세션이 시작되지 못합니다. 릴리스의 저장소가 카탈로그에서 빠졌거나 워크스페이스 상한이 허용하지 않거나, 에이전트의 GitHub 설정을 읽을 수 없기 때문입니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 연결은 할 수 있습니다. GitHub 설정을 확인하고 상세 설정에서 다시 저장하면 새 릴리스가 만들어집니다.",
+    "지금 설정({release})으로는 Slack 세션이 시작되지 못합니다. 그 설정의 저장소가 카탈로그에서 빠졌거나 워크스페이스 상한이 허용하지 않거나, 에이전트의 GitHub 설정을 읽을 수 없기 때문입니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 연결은 할 수 있습니다. GitHub 설정을 확인하고 상세 설정에서 다시 저장하면 새 설정이 만들어집니다.",
   "slack.issuerChanged.title": "다른 Slack 사용자가 만든 앱입니다",
   "slack.issuerChanged.body":
     "앱을 만든 Slack 사용자({previous})와 지금 App Configuration Token의 사용자({user})가 다릅니다. 이 토큰으로는 앱을 설치하거나 고치지 못할 수 있습니다. 설치가 실패하면 {previous}의 토큰을 다시 등록하거나 {user}를 앱 공동 작업자로 추가하세요. 앱을 Slack에서 이미 지웠다면 위험 구역에서 앱을 삭제하고 다시 설치하세요.",
   "slack.releaseUnavailable.title": "Slack에서는 세션을 시작할 수 없습니다",
   "slack.releaseUnavailable.body":
-    "활성 릴리스({release})의 모델 연결이 꺼졌거나, 그 모델이 연결의 모델 목록에서 빠졌습니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 상세 설정에서 쓸 수 있는 연결과 모델을 골라 저장하면 새 릴리스가 만들어집니다.",
-  "slack.noActiveRelease.title": "활성 릴리스가 없습니다",
+    "지금 설정({release})의 모델 연결이 꺼졌거나, 그 모델이 연결의 모델 목록에서 빠졌습니다. Slack 멘션과 DM은 거절되고 스레드에 안내만 남습니다. 상세 설정에서 쓸 수 있는 연결과 모델을 골라 저장하면 새 설정이 만들어집니다.",
+  "slack.noActiveRelease.title": "지금 설정이 없습니다",
   "slack.noActiveRelease.body":
-    "릴리스가 켜지기 전에는 Slack 멘션과 DM이 거절되고 스레드에 안내만 남습니다. 상세 설정에서 연결과 모델을 골라 저장하면 첫 릴리스가 만들어집니다.",
+    "첫 설정을 쓰기 전에는 Slack 멘션과 DM이 거절되고 스레드에 안내만 남습니다. 상세 설정에서 연결과 모델을 골라 저장하면 첫 설정이 만들어집니다.",
   "slack.state.error": "오류",
   "slack.createInstall": "Slack 앱 만들고 설치",
   "slack.configToken.unset":
@@ -177,6 +179,8 @@ export const slackKo = {
   "slack.deleted": "Slack 앱을 삭제했습니다.",
   "slack.deletedCleanupFailed":
     "Werft에서는 Slack 앱을 삭제했지만 Slack 쪽 정리에 실패했습니다. Slack 앱 관리 화면(api.slack.com/apps)에서 앱을 지워 주세요.",
+  "slack.deletedTokenUnreadable":
+    "Werft에서는 Slack 앱을 삭제했지만 봇 토큰을 이 서버에서 열지 못해(키가 다르거나 저장된 값이 망가짐) Slack에서 철회하지 못했습니다. 앱 설정 화면(api.slack.com/apps의 OAuth & Permissions)에서 직접 철회하고, 앱이 아직 남아 있으면 지워 주세요.",
   "slack.revoke": "연결 해제",
   "slack.revokeTitle": "Slack 연결 해제",
   "slack.revokeWarning":
@@ -312,16 +316,16 @@ export const slackKo = {
   "slack.judgments.open": "Slack에서 보기",
   "slack.judgments.openOf": "{channel}의 글을 Slack에서 보기",
   "slack.judgments.noRelease":
-    "활성 릴리스가 없어 판단에 쓰는 에이전트 지침이 없습니다.",
+    "지금 설정이 없어 판단에 쓰는 에이전트 지침이 없습니다.",
   "slack.judgments.noSnapshot":
-    "활성 릴리스는 지침을 남기기 전에 만들어 판단은 고정 기준만 씁니다. 새 릴리스를 만들면 저장소의 지침이 반영됩니다.",
+    "지금 설정은 지침을 남기기 전에 만들어 판단은 고정 기준만 씁니다. 설정을 바꿔 저장하면 저장소의 지침이 반영됩니다.",
   "slack.judgments.noRepository":
     "판단 지침은 저장소의 AGENTS.md로 정합니다. 저장소를 연결하면 쓸 수 있습니다.",
-  "slack.judgments.instructions": "M1 지침: 릴리스 {release}, commit {commit}",
+  "slack.judgments.instructions": "M1 지침: 설정 {release}, commit {commit}",
   "slack.judgments.instructionsAbsent":
-    "M1 지침: 릴리스 {release}, commit {commit}에 지침 파일이 없어 고정 기준만 씁니다.",
+    "M1 지침: 설정 {release}, commit {commit}에 지침 파일이 없어 고정 기준만 씁니다.",
   "slack.judgments.instructionsNewer":
-    "저장소에 더 새 지침이 있습니다. 새 릴리스를 만들면 반영됩니다.",
+    "저장소에 더 새 지침이 있습니다. 설정을 바꿔 저장하면 반영됩니다.",
   "slack.judgments.headRefused":
     "GitHub가 저장소 읽기 요청을 거절해 더 새 지침이 있는지 모릅니다. 다시 해도 낫지 않습니다. GitHub App의 권한, 저장소 상태, GitHub의 IP allow list 등을 확인하세요.",
   "slack.judgments.headApiBase":
@@ -337,7 +341,7 @@ export const slackKo = {
   "slack.judgments.reason.concurrency_limited": "순서를 기다려 미룸",
   "slack.judgments.reason.rate_limited": "이전 판의 시간당 상한 넘김",
   "slack.judgments.reason.input_too_large": "입력이 너무 큼",
-  "slack.judgments.reason.no_active_release": "활성 릴리스 없음",
+  "slack.judgments.reason.no_active_release": "지금 설정 없음",
   "slack.judgments.reason.model_unavailable": "모델을 쓸 수 없음",
   "slack.judgments.reason.timed_out": "시간 초과",
   "slack.judgments.reason.unreachable": "모델에 닿지 못함",
@@ -485,9 +489,11 @@ export const ko = {
   ...loginMethodsKo,
   ...loginProvidersKo,
   ...executionLimitsKo,
+  ...budgetTimeZoneKo,
   ...auditLogKo,
   ...outputsKo,
   ...sessionTaskKo,
+  ...agentEmergencyStopKo,
   ...sessionCleanupsKo,
   ...runtimePackagesKo,
   ...apiKeysKo,

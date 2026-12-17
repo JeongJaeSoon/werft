@@ -1,4 +1,5 @@
 import {
+  canonicalJsonOfJson,
   LEGACY_WORKER_MCP_SERVERS,
   requesterAuthSchema,
   SESSION_WORKSPACE_MCP_SERVERS_MAX,
@@ -18,6 +19,7 @@ import {
   type WorkspaceMcpCallRecord,
   type WorkspaceMcpEgressStore,
   type WorkspaceMcpRefusalRecord,
+  type WorkspaceMcpServerRefusalRecord,
   type WorkspaceMcpSessionState,
 } from "@werft-ai/platform";
 import { and, eq, inArray } from "drizzle-orm";
@@ -96,6 +98,16 @@ function snapshotOf(value: unknown): WorkspaceMcpStart["servers"] {
   return workspaceMcpStartSchema.safeParse(value).data?.servers ?? [];
 }
 
+/**
+ * Whether two snapshots give a session the same servers and tools. What they
+ * left out is apart: only a claim's notice reads it, and no worker runs it.
+ */
+export function sameWorkspaceMcpServers(a: unknown, b: unknown): boolean {
+  return (
+    canonicalJsonOfJson(snapshotOf(a)) === canonicalJsonOfJson(snapshotOf(b))
+  );
+}
+
 /** The servers the session's snapshot left out, for its claim to tell. */
 export function sessionWorkspaceMcpLeftOutOf(session: {
   workspaceMcpStart: unknown;
@@ -162,7 +174,8 @@ async function releaseDenyOf(
  * URL with its tools less the release's denies; a server left with none is
  * not claimed. A server deleted or moved since stays, for its egress to
  * refuse: the checkpoint fingerprint names every entry, so every claim of
- * the session hands the worker the same ones. A snapshot without URLs takes
+ * the session hands the worker the same ones until a turn boundary takes the
+ * snapshot again (`followActiveRelease`). A snapshot without URLs takes
  * each from the row, and leaves out a server deleted since.
  */
 export async function sessionWorkspaceMcpOf(
@@ -407,7 +420,10 @@ export function createPostgresWorkspaceMcpEgressStore(
     },
 
     recordRefusal: (
-      record: WorkspaceMcpRefusalRecord | McpCallRefusalRecord,
+      record:
+        | WorkspaceMcpRefusalRecord
+        | McpCallRefusalRecord
+        | WorkspaceMcpServerRefusalRecord,
       cap?: McpRefusalCap,
     ) => recordMcpRefusal(db, record, cap),
 

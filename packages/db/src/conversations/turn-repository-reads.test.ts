@@ -17,7 +17,10 @@ import * as schema from "../schema.ts";
 import { withAdminTeam } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { createPostgresConversationStore } from "./conversation-store.ts";
-import { recordTurnRepositoryRead } from "./turn-repository-reads.ts";
+import {
+  recordTurnRepositoryRead,
+  turnRepositoryReads,
+} from "./turn-repository-reads.ts";
 
 const TEAM = "T0REPOREAD";
 const CHANNEL = "C0REPOREAD";
@@ -532,5 +535,46 @@ describe("the repository places a turn read", () => {
     });
     expect([tooLongPath.length, tooLongRepository.length]).toEqual([1025, 129]);
     expect(await rows(turnId)).toEqual([]);
+  });
+
+  test("a turn's places read back first read first, its own alone; a turn that read none reads back none", async () => {
+    const [mine, other, none] = [await turn(), await turn(), await turn()];
+    const commit = sha();
+    await record(mine, file("src/b.ts", commit));
+    await record(other, file("src/other.ts", commit));
+    await record(mine, {
+      kind: "pull_request",
+      repository: REPOSITORY,
+      path: null,
+      number: 42,
+      commit: null,
+    });
+    // Read in this order; written apart, so the clock orders them.
+    await client.query(
+      `UPDATE conversation_turn_repository_reads
+       SET read_at = CASE kind WHEN 'file' THEN '2026-12-16T01:00:00Z'::timestamptz
+         ELSE '2026-12-16T01:00:01Z'::timestamptz END
+       WHERE turn_id = $1`,
+      [mine],
+    );
+    expect(await turnRepositoryReads(db, mine)).toEqual([
+      {
+        kind: "file",
+        repository: REPOSITORY,
+        path: "src/b.ts",
+        number: null,
+        commit,
+        read_at: "2026-12-16T01:00:00.000Z",
+      },
+      {
+        kind: "pull_request",
+        repository: REPOSITORY,
+        path: null,
+        number: 42,
+        commit: null,
+        read_at: "2026-12-16T01:00:01.000Z",
+      },
+    ]);
+    expect(await turnRepositoryReads(db, none)).toEqual([]);
   });
 });

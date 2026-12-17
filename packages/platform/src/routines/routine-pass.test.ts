@@ -111,6 +111,42 @@ describe("routineRunDecision", () => {
     });
   });
 
+  // 08:59 in Seoul is 23:59Z, and 23:59 in Seoul is 14:59Z: nine minutes on,
+  // the date is another one, in UTC or in the routine's own zone.
+  test.each([
+    ["08:59", "2026-12-15T23:59:00Z"],
+    ["23:59", "2026-12-15T14:59:00Z"],
+  ])(
+    "a %s run starts nine minutes late though the date changed in between, and two days late does not",
+    (at, dueAt) => {
+      const time = parseRoutineLocalTime(at);
+      if (time === null) throw new Error("fixture");
+      const due = Date.parse(dueAt);
+      const late = (lateMs: number) =>
+        routineRunDecision(
+          {
+            routine: routineOf({
+              schedule: { kind: "daily", time },
+              nextRunAt: due,
+            }),
+            nowMs: due + lateMs,
+            previousRunOpen: false,
+          },
+          null,
+        );
+      expect(late(9 * 60_000)).toEqual({
+        start: due,
+        skipped: null,
+        nextRunAt: due + DAY,
+      });
+      expect(late(2 * DAY + 9 * 60_000)).toEqual({
+        start: null,
+        skipped: { at: due, reason: "server_down", count: 3 },
+        nextRunAt: due + 3 * DAY,
+      });
+    },
+  );
+
   test.each(BLOCKS)(
     "%s: no run starts, and the time is skipped for it once",
     (block) => {
@@ -406,6 +442,8 @@ function stage(
     notice: options.notice ?? ({ ts: "1792800000.000100" } as RoutineRunNotice),
     runs: [] as RoutineRunRecord[],
     turns: [] as TurnStatus[],
+    /** A budget refused a model call of the run's turns. */
+    budgetRefused: false,
     noticed: [] as string[],
     reserved: [] as SessionLinkReservation[],
     links: [] as SessionLinkRecord[],
@@ -530,14 +568,21 @@ function stage(
         Object.assign(run, session);
         return { ...run };
       },
-      finishRun: async (runId, state) => {
+      finishRun: async (
+        runId: string,
+        state: "ended" | "failed",
+        reason: RoutineSkipReason | null = null,
+      ) => {
         const run = world.runs.find((r) => r.id === runId);
         if (run === undefined || run.state !== "open") throw new Error("run");
         run.state = state;
+        run.reason = reason;
         run.endedAt = world.nowMs;
         const stopped = record(state === "ended" ? "succeeded" : "failed");
         return { run: { ...run }, stopped: stopped ? { ...routine } : null };
       },
+      runBudgetRefused: async (run) =>
+        run.sessionId !== null && world.budgetRefused,
     },
     placeOf: async () =>
       world.block === null
@@ -870,12 +915,24 @@ describe("runRoutinePass", () => {
     expect(world.opened.length).toBe(2);
   });
 
-  test("a run whose turn failed is recorded failed", async () => {
+  test("a run whose turn failed is recorded failed, for that reason", async () => {
     const { world, pass } = stage();
     await pass();
     world.turns = ["failed"];
     expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
-    expect(world.runs[0]?.state).toBe("failed");
+    expect(world.runs).toMatchObject([{ state: "failed", reason: "failed" }]);
+  });
+
+  test("a run whose session ended on a budget's refusal of its model call is failed as budget_refused, not without a reason, and counts a miss", async () => {
+    const { world, pass } = stage();
+    await pass();
+    world.turns = ["failed"];
+    world.budgetRefused = true;
+    expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
+    expect(world.runs).toMatchObject([
+      { state: "failed", reason: "budget_refused" },
+    ]);
+    expect(world.routine.consecutiveMisses).toBe(1);
   });
 
   test("a budget that refuses at three times in a row: after two the routine is on with no pause line; the third pauses it for misses and leaves one line, and nothing runs after", async () => {
@@ -979,11 +1036,23 @@ describe("runRoutinePass", () => {
       },
     });
     expect(await pass()).toEqual({ ...NOTHING, opened: 1, failed: 1 });
-    expect(world.runs[0]?.state).toBe("failed");
+    expect(world.runs).toMatchObject([{ state: "failed", reason: "failed" }]);
     expect(world.dropped.length).toBe(1);
     expect(world.links).toEqual([]);
     expect(await pass()).toEqual(NOTHING);
     expect(world.opened.length).toBe(1);
+  });
+
+  test("a session the service refuses for its budget: the run is failed as budget_refused", async () => {
+    const { world, pass } = stage({
+      open: () => {
+        throw new SessionServiceError("BUDGET_EXCEEDED", "spent");
+      },
+    });
+    expect(await pass()).toEqual({ ...NOTHING, opened: 1, failed: 1 });
+    expect(world.runs).toMatchObject([
+      { state: "failed", reason: "budget_refused" },
+    ]);
   });
 
   test("a refusal that waiting may clear leaves the run open for the next pass", async () => {
@@ -1005,6 +1074,7 @@ describe("runRoutinePass", () => {
   test("a line that never arrives fails the run, and queues no try", async () => {
     const lost = stage({ notice: "lost" });
     expect(await lost.pass()).toEqual({ ...NOTHING, opened: 1, failed: 1 });
+    expect(lost.world.runs).toMatchObject([{ reason: "failed" }]);
     expect(lost.world.opened).toEqual([]);
     expect(lost.world.tries).toEqual([]);
   });
@@ -1510,16 +1580,17 @@ describe("runRoutinePass", () => {
     const [first] = world.tries;
     if (first !== undefined) first.state = "no_decision";
     expect(await pass()).toEqual({ ...NOTHING, failed: 1 });
-    expect(world.runs[0]?.state).toBe("failed");
+    expect(world.runs).toMatchObject([{ state: "failed", reason: "failed" }]);
     expect(world.opened).toEqual([]);
   });
 
-  test("a routine stopped, or in the way, after its run opened and before its session: the run is failed with no session", async () => {
+  test("a routine stopped, or in the way, after its run opened and before its session: the run is failed with no session, as failed or for what is in the way", async () => {
     const stopped = stage({ notice: "pending" });
     await stopped.pass();
     stopped.world.routine.state = "paused";
     stopped.world.notice = { ts: "1792800000.000100" };
     expect(await stopped.pass()).toEqual({ ...NOTHING, failed: 1 });
+    expect(stopped.world.runs).toMatchObject([{ reason: "failed" }]);
     expect(stopped.world.opened).toEqual([]);
 
     const blocked = stage({ notice: "pending" });
@@ -1527,6 +1598,7 @@ describe("runRoutinePass", () => {
     blocked.world.block = "agent_stopped";
     blocked.world.notice = { ts: "1792800000.000100" };
     expect(await blocked.pass()).toEqual({ ...NOTHING, failed: 1 });
+    expect(blocked.world.runs).toMatchObject([{ reason: "agent_stopped" }]);
     expect(blocked.world.opened).toEqual([]);
     expect(blocked.world.noticed.length).toBe(1);
   });

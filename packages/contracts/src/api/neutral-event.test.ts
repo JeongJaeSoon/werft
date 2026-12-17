@@ -1,8 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import {
+  eventEngineEvent,
   eventToolResult,
+  SEAT_HANDOVER_REASON,
+  stoppedBackgroundCommands,
+  stoppedForSeatHandover,
   UNRESTORED_PATH_PATTERN,
   unrestoredPathsOf,
+  withStoredNeutralFields,
 } from "./neutral-event.ts";
 
 // Slack shows a name inside backticks, and an engine reads it as text: a name
@@ -48,6 +53,30 @@ describe("unrestoredPathsOf", () => {
   });
 });
 
+describe("a background_tasks_stopped event's reason", () => {
+  const stopped = (fields: Record<string, unknown>) => ({
+    type: "system",
+    subtype: "background_tasks_stopped",
+    commands: ["npm", "tsc"],
+    ...fields,
+  });
+
+  test("leaves the commands read as they were", () => {
+    expect(
+      stoppedBackgroundCommands(stopped({ reason: SEAT_HANDOVER_REASON })),
+    ).toEqual(["npm", "tsc"]);
+  });
+
+  test("marks a seat handover only for that reason", () => {
+    expect(
+      stoppedForSeatHandover(stopped({ reason: SEAT_HANDOVER_REASON })),
+    ).toBe(true);
+    expect(stoppedForSeatHandover(stopped({}))).toBe(false);
+    expect(stoppedForSeatHandover(stopped({ reason: "idle" }))).toBe(false);
+    expect(stoppedForSeatHandover(null)).toBe(false);
+  });
+});
+
 describe("eventToolResult", () => {
   const read = (fields: Record<string, unknown>) =>
     eventToolResult({
@@ -75,6 +104,22 @@ describe("eventToolResult", () => {
       tool_call_id: "toolu_1",
       is_error: true,
       text: "rejected",
+    });
+  });
+});
+
+describe("withStoredNeutralFields", () => {
+  // A control plane that did not know a worker's notice stored the engine's
+  // mark beside it; a reader that knows the notice still reads that mark.
+  test("an engine mark stored beside a platform notice stays the engine's", () => {
+    const data = withStoredNeutralFields(
+      { type: "system", subtype: "wakeup_dropped", reason: "idle_exit" },
+      { engine_event: { name: "wakeup_dropped", category: "other" } },
+    );
+
+    expect(eventEngineEvent(data)).toEqual({
+      name: "wakeup_dropped",
+      category: "other",
     });
   });
 });
