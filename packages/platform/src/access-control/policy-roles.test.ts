@@ -221,6 +221,15 @@ const TABLE: [
   ],
   ["에이전트 관리자 지정", "agent.admin.manage", onAgentA, "oxoxx"],
   ["에이전트 사용 범위 편집", "agent.usage.manage", onAgentA, "oxoxx"],
+  ["그 에이전트의 월 예산 읽기", "agent.budget_read", onAgentA, "oxoxx"],
+  [
+    "다른 에이전트의 월 예산 읽기 (에이전트 admin)",
+    "agent.budget_read",
+    { kind: "agent", id: AGENT_B },
+    "oxxxx",
+  ],
+  // Set by the workspace's managers alone, never by the agent's admins.
+  ["에이전트 월 예산 정하기", "agent.budget.manage", onAgentA, "oxxxx"],
   ["Slack 앱 설치·채널 설정", "binding.manage", onAgentA, "oxoxx"],
   // A private channel is that agent's admins' call alone: a workspace admin
   // who does not administer the agent is refused.

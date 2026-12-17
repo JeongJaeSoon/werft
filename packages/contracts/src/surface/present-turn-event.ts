@@ -14,6 +14,7 @@ import {
   unrestoredPathsOf,
 } from "../api/neutral-event.ts";
 import type { SessionStatus } from "../api/session.ts";
+import type { BudgetOwnerKind } from "../domain/budget.ts";
 import { costUsdSchema, noticeUsd } from "../domain/cost.ts";
 import { TURN_WORKER_GONE_REASON } from "../worker-protocol/turn-reasons.ts";
 
@@ -48,6 +49,10 @@ export type TurnEventMessageKey =
   | "session.event.error.modelConnectionRemoved"
   | "session.event.error.budgetAccountUser"
   | "session.event.error.budgetAccountTeam"
+  | "session.event.error.budgetAccountAgent"
+  | "session.event.error.budgetAccountUserZoned"
+  | "session.event.error.budgetAccountTeamZoned"
+  | "session.event.error.budgetAccountAgentZoned"
   | "session.event.error.budgetReserve"
   | "session.event.error.sessionSpend"
   | "session.event.error.sessionUnknownPriceTokens"
@@ -131,6 +136,27 @@ export interface TurnEventContext {
 const GENERIC: TurnEventPresentation = {
   label: { key: "sessions.status.running" },
   summary: [],
+};
+
+/** A budget account refusal's words per owner; `zoned` names the month's zone. */
+export const BUDGET_ACCOUNT_EVENT_MESSAGES: Readonly<
+  Record<
+    BudgetOwnerKind,
+    { plain: TurnEventMessageKey; zoned: TurnEventMessageKey }
+  >
+> = {
+  user: {
+    plain: "session.event.error.budgetAccountUser",
+    zoned: "session.event.error.budgetAccountUserZoned",
+  },
+  team: {
+    plain: "session.event.error.budgetAccountTeam",
+    zoned: "session.event.error.budgetAccountTeamZoned",
+  },
+  agent: {
+    plain: "session.event.error.budgetAccountAgent",
+    zoned: "session.event.error.budgetAccountAgentZoned",
+  },
 };
 
 const SUMMARY_MAX = 200;
@@ -655,11 +681,20 @@ function present(
       }
       if (
         data.code === "BUDGET_EXCEEDED" &&
-        (data.budget_owner === "user" || data.budget_owner === "team")
+        typeof data.budget_owner === "string" &&
+        Object.hasOwn(BUDGET_ACCOUNT_EVENT_MESSAGES, data.budget_owner)
       ) {
         // Only the call's reserve took the account over its line; an event
         // an older image wrote keeps none and reads as the limit reached.
         const reserve = costUsdSchema.safeParse(data.reserve_cost_usd);
+        // UTC, or none as an older image kept it, keeps the UTC words.
+        const zone =
+          typeof data.budget_time_zone === "string" &&
+          data.budget_time_zone !== "UTC"
+            ? clip(data.budget_time_zone)
+            : null;
+        const words =
+          BUDGET_ACCOUNT_EVENT_MESSAGES[data.budget_owner as BudgetOwnerKind];
         return {
           label: message("session.event.kind.error"),
           summary: [
@@ -667,11 +702,9 @@ function present(
               ? message("session.event.error.budgetReserve", {
                   cost: noticeUsd(Number(reserve.data)),
                 })
-              : message(
-                  data.budget_owner === "user"
-                    ? "session.event.error.budgetAccountUser"
-                    : "session.event.error.budgetAccountTeam",
-                ),
+              : zone === null
+                ? message(words.plain)
+                : message(words.zoned, { zone }),
           ],
           error: true,
         };
