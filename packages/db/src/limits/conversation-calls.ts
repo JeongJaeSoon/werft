@@ -33,6 +33,7 @@ import {
   sql,
 } from "drizzle-orm";
 import type { PgInsertValue } from "drizzle-orm/pg-core";
+import { workspaceStoppedOf } from "../access-control/index.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -547,6 +548,8 @@ export function createPostgresCallLedger(
             eq(conversationCalls.tokenHash, input.tokenHash),
             inArray(conversationCalls.state, ["reserved", "in_flight"]),
             gt(conversationCalls.expiresAt, DB_NOW),
+            // No call goes out for an emergency-stopped workspace.
+            sql`NOT ${workspaceStoppedOf(sql`${conversationCalls.workspaceId}`)}`,
           ),
         )
         .limit(1);
