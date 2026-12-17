@@ -74,9 +74,9 @@ export function createSlackRoutineThreadFinder(deps: {
 }): RoutineThreadFinder {
   return {
     async find({ workspaceId, agentId, channelId, threadTs }) {
-      const botToken = await deps.botToken(workspaceId, agentId);
-      if (botToken === null) return "unavailable";
       try {
+        const botToken = await deps.botToken(workspaceId, agentId);
+        if (botToken === null) return "unavailable";
         const { messages } = await deps.slack.threadReplies(botToken, {
           channelId,
           threadTs,

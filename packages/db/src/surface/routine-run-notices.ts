@@ -87,13 +87,16 @@ export async function routinePauseMentions(
 /**
  * The line a routine that paused itself for misses in a row leaves where its
  * runs go: the top of its channel, or its thread for one made in a thread.
- * In the language of a run's first line; once per run that paused it.
+ * A run that paused it because its thread could not be reached leaves it at
+ * the top: Slack takes a line into a thread it no longer has without a
+ * refusal, and no one would read it. In the language of a run's first line;
+ * once per run that paused it.
  */
 export function createPostgresRoutinePausedLines(
   db: Database,
   outbox: Pick<SurfaceOutboxWriter, "enqueue">,
 ): RoutinePassDeps["pausedMissed"] {
-  return async (routine, run) => {
+  return async (routine, run, threadGone = false) => {
     const [where] = rowsOf<{ app_id: string; locale: UserLocale | null }>(
       await db.execute(sql`
         SELECT sa.id AS app_id, ${noticeLocale(
@@ -119,7 +122,10 @@ export function createPostgresRoutinePausedLines(
       installationId: routine.installationId,
       kind: "routine_notice",
       channelId: routine.channelId,
-      threadTs: routine.threadTs ?? "",
+      threadTs:
+        threadGone || run.reason === "place_unreachable"
+          ? ""
+          : (routine.threadTs ?? ""),
       surfaceUserId: null,
       sessionLinkId: null,
       sessionId: null,
@@ -127,7 +133,7 @@ export function createPostgresRoutinePausedLines(
         text: routineNoticeText(locale, {
           kind: "paused_itself",
           name: routine.name,
-          cause: "missed",
+          cause: threadGone ? "thread_gone" : "missed",
           count: routine.consecutiveMisses,
           mentionUserIds,
         }),
