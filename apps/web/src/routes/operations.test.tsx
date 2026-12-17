@@ -2028,6 +2028,24 @@ describe("사용량·한도", () => {
     ).toEqual(["agent", "model", "team"]);
   });
 
+  test("사용량 탭: 주소의 by가 나눔 목록에 없으면 에이전트로 나눈다", async () => {
+    setSystemTime(NOW);
+    const { api } = renderAt("/operations/usage?by=bogus", {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...usageRoutes,
+    });
+    expect(
+      await screen.findByRole("figure", {
+        name: "비용 추이 · 에이전트별, 30일",
+      }),
+    ).toBeTruthy();
+    expect(
+      api.calls
+        .filter((call) => call.path === "/v1/usage/series")
+        .map((call) => new URLSearchParams(call.search).get("by")),
+    ).toEqual([null, "agent"]);
+  });
+
   test("사용량 탭: bucket=auto를 거절하는 옛 api면 탭 전체가 실패 하나와 다시 시도이고, 다시 시도하면 두 series를 다시 읽어 그린다", async () => {
     setSystemTime(NOW);
     let old = true;

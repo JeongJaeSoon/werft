@@ -55,6 +55,7 @@ import {
   ToolsFilter,
   ToolsSummary,
   ToolTable,
+  USAGE_SPLITS,
   USAGE_TAB_PERIODS,
   UsageBasis,
   UsageCard,
@@ -605,9 +606,11 @@ export function OperationsUsageScreen() {
   const { since, until } = period;
   const picks = useUsageNarrow(filters.scope, since, until);
   const { narrow } = picks;
-  // The split the address holds; the filters' own default without one.
-  const split: UsageSplit =
-    useSearch({ from: "/authed/operations/usage" }).by ?? "agent";
+  // The split the address holds; the filters' own default without one. The
+  // router keeps the raw value of a key the validator left out, so it is
+  // checked here again.
+  const { by } = useSearch({ from: "/authed/operations/usage" });
+  const split: UsageSplit = USAGE_SPLITS.find((name) => name === by) ?? "agent";
   // Every card takes the buckets the API picks for the period: hours over
   // 24 hours, weeks over 90 days.
   const series = useQuery({
