@@ -397,7 +397,8 @@ export function BarChartLegend({
     >
       {items.map((item) => (
         <span
-          key={item.label}
+          // Two names can share a label; a series is one swatch.
+          key={item.series ?? item.label}
           className="inline-flex min-w-0 max-w-full items-center gap-2"
         >
           <span

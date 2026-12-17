@@ -289,6 +289,10 @@ describe("비용 추이 카드", () => {
     const box = table.closest('[data-slot="cost-trend-table"]');
     expect(box?.className.split(" ")).toContain("overflow-y-auto");
     expect(box?.contains(head)).toBe(true);
+    // The note that sends the reader to the day counts stays under the table.
+    expect(box?.nextElementSibling?.textContent).toBe(
+      "7일씩 묶었습니다. 마지막 묶음이 오늘까지이고, 첫 묶음은 더 짧을 수 있습니다(표에 날 수). 추정값이라 프로바이더 청구액과 다를 수 있습니다.",
+    );
   });
 
   test("좁은 표의 줄은 때와 합계만 두고, 누르면 이름과 값을 펼친다", async () => {
@@ -435,6 +439,17 @@ describe("비용 추이 카드", () => {
         />,
       );
       expect(ticks()).toEqual(["$60", "$45", "$30", "$15", "$0"]);
+    });
+
+    test("주 묶음처럼 천 달러를 넘는 눈금은 천 단위를 쉼표로 끊는다", () => {
+      withPlatform(
+        <UsageCostTrend
+          series={response(FOUR, [one("12345.00")], "week")}
+          split="agent"
+          days={90}
+        />,
+      );
+      expect(ticks()).toEqual(["$12,360", "$9,270", "$6,180", "$3,090", "$0"]);
     });
   });
 });

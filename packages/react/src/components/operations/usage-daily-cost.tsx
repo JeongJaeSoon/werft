@@ -278,7 +278,7 @@ export function UsageCostTrend({
               formatX={(x) => byKey.get(x)?.label ?? x}
               formatY={(y) =>
                 designSteps
-                  ? `$${Math.round(y)}`
+                  ? `$${Math.round(y).toLocaleString("en-US")}`
                   : subCent
                     ? `$${Number(y.toPrecision(1))}`
                     : format.usd(y)
@@ -301,9 +301,6 @@ export function UsageCostTrend({
               }
             />
           )}
-          <p className="m-0 text-caption text-subtle-foreground leading-4">
-            {week ? `${messages.weekNote} ${messages.note}` : messages.note}
-          </p>
         </div>
       ) : (
         <CostTable
@@ -316,6 +313,11 @@ export function UsageCostTrend({
           messages={messages}
           usd={format.usd}
         />
+      )}
+      {error ? null : (
+        <p className="m-0 px-4 text-caption text-subtle-foreground leading-4">
+          {week ? `${messages.weekNote} ${messages.note}` : messages.note}
+        </p>
       )}
     </UsageCard>
   );
@@ -350,7 +352,7 @@ function CostTable({
       data-slot="cost-trend-table"
       // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling box takes focus so a keyboard can scroll it
       tabIndex={0}
-      className="max-h-56 min-w-0 overflow-y-auto overscroll-y-contain px-4 focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2"
+      className="max-h-65 min-w-0 overflow-y-auto overscroll-y-contain px-4 focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2"
     >
       <GridTable
         aria-label={label}
@@ -453,10 +455,12 @@ function CostRow({
           ))}
         </div>
       </GridTableCell>
-      <GridTableCell>{usd(row.total)}</GridTableCell>
+      <GridTableCell>
+        <span className="min-w-0 truncate">{usd(row.total)}</span>
+      </GridTableCell>
       {columns.map((column, index) => (
         <GridTableCell key={column.id} hideNarrow>
-          {usd(values[index] ?? 0)}
+          <span className="min-w-0 truncate">{usd(values[index] ?? 0)}</span>
         </GridTableCell>
       ))}
     </GridTableRow>
