@@ -589,6 +589,18 @@ describe("a routine draft's proposal, as its [Start] and its time move it", () =
     expect(await start(id)).toBe("expired");
   });
 
+  test("closed, it turns nothing on even with its time not yet past", async () => {
+    const { id } = await proposed();
+    await client.query(
+      "UPDATE routine_proposals SET state = 'expired' WHERE id = $1",
+      [id],
+    );
+    const before = await routineCount();
+    expect(await start(id)).toBe("expired");
+    expect(await routineCount()).toBe(before);
+    expect((await stateOf(id))?.state).toBe("expired");
+  });
+
   test("the pass closes the open ones past their time, earliest first; a dry run closes none, a started one stays", async () => {
     // The tests above left theirs open past their time (they opened at NOW).
     await starts().expireDue({ limit: 1000, dryRun: false });
