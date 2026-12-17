@@ -95,7 +95,13 @@ export function UsageInitiatorSplit({
   ) => (
     <GridTableRow key={key}>
       <GridTableCell className={cn(nested && "ps-4 text-subtle-foreground")}>
-        {label}
+        {typeof label === "string" ? (
+          <span className="truncate" title={label}>
+            {label}
+          </span>
+        ) : (
+          label
+        )}
       </GridTableCell>
       <GridTableCell hideNarrow>
         <UsageMeter
@@ -128,10 +134,11 @@ export function UsageInitiatorSplit({
       </GridTableCell>
     </GridTableRow>
   );
+  // Fixed figure columns, so the bars of the two tables start and end alike.
   const table = {
-    columns: "minmax(0,1fr) minmax(48px,120px) max-content max-content",
+    columns: "minmax(0,1fr) minmax(48px,96px) 5.5rem 2.5rem",
     narrowAt: 480,
-    narrowColumns: "minmax(0,1fr) max-content max-content",
+    narrowColumns: "minmax(0,1fr) 5.5rem 2.5rem",
     align: ["start", "start", "end", "end"],
   } as const;
   const shares = people ?? [];
@@ -155,7 +162,12 @@ export function UsageInitiatorSplit({
             ? [
                 <GridTableRow key="people">
                   <GridTableCell className="col-span-full ps-4">
-                    <Text as="span" variant="meta">
+                    <Text
+                      as="span"
+                      variant="meta"
+                      className="truncate"
+                      title={messages.peopleCaption}
+                    >
                       {messages.peopleCaption}
                     </Text>
                   </GridTableCell>
