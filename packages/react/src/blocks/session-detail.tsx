@@ -1277,21 +1277,31 @@ function BudgetExceeded({
   const refused = attention?.code === "BUDGET_EXCEEDED" ? attention : undefined;
   const owner = refused?.budget_owner;
   const reserve = refused?.budget_reserve_cost_usd;
+  // UTC, or none as an older API answers, keeps the UTC words.
+  const zone =
+    refused?.budget_time_zone === "UTC" ? undefined : refused?.budget_time_zone;
   const text = usage?.budget_exceeded
     ? t("session.usage.budgetExceeded")
     : owner !== undefined && reserve !== undefined
       ? t("session.event.error.budgetReserve", {
           cost: OPERATIONS_MESSAGES[locale].format.usd(reserve),
         })
-      : owner === "user"
-        ? t("session.event.error.budgetAccountUser")
-        : owner === "team"
-          ? t("session.event.error.budgetAccountTeam")
-          : refused?.session_limit === "spend"
-            ? t("session.event.error.sessionSpend")
-            : refused?.session_limit === "unknown_price_tokens"
-              ? t("session.event.error.sessionUnknownPriceTokens")
-              : null;
+      : owner !== undefined && zone !== undefined
+        ? t(
+            owner === "user"
+              ? "session.event.error.budgetAccountUserZoned"
+              : "session.event.error.budgetAccountTeamZoned",
+            { zone },
+          )
+        : owner === "user"
+          ? t("session.event.error.budgetAccountUser")
+          : owner === "team"
+            ? t("session.event.error.budgetAccountTeam")
+            : refused?.session_limit === "spend"
+              ? t("session.event.error.sessionSpend")
+              : refused?.session_limit === "unknown_price_tokens"
+                ? t("session.event.error.sessionUnknownPriceTokens")
+                : null;
   return text === null ? null : (
     <output className="rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-2 text-body">
       {text}

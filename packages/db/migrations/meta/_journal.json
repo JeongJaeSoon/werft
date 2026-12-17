@@ -3162,8 +3162,22 @@
     {
       "idx": 547,
       "version": "7",
-      "when": 1797509172621,
-      "tag": "0547_session_forked_from_idx",
+      "when": 1797507398364,
+      "tag": "0547_egress_denial_reasons",
+      "breakpoints": true
+    },
+    {
+      "idx": 548,
+      "version": "7",
+      "when": 1797510614532,
+      "tag": "0548_egress_allow_request_denied_methods",
+      "breakpoints": true
+    },
+    {
+      "idx": 551,
+      "version": "7",
+      "when": 1797513854659,
+      "tag": "0551_session_forked_from_idx",
       "breakpoints": true
     }
   ]

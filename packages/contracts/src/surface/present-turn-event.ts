@@ -48,6 +48,8 @@ export type TurnEventMessageKey =
   | "session.event.error.modelConnectionRemoved"
   | "session.event.error.budgetAccountUser"
   | "session.event.error.budgetAccountTeam"
+  | "session.event.error.budgetAccountUserZoned"
+  | "session.event.error.budgetAccountTeamZoned"
   | "session.event.error.budgetReserve"
   | "session.event.error.sessionSpend"
   | "session.event.error.sessionUnknownPriceTokens"
@@ -660,6 +662,13 @@ function present(
         // Only the call's reserve took the account over its line; an event
         // an older image wrote keeps none and reads as the limit reached.
         const reserve = costUsdSchema.safeParse(data.reserve_cost_usd);
+        // UTC, or none as an older image kept it, keeps the UTC words.
+        const zone =
+          typeof data.budget_time_zone === "string" &&
+          data.budget_time_zone !== "UTC"
+            ? clip(data.budget_time_zone)
+            : null;
+        const user = data.budget_owner === "user";
         return {
           label: message("session.event.kind.error"),
           summary: [
@@ -667,11 +676,18 @@ function present(
               ? message("session.event.error.budgetReserve", {
                   cost: noticeUsd(Number(reserve.data)),
                 })
-              : message(
-                  data.budget_owner === "user"
-                    ? "session.event.error.budgetAccountUser"
-                    : "session.event.error.budgetAccountTeam",
-                ),
+              : zone === null
+                ? message(
+                    user
+                      ? "session.event.error.budgetAccountUser"
+                      : "session.event.error.budgetAccountTeam",
+                  )
+                : message(
+                    user
+                      ? "session.event.error.budgetAccountUserZoned"
+                      : "session.event.error.budgetAccountTeamZoned",
+                    { zone },
+                  ),
           ],
           error: true,
         };
