@@ -177,13 +177,21 @@ export async function recordBudgetTimeZoneChangeIn(
   }
 }
 
-/** The zone whose 1st ends the month under way: the one its refusals lift in. */
-export async function budgetTimeZoneNow(tx: Database): Promise<string> {
+/**
+ * The zone whose 1st ends the month under way, the one its refusals lift in,
+ * and that 1st as a date there.
+ */
+export async function budgetTimeZoneNow(
+  tx: Database,
+): Promise<{ timeZone: string; liftsOn: string }> {
   const [row] = await tx
-    .select({ zone: sql<string>`next_month.time_zone` })
+    .select({
+      timeZone: sql<string>`next_month.time_zone`,
+      liftsOn: sql<string>`(next_month.starts_at AT TIME ZONE next_month.time_zone)::date::text`,
+    })
     .from(sql`${budgetNextMonthStart(sql`clock_timestamp()`)} AS next_month`);
   if (!row) throw new Error("clock_timestamp() unreadable");
-  return row.zone;
+  return row;
 }
 
 /** Whether the database can cut months in the zone. */

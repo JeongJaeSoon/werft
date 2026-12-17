@@ -142,6 +142,30 @@ test("an account's refusal names the budget time zone the month lifts in, in eac
   }
 });
 
+test("an account's refusal kept with the day it lifts on names that day, in each language, UTC too", async () => {
+  const dated = (locale: "ko" | "en" | "ja", timeZone: string) =>
+    turn(1, {
+      locale,
+      budgetRefusal: {
+        owner: "team",
+        first: true,
+        timeZone,
+        liftsOn: "2027-02-01",
+      },
+    });
+  const textOf = async (t: SurfaceUnansweredTurn) =>
+    (await rowsFor([t])).map((row) => row.text);
+  expect(await textOf(dated("ko", "UTC"))).toEqual([
+    "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했어요. 2027-02-01(UTC)에 풀리고, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀려요",
+  ]);
+  expect(await textOf(dated("en", "UTC"))).toEqual([
+    "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on 2027-02-01 (UTC), or sooner when a workspace admin raises the limit",
+  ]);
+  expect(await textOf(dated("ja", "Pacific/Pago_Pago"))).toEqual([
+    "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。2027-02-01（Pacific/Pago_Pago）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください",
+  ]);
+});
+
 test("a direct message hears every refusal in the thread", async () => {
   const rows = await rowsFor([
     turn(2, {

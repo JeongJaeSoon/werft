@@ -231,6 +231,7 @@ function budgetRefusalText(
           refusal.owner === "user" ? "budgetAccountUser" : "budgetAccountTeam"
         ],
         refusal.timeZone,
+        refusal.liftsOn,
       );
 }
 

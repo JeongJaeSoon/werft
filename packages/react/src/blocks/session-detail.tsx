@@ -1256,28 +1256,36 @@ function BudgetExceeded({
   // UTC, or none as an older API answers, keeps the UTC words.
   const zone =
     refused?.budget_time_zone === "UTC" ? undefined : refused?.budget_time_zone;
+  const date = refused?.budget_lifts_on;
   const text = usage?.budget_exceeded
     ? t("session.usage.budgetExceeded")
     : owner !== undefined && reserve !== undefined
       ? t("session.event.error.budgetReserve", {
           cost: OPERATIONS_MESSAGES[locale].format.usd(reserve),
         })
-      : owner !== undefined && zone !== undefined
+      : owner !== undefined && date !== undefined
         ? t(
             owner === "user"
-              ? "session.event.error.budgetAccountUserZoned"
-              : "session.event.error.budgetAccountTeamZoned",
-            { zone },
+              ? "session.event.error.budgetAccountUserDated"
+              : "session.event.error.budgetAccountTeamDated",
+            { date, zone: zone ?? "UTC" },
           )
-        : owner === "user"
-          ? t("session.event.error.budgetAccountUser")
-          : owner === "team"
-            ? t("session.event.error.budgetAccountTeam")
-            : refused?.session_limit === "spend"
-              ? t("session.event.error.sessionSpend")
-              : refused?.session_limit === "unknown_price_tokens"
-                ? t("session.event.error.sessionUnknownPriceTokens")
-                : null;
+        : owner !== undefined && zone !== undefined
+          ? t(
+              owner === "user"
+                ? "session.event.error.budgetAccountUserZoned"
+                : "session.event.error.budgetAccountTeamZoned",
+              { zone },
+            )
+          : owner === "user"
+            ? t("session.event.error.budgetAccountUser")
+            : owner === "team"
+              ? t("session.event.error.budgetAccountTeam")
+              : refused?.session_limit === "spend"
+                ? t("session.event.error.sessionSpend")
+                : refused?.session_limit === "unknown_price_tokens"
+                  ? t("session.event.error.sessionUnknownPriceTokens")
+                  : null;
   return text === null ? null : (
     <output className="rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-2 text-body">
       {text}

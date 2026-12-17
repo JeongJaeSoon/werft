@@ -50,6 +50,8 @@ export type TurnEventMessageKey =
   | "session.event.error.budgetAccountTeam"
   | "session.event.error.budgetAccountUserZoned"
   | "session.event.error.budgetAccountTeamZoned"
+  | "session.event.error.budgetAccountUserDated"
+  | "session.event.error.budgetAccountTeamDated"
   | "session.event.error.budgetReserve"
   | "session.event.error.sessionSpend"
   | "session.event.error.sessionUnknownPriceTokens"
@@ -668,6 +670,11 @@ function present(
           data.budget_time_zone !== "UTC"
             ? clip(data.budget_time_zone)
             : null;
+        // The day it lifts on there; none from an image older than it.
+        const date =
+          typeof data.budget_lifts_on === "string"
+            ? clip(data.budget_lifts_on)
+            : null;
         const user = data.budget_owner === "user";
         return {
           label: message("session.event.kind.error"),
@@ -676,18 +683,25 @@ function present(
               ? message("session.event.error.budgetReserve", {
                   cost: noticeUsd(Number(reserve.data)),
                 })
-              : zone === null
+              : date !== null
                 ? message(
                     user
-                      ? "session.event.error.budgetAccountUser"
-                      : "session.event.error.budgetAccountTeam",
+                      ? "session.event.error.budgetAccountUserDated"
+                      : "session.event.error.budgetAccountTeamDated",
+                    { date, zone: zone ?? "UTC" },
                   )
-                : message(
-                    user
-                      ? "session.event.error.budgetAccountUserZoned"
-                      : "session.event.error.budgetAccountTeamZoned",
-                    { zone },
-                  ),
+                : zone === null
+                  ? message(
+                      user
+                        ? "session.event.error.budgetAccountUser"
+                        : "session.event.error.budgetAccountTeam",
+                    )
+                  : message(
+                      user
+                        ? "session.event.error.budgetAccountUserZoned"
+                        : "session.event.error.budgetAccountTeamZoned",
+                      { zone },
+                    ),
           ],
           error: true,
         };

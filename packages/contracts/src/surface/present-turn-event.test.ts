@@ -450,6 +450,39 @@ describe("presentTurnEvent", () => {
     }
   });
 
+  test("a budget account's refusal kept with the day it lifts on names that day and its zone, UTC too", () => {
+    const refused = (
+      budget_owner: "user" | "team",
+      budget_time_zone: string,
+    ) => ({
+      code: contracts.BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
+      message: "refused",
+      budget_owner,
+      budget_time_zone,
+      budget_lifts_on: "2027-02-01",
+    });
+    expect(
+      presentTurnEvent({ event: "error", data: refused("user", "UTC") })
+        .summary,
+    ).toEqual([
+      {
+        key: "session.event.error.budgetAccountUserDated",
+        params: { date: "2027-02-01", zone: "UTC" },
+      },
+    ]);
+    expect(
+      presentTurnEvent({
+        event: "error",
+        data: refused("team", "Pacific/Pago_Pago"),
+      }).summary,
+    ).toEqual([
+      {
+        key: "session.event.error.budgetAccountTeamDated",
+        params: { date: "2027-02-01", zone: "Pacific/Pago_Pago" },
+      },
+    ]);
+  });
+
   test("a budget account's refusal only the call's reserve made names its cost; one an older image wrote reads as the limit reached", () => {
     const refused = (reserve_cost_usd?: unknown) => ({
       code: contracts.BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
