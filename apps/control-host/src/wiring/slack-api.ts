@@ -19,6 +19,7 @@ import type {
   AgentIdentityStore,
   ChannelMemberStore,
   ConversationThreadReader,
+  RoutineThreadFinder,
   SecretStore,
   SessionPlaceObserver,
   SessionService,
@@ -47,6 +48,7 @@ import {
   createSlackInstallService,
   createSlackInteractionService,
   createSlackLinkAppService,
+  createSlackRoutineThreadFinder,
   createSlackSecretService,
   createSlackSessionPlaceObserver,
   createSlackSigningSecrets,
@@ -209,6 +211,23 @@ export function wireSlackThreadReader(deps: {
         agentId,
       ),
     logger: deps.logger,
+  });
+}
+
+/** Whether the thread a routine is made in is one of its channel, asked of Slack. */
+export function wireSlackRoutineThreads(deps: {
+  api: Pick<SlackBotStage["api"], "threadReplies">;
+  appStore: SurfaceAppStore;
+  secrets: SecretStoreSource;
+}): RoutineThreadFinder {
+  return createSlackRoutineThreadFinder({
+    slack: deps.api,
+    botToken: (workspaceId, agentId) =>
+      agentSlackBotToken(
+        { apps: deps.appStore, secrets: deps.secrets() },
+        workspaceId,
+        agentId,
+      ),
   });
 }
 

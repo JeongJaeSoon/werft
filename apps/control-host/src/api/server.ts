@@ -248,6 +248,7 @@ import {
   wireSlackChannels,
   wireSlackConfig,
   wireSlackPresses,
+  wireSlackRoutineThreads,
   wireSlackServices,
   wireSlackSessionPlace,
 } from "../wiring/slack-api.ts";
@@ -889,7 +890,16 @@ const conversationConsole = conversationConsoleRoutes({
   postTexts: createThreadPostTexts({ threads: slackThreads, logger }),
 });
 const agentSettings = agentSettingRoutes(
-  { db, authorization, agents: agentStore },
+  {
+    db,
+    authorization,
+    agents: agentStore,
+    routineThreads: wireSlackRoutineThreads({
+      api: slackBotApi,
+      appStore: slackAppStore,
+      secrets: slackSecretStore,
+    }),
+  },
   logger,
 );
 const slackInstructionsHead = createInstructionsHeadService({
