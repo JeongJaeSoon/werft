@@ -277,6 +277,14 @@ curl -sS "$API/v1/agents/$AID/credential-bindings" "${WEB[@]}" | jq -c '[.items[
 
 워크스페이스에 등록한 서버 자체가 연결된 자격을 401로 받지 않으면(만료, 철회 등) egress proxy는 서버가 보낸 본문과 헤더를 세션에 전달하지 않고 `401 mcp_server_unauthorized`만 돌려준다. Claude 엔진에는 위 거절과 같이 그 서버의 도구를 찾을 수 없다고 나온다. 워크스페이스 admin이 서버 연결을 다시 하면 풀린다. 내장 서버(`werft`, `github`)는 이 안내에 해당하지 않는다.
 
+### 개인 계정 MCP 결과 검토 스위치
+
+워크스페이스 설정의 **개인 계정 MCP 결과 검토**(**개인 계정으로 얻은 결과는 모두 검토 뒤 올리기**)는 기본으로 꺼져 있다. 켜면 채널에서 사람이 자기 계정으로 연결한 MCP 서버를 써서 얻은 결과는 그 사람이 검토하기 전에는 스레드에 올라가지 않고, 물음 카드에 [허락]이 나오지 않는다. 스위치를 켜기 전에 고른 [허락]도 검토로 읽는다. DM과 본인만 보는 세션은 공유 자리에 올리는 것이 없으므로 달라지지 않는다. 워크스페이스 어드민만 바꿀 수 있다.
+
+현재 판은 이 값을 **저장만 한다.** 스위치를 켜도 실제 결과에 적용되는 것은 뒤 PR이며, 그 PR이 들어가기 전까지 동작은 그대로다.
+
+API는 `POST /v1/workspaces/{id}/personal-mcp-review`이고 본문은 `{ "personal_mcp_review_all": true }`다. 로그인한 어드민만 쓸 수 있고 API 키는 거절된다. 응답은 저장된 값과 `receipt_id`이며, 바꿀 때마다 누가 바꿨는지 담은 `set_personal_mcp_review_all` receipt가 남는다. 지금 값은 `GET /v1/auth/me`의 `workspace.settings.personal_mcp_review_all`에서 읽는다.
+
 ### 내장 `werft` MCP 서버
 
 모든 작업 세션에는 설치된 버전의 문서를 제공하는 내장 `werft` MCP 서버(`werft://docs/…`)가 함께 붙는다. Claude 세션은 `plan` 모드가 아닐 때 `ListMcpResourcesTool`·`ReadMcpResourceTool`로 사람 승인 없이 문서를 읽을 수 있으며, 다른 MCP 서버의 resource는 세션에 전달되지 않는다.
