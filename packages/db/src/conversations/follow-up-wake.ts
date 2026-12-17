@@ -60,7 +60,7 @@ export const followUpSourceOfTurn = (turnId: SQL) => sql<string | null>`(
   WHERE woke.woken_turn_id = ${turnId})`;
 
 const dropped = (reason: FollowUpDropReason) =>
-  sql`state = 'dropped', note = NULL, ended_at = now(), end_reason = ${reason}`;
+  sql`state = 'dropped', note = NULL, ended_at = now(), held_at = NULL, end_reason = ${reason}`;
 
 /** What a follow-up's end does to its try that has not started. */
 export const CANCELLED_TRY = "interrupted";

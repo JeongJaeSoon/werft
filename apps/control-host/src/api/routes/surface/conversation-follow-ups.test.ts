@@ -35,6 +35,7 @@ const ITEM: FollowUpItem = {
   due_at: "2026-12-16T00:00:00.000Z",
   created_at: "2026-12-15T00:00:00.000Z",
   ended_at: null,
+  held_at: null,
   asked_by: { kind: "slack_user" },
   ended_by_user_id: null,
   armed_turn_id: crypto.randomUUID() as ConversationTurnId,

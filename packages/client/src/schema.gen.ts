@@ -17538,6 +17538,7 @@ export interface components {
                 /** Format: date-time */
                 created_at: string;
                 ended_at: string | null;
+                held_at: string | null;
                 asked_by: {
                     /** @constant */
                     kind: "user";
@@ -17577,6 +17578,7 @@ export interface components {
                 /** Format: date-time */
                 created_at: string;
                 ended_at: string | null;
+                held_at: string | null;
                 asked_by: {
                     /** @constant */
                     kind: "user";
