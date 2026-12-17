@@ -1,7 +1,11 @@
 import type { Database } from "@werft-ai/db";
 import { createLogger, setLogIdentity } from "@werft-ai/observability";
 import { messageOf, UsageError } from "@werft-ai/platform";
-import { openJobDatabase, withJobDatabase } from "../job-database.ts";
+import {
+  openJobDatabase,
+  reportUncaught,
+  withJobDatabase,
+} from "../job-database.ts";
 import { LOG_SERVICES } from "../role-start.ts";
 
 /** What a command that opens its own database is handed; tests hand their own. */
@@ -68,27 +72,43 @@ export async function runIoCommand<E extends object = object>(
   extra?: E,
 ): Promise<void> {
   setLogIdentity({ service: LOG_SERVICES.cli });
-  process.exitCode = await main(Bun.argv.slice(2), {
-    env: process.env,
-    out: (line) => console.log(line),
-    err: (line) => console.error(line),
-    async openDatabase(databaseUrl) {
-      const { db, close } = openJobDatabase(name, databaseUrl, createLogger());
-      return { db, close };
-    },
-    ...(extra as E),
-  });
+  try {
+    process.exitCode = await main(Bun.argv.slice(2), {
+      env: process.env,
+      out: (line) => console.log(line),
+      err: (line) => console.error(line),
+      async openDatabase(databaseUrl) {
+        const { db, close } = openJobDatabase(
+          name,
+          databaseUrl,
+          createLogger(),
+        );
+        return { db, close };
+      },
+      ...(extra as E),
+    });
+  } catch (error) {
+    reportUncaught(error);
+  }
 }
 
 /**
  * Reads this process's arguments with `parse` and runs `work` on a job pool
  * named `name`. Arguments that do not parse, or no `DATABASE_URL`, are an
- * operator's typo, not a crash: the message on stderr, exit 1, no stack.
+ * operator's typo, not a crash: the message on stderr, exit 1, no stack. So
+ * is an error `refusal` names; any other is reportUncaught's.
  */
 export async function runParsedDatabaseCommand<C>(
   name: string,
   parse: (argv: string[]) => C,
   work: (command: C, db: Database) => Promise<void>,
+  {
+    refusal = () => undefined,
+    withDatabase = withJobDatabase,
+  }: {
+    refusal?: (error: unknown) => string | undefined;
+    withDatabase?: typeof withJobDatabase;
+  } = {},
 ): Promise<void> {
   setLogIdentity({ service: LOG_SERVICES.cli });
   let command: C;
@@ -105,7 +125,14 @@ export async function runParsedDatabaseCommand<C>(
     process.exitCode = 1;
     return;
   }
-  await withJobDatabase(name, databaseUrl, createLogger(), ({ db }) =>
-    work(command, db),
-  );
+  try {
+    await withDatabase(name, databaseUrl, createLogger(), ({ db }) =>
+      work(command, db),
+    );
+  } catch (error) {
+    const refused = refusal(error);
+    if (refused === undefined) return reportUncaught(error);
+    console.error(refused);
+    process.exitCode = 1;
+  }
 }

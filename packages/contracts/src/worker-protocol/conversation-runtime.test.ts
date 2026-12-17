@@ -542,3 +542,18 @@ describe("a read tool call", () => {
     ).toBe(false);
   });
 });
+
+describe("inspected-HTTPS authorities", () => {
+  // A conversation turn's engine has no direct route out (every built-in
+  // tool denied, no forward proxy), so it is handed no authority, and a
+  // staged rotation counts attempts alone. Hand a turn one and this fails:
+  // count such turns in the rotation's wait too (packages/db/src/sessions/
+  // egress-ca.ts, runWithoutNextOpen).
+  test("[보안] a conversation turn is handed none; one that is must join the staged rotation's wait", () => {
+    expect(
+      Object.keys(conversationRuntimeTurnSchema.shape).filter((key) =>
+        /trust|authorit|certificate|ca_bundle|egress_ca/.test(key),
+      ),
+    ).toEqual([]);
+  });
+});

@@ -32,7 +32,9 @@ export type EgressAuthorizerDeps = {
     | "recordJudgmentUsage"
     | "authorizeMeteredCallEgress"
     | "recordMeteredCallUsage"
-  >;
+  > &
+    // Absent, an MCP server's refusal report answers 404 as an older API does.
+    Partial<Pick<WorkerGateway, "recordMcpServerRefusal">>;
   logger: StructuredLogger;
   /** Logged beside an undecided answer for storage; absent, no counts. */
   storagePressure?: StoragePressure;
