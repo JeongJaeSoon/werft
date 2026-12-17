@@ -3,6 +3,7 @@ import { achievementRulesEn } from "./achievement-rules.ts";
 import { achievementsEn } from "./achievements.ts";
 import { agentAccessEn } from "./agent-access.ts";
 import { agentAdminsEn } from "./agent-admins.ts";
+import { agentBudgetEn } from "./agent-budget.ts";
 import { agentConversationsEn } from "./agent-conversations.ts";
 import { agentCredentialsEn } from "./agent-credentials.ts";
 import { agentEmergencyStopEn } from "./agent-emergency-stop.ts";
@@ -475,6 +476,7 @@ export const en: Record<MessageKey, string> = {
   ...agentCredentialsEn,
   ...agentOverviewEn,
   ...agentAdminsEn,
+  ...agentBudgetEn,
   ...modelsEn,
   ...settingsEn,
   ...sessionsEn,

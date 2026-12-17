@@ -26,6 +26,12 @@ import { FormRow } from "../components/form-row.tsx";
 import { LoadFailure } from "../components/load-failure.tsx";
 import { useNotify } from "../components/toast.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
+import {
+  budgetPartOf,
+  budgetPercentOf,
+  BUDGET_MAX as MAX,
+  budgetTextOf as textOf,
+} from "./agent-detail/budget.tsx";
 
 type Part = keyof TeamBudgetLimit;
 type Drafts = Partial<Record<Part, string>>;
@@ -54,44 +60,6 @@ const STATE = {
   tokens: "teamBudget.state.tokens",
   both: "teamBudget.state.both",
 } as const;
-// The API's bounds: cost fits the ledger's numeric(14, 6).
-const MAX: Record<Part, number> = {
-  cost_usd: 99_999_999,
-  tokens: Number.MAX_SAFE_INTEGER,
-};
-const PATTERN: Record<Part, RegExp> = {
-  cost_usd: /^\d+(\.\d{1,6})?$/,
-  tokens: /^\d+$/,
-};
-
-/** Empty is no limit on that part; undefined is text the API would refuse. */
-export function budgetPartOf(
-  part: Part,
-  text: string,
-): number | null | undefined {
-  const trimmed = text.trim();
-  if (trimmed === "") return null;
-  if (!PATTERN[part].test(trimmed)) return undefined;
-  const value = Number(trimmed);
-  return value <= MAX[part] ? value : undefined;
-}
-
-const textOf = (value: number | null) => (value === null ? "" : `${value}`);
-
-// The ledger's scale: micro-dollars, whole tokens.
-const SCALE: Record<Part, number> = { cost_usd: 1_000_000, tokens: 1 };
-
-/** Floored, so a share short of the stop never reads as it; null: a limit of 0. */
-export function budgetPercentOf(
-  part: Part,
-  spent: number,
-  limit: number,
-): number | null {
-  const units = (value: number) => BigInt(Math.round(value * SCALE[part]));
-  const of = units(limit);
-  return of === 0n ? null : Number((units(spent) * 100n) / of);
-}
-
 /**
  * What one part spent this month and its share of the limit. Whether the
  * agent's own work stopped is the server's judgment, on spent and reserved
