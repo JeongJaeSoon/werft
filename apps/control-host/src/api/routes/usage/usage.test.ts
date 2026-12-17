@@ -267,7 +267,10 @@ test("takes 31 days of hours and any bucket up to the read, which refuses this k
 test("answers 400 for a breakdown query it cannot read", async () => {
   for (const query of [
     "scope=me&since=2026-10-01",
-    "scope=me&since=2026-10-01&by=team",
+    "scope=me&since=2026-10-01&by=person",
+    "scope=me&since=2026-10-01&by=team&limit=0",
+    "scope=me&since=2026-10-01&by=team&limit=1001",
+    "scope=me&since=2026-10-01&by=user&q=",
     "scope=me&since=2026-10-02&until=2026-10-01&by=model",
     "scope=me&since=2025-10-01&until=2026-10-03&by=agent",
     "scope=me&since=2026-10-01&by=agent&team_id=not-a-uuid",
