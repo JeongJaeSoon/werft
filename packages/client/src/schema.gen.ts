@@ -4872,7 +4872,7 @@ export interface paths {
         };
         /**
          * The agent's routines
-         * @description The agent's routines that are on or paused, newest first, with `on_count`, how many are on, and `runs_within_day`, how many runs those have in the next 24 hours. The counts are only shown: no number of routines or runs is refused. Whoever may read the agent sees its routines, instructions included. Someone who may start work in the routine's channel but not read the agent gets `instructions` null in the answer to stopping or making one. Signed in; API keys are refused. It changes nothing.
+         * @description The agent's routines that are on or paused, newest first, with `on_count`, how many are on, and `runs_within_day`, how many runs those have in the next 24 hours. The counts are only shown: no number of routines or runs is refused. Whoever may read the agent sees its routines, instructions included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` null in the answer to stopping or making one. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -4922,7 +4922,7 @@ export interface paths {
         };
         /**
          * A routine and its runs
-         * @description The routine and its runs, newest scheduled time first, `limit` per page; pass `next_cursor` back as `cursor` for the next page. Each run's `tokens_used` is what its session used from the run's start: to now while it is `open`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A `skipped` run with `reason` `server_down` stands for `missed_count` scheduled times the server was down for. A `failed` run says why in `reason` too: `budget_refused` when a budget refused its model call, what was in the way when that stopped it, else `failed`; null only on one that failed before reasons were kept. A paused routine's `next_run_at` is null: it does not run until it is on again. Whoever may read the agent sees its routines, instructions included. Someone who may start work in the routine's channel but not read the agent gets `instructions` null in the answer to stopping or making one. A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.
+         * @description The routine and its runs, newest scheduled time first, `limit` per page; pass `next_cursor` back as `cursor` for the next page. Each run's `tokens_used` is what its session used from the run's start: to now while it is `open`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A `skipped` run with `reason` `server_down` stands for `missed_count` scheduled times the server was down for. A `failed` run says why in `reason` too: `budget_refused` when a budget refused its model call, what was in the way when that stopped it, else `failed`; null only on one that failed before reasons were kept. A paused routine's `next_run_at` is null: it does not run until it is on again. Whoever may read the agent sees its routines, instructions included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` null in the answer to stopping or making one. A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -4952,7 +4952,7 @@ export interface paths {
         put?: never;
         /**
          * Stop a routine
-         * @description Pauses the routine: no run is opened until it is turned on again; a run already open goes on. Whoever may start work in its channel (`session.submit` on the agent's live binding there) may stop it, as may those with `routine.manage` on the agent. Writes a `pause_routine` receipt; a routine already paused writes none and `receipt_id` is null. Signed in; API keys are refused.
+         * @description Pauses the routine: no run is opened until it is turned on again; a run already open goes on. Whoever may start work in its channel (`session.submit` on the agent's live binding there) may stop it, as may those with `routine.manage` on the agent and the person who made the routine, who needs no channel. Writes a `pause_routine` receipt; a routine already paused writes none and `receipt_id` is null. Signed in; API keys are refused.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */

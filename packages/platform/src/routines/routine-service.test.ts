@@ -430,18 +430,43 @@ describe("making a routine", () => {
 });
 
 describe("stopping, turning on again and deleting", () => {
-  test("a stop is for whoever may start work in its channel, or who manages it", async () => {
+  test("a stop is for whoever may start work in its channel, who manages it, or who made it", async () => {
     const made = routine();
     const { service, moves } = world(
-      [startIn(BINDING, READER), manageAgent(MANAGER), readAgent(MAKER)],
+      [startIn(BINDING, READER), manageAgent(MANAGER), readAgent(OUTSIDER)],
       [made],
     );
     expect([
       await outcome(service.pause(person(READER), made.id)),
       await outcome(service.pause(person(MANAGER), made.id)),
       await outcome(service.pause(person(MAKER), made.id)),
-    ]).toEqual(["ok", "ok", "FORBIDDEN role"]);
-    expect(moves).toEqual([`${made.id} paused`, `${made.id} paused`]);
+      await outcome(service.pause(person(OUTSIDER), made.id)),
+    ]).toEqual(["ok", "ok", "ok", "FORBIDDEN role"]);
+    expect(moves).toEqual([
+      `${made.id} paused`,
+      `${made.id} paused`,
+      `${made.id} paused`,
+    ]);
+  });
+
+  test("the maker stops their routine with neither routine.manage nor a start in its channel, and gets no instructions back without reading the agent", async () => {
+    const made = routine();
+    const { service, moves } = world([], [made]);
+    const stopped = await service.pause(person(MAKER), made.id);
+    expect(stopped.routine).toMatchObject({
+      state: "paused",
+      instructions: null,
+    });
+    expect(moves).toEqual([`${made.id} paused`]);
+  });
+
+  test("someone who did not make the routine and holds neither permission is refused, and nothing moves", async () => {
+    const made = routine();
+    const { service, moves } = world([readAgent(OUTSIDER)], [made]);
+    expect(await outcome(service.pause(person(OUTSIDER), made.id))).toBe(
+      "FORBIDDEN role",
+    );
+    expect(moves).toEqual([]);
   });
 
   test("turning on again and deleting are for its maker and its managers only", async () => {
