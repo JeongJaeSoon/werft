@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
-import type { SessionDetail } from "@werft-ai/contracts";
+import type { SessionDetail, SessionFork } from "@werft-ai/contracts";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import { AGENT_ID, agentServer } from "../test-support/fake-agents.ts";
 import { apiError, json, me } from "../test-support/fake-api.ts";
@@ -85,13 +85,12 @@ const at = (extra: Partial<SessionDetail>, path = "") =>
     routes(() => json(200, detail(extra))),
   );
 
-const fork = (id: string, title: string, status: string, revision: number) => ({
-  id,
-  title,
-  status,
-  created_at: AT,
-  revision,
-});
+const fork = (
+  id: string,
+  title: string,
+  status: SessionFork["status"],
+  revision: number,
+): SessionFork => ({ id, title, status, created_at: AT, revision });
 
 async function heading() {
   const h1 = await screen.findByRole("heading", { level: 1 });
