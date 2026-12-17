@@ -49,7 +49,6 @@ import {
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
-  bindingModeRead,
   cancelChannelPosts,
   channelBindingKind,
   endChannelStop,
@@ -66,6 +65,7 @@ import { callerHoldsRight } from "./agent-identities.ts";
 import { lockedRole } from "./api-keys.ts";
 import {
   channelOf,
+  columns,
   isLiveConflict,
   recordOf,
   writeReceipt,
@@ -73,39 +73,6 @@ import {
 
 // Lock order: the actor's membership, the agent, its identity, then the
 // binding rows, as the identity store takes the install before its rows.
-
-const columns = {
-  id: surfaceBindings.id,
-  workspaceId: surfaceBindings.workspaceId,
-  agentId: surfaceBindings.agentId,
-  installationId: surfaceBindings.installationId,
-  channelId: surfaceBindings.externalSurfaceId,
-  channelKind: surfaceBindings.surfaceKind,
-  mode: bindingModeRead(),
-  listen: surfaceBindings.listen,
-  m1JudgmentsPerHour: surfaceBindings.m1JudgmentsPerHour,
-  reportMode: surfaceBindings.reportMode,
-  ceilingActions: surfaceBindings.ceilingActions,
-  ceilingDisclosure: surfaceBindings.ceilingDisclosure,
-  home: surfaceBindings.home,
-  memoryWritePolicy: surfaceBindings.memoryWritePolicy,
-  status: surfaceBindings.status,
-  approvedAt: surfaceBindings.approvedAt,
-  membershipState: surfaceBindings.membership,
-  membershipError: surfaceBindings.membershipError,
-  muted: surfaceBindings.muted,
-  externalShared: surfaceBindings.externalShared,
-  sharingObservedAt: surfaceBindings.externalSharedAt,
-  emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
-  emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
-  emergencyStopReason: surfaceBindings.emergencyStopReason,
-  emergencyStoppedByName: sql<string | null>`(
-    SELECT u.display_name FROM users u
-    WHERE u.id = ${surfaceBindings.emergencyStoppedBy})`,
-  revision: surfaceBindings.revision,
-  createdAt: surfaceBindings.createdAt,
-  revokedAt: surfaceBindings.revokedAt,
-};
 
 async function set(
   db: Database,
