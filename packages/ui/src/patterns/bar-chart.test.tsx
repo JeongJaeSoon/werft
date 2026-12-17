@@ -321,7 +321,7 @@ describe("BarChart", () => {
     expect(fittedLabelIndexes(weeks, "band", 274)).toEqual([0, 4, 8, 12]);
     expect(fittedLabelIndexes(weeks, "band", 221)).toEqual([0, 5, 12]);
     expect(fittedLabelIndexes(weeks, "point", 274)).toEqual([0, 5, 12]);
-    expect(fittedLabelIndexes(weeks, "point", 221)).toEqual([0, 12]);
+    expect(fittedLabelIndexes(weeks, "point", 221)).toEqual([0, 6, 12]);
     for (const place of ["band", "point"] as const)
       for (let plot = 120; plot <= 1600; plot += 1) {
         const boxes = xLabelBoxes(
@@ -335,9 +335,25 @@ describe("BarChart", () => {
             (boxes[index]?.[0] ?? 0) - (boxes[index - 1]?.[1] ?? 0),
           ).toBeGreaterThanOrEqual(8);
       }
-    // An "11/13–11/19" box is estimated no narrower than Geist draws it (70px).
-    const [box] = xLabelBoxes(weeks, [8], "band", 274);
-    expect((box?.[1] ?? 0) - (box?.[0] ?? 0)).toBeGreaterThanOrEqual(70);
+    // No box is estimated narrower than ego lite drew it in 11px Geist at
+    // 1440 (Range widths): 53.3, 63.5, 53.9 and 56.0px; "11/18" 23.5px.
+    const drawn: [string[], number[], number][] = [
+      [weeks, [0, 4, 8, 12], 53.3],
+      [weeks, [4], 63.5],
+      [weeks, [8], 53.9],
+      [weeks, [12], 56],
+      [["11/18"], [0], 23.5],
+    ];
+    for (const [labels, indexes, width] of drawn)
+      for (const [left, right] of xLabelBoxes(labels, indexes, "band", 274))
+        expect(right - left).toBeGreaterThanOrEqual(width);
+  });
+
+  test("2560 카드의 선 그래프(플롯 379)도 시안처럼 x 라벨 여덟이다", () => {
+    const days = DATA.map((datum) => day(datum.x));
+    expect(fittedLabelIndexes(days, "point", 379)).toEqual([
+      0, 4, 8, 12, 16, 20, 24, 29,
+    ]);
   });
 
   test("compact는 포커스 없는 이미지 하나이고 이름에 요약을 담는다", () => {

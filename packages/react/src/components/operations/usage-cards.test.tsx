@@ -315,6 +315,9 @@ describe("세션 수·실행 시간·토큰 카드", () => {
         expect.arrayContaining(["w-9", "text-2xs"]),
       );
       expect(classes(xAxis?.firstElementChild)).toContain("top-1");
+      // "2.0時間" is wider than 36px: it runs left in one line, as in the mockup.
+      for (const tick of yAxis?.children ?? [])
+        expect(classes(tick)).toContain("whitespace-nowrap");
       for (const axis of [yAxis, xAxis])
         expect(classes(axis)).not.toContain("tabular-nums");
       unmount();

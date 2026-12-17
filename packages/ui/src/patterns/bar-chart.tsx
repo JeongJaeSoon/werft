@@ -84,9 +84,17 @@ export function axisLabelIndexes(count: number, most: number): number[] {
 // The mockup's small chart: y ticks end 8px before the plot, which starts
 // 44px in and stops 12px short of the chart's right edge.
 const CHART_SIDES = 56;
-// An 11px axis character, a little wider than Geist's widest figure, and the
-// least room left between two labels.
-const LABEL_CHAR = 6.6;
+// An 11px Geist axis character's width, a little over what it draws: "1",
+// "/" and ":" are narrow, the other figures and "–" about 7px. And the least
+// room left between two labels.
+const NARROW = new Map([
+  ["1", 5],
+  ["/", 4.6],
+  [":", 3.4],
+  [".", 3.4],
+]);
+const labelWidth = (label: string) =>
+  [...label].reduce((sum, char) => sum + (NARROW.get(char) ?? 7), 0);
 const LABEL_GAP = 8;
 
 /** A bar's label centres under its bar; a line's first and last end at the plot's edges. */
@@ -111,7 +119,7 @@ export function xLabelBoxes(
   plot: number,
 ): [number, number][] {
   return indexes.map((index) => {
-    const width = (labels[index]?.length ?? 0) * LABEL_CHAR;
+    const width = labelWidth(labels[index] ?? "");
     const { at, align } = labelAnchor(index, labels.length, place);
     const left =
       at * plot - (align === "start" ? 0 : align === "end" ? width : width / 2);
@@ -418,8 +426,9 @@ function FullChart({
           <span
             // biome-ignore lint/suspicious/noArrayIndexKey: see above
             key={index}
-            // Centred on its grid line, not spread between the label heights.
-            className="absolute right-0 -translate-y-1/2"
+            // Centred on its grid line, not spread between the label heights;
+            // one wider than the column runs left instead of wrapping.
+            className="absolute right-0 -translate-y-1/2 whitespace-nowrap"
             style={{ top: `${(index / (ticks.length - 1)) * 100}%` }}
           >
             {tick}

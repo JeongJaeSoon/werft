@@ -160,7 +160,8 @@ function TrendLine({
           <span
             // biome-ignore lint/suspicious/noArrayIndexKey: ticks can repeat once rounded
             key={index}
-            className="absolute right-0 -translate-y-1/2"
+            // A tick wider than the column ("2.0時間") runs left, as the mockup's.
+            className="absolute right-0 -translate-y-1/2 whitespace-nowrap"
             style={{ top: `${(index / steps) * 100}%` }}
           >
             {tick}
