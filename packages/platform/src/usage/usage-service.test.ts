@@ -297,6 +297,7 @@ function service(
           outputTokens: 2,
           cacheReadInputTokens: 3,
           cacheCreationInputTokens: 4,
+          cacheCreation1hInputTokens: 3,
           unknownPrice: { callCount: 0, tokens: 0 },
         };
         return {
@@ -334,6 +335,7 @@ function service(
             outputTokens: 4,
             cacheReadInputTokens: 6,
             cacheCreationInputTokens: 8,
+            cacheCreation1hInputTokens: 6,
             costUsd: "1.250000",
             unknownPrice: { callCount: 0, tokens: 0 },
           },
@@ -1230,11 +1232,14 @@ describe("usage service", () => {
       output_tokens: 2,
       cache_read_input_tokens: 3,
       cache_creation_input_tokens: 4,
+      // A part of the cache writes: token_count stays the four columns.
+      cache_creation_1h_input_tokens: 3,
       token_count: 10,
       cost_usd: "0.250000",
       unknown_price: { call_count: 0, token_count: 0 },
     });
     expect(response.totals).toMatchObject({
+      cache_creation_1h_input_tokens: 6,
       token_count: 20,
       cost_usd: "1.250000",
     });
@@ -1262,6 +1267,7 @@ describe("usage service", () => {
       outputTokens: 1,
       cacheReadInputTokens: Number("18014398509481982"),
       cacheCreationInputTokens: 0,
+      cacheCreation1hInputTokens: 0,
       costUsd: "0.000000",
       unknownPrice: { callCount: 0, tokens: 0 },
     };
@@ -1367,6 +1373,7 @@ describe("usage service", () => {
         outputTokens: token,
         cacheReadInputTokens: token,
         cacheCreationInputTokens: token,
+        cacheCreation1hInputTokens: token,
         unknown: count,
       });
     const notRead = async () => {
@@ -1439,6 +1446,9 @@ describe("usage service", () => {
               cache_creation_input_tokens: stopped(
                 tokens.cacheCreationInputTokens,
               ),
+              cache_creation_1h_input_tokens: stopped(
+                tokens.cacheCreation1hInputTokens,
+              ),
               token_count: stopped(
                 tokens.inputTokens +
                   tokens.outputTokens +
@@ -1459,6 +1469,7 @@ describe("usage service", () => {
               outputTokens: 1,
               cacheReadInputTokens: 0,
               cacheCreationInputTokens: 0,
+              cacheCreation1hInputTokens: 0,
               unknown: max + 5,
             },
           ],
@@ -1478,6 +1489,7 @@ describe("usage service", () => {
       outputTokens: 0,
       cacheReadInputTokens: 0,
       cacheCreationInputTokens: 0,
+      cacheCreation1hInputTokens: 0,
       costUsd,
       unknownPrice: unknown,
     });

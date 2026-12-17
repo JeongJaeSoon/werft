@@ -3130,6 +3130,13 @@
       "when": 1797449737061,
       "tag": "0541_new_session_share_scope",
       "breakpoints": true
+    },
+    {
+      "idx": 544,
+      "version": "7",
+      "when": 1797467464006,
+      "tag": "0544_session_model_usage_cache_1h",
+      "breakpoints": true
     }
   ]
 }

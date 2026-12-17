@@ -334,6 +334,8 @@ export type UsageBreakdownFiguresRecord = {
   outputTokens: number;
   cacheReadInputTokens: number;
   cacheCreationInputTokens: number;
+  /** The 1-hour part of cacheCreationInputTokens. */
+  cacheCreation1hInputTokens: number;
   /** As the database prints the numeric. */
   costUsd: string;
   /** The same sessions' calls of unknown price under the same key. */

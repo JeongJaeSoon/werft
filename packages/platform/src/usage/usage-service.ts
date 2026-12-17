@@ -94,6 +94,9 @@ function breakdownFigures(
     output_tokens: saturated(figures.outputTokens),
     cache_read_input_tokens: saturated(figures.cacheReadInputTokens),
     cache_creation_input_tokens: saturated(figures.cacheCreationInputTokens),
+    cache_creation_1h_input_tokens: saturated(
+      figures.cacheCreation1hInputTokens,
+    ),
     token_count: saturated(
       figures.inputTokens +
         figures.outputTokens +
