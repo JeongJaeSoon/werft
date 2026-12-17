@@ -2,10 +2,10 @@ import { describe, expect, test } from "bun:test";
 import {
   SLACK_MEMBER_CACHE_TTL_MS,
   SLACK_PEOPLE_KINDS_MAX_AGE_MS,
+  type SlackEventAgent,
 } from "@werft-ai/contracts";
 import type {
   ChannelMemberStore,
-  SlackEventAgent,
   SurfaceInboundClaim,
 } from "@werft-ai/platform";
 import {
