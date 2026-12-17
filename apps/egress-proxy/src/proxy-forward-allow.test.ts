@@ -308,6 +308,32 @@ describe("a destination off the lists, asked about", () => {
     expect(reported).toEqual([]);
   });
 
+  test("a name longer than DNS allows is asked about, and opens nothing whatever the answer", async () => {
+    const long = Array.from({ length: 6 }, () => "a".repeat(60)).join(".");
+    expect(long.length).toBeGreaterThan(253);
+    const refused = await (await client(proxy.port)).send(
+      connect(`${long}:443`),
+    );
+    expect(refused).toStartWith("HTTP/1.1 403");
+    // An authorizer that cannot be asked answers 503 here as for any name.
+    authority.forward = () => ({ status: 503 });
+    const down = await (await client(proxy.port)).send(connect(`${long}:443`));
+    expect(down).toStartWith("HTTP/1.1 503");
+    expect(down).toContain("retry-after: 1\r\n");
+    // No allowed address is that long; were one allowed, no name resolves.
+    authority.forward = () => ({ status: 200, body: PUBLIC });
+    const allowed = await (await client(proxy.port)).send(
+      connect(`${long}:443`),
+    );
+    expect(allowed).toStartWith("HTTP/1.1 502");
+    expect(authority.asked.map(({ host, port }) => [host, port])).toEqual([
+      [long, 443],
+      [long, 443],
+      [long, 443],
+    ]);
+    expect(dialled).toEqual([]);
+  });
+
   test("an older API is told of the refusal the old way", async () => {
     authority.forward = () => ({ status: 404 });
     const token = `wed_${crypto.randomUUID()}`;
