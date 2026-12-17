@@ -11,6 +11,7 @@ import {
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, eq, inArray, type SQL, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import { createPostgresSchedulerStore } from "../index.ts";
 import * as schema from "../schema.ts";
 import { attempts, sessions, turns, workerLaunches } from "../schema.ts";
 import { awaitingLaunch, readLineFacts } from "../sessions/line-facts.ts";
@@ -321,14 +322,20 @@ describe("a line read a few of each owner's source at a time", () => {
     expect(yieldsUnread).toBeGreaterThan(0);
   }, 60_000);
 
-  test("a session that just yielded, unread behind its owner's short sessions, still keeps the first seat: the handover's seat after it goes to the person's second session, not to another owner's key session", async () => {
-    const [seats, personFirst] = [2, 1];
+  /** A line whose session that just yielded is last in its owner's source. */
+  async function yieldedBehindShortSessions() {
     const first = await inLine("user:vp1", "person", 600);
     const second = await inLine("user:vp1", "person", 500);
     const yielded = await inLine("user:vp1", "key", 700, YIELDED_TURN);
     await yieldedSlot(yielded, 10);
     // In line less than `personSeatOpensAfterMs`: no person's seat is its.
     const key = await inLine("user:vp2", "key", 100);
+    return { first, second, yielded, key };
+  }
+
+  test("a session that just yielded, unread behind its owner's short sessions, still keeps the first seat: the handover's seat after it goes to the person's second session, not to another owner's key session", async () => {
+    const [seats, personFirst] = [2, 1];
+    const { first, second, yielded, key } = await yieldedBehindShortSessions();
     const eligible = lineOf([first, second, yielded, key]);
     const read = (limit: number) =>
       readLineFacts(db, { limit, excluding: [], eligible, personFirst });
@@ -356,5 +363,31 @@ describe("a line read a few of each owner's source at a time", () => {
     expect(picks(part, part.entrusted)).toEqual([first, second]);
     // Counted from the rows read alone, the key session took the seat.
     expect(picks(part)).toEqual([first, key]);
+  });
+
+  test("the store's `inspectDemand` hands a pass's first page the yields it counted in the whole line, so the page plans the person's second session a seat, not the key session", async () => {
+    const [seats, personFirst] = [2, 1];
+    const { first, second, yielded } = await yieldedBehindShortSessions();
+    const store = createPostgresSchedulerStore(db, {
+      sessionBudget: { costUsd: 1_000, tokens: null },
+      connectForLock: async () => {
+        throw new Error("a read takes no pass lock");
+      },
+    });
+
+    const page = await store.inspectDemand({ limit: seats, personFirst });
+    expect(page.waiting.map((w) => w.sessionId)).not.toContain(yielded);
+    expect(page.entrusted).toBe(1);
+    expect(
+      planLaunches({
+        seats,
+        slotLimit: seats,
+        owners: page.owners,
+        waiting: page.waiting,
+        now: new Date(),
+        ...(page.entrusted === undefined ? {} : { entrusted: page.entrusted }),
+        personFirst,
+      }).launches.map((launch): string => launch.sessionId),
+    ).toEqual([first, second]);
   });
 });
