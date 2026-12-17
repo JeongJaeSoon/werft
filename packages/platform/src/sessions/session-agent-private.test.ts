@@ -94,6 +94,7 @@ function setup(options: {
     },
     releases: {
       activeReleaseOf: async (_workspaceId, releaseId) => releaseId,
+      activeReleaseOfAgent: async () => null,
       async resolveRelease(_workspaceId, releaseId) {
         resolved++;
         if (releaseId !== "rel-1") {

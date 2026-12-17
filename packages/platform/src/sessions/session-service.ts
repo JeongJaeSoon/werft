@@ -279,6 +279,11 @@ export function createSessionService(deps: {
     >;
     // The active release of the release's agent, or null.
     activeReleaseOf(workspaceId: string, id: string): Promise<string | null>;
+    // The agent's active release, or null for an agent not in the workspace.
+    activeReleaseOfAgent(
+      workspaceId: string,
+      agentId: string,
+    ): Promise<string | null>;
     // Why a new session cannot run the release (paused or archived agent,
     // release never approved), or null.
     notRunnableReason(
@@ -477,26 +482,30 @@ export function createSessionService(deps: {
     if ((actor.subject.principal?.workspace_id ?? null) === null) {
       throw NOT_FOUND();
     }
+    // An agent sent is answered through its active release, so what follows
+    // judges and hides it exactly as it would that release.
+    const named =
+      body.agent_id === undefined
+        ? body.agent_release_id
+        : await deps.releases.activeReleaseOfAgent(
+            actor.ownerId,
+            body.agent_id,
+          );
+    if (named == null) throw NOT_FOUND();
     const seen = await authorization.usageOfRelease?.(
       actor.subject,
       actor.ownerId,
-      body.agent_release_id,
+      named,
     );
     if (seen && (!seen.usage.allowed || !seen.inside)) {
-      return {
-        hidden: true,
-        agentId: seen.agentId,
-        releaseId: body.agent_release_id,
-      };
+      return { hidden: true, agentId: seen.agentId, releaseId: named };
     }
     // The release sent names the agent; only a preview runs it as named.
     const id =
-      body.preview === true
-        ? body.agent_release_id
-        : ((await deps.releases.activeReleaseOf(
-            actor.ownerId,
-            body.agent_release_id,
-          )) ?? body.agent_release_id);
+      body.preview === true || body.agent_id !== undefined
+        ? named
+        : ((await deps.releases.activeReleaseOf(actor.ownerId, named)) ??
+          named);
     const release = await deps.releases.resolveRelease(actor.ownerId, id);
     return { hidden: false, release };
   }

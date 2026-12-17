@@ -119,6 +119,8 @@ function app(
       releases: {
         resolveRelease: async () => release(options.connectionId),
         activeReleaseOf: async (_workspaceId, releaseId) => releaseId,
+        activeReleaseOfAgent: async (_workspaceId, agentId) =>
+          agentId === release().agent_id ? RELEASE : null,
         notRunnableReason: async () => null,
         agentGitHubSettings: async () => null,
         repositoryCeiling: async () => ({
@@ -233,13 +235,75 @@ describe("POST /v1/sessions validation", () => {
     };
     const { agent_release_id: _, ...withoutRelease } = valid;
     expect((await issuesOf(withoutRelease)).map((issue) => issue.path)).toEqual(
-      ["agent_release_id"],
+      ["agent_id"],
     );
     expect(
       (await issuesOf({ ...valid, message: "", title: 7 })).map(
         (issue) => issue.path,
       ),
     ).toEqual(["title", "message"]);
+  });
+
+  test("a session names its agent by agent_id or, deprecated, agent_release_id: exactly one", async () => {
+    const pinned: string[] = [];
+    const answer = {
+      session_id: crypto.randomUUID(),
+      turn_id: "1",
+      receipt_id: crypto.randomUUID(),
+      receipt_status: "accepted",
+      status: "queued",
+    } as const;
+    const request = (body: unknown) =>
+      app({
+        acceptInputAtomic: async (input) => {
+          pinned.push(input.agentReleaseId);
+          return { outcome: "accepted", response: answer };
+        },
+      }).request("/v1/sessions", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: bearerFor("owner-a"),
+          "Idempotency-Key": crypto.randomUUID(),
+        },
+        body: JSON.stringify(body),
+      });
+    const { agent_release_id: _, ...unnamed } = valid;
+    const agentId = release().agent_id;
+    const cases = [
+      ["agent_id alone", { ...unnamed, agent_id: agentId }],
+      ["agent_release_id alone", valid],
+      ["both", { ...valid, agent_id: agentId }],
+      ["neither", unnamed],
+      [
+        "an agent not in the workspace",
+        { ...unnamed, agent_id: crypto.randomUUID() },
+      ],
+      [
+        "a preview by agent_id",
+        { ...unnamed, agent_id: agentId, preview: true },
+      ],
+    ] as const;
+    const answered = [];
+    for (const [name, body] of cases) {
+      const response = await request(body);
+      answered.push([
+        name,
+        response.status,
+        response.status === 201 ? null : await errorCode(response),
+        response.headers.get("Deprecation"),
+      ]);
+    }
+    expect(answered).toEqual([
+      ["agent_id alone", 201, null, null],
+      ["agent_release_id alone", 201, null, "true"],
+      ["both", 400, "BAD_REQUEST", null],
+      ["neither", 400, "BAD_REQUEST", null],
+      ["an agent not in the workspace", 404, "NOT_FOUND", null],
+      ["a preview by agent_id", 400, "BAD_REQUEST", null],
+    ]);
+    // Both starts run the agent's active release.
+    expect(pinned).toEqual([RELEASE, RELEASE]);
   });
 
   // 94S-1999: a session's Slack thread (and with it a private channel's

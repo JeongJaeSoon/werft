@@ -16,13 +16,13 @@ The canonical schema is `docs/openapi.json`, served at unauthenticated `GET /doc
 
 OpenAPI: [`getApiRoot`](/reference/http-api/auth/getApiRoot)
 
-Start the local stack with `--fake-model` ([Run a development server](/run-server/dev-server)) and obtain a key (`KEY`) with `sessions:read`, `sessions:write`, `sessions:approve`, `sessions:control`, and `sessions:recover`, an active release ID for `release-notes` (`WERFT_AGENT_RELEASE_ID`), and a second key (`APPROVER_KEY`) for reading push receipts. Because workspace API keys cannot answer permission requests or questions (`403 FORBIDDEN`, `reason_code: role`), the demo owner signs in via web cookie (`ANSWER`, requiring `X-Requested-With: werft-web` on non-GET requests). Against a deployed stack, skip `scripts/local.sh` and supply your own key and active release ID.
+Start the local stack with `--fake-model` ([Run a development server](/run-server/dev-server)) and obtain a key (`KEY`) with `sessions:read`, `sessions:write`, `sessions:approve`, `sessions:control`, and `sessions:recover`, the ID of the agent `release-notes` (`WERFT_AGENT_ID`), and a second key (`APPROVER_KEY`) for reading push receipts. Because workspace API keys cannot answer permission requests or questions (`403 FORBIDDEN`, `reason_code: role`), the demo owner signs in via web cookie (`ANSWER`, requiring `X-Requested-With: werft-web` on non-GET requests). Against a deployed stack, skip `scripts/local.sh` and supply your own key and the agent's ID (the ID in its detail page's address).
 
 ```bash
 scripts/local.sh up --fake-model
 KEY=$(scripts/local.sh demo-key \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)
-export WERFT_AGENT_RELEASE_ID=$(scripts/local.sh demo-release release-notes)
+export WERFT_AGENT_ID=$(scripts/local.sh demo-agent release-notes)
 # The receipt of a push request is read with a second key, not the key that opened the session.
 APPROVER_KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:approve)
 API=http://127.0.0.1:3000
@@ -73,19 +73,23 @@ curl -sS "$API/v1" "${AUTH[@]}" | jq -e '.owner_id != null'
 
 `GET /v1` returns `200` with `owner_id`. Missing or wrong keys return `401 UNAUTHORIZED`; missing scopes return `403 FORBIDDEN`.
 
-## 2. Create a session: choose a release and a repository
+## 2. Create a session: choose an agent and a repository
 
 OpenAPI: [`createSession`](/reference/http-api/sessions/createSession), [`getSession`](/reference/http-api/sessions/getSession)
 
-Send required `agent_release_id` and `message` ([Create](/agents/create)), plus optional `model` (shown in `runtime.model`) and `repository_id`. Omitting `repository_id` for a GitHub-configured agent starts in an empty workspace (`repository_id: null`, push returns `409 PUSH_SOURCE_MISSING`, no repo `CLAUDE.md`; see [Start a session](/sessions/start)).
+Send required `agent_id` and `message` ([Create](/agents/create)), plus optional `model` (shown in `runtime.model`) and `repository_id`. Omitting `repository_id` for a GitHub-configured agent starts in an empty workspace (`repository_id: null`, push returns `409 PUSH_SOURCE_MISSING`, no repo `CLAUDE.md`; see [Start a session](/sessions/start)).
+
+The session starts on the agent's settings as they are now, the last saved; a save made later applies from its next turn. An agent in another workspace, a private agent you may not use, and an agent not published yet all answer `404 NOT_FOUND`, as an agent that does not exist does.
+
+`agent_release_id` (any release ID of the agent) still works, but it is deprecated and removed in the next release; a `201` for a session created with it carries a `Deprecation: true` header. Move to `agent_id`. Sending both fields, or neither, answers `400 BAD_REQUEST`. Only a preview (`preview: true`) names the release it tries, with `agent_release_id`.
 
 ```json
-{ "agent_release_id": "sha256:…", "message": "회의 메모를 세 줄로 요약해 줘." }
+{ "agent_id": "019a…", "message": "회의 메모를 세 줄로 요약해 줘." }
 ```
 
 ```bash
 CREATE_BODY=$(jq -nc --arg message 'GATE-SPEC {"id":"guide-permission","steps":[{"tool":"Write","input":{"file_path":".claude/api-guide.txt","content":"guide\n"}}],"final":"wrote .claude/api-guide.txt"}' \
-  '{agent_release_id:env.WERFT_AGENT_RELEASE_ID, repository_id:"sample-app", message:$message}')
+  '{agent_id:env.WERFT_AGENT_ID, repository_id:"sample-app", message:$message}')
 CREATE_KEY=$(uuidgen)
 created=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
   -H "Idempotency-Key: $CREATE_KEY" --data "$CREATE_BODY")
@@ -263,7 +267,7 @@ Passing `expected_admission_state` on `terminate` checks in order: idempotency (
 close_session=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --arg message 'GATE-SPEC {"id":"guide-close","steps":[],"final":"work is done"}' \
-    '{agent_release_id:env.WERFT_AGENT_RELEASE_ID, repository_id:"sample-app", message:$message}')")
+    '{agent_id:env.WERFT_AGENT_ID, repository_id:"sample-app", message:$message}')")
 CSID=$(echo "$close_session" | jq -r .session_id)
 wait_for "/v1/sessions/$CSID/turns/1" .status completed
 

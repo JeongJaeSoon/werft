@@ -16,13 +16,13 @@ that are illustrative rather than executable in `sh`, `json`, or `text` blocks.*
 
 OpenAPI: [`getApiRoot`](/reference/http-api/auth/getApiRoot)
 
-`--fake-model` でローカルスタックを起動し（[開発用サーバーの実行](/run-server/dev-server)）、`sessions:read`・`sessions:write`・`sessions:approve`・`sessions:control`・`sessions:recover` を持つキー（`KEY`）、`release-notes` の有効リリース（`WERFT_AGENT_RELEASE_ID`）、push レシート読み取り用の別キー（`APPROVER_KEY`）を準備します。ワークスペース API キーでは権限リクエストと質問に答えられないため（`403 FORBIDDEN`、`reason_code: role`）、デモ owner の Web ログイン cookie（`ANSWER`、GET 以外は `X-Requested-With: werft-web` 必須）を使います。運用環境では `scripts/local.sh` 行を省き、自分のキーと有効リリース ID を指定します。
+`--fake-model` でローカルスタックを起動し（[開発用サーバーの実行](/run-server/dev-server)）、`sessions:read`・`sessions:write`・`sessions:approve`・`sessions:control`・`sessions:recover` を持つキー（`KEY`）、エージェント `release-notes` の ID（`WERFT_AGENT_ID`）、push レシート読み取り用の別キー（`APPROVER_KEY`）を準備します。ワークスペース API キーでは権限リクエストと質問に答えられないため（`403 FORBIDDEN`、`reason_code: role`）、デモ owner の Web ログイン cookie（`ANSWER`、GET 以外は `X-Requested-With: werft-web` 必須）を使います。運用環境では `scripts/local.sh` 行を省き、自分のキーとエージェント ID（エージェント詳細ページのアドレスの ID）を指定します。
 
 ```bash
 scripts/local.sh up --fake-model
 KEY=$(scripts/local.sh demo-key \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)
-export WERFT_AGENT_RELEASE_ID=$(scripts/local.sh demo-release release-notes)
+export WERFT_AGENT_ID=$(scripts/local.sh demo-agent release-notes)
 # The receipt of a push request is read with a second key, not the key that opened the session.
 APPROVER_KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:approve)
 API=http://127.0.0.1:3000
@@ -73,19 +73,23 @@ curl -sS "$API/v1" "${AUTH[@]}" | jq -e '.owner_id != null'
 
 `GET /v1` は `owner_id` を含む `200` を返します。キー不正は `401 UNAUTHORIZED`、scope 不足は `403 FORBIDDEN` です。
 
-## 2. セッションを作る: リリースとリポジトリを選ぶ
+## 2. セッションを作る: エージェントとリポジトリを選ぶ
 
 OpenAPI: [`createSession`](/reference/http-api/sessions/createSession), [`getSession`](/reference/http-api/sessions/getSession)
 
-必須の `agent_release_id`・`message`（[作成](/agents/create)）と任意の `model`（詳細の `runtime.model` に反映）・`repository_id` を送ります。GitHub 設定のあるエージェントで `repository_id` を省くと空の作業ディレクトリで開始します（`repository_id: null`、push は `409 PUSH_SOURCE_MISSING`、リポジトリの `CLAUDE.md` は読まない。[セッション開始](/sessions/start)）。
+必須の `agent_id`・`message`（[作成](/agents/create)）と任意の `model`（詳細の `runtime.model` に反映）・`repository_id` を送ります。GitHub 設定のあるエージェントで `repository_id` を省くと空の作業ディレクトリで開始します（`repository_id: null`、push は `409 PUSH_SOURCE_MISSING`、リポジトリの `CLAUDE.md` は読まない。[セッション開始](/sessions/start)）。
+
+セッションはそのエージェントの今の設定、つまり最後に保存した設定で始まります。その後に保存した設定は次のターンから使われます。別のワークスペースのエージェント、使えない非公開エージェント、まだ公開していないエージェントは、存在しないエージェントと同じく `404 NOT_FOUND` です。
+
+従来どおり `agent_release_id`（そのエージェントの任意のリリース ID）でも作れますが、非推奨で次のリリースで削除されます。このフィールドで作ったセッションの `201` 応答には `Deprecation: true` ヘッダーが付きます。`agent_id` に移行してください。両方を送るか、どちらも送らないと `400 BAD_REQUEST` です。プレビュー（`preview: true`）だけは試すリリースを `agent_release_id` で指定します。
 
 ```json
-{ "agent_release_id": "sha256:…", "message": "회의 메모를 세 줄로 요약해 줘." }
+{ "agent_id": "019a…", "message": "회의 메모를 세 줄로 요약해 줘." }
 ```
 
 ```bash
 CREATE_BODY=$(jq -nc --arg message 'GATE-SPEC {"id":"guide-permission","steps":[{"tool":"Write","input":{"file_path":".claude/api-guide.txt","content":"guide\n"}}],"final":"wrote .claude/api-guide.txt"}' \
-  '{agent_release_id:env.WERFT_AGENT_RELEASE_ID, repository_id:"sample-app", message:$message}')
+  '{agent_id:env.WERFT_AGENT_ID, repository_id:"sample-app", message:$message}')
 CREATE_KEY=$(uuidgen)
 created=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
   -H "Idempotency-Key: $CREATE_KEY" --data "$CREATE_BODY")
@@ -263,7 +267,7 @@ OpenAPI: [`closeSession`](/reference/http-api/session-control/closeSession), [`t
 close_session=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --arg message 'GATE-SPEC {"id":"guide-close","steps":[],"final":"work is done"}' \
-    '{agent_release_id:env.WERFT_AGENT_RELEASE_ID, repository_id:"sample-app", message:$message}')")
+    '{agent_id:env.WERFT_AGENT_ID, repository_id:"sample-app", message:$message}')")
 CSID=$(echo "$close_session" | jq -r .session_id)
 wait_for "/v1/sessions/$CSID/turns/1" .status completed
 

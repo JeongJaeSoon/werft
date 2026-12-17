@@ -498,4 +498,47 @@ integration("starting an agent's session from the console", () => {
     expect(((await detail.json()) as { draft: unknown }).draft).toBeNull();
     expect((await startOn(asCookie(cookies.teammate))).status).toBe(201);
   });
+
+  // Last: it moves the agent's active release the tests above start on.
+  test("a session started by agent_id right after a save runs the settings just saved", async () => {
+    const byAgent = () =>
+      send(
+        "POST",
+        "/v1/sessions",
+        { ...asCookie(cookies.owner), "Idempotency-Key": crypto.randomUUID() },
+        { agent_id: agentId, message: "요약해 줘" },
+      );
+    const pinnedOf = async (response: Response) => {
+      expect(response.status).toBe(201);
+      expect(response.headers.get("Deprecation")).toBeNull();
+      const { session_id } = createSessionResponseSchema.parse(
+        await response.json(),
+      );
+      const [row] = await db
+        .select({ release: sessions.agentReleaseId })
+        .from(sessions)
+        .where(eq(sessions.id, session_id));
+      return row?.release;
+    };
+    expect(await pinnedOf(await byAgent())).toBe(releaseId);
+
+    const saved = await send(
+      "PATCH",
+      `/v1/agents/${agentId}`,
+      asCookie(cookies.owner),
+      {
+        card: {
+          ...card,
+          instructions: "변경을 읽고 위험과 시험 빈틈을 요약한다.",
+        },
+      },
+    );
+    expect(saved.status).toBe(200);
+    const [agent] = await db
+      .select({ active: schema.agents.activeReleaseId })
+      .from(schema.agents)
+      .where(eq(schema.agents.id, agentId));
+    expect(agent?.active).not.toBe(releaseId);
+    expect(await pinnedOf(await byAgent())).toBe(agent?.active);
+  });
 });

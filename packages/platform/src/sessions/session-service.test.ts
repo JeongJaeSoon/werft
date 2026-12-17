@@ -93,6 +93,7 @@ function sessionsAnswering(
         policy_pins: {},
       }),
       activeReleaseOf: async (_workspaceId, releaseId) => releaseId,
+      activeReleaseOfAgent: async () => null,
       notRunnableReason: async () => null,
       agentGitHubSettings: async () => null,
       repositoryCeiling: async () => null,

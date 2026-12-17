@@ -16,13 +16,13 @@ that are illustrative rather than executable in `sh`, `json`, or `text` blocks.*
 
 OpenAPI: [`getApiRoot`](/reference/http-api/auth/getApiRoot)
 
-로컬 스택을 `--fake-model`([개발용 서버 실행](/run-server/dev-server))로 띄우고 `sessions:read`·`sessions:write`·`sessions:approve`·`sessions:control`·`sessions:recover` scope 키(`KEY`)와 `release-notes` 활성 release(`WERFT_AGENT_RELEASE_ID`), push 영수증 조회용 두 번째 키(`APPROVER_KEY`)를 준비한다. 권한 요청·질문은 API 키로 답할 수 없어(`403 FORBIDDEN`, `reason_code: role`) 데모 owner의 웹 로그인 쿠키(`ANSWER`, GET 외 요청은 `X-Requested-With: werft-web` 필수)를 사용한다. 운영에서는 `scripts/local.sh` 줄을 빼고 본인 키와 에이전트 변경 이력 탭의 활성 release ID를 넣는다.
+로컬 스택을 `--fake-model`([개발용 서버 실행](/run-server/dev-server))로 띄우고 `sessions:read`·`sessions:write`·`sessions:approve`·`sessions:control`·`sessions:recover` scope 키(`KEY`)와 에이전트 `release-notes`의 ID(`WERFT_AGENT_ID`), push 영수증 조회용 두 번째 키(`APPROVER_KEY`)를 준비한다. 권한 요청·질문은 API 키로 답할 수 없어(`403 FORBIDDEN`, `reason_code: role`) 데모 owner의 웹 로그인 쿠키(`ANSWER`, GET 외 요청은 `X-Requested-With: werft-web` 필수)를 사용한다. 운영에서는 `scripts/local.sh` 줄을 빼고 본인 키와 에이전트 ID(에이전트 상세 주소의 ID)를 넣는다.
 
 ```bash
 scripts/local.sh up --fake-model
 KEY=$(scripts/local.sh demo-key \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)
-export WERFT_AGENT_RELEASE_ID=$(scripts/local.sh demo-release release-notes)
+export WERFT_AGENT_ID=$(scripts/local.sh demo-agent release-notes)
 # The receipt of a push request is read with a second key, not the key that opened the session.
 APPROVER_KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:approve)
 API=http://127.0.0.1:3000
@@ -73,19 +73,23 @@ curl -sS "$API/v1" "${AUTH[@]}" | jq -e '.owner_id != null'
 
 `GET /v1`은 `owner_id`를 담은 `200`을 돌려준다. 키가 없거나 다르면 `401 UNAUTHORIZED`, scope 부족은 `403 FORBIDDEN`이다.
 
-## 2. 세션 만들기: release·repository 선택
+## 2. 세션 만들기: 에이전트·repository 선택
 
 OpenAPI: [`createSession`](/reference/http-api/sessions/createSession), [`getSession`](/reference/http-api/sessions/getSession)
 
-`agent_release_id`와 첫 `message`는 필수이며([만들기](/agents/create)), `model`(상세의 `runtime.model`에 반영)과 `repository_id`는 선택이다. `repository_id`를 생략하면 GitHub 설정이 있는 에이전트는 빈 작업 디렉터리(`repository_id: null`, push 시 `409 PUSH_SOURCE_MISSING`, 저장소 `CLAUDE.md` 미읽음)로 시작한다([세션 시작](/sessions/start)).
+`agent_id`와 첫 `message`는 필수이며([만들기](/agents/create)), `model`(상세의 `runtime.model`에 반영)과 `repository_id`는 선택이다. `repository_id`를 생략하면 GitHub 설정이 있는 에이전트는 빈 작업 디렉터리(`repository_id: null`, push 시 `409 PUSH_SOURCE_MISSING`, 저장소 `CLAUDE.md` 미읽음)로 시작한다([세션 시작](/sessions/start)).
+
+세션은 그 에이전트의 지금 설정, 곧 마지막으로 저장한 설정으로 시작한다. 그 뒤에 저장한 설정은 다음 턴부터 쓴다. 다른 워크스페이스의 에이전트, 쓸 수 없는 비공개 에이전트, 아직 게시하지 않은 에이전트는 없는 에이전트와 같이 `404 NOT_FOUND`다.
+
+예전처럼 `agent_release_id`(그 에이전트의 아무 release ID)로도 만들 수 있지만 더 쓰지 않는 필드이며 다음 릴리스에서 빠진다. 이 필드로 만든 세션의 `201` 응답에는 `Deprecation: true` 헤더가 붙는다. `agent_id`로 옮긴다. 두 필드를 함께 보내거나 둘 다 빼면 `400 BAD_REQUEST`다. 미리보기(`preview: true`)만은 시험할 release를 `agent_release_id`로 정한다.
 
 ```json
-{ "agent_release_id": "sha256:…", "message": "회의 메모를 세 줄로 요약해 줘." }
+{ "agent_id": "019a…", "message": "회의 메모를 세 줄로 요약해 줘." }
 ```
 
 ```bash
 CREATE_BODY=$(jq -nc --arg message 'GATE-SPEC {"id":"guide-permission","steps":[{"tool":"Write","input":{"file_path":".claude/api-guide.txt","content":"guide\n"}}],"final":"wrote .claude/api-guide.txt"}' \
-  '{agent_release_id:env.WERFT_AGENT_RELEASE_ID, repository_id:"sample-app", message:$message}')
+  '{agent_id:env.WERFT_AGENT_ID, repository_id:"sample-app", message:$message}')
 CREATE_KEY=$(uuidgen)
 created=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
   -H "Idempotency-Key: $CREATE_KEY" --data "$CREATE_BODY")
@@ -263,7 +267,7 @@ OpenAPI: [`closeSession`](/reference/http-api/session-control/closeSession), [`t
 close_session=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --arg message 'GATE-SPEC {"id":"guide-close","steps":[],"final":"work is done"}' \
-    '{agent_release_id:env.WERFT_AGENT_RELEASE_ID, repository_id:"sample-app", message:$message}')")
+    '{agent_id:env.WERFT_AGENT_ID, repository_id:"sample-app", message:$message}')")
 CSID=$(echo "$close_session" | jq -r .session_id)
 wait_for "/v1/sessions/$CSID/turns/1" .status completed
 
