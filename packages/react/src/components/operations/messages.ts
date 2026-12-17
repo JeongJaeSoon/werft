@@ -227,6 +227,14 @@ export interface UsageTokenMixMessages {
   readonly cacheRead: string;
   readonly cacheWrite: string;
   readonly share: (label: string) => string;
+  /** "입력 대 출력 2.0 : 1", fresh input over output. */
+  readonly ioRatio: (ratio: string) => string;
+  readonly write5m: string;
+  readonly write1h: string;
+  /** A finer kind nested under its own: "그 가운데 5분 캐시". */
+  readonly of: (part: string) => string;
+  /** That kind's share of its own kind: "캐시 쓰기의 68%". */
+  readonly ofKind: (kind: string, percent: string) => string;
 }
 
 /** The period-totals card's own tiles; the other four read `usageKpis`. */
@@ -753,7 +761,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `${day} · ${cost} · 세션 ${sessions}개${partial ? " · 보고 안 된 비용 있음" : ""}`,
       },
       usageTokenMix: {
-        title: "토큰 구성",
+        title: "토큰 구성과 캐시",
         description: (total) =>
           `모든 호출의 토큰 ${total}을 종류별로 나눴습니다`,
         input: "입력",
@@ -761,6 +769,11 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         cacheRead: "캐시 읽기",
         cacheWrite: "캐시 쓰기",
         share: (label) => `${label} 토큰 비율`,
+        ioRatio: (ratio) => `입력 대 출력 ${ratio} : 1`,
+        write5m: "5분 캐시",
+        write1h: "1시간 캐시",
+        of: (part) => `그 가운데 ${part}`,
+        ofKind: (kind, percent) => `${kind}의 ${percent}`,
       },
       usageTotals: {
         title: "기간 합계",
@@ -1047,7 +1060,7 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `${day} · ${cost} · セッション${sessions}件${partial ? " · 未報告のコストあり" : ""}`,
       },
       usageTokenMix: {
-        title: "トークン構成",
+        title: "トークン構成とキャッシュ",
         description: (total) =>
           `すべての呼び出しのトークン ${total} を種類別に分けました`,
         input: "入力",
@@ -1055,6 +1068,11 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         cacheRead: "キャッシュ読み取り",
         cacheWrite: "キャッシュ書き込み",
         share: (label) => `${label} のトークン比率`,
+        ioRatio: (ratio) => `入力 対 出力 ${ratio} : 1`,
+        write5m: "5分キャッシュ",
+        write1h: "1時間キャッシュ",
+        of: (part) => `うち ${part}`,
+        ofKind: (kind, percent) => `${kind}の${percent}`,
       },
       usageTotals: {
         title: "期間の合計",
@@ -1342,13 +1360,19 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
           `${day} · ${cost} · ${sessions} sessions${partial ? " · some cost not reported" : ""}`,
       },
       usageTokenMix: {
-        title: "Token mix",
+        title: "Token mix and cache",
         description: (total) => `${total} tokens from every call, by type`,
         input: "Input",
         output: "Output",
         cacheRead: "Cache read",
         cacheWrite: "Cache write",
         share: (label) => `${label} share of tokens`,
+        ioRatio: (ratio) => `Input to output ${ratio} : 1`,
+        write5m: "5-minute cache",
+        write1h: "1-hour cache",
+        // Mid-sentence, so the kind's name in lower case.
+        of: (part) => `of which ${part.toLowerCase()}`,
+        ofKind: (kind, percent) => `${percent} of ${kind.toLowerCase()}`,
       },
       usageTotals: {
         title: "Period totals",

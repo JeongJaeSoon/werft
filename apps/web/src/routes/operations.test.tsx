@@ -1315,7 +1315,9 @@ describe("사용량·한도", () => {
     expect(
       screen.getByRole("figure", { name: "일자별 추정 비용, 30일" }),
     ).toBeTruthy();
-    expect(screen.getByRole("table", { name: "토큰 구성" })).toBeTruthy();
+    expect(
+      screen.getByRole("table", { name: "토큰 구성과 캐시" }),
+    ).toBeTruthy();
     expect(
       within(screen.getByRole("region", { name: "기간 합계" })).getByText(
         "435",
@@ -1612,7 +1614,13 @@ describe("사용량·한도", () => {
             ],
             totals: { ...figures(1, "0.04"), conversation: splitTalk },
           })
-        : json(200, { rows: [], totals: figures(1, "0.04") }),
+        : json(200, {
+            rows: [],
+            totals: {
+              ...figures(1, "0.04"),
+              cache_creation_1h_input_tokens: 40,
+            },
+          }),
   });
   const splitRows = async () => {
     const split = await screen.findByRole("table", { name: "누가 시작했나" });
@@ -1631,14 +1639,17 @@ describe("사용량·한도", () => {
     renderAt("/operations/usage", splitRoutes(me));
     await splitRows();
     const meters = [...document.querySelectorAll('[role="meter"]')];
-    // slack-helper's cost, the four token kinds, and who started it: the
-    // person part, Alice under it, the agent and the task sessions.
+    // slack-helper's cost, the four token kinds with the cache writes' two
+    // parts under them, and who started it: the person part, Alice under
+    // it, the agent and the task sessions.
     expect(meters.map((meter) => meter.getAttribute("aria-label"))).toEqual([
       "slack-helper 비용 비율",
-      "입력 토큰 비율",
-      "출력 토큰 비율",
       "캐시 읽기 토큰 비율",
+      "입력 토큰 비율",
       "캐시 쓰기 토큰 비율",
+      "5분 캐시 토큰 비율",
+      "1시간 캐시 토큰 비율",
+      "출력 토큰 비율",
       "사람 비용 비율",
       "Alice 비용 비율",
       "에이전트 비용 비율",

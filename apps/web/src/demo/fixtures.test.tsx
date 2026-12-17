@@ -95,6 +95,11 @@ describe("데모 픽스처", () => {
         expect(total(breakdown.rows, (row) => row[column])).toBe(
           breakdown.totals[column],
         );
+      // Card 7 nests the cache writes' parts only when the totals carry it.
+      expect(breakdown.totals.cache_creation_1h_input_tokens).toBeNumber();
+      expect(
+        total(breakdown.rows, (row) => row.cache_creation_1h_input_tokens ?? 0),
+      ).toBe(breakdown.totals.cache_creation_1h_input_tokens ?? 0);
       expect(total(breakdown.rows, (row) => micros(row.cost_usd ?? "0"))).toBe(
         micros(breakdown.totals.cost_usd),
       );

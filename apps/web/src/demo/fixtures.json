@@ -172,10 +172,10 @@
       "status": 200,
       "json": {
         "rows": [
-          {"key":"00000000-0000-4000-8000-000200000004","label":"문의 분류","session_count":89,"input_tokens":852134,"output_tokens":723739,"cache_read_input_tokens":7853062,"cache_creation_input_tokens":1043294,"token_count":10472229,"cost_usd":"185.750000","unknown_price":{"call_count":0,"token_count":0},"conversation":{"call_count":159,"cost_usd":"4.767914","cost_complete":true,"by_class":{"judgment_usd":"1.287337","turn_usd":"2.956107","summary_usd":"0.524470","other_usd":"0.000000"},"by_requester":{"person_usd":"3.671294","agent_usd":"1.096620"}}},
-          {"key":"00000000-0000-4000-8000-000200000002","label":"배포 지기","session_count":74,"input_tokens":1104100,"output_tokens":360579,"cache_read_input_tokens":5559033,"cache_creation_input_tokens":438052,"token_count":7461764,"cost_usd":"132.750000","unknown_price":{"call_count":0,"token_count":0},"conversation":{"call_count":114,"cost_usd":"3.407487","cost_complete":true,"by_class":{"judgment_usd":"0.920021","turn_usd":"2.112642","summary_usd":"0.374824","other_usd":"0.000000"},"by_requester":{"person_usd":"2.623765","agent_usd":"0.783722"}}},
-          {"key":"00000000-0000-4000-8000-000200000001","label":"리뷰 도우미","session_count":88,"input_tokens":826806,"output_tokens":413916,"cache_read_input_tokens":3900887,"cache_creation_input_tokens":272636,"token_count":5414245,"cost_usd":"96.400000","unknown_price":{"call_count":0,"token_count":0},"conversation":{"call_count":82,"cost_usd":"2.474439","cost_complete":true,"by_class":{"judgment_usd":"0.668099","turn_usd":"1.534152","summary_usd":"0.272188","other_usd":"0.000000"},"by_requester":{"person_usd":"1.905318","agent_usd":"0.569121"}}},
-          {"key":"00000000-0000-4000-8000-000200000003","label":"문서 지기","session_count":61,"input_tokens":445723,"output_tokens":252960,"cache_read_input_tokens":2989919,"cache_creation_input_tokens":325560,"token_count":4014162,"cost_usd":"71.300000","unknown_price":{"call_count":0,"token_count":0},"conversation":{"call_count":61,"cost_usd":"1.830160","cost_complete":true,"by_class":{"judgment_usd":"0.494143","turn_usd":"1.134699","summary_usd":"0.201318","other_usd":"0.000000"},"by_requester":{"person_usd":"1.409223","agent_usd":"0.420937"}}}
+          {"key":"00000000-0000-4000-8000-000200000004","label":"문의 분류","session_count":89,"input_tokens":852134,"output_tokens":723739,"cache_read_input_tokens":7853062,"cache_creation_input_tokens":1043294,"cache_creation_1h_input_tokens":333854,"token_count":10472229,"cost_usd":"185.750000","unknown_price":{"call_count":0,"token_count":0},"conversation":{"call_count":159,"cost_usd":"4.767914","cost_complete":true,"by_class":{"judgment_usd":"1.287337","turn_usd":"2.956107","summary_usd":"0.524470","other_usd":"0.000000"},"by_requester":{"person_usd":"3.671294","agent_usd":"1.096620"}}},
+          {"key":"00000000-0000-4000-8000-000200000002","label":"배포 지기","session_count":74,"input_tokens":1104100,"output_tokens":360579,"cache_read_input_tokens":5559033,"cache_creation_input_tokens":438052,"cache_creation_1h_input_tokens":140177,"token_count":7461764,"cost_usd":"132.750000","unknown_price":{"call_count":0,"token_count":0},"conversation":{"call_count":114,"cost_usd":"3.407487","cost_complete":true,"by_class":{"judgment_usd":"0.920021","turn_usd":"2.112642","summary_usd":"0.374824","other_usd":"0.000000"},"by_requester":{"person_usd":"2.623765","agent_usd":"0.783722"}}},
+          {"key":"00000000-0000-4000-8000-000200000001","label":"리뷰 도우미","session_count":88,"input_tokens":826806,"output_tokens":413916,"cache_read_input_tokens":3900887,"cache_creation_input_tokens":272636,"cache_creation_1h_input_tokens":87244,"token_count":5414245,"cost_usd":"96.400000","unknown_price":{"call_count":0,"token_count":0},"conversation":{"call_count":82,"cost_usd":"2.474439","cost_complete":true,"by_class":{"judgment_usd":"0.668099","turn_usd":"1.534152","summary_usd":"0.272188","other_usd":"0.000000"},"by_requester":{"person_usd":"1.905318","agent_usd":"0.569121"}}},
+          {"key":"00000000-0000-4000-8000-000200000003","label":"문서 지기","session_count":61,"input_tokens":445723,"output_tokens":252960,"cache_read_input_tokens":2989919,"cache_creation_input_tokens":325560,"cache_creation_1h_input_tokens":104179,"token_count":4014162,"cost_usd":"71.300000","unknown_price":{"call_count":0,"token_count":0},"conversation":{"call_count":61,"cost_usd":"1.830160","cost_complete":true,"by_class":{"judgment_usd":"0.494143","turn_usd":"1.134699","summary_usd":"0.201318","other_usd":"0.000000"},"by_requester":{"person_usd":"1.409223","agent_usd":"0.420937"}}}
         ],
         "totals": {
           "session_count": 312,
@@ -183,6 +183,7 @@
           "output_tokens": 1751194,
           "cache_read_input_tokens": 20302901,
           "cache_creation_input_tokens": 2079542,
+          "cache_creation_1h_input_tokens": 665454,
           "token_count": 27362400,
           "cost_usd": "486.200000",
           "unknown_price": {"call_count":0,"token_count":0},
@@ -194,9 +195,9 @@
       "status": 200,
       "json": {
         "rows": [
-          {"key":"claude-haiku-5-5","label":"claude-haiku-5-5","session_count":89,"input_tokens":852134,"output_tokens":723739,"cache_read_input_tokens":7853062,"cache_creation_input_tokens":1043294,"token_count":10472229,"cost_usd":"185.750000","unknown_price":{"call_count":0,"token_count":0}},
-          {"key":"claude-sonnet-5-5","label":"claude-sonnet-5-5","session_count":149,"input_tokens":1272529,"output_tokens":666876,"cache_read_input_tokens":6890806,"cache_creation_input_tokens":598196,"token_count":9428407,"cost_usd":"167.700000","unknown_price":{"call_count":0,"token_count":0}},
-          {"key":"claude-opus-5-5","label":"claude-opus-5-5","session_count":74,"input_tokens":1104100,"output_tokens":360579,"cache_read_input_tokens":5559033,"cache_creation_input_tokens":438052,"token_count":7461764,"cost_usd":"132.750000","unknown_price":{"call_count":0,"token_count":0}}
+          {"key":"claude-haiku-5-5","label":"claude-haiku-5-5","session_count":89,"input_tokens":852134,"output_tokens":723739,"cache_read_input_tokens":7853062,"cache_creation_input_tokens":1043294,"cache_creation_1h_input_tokens":333854,"token_count":10472229,"cost_usd":"185.750000","unknown_price":{"call_count":0,"token_count":0}},
+          {"key":"claude-sonnet-5-5","label":"claude-sonnet-5-5","session_count":149,"input_tokens":1272529,"output_tokens":666876,"cache_read_input_tokens":6890806,"cache_creation_input_tokens":598196,"cache_creation_1h_input_tokens":191423,"token_count":9428407,"cost_usd":"167.700000","unknown_price":{"call_count":0,"token_count":0}},
+          {"key":"claude-opus-5-5","label":"claude-opus-5-5","session_count":74,"input_tokens":1104100,"output_tokens":360579,"cache_read_input_tokens":5559033,"cache_creation_input_tokens":438052,"cache_creation_1h_input_tokens":140177,"token_count":7461764,"cost_usd":"132.750000","unknown_price":{"call_count":0,"token_count":0}}
         ],
         "totals": {
           "session_count": 312,
@@ -204,6 +205,7 @@
           "output_tokens": 1751194,
           "cache_read_input_tokens": 20302901,
           "cache_creation_input_tokens": 2079542,
+          "cache_creation_1h_input_tokens": 665454,
           "token_count": 27362400,
           "cost_usd": "486.200000",
           "unknown_price": {"call_count":0,"token_count":0}
