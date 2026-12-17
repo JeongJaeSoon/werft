@@ -6,8 +6,11 @@ import {
   stubPrefersReducedMotion,
 } from "../test-support/dom.ts";
 
-const { render, screen, act, fireEvent, within } = await setupDom();
+const { render, act, fireEvent, within } = await setupDom();
 const { SideNavSections } = await import("./side-nav.tsx");
+
+// Testing Library's own `screen` stays bound to the first window of the run.
+const screen = () => within(document.body);
 
 const GROUPS = [
   {
@@ -75,7 +78,7 @@ async function scrollTo({
 }
 
 const current = () =>
-  screen
+  screen()
     .getAllByRole("link")
     .filter((link) => link.getAttribute("aria-current") === "location")
     .map((link) => link.textContent);
@@ -83,7 +86,7 @@ const current = () =>
 describe("SideNavSections", () => {
   test("구역 링크는 #id를 가리키고 비어 있지 않은 그룹만 머리말과 함께 그린다", () => {
     renderPage();
-    const nav = screen.getByRole("navigation", { name: "Slack 구역" });
+    const nav = screen().getByRole("navigation", { name: "Slack 구역" });
     const links = within(nav).getAllByRole("link");
     expect(links.map((link) => link.textContent)).toEqual([
       "앱",
@@ -108,7 +111,7 @@ describe("SideNavSections", () => {
     renderPage();
     await scrollTo({ tops: { a: -500, b: 50, c: 700 } });
     expect(
-      screen.getByRole("button", { name: "Slack 구역 채널" }).textContent,
+      screen().getByRole("button", { name: "Slack 구역 채널" }).textContent,
     ).toBe("Slack 구역 채널");
   });
 
@@ -181,7 +184,7 @@ describe("SideNavSections", () => {
       const target = document.getElementById("c") as HTMLElement;
       const scroll = mock((_options: unknown) => {});
       target.scrollIntoView = scroll;
-      await user.click(screen.getByRole("link", { name: "위험 구역" }));
+      await user.click(screen().getByRole("link", { name: "위험 구역" }));
       expect(scroll.mock.calls).toEqual([
         [{ block: "start", behavior: "smooth" }],
       ]);
@@ -200,7 +203,7 @@ describe("SideNavSections", () => {
       const user = await setupUser();
       const scroll = mock((_options: unknown) => {});
       (document.getElementById("b") as HTMLElement).scrollIntoView = scroll;
-      await user.click(screen.getByRole("link", { name: "채널" }));
+      await user.click(screen().getByRole("link", { name: "채널" }));
       expect(scroll.mock.calls).toEqual([
         [{ block: "start", behavior: "auto" }],
       ]);
@@ -212,7 +215,7 @@ describe("SideNavSections", () => {
   test("고른 구역은 사용자가 직접 스크롤하기 전까지 지금 구역으로 남는다", async () => {
     renderPage();
     const user = await setupUser();
-    await user.click(screen.getByRole("link", { name: "위험 구역" }));
+    await user.click(screen().getByRole("link", { name: "위험 구역" }));
     await scrollTo({ tops: { a: 0, b: 400, c: 900 } });
     expect(current()).toEqual(["위험 구역"]);
     await act(async () => {
@@ -225,10 +228,10 @@ describe("SideNavSections", () => {
   test("접힌 목록에서 링크를 고르면 접히고 포커스는 구역으로 간다", async () => {
     renderPage();
     const user = await setupUser();
-    const toggle = screen.getByRole("button", { name: /^Slack 구역/ });
+    const toggle = screen().getByRole("button", { name: /^Slack 구역/ });
     await user.click(toggle);
     expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    await user.click(screen.getByRole("link", { name: "채널" }));
+    await user.click(screen().getByRole("link", { name: "채널" }));
     expect(toggle.getAttribute("aria-expanded")).toBe("false");
     expect(document.activeElement === document.getElementById("b")).toBe(true);
   });
