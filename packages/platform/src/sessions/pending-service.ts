@@ -69,7 +69,6 @@ export function createPendingRequestService(deps: {
               cancelled: cancelled.map((request) => ({
                 ...request,
                 answerable: false,
-                closed_reason: REQUEST_CANCELLED_BY_AGENT_STOP,
               })),
             }),
       };
@@ -221,9 +220,11 @@ export function createPendingRequestService(deps: {
         case "emergency_stopped":
           throw new SessionServiceError(
             "REQUEST_EXPIRED",
-            "An emergency stop of the agent cancelled this request; it takes no answer",
+            result.reason === REQUEST_CANCELLED_BY_AGENT_STOP
+              ? "An emergency stop of the agent cancelled this request; it takes no answer"
+              : "An emergency stop of the workspace cancelled this request; it takes no answer",
             undefined,
-            { reason_code: REQUEST_CANCELLED_BY_AGENT_STOP },
+            { reason_code: result.reason },
           );
         case "invalid":
           throw new SessionServiceError(

@@ -364,6 +364,22 @@ describe("the unasked turn of a judgment that spoke (v1-b/U1)", () => {
     });
   }
 
+  test("an emergency stop of the agent's whole workspace: no turn, as in a stopped channel", async () => {
+    const at = await place();
+    const judgmentId = await spoke(at);
+    // The fixture may name a workspace it writes no row for.
+    await client.query(
+      `INSERT INTO workspaces (id, slug, name, settings)
+       VALUES ($1, 'unasked-stop', 'unasked-stop', '{"kill_switch": true}')
+       ON CONFLICT (id) DO UPDATE SET settings = excluded.settings`,
+      [WORKSPACE],
+    );
+    expect((await issue(at, judgmentId).issued).outcome).toBe(
+      "channel_stopped",
+    );
+    expect((await turnsOf()).rows).toEqual([]);
+  });
+
   test("an engaged reply still speaks while the channel hears mentions alone", async () => {
     const at = await place();
     const judgmentId = await spoke(
