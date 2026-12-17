@@ -239,7 +239,16 @@ function AdminNav({ collapsed }: { readonly collapsed: boolean }): JSX.Element {
   );
 }
 
-function WorkNav({ collapsed }: { readonly collapsed: boolean }): JSX.Element {
+function WorkNav({
+  collapsed,
+  agents = 4,
+  sessions = 8,
+}: {
+  readonly collapsed: boolean;
+  /** The lists' totals, past the rows shown. */
+  readonly agents?: number;
+  readonly sessions?: number;
+}): JSX.Element {
   return (
     <Shell side="work" collapsed={collapsed}>
       <AppNavItem variant="filled" icon={<SquarePen aria-hidden="true" />}>
@@ -258,12 +267,12 @@ function WorkNav({ collapsed }: { readonly collapsed: boolean }): JSX.Element {
       <AppNavGroup
         label="에이전트"
         only="open"
-        action={<AllLink href="/roster">전체 4</AllLink>}
+        action={<AllLink href="/roster">{`전체 ${agents}`}</AllLink>}
       >
         <AppNavItem
           only="collapsed"
           icon={<Bot aria-hidden="true" />}
-          count={4}
+          count={agents}
           asChild={true}
         >
           <a href="/roster">에이전트 모두 보기</a>
@@ -283,12 +292,12 @@ function WorkNav({ collapsed }: { readonly collapsed: boolean }): JSX.Element {
       <AppNavGroup
         label="세션"
         only="open"
-        action={<AllLink href="/tasks">전체 8</AllLink>}
+        action={<AllLink href="/tasks">{`전체 ${sessions}`}</AllLink>}
       >
         <AppNavItem
           only="collapsed"
           icon={<List aria-hidden="true" />}
-          count={8}
+          count={sessions}
           asChild={true}
         >
           <a href="/tasks">세션 모두 보기</a>
@@ -351,6 +360,8 @@ export function AppNavExamples(): JSX.Element {
       <WorkNav collapsed={false} />
       <WorkNav collapsed={true} />
       <SettingsNav />
+      {/* Long lists: a two-figure total grows into the rail, a three-figure one stops inside its edge. */}
+      <WorkNav collapsed={true} agents={30} sessions={128} />
     </div>
   );
 }

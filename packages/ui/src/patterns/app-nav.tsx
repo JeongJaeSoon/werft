@@ -183,9 +183,6 @@ export function AppNavSwitchItem({
         // min-w-0: the two halves stay equal and inside the sidebar however
         // long a language's words are; the words cut instead.
         "min-w-0 flex-1 justify-center [&>svg]:hidden [&>svg]:stroke-[1.5]",
-        // The side not picked reads as a quiet regular word; only the picked
-        // one is medium. Equal halves, so the weight moves nothing.
-        "font-normal text-muted-foreground aria-pressed:font-medium",
         "group-data-[collapsed=true]/app-nav:flex-none group-data-[collapsed=true]/app-nav:px-0 group-data-[collapsed=true]/app-nav:[&>svg]:block",
         className,
       )}
@@ -215,6 +212,8 @@ const ONLY = {
     "transition-[opacity,height,margin,visibility]",
     MOVE,
     "group-data-[collapsed=false]/app-nav:invisible group-data-[collapsed=false]/app-nav:-mt-0.5 group-data-[collapsed=false]/app-nav:h-0 group-data-[collapsed=false]/app-nav:opacity-0",
+    // Its count may reach past the row into the rail's free side.
+    "group-data-[collapsed=true]/app-nav:overflow-visible",
   ),
 } as const;
 
@@ -322,6 +321,17 @@ export function AppNavItem({
   }
   const words = child ? child.props.children : children;
   const text = plainText(words);
+  const folded = countFolded ?? count;
+  // Folded, a count sits on the icon's upper right. A row that stands in for
+  // a whole list (shown folded only) starts its total where a one-figure
+  // badge starts and grows into the rail's free side, so two figures cover
+  // no more of the icon than one; a wider one stops 2px inside the rail.
+  const corner =
+    only !== "collapsed"
+      ? "group-data-[collapsed=true]/app-nav:right-0.5"
+      : String(folded ?? "").length > 2
+        ? "group-data-[collapsed=true]/app-nav:pointer-events-none group-data-[collapsed=true]/app-nav:-right-1.5"
+        : "group-data-[collapsed=true]/app-nav:pointer-events-none group-data-[collapsed=true]/app-nav:left-[calc(100%-1rem)]";
   const shared = {
     ...props,
     ...child?.props,
@@ -360,10 +370,15 @@ export function AppNavItem({
       (countTone === undefined ||
         countLabel === undefined ||
         countLabel === null) ? null : (
-        <span className="inline-flex flex-none items-center group-data-[collapsed=true]/app-nav:absolute group-data-[collapsed=true]/app-nav:top-0.5 group-data-[collapsed=true]/app-nav:right-0.5">
+        <span
+          className={cn(
+            "inline-flex flex-none items-center group-data-[collapsed=true]/app-nav:absolute group-data-[collapsed=true]/app-nav:top-0.5",
+            corner,
+          )}
+        >
           {collapsed ? (
             <ItemCount
-              count={countFolded ?? count}
+              count={folded}
               // The figure drawn may be the short one; the name keeps the
               // whole count.
               countLabel={

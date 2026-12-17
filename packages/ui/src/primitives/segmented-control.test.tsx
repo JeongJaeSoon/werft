@@ -261,20 +261,21 @@ describe("SegmentedControl", () => {
     expect(item).toContain("h-[var(--werft-control-height-sm)]");
   });
 
-  test("고른 항목은 흰 칸(모서리 6, 그림자·진한 글자), 나머지는 흐린 글자다", () => {
+  test("고른 항목은 흰 칸(모서리 6, 그림자·진한 글자·중간 굵기), 나머지는 보통 굵기의 흐린 글자다", () => {
     const { getByRole } = render(<StatusFilter />);
     const item = getByRole("button", { name: "끝남" }).className.split(" ");
     for (const name of [
       "px-3",
       "gap-1.5",
       "rounded-[var(--werft-radius-sm)]",
-      "font-medium",
+      "font-normal",
       "text-control",
       "whitespace-nowrap",
-      "text-subtle-foreground",
+      "text-muted-foreground",
       "hover:text-foreground",
       "aria-pressed:bg-segment-thumb",
       "aria-pressed:shadow-segment-thumb",
+      "aria-pressed:font-medium",
       "aria-pressed:text-foreground",
       "focus-visible:outline-2",
       "focus-visible:outline-offset-2",
@@ -282,6 +283,8 @@ describe("SegmentedControl", () => {
     ]) {
       expect(item).toContain(name);
     }
+    expect(item).not.toContain("font-medium");
+    expect(item).not.toContain("text-subtle-foreground");
   });
 
   test("countTone은 1 이상일 때만 색 배지이고 0이나 tone 없음은 흐린 숫자다", () => {

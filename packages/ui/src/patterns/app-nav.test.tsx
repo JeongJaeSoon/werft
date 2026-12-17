@@ -403,6 +403,71 @@ describe("AppNav", () => {
     ).toBe("1,000+");
   });
 
+  // The browser comparison measures where each lands; here, which rule each
+  // badge carries.
+  test("접은 목록 줄의 배지는 두 자리까지 빈 쪽으로 자라고 세 글자부터는 사이드바 끝 안쪽에 멈춘다", () => {
+    const { getByRole } = render(
+      <AppNav collapsed>
+        <AppNavItem
+          icon={<Inbox aria-hidden="true" />}
+          count={5}
+          countTone="attention"
+          asChild
+        >
+          <RouterLink to="/inbox">수신함</RouterLink>
+        </AppNavItem>
+        <AppNavItem
+          only="collapsed"
+          icon={<List aria-hidden="true" />}
+          count={30}
+          asChild
+        >
+          <RouterLink to="/agents">에이전트 모두 보기</RouterLink>
+        </AppNavItem>
+        <AppNavItem
+          only="collapsed"
+          icon={<List aria-hidden="true" />}
+          count={128}
+          asChild
+        >
+          <RouterLink to="/sessions">세션 모두 보기</RouterLink>
+        </AppNavItem>
+        <AppNavItem
+          only="collapsed"
+          icon={<List aria-hidden="true" />}
+          count="1,000+"
+          countFolded="1k"
+          asChild
+        >
+          <RouterLink to="/tasks">작업 모두 보기</RouterLink>
+        </AppNavItem>
+      </AppNav>,
+    );
+    const place = (name: string) =>
+      getByRole("link", { name })
+        .querySelector("[data-slot=item-count]")
+        ?.parentElement?.className.split(" ") ?? [];
+    const right = "group-data-[collapsed=true]/app-nav:right-0.5";
+    const grow = "group-data-[collapsed=true]/app-nav:left-[calc(100%-1rem)]";
+    const stop = "group-data-[collapsed=true]/app-nav:-right-1.5";
+    // The inbox's badge keeps the icon's corner.
+    expect(place("수신함 5")).toContain(right);
+    expect(place("수신함 5")).not.toContain(grow);
+    const two = place("에이전트 모두 보기 30");
+    expect(two).toContain(grow);
+    expect(two).not.toContain(stop);
+    expect(two).not.toContain(right);
+    const three = place("세션 모두 보기 128");
+    expect(three).toContain(stop);
+    expect(three).not.toContain(grow);
+    // The figure drawn decides: "1k" is two letters.
+    expect(place("작업 모두 보기 1,000+")).toContain(grow);
+    // The row lets the badge out past its edge.
+    expect(
+      getByRole("link", { name: "세션 모두 보기 128" }).className.split(" "),
+    ).toContain("group-data-[collapsed=true]/app-nav:overflow-visible");
+  });
+
   test("접은 배지는 0이면 그리지 않고, 펼친 줄은 0도 그린다", () => {
     const row = (
       <AppNavItem
