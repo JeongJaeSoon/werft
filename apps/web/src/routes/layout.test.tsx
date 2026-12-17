@@ -226,16 +226,14 @@ describe("app shell", () => {
   // The line above a page's title: the way up from it, read by its name.
   const trails = () => screen.queryAllByRole("navigation", { name: "위치" });
 
-  test("the menu line holds only its button: no trail, nothing to make", async () => {
+  test("from md there is no phone line on top or at the foot, and the page keeps its title and trail", async () => {
     renderAt("/sessions", signedIn);
     await screen.findByRole("heading", { level: 1, name: "세션" });
-    // The page head is a <header> too; the menu line comes first.
-    const [line] = screen.getAllByRole("banner");
-    expect(line?.textContent).toBe("메뉴 열기");
-    expect(within(line as HTMLElement).queryByRole("link")).toBeNull();
-    expect(within(line as HTMLElement).queryByRole("navigation")).toBeNull();
-    // From md the line is gone and the page starts at the top.
-    expect(line?.className.split(" ")).toContain("md:hidden");
+    expect(document.querySelector('[data-slot="phone-header"]')).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "탭 메뉴" })).toBeNull();
+    const main = document.getElementById("main") as HTMLElement;
+    expect(main.className).not.toContain("sr-only");
+    expect(main.className).not.toContain("mobile-tabbar-height");
   });
 
   for (const [path, title] of [
@@ -853,33 +851,6 @@ describe("app shell", () => {
     await screen.findByRole("heading", { name: "로그인" });
     expect(document.documentElement.dataset.theme).toBe("light");
   });
-
-  test("the menu button opens the sidebar and a link followed closes it", async () => {
-    renderAt("/", signedIn);
-    const toggle = await screen.findByRole("button", { name: "메뉴 열기" });
-    const sidebar = document.getElementById(
-      toggle.getAttribute("aria-controls") ?? "",
-    );
-    expect(sidebar?.dataset.open).toBe("false");
-    const user = await setupUser();
-    await user.click(toggle);
-    expect(toggle.getAttribute("aria-expanded")).toBe("true");
-    expect(sidebar?.dataset.open).toBe("true");
-    await user.click(
-      within(sidebar as HTMLElement).getByRole("link", { name: "구성원" }),
-    );
-    expect(sidebar?.dataset.open).toBe("false");
-    expect(
-      screen
-        .getByRole("button", { name: "메뉴 열기" })
-        .getAttribute("aria-expanded"),
-    ).toBe("false");
-    const title = await screen.findByRole("heading", {
-      level: 1,
-      name: "구성원",
-    });
-    await waitFor(() => expect(document.activeElement === title).toBe(true));
-  });
 });
 
 describe("folding the sidebar", () => {
@@ -927,14 +898,15 @@ describe("folding the sidebar", () => {
     expect(appSidebar().dataset.collapsed).toBe("false");
   });
 
-  test("at 767 wide it is the menu under its button: never folded, no fold button", async () => {
+  test("at 767 wide the phone's lines stand in for it: never folded, never opened, no fold button", async () => {
     localStorage.setItem(SIDEBAR_FOLD_STORAGE_KEY, "folded");
     setViewport({ width: 767, height: 900 });
     renderAt("/", signedIn);
-    await screen.findByRole("button", { name: "메뉴 열기" });
-    await screen.findByRole("navigation", { name: "주요 메뉴" });
+    await screen.findByRole("navigation", { name: "탭 메뉴" });
     expect(appSidebar().dataset.collapsed).toBe("false");
+    expect(appSidebar().dataset.open).toBe("false");
     expect(foldButtons()).toHaveLength(0);
+    expect(screen.queryByRole("button", { name: /^메뉴/ })).toBeNull();
   });
 
   // A write can be refused (a full or blocked store) while the old choice
@@ -971,32 +943,6 @@ describe("folding the sidebar", () => {
     await user.click(screen.getByRole("button", { name: "사이드바 펼치기" }));
     expect(appSidebar().dataset.collapsed).toBe("false");
     expect(localStorage.getItem(SIDEBAR_FOLD_STORAGE_KEY)).toBe("open");
-  });
-
-  // Below md the sidebar is the open menu. The switch shows the other side's
-  // rows there and then; closing the menu would take two more taps to reach
-  // any row but the first.
-  test("below md the switch changes the side and leaves the menu open, with focus on the switch", async () => {
-    setViewport({ width: 390, height: 844 });
-    const { history } = renderAt("/", signedIn);
-    const user = await setupUser();
-    await user.click(await screen.findByRole("button", { name: "메뉴 열기" }));
-    const work = screen.getByRole("button", { name: "업무" });
-    await user.click(work);
-    await waitFor(() => expect(history.location.pathname).toBe("/dm"));
-    const nav = screen.getByRole("navigation", { name: "주요 메뉴" });
-    await waitFor(() => expect(rows(nav)).toEqual([["대화", "/dm"]]));
-    await screen.findByRole("heading", { level: 1, name: "대화" });
-    expect(appSidebar().dataset.open).toBe("true");
-    expect(
-      screen
-        .getByRole("button", { name: "메뉴 닫기" })
-        .getAttribute("aria-expanded"),
-    ).toBe("true");
-    expect(document.activeElement === work).toBe(true);
-    // A row followed still closes it and hands focus to the page.
-    await user.click(within(nav).getByRole("link", { name: "대화" }));
-    expect(appSidebar().dataset.open).toBe("false");
   });
 
   // Folded, every icon stands on one vertical line. The part centres what
@@ -1217,7 +1163,7 @@ describe("focus after a page change", () => {
         api.calls.slice(asked).some((call) => call.path === "/v1/auth/me"),
       ).toBe(true),
     );
-    const toggle = screen.getByRole("button", { name: "메뉴 열기" });
+    const toggle = screen.getByRole("button", { name: "사이드바 접기" });
     toggle.focus();
     release();
     await going;
@@ -1271,7 +1217,7 @@ describe("focus after a page change", () => {
   test("focus taken while the page changes stays there", async () => {
     const { history } = renderAt("/", signedIn);
     await screen.findByRole("heading", { level: 1, name: "홈" });
-    const toggle = screen.getByRole("button", { name: "메뉴 열기" });
+    const toggle = screen.getByRole("button", { name: "사이드바 접기" });
     const going = history.push("/agents");
     toggle.focus();
     await going;

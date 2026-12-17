@@ -150,6 +150,19 @@ export {
   type PaginationProps,
   paginationItems,
 } from "./pagination.tsx";
+export {
+  PhoneHeader,
+  PhoneHeaderButton,
+  type PhoneHeaderButtonProps,
+  type PhoneHeaderProps,
+  PhoneMenu,
+  PhoneMenuRow,
+  type PhoneMenuRowProps,
+  PhoneMenuTile,
+  PhoneTab,
+  PhoneTabBar,
+  type PhoneTabProps,
+} from "./phone-nav.tsx";
 export { RowAction, type RowActionProps } from "./row-action.tsx";
 export {
   SecretField,

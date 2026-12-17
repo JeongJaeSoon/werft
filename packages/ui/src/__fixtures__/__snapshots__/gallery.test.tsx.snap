@@ -2312,6 +2312,205 @@ exports[`컴포넌트 갤러리 360px 1`] = `
       </div>
     </div>
   </div>
+  <h2>Phone nav</h2>
+  <div data-example="phone-nav" class="flex w-full max-w-[390px] flex-col gap-6 border bg-surface">
+    <header data-slot="phone-header" class="top-0 z-20 flex h-(--werft-layout-mobile-header-height) flex-none items-center gap-1 border-b bg-surface pr-2 pl-4 static md:flex">
+      <span data-slot="phone-header-title" class="min-w-0 flex-1 truncate font-medium text-body leading-5">수신함</span>
+      <span class="flex flex-none items-center gap-1">
+        <button type="button" aria-label="새 대화" title="새 대화" data-slot="phone-header-button" class="inline-grid size-9 flex-none place-items-center rounded-control text-muted-foreground no-underline hover:bg-hover hover:text-foreground [&amp;>svg]:size-5 [&amp;>svg]:stroke-[1.5] focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2">
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-square-pen lucide-pen-box lucide-edit lucide-pen-square" aria-hidden="true">
+            <path d="M12 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2v-7">
+            </path>
+            <path d="M18.375 2.625a1 1 0 0 1 3 3l-9.013 9.014a2 2 0 0 1-.853.505l-2.873.84a.5.5 0 0 1-.62-.62l.84-2.873a2 2 0 0 1 .506-.852z">
+            </path>
+          </svg>
+        </button>
+      </span>
+    </header>
+    <header data-slot="phone-header" class="top-0 z-20 flex h-(--werft-layout-mobile-header-height) flex-none items-center gap-1 border-b bg-surface pr-2 pl-4 static md:flex">
+      <span class="-ml-2 flex flex-none">
+        <a href="#more" aria-label="뒤로" title="뒤로" data-slot="phone-header-button" class="inline-grid size-9 flex-none place-items-center rounded-control text-muted-foreground no-underline hover:bg-hover hover:text-foreground [&amp;>svg]:size-5 [&amp;>svg]:stroke-[1.5] focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2">
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-left" aria-hidden="true">
+            <path d="m15 18-6-6 6-6">
+            </path>
+          </svg>
+        </a>
+      </span>
+      <span data-slot="phone-header-title" class="min-w-0 flex-1 truncate font-medium text-body leading-5">세션 관리</span>
+    </header>
+    <div class="px-4">
+      <ul data-slot="phone-menu" class="m-0 flex list-none flex-col p-0">
+        <li>
+          <a href="#overview" data-slot="phone-menu-row" class="flex min-h-(--werft-row-min-height) w-full min-w-0 items-center gap-3 border-0 border-b bg-transparent py-2.5 text-left font-normal text-control text-foreground no-underline hover:bg-hover hover:no-underline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2">
+            <span aria-hidden="true" data-slot="phone-menu-tile" class="grid size-8 flex-none place-items-center rounded-control bg-(--werft-color-tile) text-(--werft-color-tile-foreground) [&amp;>svg]:size-4 [&amp;>svg]:stroke-[1.5]">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-layout-dashboard" aria-hidden="true">
+                <rect width="7" height="9" x="3" y="3" rx="1">
+                </rect>
+                <rect width="7" height="5" x="14" y="3" rx="1">
+                </rect>
+                <rect width="7" height="9" x="14" y="12" rx="1">
+                </rect>
+                <rect width="7" height="5" x="3" y="16" rx="1">
+                </rect>
+              </svg>
+            </span>
+            <span class="flex min-w-0 flex-1 flex-col">
+              <span class="truncate font-medium">현황</span>
+              <span class="truncate text-caption text-subtle-foreground leading-4">지금 상태와 할 일</span>
+            </span>
+            <span class="flex flex-none items-center gap-2"> <span data-slot="item-count" data-tone="attention" aria-hidden="true" class="inline-grid h-3.5 min-w-3.5 place-items-center rounded-full border px-0.75 font-medium text-[length:var(--werft-text-3xs)] tabular-nums leading-none border-(color:--werft-tone-attention-border) bg-(color:--werft-tone-attention-bg) text-(color:--werft-tone-attention-fg)">3</span>
+              <span class="sr-only">할 일 3개</span>
+            </span>
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right size-4 flex-none stroke-[1.5] text-subtle-foreground" aria-hidden="true">
+              <path d="m9 18 6-6-6-6">
+              </path>
+            </svg>
+          </a>
+        </li>
+        <li>
+          <a href="#members" data-slot="phone-menu-row" class="flex min-h-(--werft-row-min-height) w-full min-w-0 items-center gap-3 border-0 border-b bg-transparent py-2.5 text-left font-normal text-control text-foreground no-underline hover:bg-hover hover:no-underline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2">
+            <span aria-hidden="true" data-slot="phone-menu-tile" class="grid size-8 flex-none place-items-center rounded-control bg-(--werft-color-tile) text-(--werft-color-tile-foreground) [&amp;>svg]:size-4 [&amp;>svg]:stroke-[1.5]">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-users" aria-hidden="true">
+                <path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2">
+                </path>
+                <path d="M16 3.128a4 4 0 0 1 0 7.744">
+                </path>
+                <path d="M22 21v-2a4 4 0 0 0-3-3.87">
+                </path>
+                <circle cx="9" cy="7" r="4">
+                </circle>
+              </svg>
+            </span>
+            <span class="flex min-w-0 flex-1 flex-col">
+              <span class="truncate font-medium">구성원·팀</span>
+              <span class="truncate text-caption text-subtle-foreground leading-4">사람, 팀, 초대</span>
+            </span>
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right size-4 flex-none stroke-[1.5] text-subtle-foreground" aria-hidden="true">
+              <path d="m9 18 6-6-6-6">
+              </path>
+            </svg>
+          </a>
+        </li>
+        <li>
+          <div data-slot="phone-menu-row" class="flex min-h-(--werft-row-min-height) w-full min-w-0 items-center gap-3 border-0 border-b bg-transparent py-2.5 text-left font-normal text-control text-foreground no-underline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2">
+            <span data-slot="avatar" class="inline-grid flex-none select-none place-items-center font-medium size-8 text-caption rounded-full bg-active text-muted-foreground" aria-hidden="true">서윤</span>
+            <span class="flex min-w-0 flex-1 flex-col">
+              <span class="truncate font-medium">정서윤</span>
+              <span class="truncate text-caption text-subtle-foreground leading-4">seoyun@hanbit.example</span>
+            </span>
+            <span class="flex flex-none items-center gap-2">
+              <span data-slot="badge" class="inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden whitespace-nowrap h-5 rounded-full border px-2 font-medium text-caption transition-[color,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring motion-reduce:transition-none [&amp;>svg]:pointer-events-none [&amp;>svg]:size-3 border-(color:--werft-tone-violet-border) bg-(color:--werft-tone-violet-bg) text-(color:--werft-tone-violet-fg)">어드민</span>
+            </span>
+          </div>
+        </li>
+        <li>
+          <a href="#preferences" data-slot="phone-menu-row" class="flex min-h-(--werft-row-min-height) w-full min-w-0 items-center gap-3 border-0 border-b bg-transparent py-2.5 text-left font-normal text-control text-foreground no-underline hover:bg-hover hover:no-underline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2">
+            <span aria-hidden="true" data-slot="phone-menu-tile" class="grid size-8 flex-none place-items-center rounded-control bg-(--werft-color-tile) text-(--werft-color-tile-foreground) [&amp;>svg]:size-4 [&amp;>svg]:stroke-[1.5]">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-globe" aria-hidden="true">
+                <circle cx="12" cy="12" r="10">
+                </circle>
+                <path d="M12 2a14.5 14.5 0 0 0 0 20 14.5 14.5 0 0 0 0-20">
+                </path>
+                <path d="M2 12h20">
+                </path>
+              </svg>
+            </span>
+            <span class="flex min-w-0 flex-1 flex-col">
+              <span class="truncate font-medium">언어·테마</span>
+            </span>
+            <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right size-4 flex-none stroke-[1.5] text-subtle-foreground" aria-hidden="true">
+              <path d="m9 18 6-6-6-6">
+              </path>
+            </svg>
+          </a>
+        </li>
+        <li>
+          <button type="button" data-slot="phone-menu-row" class="flex min-h-(--werft-row-min-height) w-full min-w-0 items-center gap-3 border-0 border-b bg-transparent py-2.5 text-left font-normal text-control text-foreground no-underline hover:bg-hover hover:no-underline focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2">
+            <span aria-hidden="true" data-slot="phone-menu-tile" class="grid size-8 flex-none place-items-center rounded-control bg-(--werft-color-tile) text-(--werft-color-tile-foreground) [&amp;>svg]:size-4 [&amp;>svg]:stroke-[1.5]">
+              <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-log-out" aria-hidden="true">
+                <path d="m16 17 5-5-5-5">
+                </path>
+                <path d="M21 12H9">
+                </path>
+                <path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4">
+                </path>
+              </svg>
+            </span>
+            <span class="flex min-w-0 flex-1 flex-col">
+              <span class="truncate font-medium">로그아웃</span>
+            </span>
+          </button>
+        </li>
+      </ul>
+    </div>
+    <nav data-slot="phone-tab-bar" class="inset-x-0 bottom-0 z-20 grid h-(--werft-layout-mobile-tabbar-height) auto-cols-fr grid-flow-col border-t bg-surface relative md:grid" aria-label="탭 메뉴">
+      <a aria-current="page" href="#수신함" data-slot="phone-tab" class="flex min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-2xs text-subtle-foreground leading-4 no-underline hover:no-underline aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2">
+        <span class="order-2 max-w-full truncate">수신함</span>
+        <span class="relative order-1 grid h-5.5 place-items-center [&amp;>svg]:size-5 [&amp;>svg]:stroke-[1.5]">
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-inbox" aria-hidden="true">
+            <polyline points="22 12 16 12 14 15 10 15 8 12 2 12">
+            </polyline>
+            <path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z">
+            </path>
+          </svg>
+          <span class="absolute -top-1 left-3.5 flex"> <span data-slot="item-count" data-tone="attention" aria-hidden="true" class="inline-grid h-3.5 min-w-3.5 place-items-center rounded-full border px-0.75 font-medium text-[length:var(--werft-text-3xs)] tabular-nums leading-none border-(color:--werft-tone-attention-border) bg-(color:--werft-tone-attention-bg) text-(color:--werft-tone-attention-fg)">5</span>
+            <span class="sr-only">답할 요청 5개</span>
+          </span>
+        </span>
+      </a>
+      <a href="#에이전트" data-slot="phone-tab" class="flex min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-2xs text-subtle-foreground leading-4 no-underline hover:no-underline aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2">
+        <span class="order-2 max-w-full truncate">에이전트</span>
+        <span class="relative order-1 grid h-5.5 place-items-center [&amp;>svg]:size-5 [&amp;>svg]:stroke-[1.5]">
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-bot" aria-hidden="true">
+            <path d="M12 8V4H8">
+            </path>
+            <rect width="16" height="12" x="4" y="8" rx="2">
+            </rect>
+            <path d="M2 14h2">
+            </path>
+            <path d="M20 14h2">
+            </path>
+            <path d="M15 13v2">
+            </path>
+            <path d="M9 13v2">
+            </path>
+          </svg>
+        </span>
+      </a>
+      <a href="#세션" data-slot="phone-tab" class="flex min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-2xs text-subtle-foreground leading-4 no-underline hover:no-underline aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2">
+        <span class="order-2 max-w-full truncate">세션</span>
+        <span class="relative order-1 grid h-5.5 place-items-center [&amp;>svg]:size-5 [&amp;>svg]:stroke-[1.5]">
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-list" aria-hidden="true">
+            <path d="M3 5h.01">
+            </path>
+            <path d="M3 12h.01">
+            </path>
+            <path d="M3 19h.01">
+            </path>
+            <path d="M8 5h13">
+            </path>
+            <path d="M8 12h13">
+            </path>
+            <path d="M8 19h13">
+            </path>
+          </svg>
+        </span>
+      </a>
+      <a href="#더보기" data-slot="phone-tab" class="flex min-w-0 flex-col items-center justify-center gap-0.5 px-0.5 text-2xs text-subtle-foreground leading-4 no-underline hover:no-underline aria-[current=page]:font-medium aria-[current=page]:text-sidebar-selected-text focus-visible:outline-2 focus-visible:outline-focus-ring focus-visible:-outline-offset-2">
+        <span class="order-2 max-w-full truncate">더보기</span>
+        <span class="relative order-1 grid h-5.5 place-items-center [&amp;>svg]:size-5 [&amp;>svg]:stroke-[1.5]">
+          <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-menu" aria-hidden="true">
+            <path d="M4 5h16">
+            </path>
+            <path d="M4 12h16">
+            </path>
+            <path d="M4 19h16">
+            </path>
+          </svg>
+        </span>
+      </a>
+    </nav>
+  </div>
   <h2>Dialog</h2>
   <h2>DetailPanel · Sheet</h2>
   <div data-slot="detail-layout" data-beside="list" class="@container">
