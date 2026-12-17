@@ -18,7 +18,9 @@ export type ThreadPostTarget = {
 
 /**
  * `duplicate`: the session posted this text to its thread before, and
- * nothing more goes. `not_attached`: the session is attached to no thread,
+ * nothing more goes. `undelivered`: the session posted this text before and
+ * Slack never took it; a failed send is never sent again, so neither is
+ * this. `not_attached`: the session is attached to no thread,
  * or its requester is gone. `fenced`: the attempt no longer runs the session.
  * `external`: another organization shares the thread's channel.
  * `unconfirmed`: Slack never said, or said too long ago, that none does.
@@ -26,6 +28,7 @@ export type ThreadPostTarget = {
 export type ThreadPostOutcome =
   | "posted"
   | "duplicate"
+  | "undelivered"
   | "not_attached"
   | "fenced"
   | "external"

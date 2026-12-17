@@ -25,6 +25,8 @@ const SAID: Record<ThreadPostOutcome, string> = {
   posted: "Posted to the thread.",
   duplicate:
     "This text was already posted to the thread. It was not posted again.",
+  undelivered:
+    "Not posted: this text was sent to the thread before and Slack did not take it. It is not sent again. Tell the requester it was not posted.",
   not_attached: "Not posted: this session is attached to no thread to post to.",
   fenced: "Not posted: this run no longer holds the session.",
   external:

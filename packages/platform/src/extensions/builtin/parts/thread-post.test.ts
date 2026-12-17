@@ -208,6 +208,19 @@ describe("the post tool of the werft server", () => {
     });
   });
 
+  test("the same text again, after Slack never took it, is told as not posted, with an error", async () => {
+    const { call } = posting({ outcome: "undelivered" });
+    expect(await call({ text: "hello" })).toEqual({
+      isError: true,
+      content: [
+        {
+          type: "text",
+          text: "Not posted: this text was sent to the thread before and Slack did not take it. It is not sent again. Tell the requester it was not posted.",
+        },
+      ],
+    });
+  });
+
   test("a call of an attempt that lost the session is told so", async () => {
     const { call } = posting({ outcome: "fenced" });
     expect(await call({ text: "hello" })).toEqual({
