@@ -47,6 +47,7 @@ import type { UsageDecision } from "./agent-usage-decision.ts";
 import { approves, approvesEach } from "./approvers.ts";
 import type { ConversationAccess } from "./ports/conversation-access.ts";
 import type { DecisionLog } from "./ports/decision-log.ts";
+import { routineRunSeen } from "./routine-run-private-channels.ts";
 import { AuthorizationUndecidedError } from "./service-errors.ts";
 
 export type RecordedActor = {
@@ -808,23 +809,10 @@ export function createAuthorizationPolicy(
     const same = (a: string | undefined, b: string) =>
       a !== undefined && a.toLowerCase() === b.toLowerCase();
     if (principal.kind !== "user") {
-      // A routine's run passes the door of the channel its routine posts in,
-      // as the routine's agent, for a decision on one session, and passes no
-      // other: the channel and the agent are the routine row's, read at this
-      // decision. A bot and an installation that names no routine pass none.
-      // Whether the one who made the routine is still in the channel is
-      // asked before each run opens, where Slack can be asked.
-      const channel = reading.routineChannelId;
-      if (channel === undefined || mode !== "inline") return none;
+      const { routineChannelId, keyAgentId } = reading;
       return {
         ...none,
-        seen: places
-          .filter(
-            (place) =>
-              place.channelId === channel &&
-              same(reading.keyAgentId, place.agentId),
-          )
-          .map((place) => place.conversationId),
+        seen: routineRunSeen(routineChannelId, keyAgentId, places, mode),
       };
     }
     const members = deps.channelMembers;
