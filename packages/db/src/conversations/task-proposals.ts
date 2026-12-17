@@ -110,6 +110,13 @@ export const taskProposalStateOfTurn = (turnId: SQL) =>
   sql<TaskProposalState | null>`(
     SELECT p.state FROM task_proposals p WHERE p.turn_id = ${turnId})`;
 
+// A proposal `p` whose agent `a` is joined live, open and not past its
+// expiry, of an agent `userId` is inside: what a person's list may give.
+const listable = (db: Database, workspaceId: string, userId: string) => sql`
+  p.workspace_id = ${workspaceId}::uuid
+  AND p.state = 'open' AND p.expires_at > now()
+  AND ${insideAgent(db, workspaceId, userId, sql`p.agent_id`)}`;
+
 export function createPostgresTaskProposalStore(
   db: Database,
 ): TaskProposalStore {
@@ -435,6 +442,32 @@ export function createPostgresTaskProposalStore(
       return rows.length > 0;
     },
 
+    async skip(input) {
+      if (
+        !UUID.test(input.userId) ||
+        !UUID.test(input.workspaceId) ||
+        !UUID.test(input.proposalId)
+      ) {
+        return false;
+      }
+      const userId = input.userId.toLowerCase();
+      const rows = rowsOf(
+        await db.execute(sql`
+          WITH listed AS (
+            SELECT p.id, p.workspace_id FROM task_proposals p
+            JOIN agents a ON a.id = p.agent_id AND a.deleted_at IS NULL
+            WHERE p.id = ${input.proposalId}::uuid
+              AND ${listable(db, input.workspaceId, userId)}
+          ), skipped AS (
+            INSERT INTO task_proposal_skips (proposal_id, workspace_id, user_id)
+            SELECT id, workspace_id, ${userId}::uuid FROM listed
+            ON CONFLICT (proposal_id, user_id) DO NOTHING
+          )
+          SELECT id FROM listed`),
+      );
+      return rows.length > 0;
+    },
+
     async openPage(input) {
       const cursor = input.cursor ? decodeCreatedAtCursor(input.cursor) : null;
       // A malformed id names nobody; it must not reach a uuid comparison.
@@ -478,9 +511,10 @@ export function createPostgresTaskProposalStore(
             JOIN agents a ON a.id = p.agent_id AND a.deleted_at IS NULL
             JOIN conversation_turns t ON t.id = p.turn_id
             JOIN conversation_topics tp ON tp.id = p.topic_id
-            WHERE p.workspace_id = ${input.workspaceId}::uuid
-              AND p.state = 'open' AND p.expires_at > now()
-              AND ${insideAgent(db, input.workspaceId, input.userId.toLowerCase(), sql`p.agent_id`)}
+            WHERE ${listable(db, input.workspaceId, input.userId.toLowerCase())}
+              AND NOT EXISTS (SELECT 1 FROM task_proposal_skips s
+                WHERE s.proposal_id = p.id
+                  AND s.user_id = ${input.userId.toLowerCase()}::uuid)
               AND ${after}
             ORDER BY p.opened_at, p.id
             LIMIT ${input.limit + 1}`)

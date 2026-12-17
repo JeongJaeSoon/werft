@@ -93,9 +93,19 @@ export interface TaskProposalStore {
     sessionId: SessionId;
   }): Promise<boolean>;
   /**
+   * Takes the proposal off `userId`'s own list, once however often asked:
+   * false, writing nothing, when it is not one `openPage` would give them
+   * apart from their own skip.
+   */
+  skip(input: {
+    workspaceId: string;
+    userId: string;
+    proposalId: TaskProposalId;
+  }): Promise<boolean>;
+  /**
    * The workspace's proposals open and not yet past their expiry, of the
-   * agents `userId` is inside, the oldest opened first. `cursor` is a
-   * page's `nextCursor`.
+   * agents `userId` is inside and not skipped by them, the oldest opened
+   * first. `cursor` is a page's `nextCursor`.
    */
   openPage(input: {
     workspaceId: string;

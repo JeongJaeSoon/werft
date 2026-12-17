@@ -95,12 +95,20 @@ function row(
   };
 }
 
-function store(items: OpenTaskProposal[], nextCursor: string | null = null) {
+function store(
+  items: OpenTaskProposal[],
+  nextCursor: string | null = null,
+  skippable = true,
+) {
   const asked: unknown[] = [];
-  const proposals: Pick<TaskProposalStore, "openPage"> = {
+  const proposals: Pick<TaskProposalStore, "openPage" | "skip"> = {
     async openPage(input) {
       asked.push(input);
       return { items, nextCursor };
+    },
+    async skip(input) {
+      asked.push(input);
+      return skippable;
     },
   };
   return { proposals, asked };
@@ -225,5 +233,57 @@ describe("open task proposals, as the list shows them", () => {
     });
     expect(read).toEqual([]);
     expect(asked).toEqual([]);
+  });
+});
+
+describe("skipping an open task proposal", () => {
+  test("asks the store for the caller's own skip in their workspace, judging nothing", async () => {
+    const { authorization, asked } = policy();
+    const { proposals, asked: written } = store([]);
+    const service = createTaskProposalListService({ authorization, proposals });
+    const proposalId = crypto.randomUUID() as TaskProposalId;
+
+    await service.skip(person(MEMBER), proposalId);
+
+    expect(written).toEqual([
+      { workspaceId: WORKSPACE, userId: MEMBER, proposalId },
+    ]);
+    expect(asked).toEqual([]);
+  });
+
+  test("one the store does not find for the caller answers NOT_FOUND", async () => {
+    const { authorization } = policy();
+    const { proposals } = store([], null, false);
+    const service = createTaskProposalListService({ authorization, proposals });
+
+    const refused = await service
+      .skip(person(MEMBER), crypto.randomUUID() as TaskProposalId)
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(refused).toBeInstanceOf(SessionServiceError);
+    expect(refused).toMatchObject({ code: "NOT_FOUND" });
+  });
+
+  test("a key is refused before anything is written", async () => {
+    const { authorization } = policy();
+    const { proposals, asked: written } = store([]);
+    const service = createTaskProposalListService({ authorization, proposals });
+
+    const refused = await service
+      .skip(
+        testCaller(WORKSPACE) as Caller,
+        crypto.randomUUID() as TaskProposalId,
+      )
+      .then(
+        () => null,
+        (error: unknown) => error,
+      );
+    expect(refused).toMatchObject({
+      code: "FORBIDDEN",
+      details: { reason_code: "role" },
+    });
+    expect(written).toEqual([]);
   });
 });
