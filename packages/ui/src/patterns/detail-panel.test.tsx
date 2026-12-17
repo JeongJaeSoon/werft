@@ -83,8 +83,14 @@ function Chat({
 }
 
 /** A list screen: a picked row opens the sheet, there is no trigger. */
-function List({ changes = [] }: { changes?: boolean[] }) {
-  const [open, setOpen] = useState(false);
+function List({
+  changes = [],
+  initiallyOpen = false,
+}: {
+  changes?: boolean[];
+  initiallyOpen?: boolean;
+}) {
+  const [open, setOpen] = useState(initiallyOpen);
   return (
     <DetailPanelRoot
       open={open}
@@ -164,6 +170,12 @@ describe("DetailPanel beside a conversation", () => {
   test("768~1023에서는 오른쪽 서랍으로 열리는 이름 붙은 modal이고, 내용은 한 벌만 있다", async () => {
     const { view, sheet } = await openChatSheet();
     expect(sheet.getAttribute("data-side")).toBe("right");
+    // The drawer leaves the page undimmed, as the tablet design draws it.
+    expect(
+      view.baseElement
+        .querySelector("[data-slot='dialog-overlay']")
+        ?.className.split(" "),
+    ).toContain("bg-transparent");
     expect(sheet.getAttribute("role")).toBe("dialog");
     expect(sheet.getAttribute("aria-modal")).toBe("true");
     const title = document.getElementById(
@@ -267,13 +279,50 @@ describe("DetailPanel beside a list", () => {
     });
   });
 
-  test("틀이 1120 이상이면 줄을 골라도 시트 없이 패널만 바뀌고, 닫힘을 알리지 않는다", async () => {
+  test("틀이 1120 이상이면 줄을 골라도 시트 없이 패널만 바뀌고, 나중에 좁아져도 시트가 뜨지 않는다", async () => {
     const changes: boolean[] = [];
     const { view } = await openListSheet(1120, changes);
     expect(sheetOf(view.baseElement)).toBeNull();
     expect(document.body.hasAttribute("data-scroll-locked")).toBe(false);
     expect(view.container.querySelector("aside")?.textContent).toBe("내용");
-    expect(changes).toEqual([]);
+    // The ask is dropped at once; the screen keeps its picked row apart.
+    expect(changes).toEqual([false]);
+    resizeFrames(900);
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+    expect(sheetOf(view.baseElement)).toBeNull();
+    expect(document.body.hasAttribute("data-scroll-locked")).toBe(false);
+  });
+
+  test("열린 채로 그려져도 틀을 재기 전에는 시트를 띄우지 않는다", async () => {
+    const changes: boolean[] = [];
+    const wide = render(<List changes={changes} initiallyOpen={true} />);
+    expect(sheetOf(wide.baseElement)).toBeNull();
+    expect(document.body.hasAttribute("data-scroll-locked")).toBe(false);
+    resizeFrames(1200);
+    expect(sheetOf(wide.baseElement)).toBeNull();
+    expect(changes).toEqual([false]);
+    wide.unmount();
+
+    const narrow = render(<List initiallyOpen={true} />);
+    resizeFrames(900);
+    await waitFor(() => {
+      expect(sheetOf(narrow.baseElement)).not.toBeNull();
+    });
+  });
+
+  test("틀 1120은 70rem이라 루트 글자가 20px이면 1400부터 칸이 된다", async () => {
+    const root = document.documentElement;
+    root.style.fontSize = "20px";
+    try {
+      const { view } = await openListSheet(1399);
+      await waitFor(() => {
+        expect(sheetOf(view.baseElement)).not.toBeNull();
+      });
+    } finally {
+      root.style.fontSize = "";
+    }
   });
 
   test("시트가 열린 채 틀이 1120 이상으로 넓어지면 닫힌다", async () => {

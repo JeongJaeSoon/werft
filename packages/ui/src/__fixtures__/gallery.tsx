@@ -134,7 +134,6 @@ function PanelListDemo(): JSX.Element {
               <button
                 type="button"
                 className="w-full py-3 text-left"
-                aria-current={row === picked || undefined}
                 onClick={() => {
                   setPicked(row);
                   setOpen(true);

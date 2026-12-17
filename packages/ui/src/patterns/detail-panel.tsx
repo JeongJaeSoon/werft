@@ -18,14 +18,16 @@ import { Sheet, SheetContent, SheetTrigger } from "../primitives/sheet.tsx";
 
 const WIDE_SCREEN = "(min-width: 64rem)";
 const TABLET = "(min-width: 48rem)";
-/** The container query `@min-[70rem]` below, in the pixels a ResizeObserver reports. */
-const LIST_COLUMN_WIDTH = 1120;
+/** The container query `@min-[70rem]` below, in rems: its pixels follow the root font size. */
+const LIST_COLUMN_REMS = 70;
 
 type Beside = "list" | "chat";
+/** Whether the panel column shows; null until the layout has been measured. */
+type Column = boolean | null;
 
 type RootState = {
   readonly open: boolean;
-  readonly setColumn: (shown: boolean) => void;
+  readonly setColumn: (shown: Column) => void;
 };
 
 const RootContext = createContext<RootState | null>(null);
@@ -49,13 +51,21 @@ export function DetailLayout({
   const root = useContext(RootContext);
   const frame = useRef<HTMLDivElement>(null);
   const wideScreen = useMediaQuery(WIDE_SCREEN, false);
-  const [wideFrame, setWideFrame] = useState(false);
+  const [wideFrame, setWideFrame] = useState<Column>(null);
   useEffect(() => {
     const element = frame.current;
-    if (beside !== "list" || !element || typeof ResizeObserver === "undefined")
+    if (beside !== "list" || !element) return;
+    if (typeof ResizeObserver === "undefined") {
+      setWideFrame(false);
       return;
+    }
     const observer = new ResizeObserver(([entry]) => {
-      setWideFrame((entry?.contentRect.width ?? 0) >= LIST_COLUMN_WIDTH);
+      const rem = Number.parseFloat(
+        getComputedStyle(document.documentElement).fontSize,
+      );
+      setWideFrame(
+        (entry?.contentRect.width ?? 0) >= LIST_COLUMN_REMS * (rem || 16),
+      );
     });
     observer.observe(element);
     return () => observer.disconnect();
@@ -90,7 +100,11 @@ export function DetailLayout({
 }
 
 export type DetailPanelRootProps = {
-  /** Whether the sheet is asked for. Leave out to let the trigger own it. */
+  /**
+   * Whether the sheet is asked for. Leave out to let the trigger own it. A
+   * list keeps its picked row apart from this: the sheet answers `false`
+   * whenever the column shows instead, and the row stays picked.
+   */
   readonly open?: boolean | undefined;
   readonly onOpenChange?: ((open: boolean) => void) | undefined;
   /** The trigger, the layout with its panel, and anything between them. */
@@ -103,20 +117,21 @@ export function DetailPanelRoot({
   onOpenChange,
   children,
 }: DetailPanelRootProps): JSX.Element {
-  const [column, setColumn] = useState(false);
+  const [column, setColumn] = useState<Column>(null);
   const [own, setOwn] = useState(false);
   const asked = openProp ?? own;
   const setOpen = (next: boolean) => {
     if (openProp === undefined) setOwn(next);
     onOpenChange?.(next);
   };
-  // While the column shows there is no sheet: a row picked then only changes the column.
-  const open = asked && !column;
-  // The column came back with the sheet up: it closes, and does not return when the column goes.
-  const hadColumn = useRef(column);
+  // A sheet only where the column is known to be gone, so a first paint
+  // before the layout is measured does not flash one.
+  const open = asked && column === false;
+  // Asked while the column shows (a row picked there, or widened with the
+  // sheet up): the column holds it, and the ask is dropped so that narrowing
+  // later does not pull a sheet over the page.
   useEffect(() => {
-    if (column && !hadColumn.current && asked) setOpen(false);
-    hadColumn.current = column;
+    if (column === true && asked) setOpen(false);
   });
   return (
     <RootContext.Provider value={{ open, setColumn }}>
