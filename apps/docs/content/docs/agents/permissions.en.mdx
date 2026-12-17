@@ -277,6 +277,15 @@ Workspace MCP servers run with the **shared connection's credentials**, not the 
 
 When a server the workspace registered rejects the connected credential with a 401 (expired, revoked, and so on), the egress proxy does not pass the server's body or headers to the session and answers only `401 mcp_server_unauthorized`. As with the refusals above, the Claude engine reports that the server's tools cannot be found. A workspace admin reconnecting the server clears it. The built-in servers (`werft`, `github`) are not covered by this note.
 
+### Slack card asking which account to try again with
+
+When the channel's shared account could not complete an MCP server call, or writing to the server from the channel is allowed only with the account of the person who asked, the agent asks that person which account to try again with. The card is an ephemeral Slack message in the turn's thread that only the requester sees. Others in the channel do not see it, and the answer goes to the requester only.
+
+- **Buttons**: only the choices the card offers appear, from **With the agent's account**, **With my own account** (**Do it with my account** for a write), **Allow**, **Review before posting** and **Don't**. When none of the choices uses a personal account, a **Connect (server name) in the console** link appears instead.
+- When **Allow** and **Review before posting** appear together, the card adds: "The check for sensitive content is a screen, not a guarantee. To see everything first, choose [Review before posting]." To see every result first, choose **Review before posting**.
+- Pressing a button with the **Do the same for (server name) next time** checkbox ticked remembers the choice for that server.
+- **Who can press**: only the person who asked the turn. A question takes one answer. If someone else presses, only they see "Only the person who asked can answer this question". On a question already answered they see "This question has already been answered", and once its time has run out, "This question has closed because its time ran out. Ask again if it is still needed". A button that does not match the card is refused with "This button can't be handled. Please ask again".
+
 ### Built-in `werft` MCP server
 
 Every task session also carries the built-in `werft` server (`werft://docs/…`). Outside `plan` mode, Claude sessions read these docs with `ListMcpResourcesTool` and `ReadMcpResourceTool` without asking. Resources from other MCP servers are not passed to sessions.
