@@ -104,7 +104,7 @@ API로는 `GET /v1/teams/{team_id}/budget-limit`으로 읽고 `PUT /v1/teams/{te
 
 세션 안에서 에이전트가 모델을 호출하면 egress proxy가 호출 전 예상 비용을 예약한다. 세션 한도나 팀 월 예산에 걸리면 호출이 차단되고 세션 안의 엔진에 Messages API 오류 형식의 `403`이 반환된다(`error.message`는 `BUDGET_EXCEEDED:`로 시작, `error.details.error_code`는 `budget_exceeded`; 사람이 멈춘 턴 차단은 `turn_stopped`).
 
-이 `403`은 API 호출자가 아니라 워커 엔진이 받는 응답이다. 막힌 턴은 오류로 끝나고 세션에 `BUDGET_EXCEEDED` 안내가 붙으며, 이후 들어오는 메시지는 큐에 쌓이지만 새 턴은 실행되지 않는다.
+이 `403`은 API 호출자가 아니라 워커 엔진이 받는 응답이다. 막힌 턴은 오류로 끝나고 세션에 `BUDGET_EXCEEDED` 안내가 붙으며, 이후 들어오는 메시지는 큐에 쌓이지만 새 턴은 실행되지 않는다. 세션 한도든 예산 계정이든, 막힌 턴의 끝 까닭(`terminal_reason`)은 `budget_exceeded`이고 그 입력 receipt의 오류 코드는 `BUDGET_EXCEEDED`다. 엔진은 이 `403`을 인증 실패로 읽지만, 인증 실패로 기록되지 않는다.
 
 | 원인 | 세션 · API 표시 | 해제 방법 |
 | --- | --- | --- |

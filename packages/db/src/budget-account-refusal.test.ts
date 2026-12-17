@@ -3,6 +3,7 @@ import type { PGlite } from "@electric-sql/pglite";
 import {
   SLACK_NOTICE_MESSAGES,
   sessionEventPayloadSchema,
+  TURN_BUDGET_EXCEEDED_REASON,
 } from "@werft-ai/contracts";
 import type { ProviderUsage } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
@@ -33,6 +34,7 @@ import {
   turns,
   users,
 } from "./schema.ts";
+import { budgetEnded } from "./sessions/budget-ended.ts";
 import { createPostgresInstallationConfigStore } from "./sessions/installation-config.ts";
 import { createPostgresSlackOutboxStore } from "./surface/slack-outbox.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
@@ -1230,5 +1232,84 @@ describe("a model call held for the installation's own addresses", () => {
         data: rows[0]?.payload,
       }).success,
     ).toBe(true);
+  });
+});
+
+describe("budgetEnded: the reason a failed turn's finalize keeps", () => {
+  // The engine's word for the proxy's 403, whoever refused the call.
+  const authFailure = {
+    status: "failed" as const,
+    reason: "api_error",
+    result: {
+      terminal_reason: "api_error",
+      api_error_status: 403,
+      provider_error: "authentication_failed",
+      result: "Failed to authenticate. API Error: 403",
+    },
+    usage: null,
+    cost_usd: 0,
+  };
+  const BUDGET = { costUsd: 5, tokens: null };
+
+  async function ended(
+    who: Awaited<ReturnType<typeof threaded>>,
+    turnId: number,
+    spentUsd = 0,
+  ) {
+    const [session] = await db
+      .update(sessions)
+      .set({ costUsd: spentUsd })
+      .where(eq(sessions.id, who.sessionId))
+      .returning();
+    if (session === undefined) throw new Error("no session");
+    return budgetEnded(db, authFailure, session, BUDGET, turnId);
+  }
+
+  test("an account's refusal kept on the turn ends it as budget_exceeded, the engine's diagnosis nulled", async () => {
+    const who = await threaded({ link: false });
+    const turnId = await who.run();
+    expect(await refuse(who, "1", "team")).toBe("recorded");
+    expect(await ended(who, turnId)).toMatchObject({
+      reason: TURN_BUDGET_EXCEEDED_REASON,
+      result: { api_error_status: null, provider_error: null },
+    });
+  });
+
+  test("the session limit's refusal at the call's open, below the limit, ends it as budget_exceeded", async () => {
+    const who = await threaded({ link: false });
+    const turnId = await who.run();
+    await recordSessionLimitRefusal(db, {
+      sessionId: who.sessionId,
+      attemptId: who.attemptId,
+      turnId: "1",
+      limit: "spend",
+    });
+    expect((await ended(who, turnId)).reason).toBe(TURN_BUDGET_EXCEEDED_REASON);
+  });
+
+  test("a session spent to its limit ends as budget_exceeded with no refusal kept", async () => {
+    const who = await threaded({ link: false });
+    const turnId = await who.run();
+    expect((await ended(who, turnId, 5)).reason).toBe(
+      TURN_BUDGET_EXCEEDED_REASON,
+    );
+  });
+
+  test("an authentication failure with no budget refusal, or one on another turn, keeps the engine's reason", async () => {
+    const who = await threaded({ link: false });
+    const first = await who.run();
+    expect(await refuse(who, "1", "team")).toBe("recorded");
+    const second = await who.run();
+    expect(await ended(who, second)).toEqual(authFailure);
+    // An error event of another code on the turn is no budget's refusal.
+    await db.insert(events).values({
+      sessionId: who.sessionId,
+      type: "error",
+      payload: { code: "authentication_failed", message: "x" },
+      turnId: second,
+      attemptId: who.attemptId,
+    });
+    expect(await ended(who, second)).toEqual(authFailure);
+    expect((await ended(who, first)).reason).toBe(TURN_BUDGET_EXCEEDED_REASON);
   });
 });

@@ -3,6 +3,7 @@ import { interfaceAddresses } from "./address-report.ts";
 import { createAdmission, type WaitRoom } from "./admission.ts";
 import { tracked } from "./answer-body.ts";
 import {
+  budgetRefuserOf,
   isBudgetRefusal,
   type PackagesOff,
   packagesOffOf,
@@ -631,13 +632,13 @@ export function startCredentialProxy(
     }
   }
 
-  // A billed call's open in the exchange ledger: "open" lets it go upstream, "budget" is the session's limit, and
+  // A billed call's open in the exchange ledger: "open" lets it go upstream, `budget` is a budget's refusal, and
   // anything else, an older API's 404 included, is "failed".
   async function openLedger(
     body: Readonly<Record<string, unknown>>,
     signal: AbortSignal,
     title: boolean,
-  ): Promise<"open" | "budget" | "failed"> {
+  ): Promise<"open" | { budget: unknown } | "failed"> {
     try {
       const response = await fetch(exchangesUrl, {
         method: "POST",
@@ -666,7 +667,9 @@ export function startCredentialProxy(
       ) {
         return "open";
       }
-      if (response.status === 403 && isBudgetRefusal(answer)) return "budget";
+      if (response.status === 403 && isBudgetRefusal(answer)) {
+        return { budget: answer };
+      }
       logger.warn("Exchange ledger did not open the call", {
         status: response.status,
         state: typeof state === "string" ? state : null,
@@ -1796,9 +1799,14 @@ export function startCredentialProxy(
                   opened = true;
                   return null;
                 }
-                if (answer === "budget") {
-                  logger.warn("Provider call refused: session budget", {
+                if (typeof answer === "object") {
+                  const { refusedBy, budgetOwner } = budgetRefuserOf(
+                    answer.budget,
+                  );
+                  logger.warn(`Provider call refused: ${refusedBy} budget`, {
                     session_id: sessionId,
+                    refused_by: refusedBy,
+                    budget_owner: budgetOwner,
                   });
                   return budgetExceededReply();
                 }

@@ -3051,7 +3051,13 @@ export function createPostgresWorkerUnitOfWork(
           checkpointRevision = advanced.revision;
         }
 
-        const ended = budgetEnded(input.terminal, fenced.session, input.budget);
+        const ended = await budgetEnded(
+          tx,
+          input.terminal,
+          fenced.session,
+          input.budget,
+          turn.id,
+        );
         const unknownOutcome = input.terminal.status === "outcome_unknown";
         const [terminal] = await tx
           .update(turns)

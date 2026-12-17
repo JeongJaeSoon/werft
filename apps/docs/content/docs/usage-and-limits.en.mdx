@@ -104,7 +104,7 @@ For API usage endpoints, see [Status and lifecycle](/sessions/lifecycle).
 
 Before forwarding a model call from a session, the egress proxy reserves its estimated cost. If the reservation exceeds the session limit or team monthly budget, the proxy blocks the call and returns a Messages API–shaped `403` to the session engine (`error.message` begins with `BUDGET_EXCEEDED:` and `error.details.error_code` is `budget_exceeded`; calls stopped by a user interrupting a turn use `turn_stopped`).
 
-API callers do not receive this `403` directly. The blocked turn fails, the session displays a `BUDGET_EXCEEDED` notice, and new messages queue without starting new turns.
+API callers do not receive this `403` directly. The blocked turn fails, the session displays a `BUDGET_EXCEEDED` notice, and new messages queue without starting new turns. Whether the session limit or a budget account refused the call, the turn's `terminal_reason` is `budget_exceeded` and its input receipt's error code is `BUDGET_EXCEEDED`. The engine reads this `403` as an authentication failure, but the turn is not recorded as one.
 
 | Cause | Session · API indicator | How it lifts |
 | --- | --- | --- |

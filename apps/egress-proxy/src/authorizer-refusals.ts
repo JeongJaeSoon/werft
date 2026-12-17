@@ -23,6 +23,37 @@ export function packagesOffOf(body: unknown): PackagesOff {
   };
 }
 
+// The authorizer's reason_code for a budget refusal, by its refuser.
+const BUDGET_REFUSERS = new Map([
+  ["session_limit", "session"],
+  ["budget_account", "account"],
+] as const);
+const BUDGET_OWNERS = new Set(["user", "team", "agent"]);
+
+/**
+ * Who refused a call for its budget: the session's own limit or a budget
+ * account, with the account's owner. Only known words go to the log; an API
+ * older than the reason code is "unknown".
+ */
+export function budgetRefuserOf(body: unknown): {
+  refusedBy: "session" | "account" | "unknown";
+  budgetOwner: string | null;
+} {
+  const { reason_code, budget_owner } = ((body as { details?: unknown })
+    .details ?? {}) as { reason_code?: unknown; budget_owner?: unknown };
+  const refusedBy =
+    BUDGET_REFUSERS.get(reason_code as "session_limit") ?? "unknown";
+  return {
+    refusedBy,
+    budgetOwner:
+      refusedBy === "account" &&
+      typeof budget_owner === "string" &&
+      BUDGET_OWNERS.has(budget_owner)
+        ? budget_owner
+        : null,
+  };
+}
+
 export function isBudgetRefusal(body: unknown): boolean {
   return (
     typeof body === "object" &&
