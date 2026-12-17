@@ -3167,9 +3167,16 @@
       "breakpoints": true
     },
     {
+      "idx": 548,
+      "version": "7",
+      "when": 1797510614532,
+      "tag": "0548_egress_allow_request_denied_methods",
+      "breakpoints": true
+    },
+    {
       "idx": 549,
       "version": "7",
-      "when": 1797510579502,
+      "when": 1797516143123,
       "tag": "0549_egress_accesses",
       "breakpoints": true
     }

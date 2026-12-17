@@ -795,6 +795,10 @@ export const egressDenials = pgTable(
     method: text(),
     // What the refused request's path said that an admin can act on.
     hint: text().$type<EgressDenialHint>(),
+    // As on egress_accesses: the host was longer than a DNS name may be and
+    // is kept cut to 253. Not a reason, so a reader that knows only the
+    // reasons reads the row as before.
+    hostTruncated: boolean("host_truncated").notNull().default(false),
   },
   (table) => [
     check(
@@ -805,6 +809,7 @@ export const egressDenials = pgTable(
       .on(table.attemptId, table.turnId, table.host, table.port)
       .nullsNotDistinct(),
     check("egress_denials_port_check", sql`${table.port} BETWEEN 1 AND 65535`),
+    check("egress_denials_host_check", sql`char_length(${table.host}) <= 253`),
     index("egress_denials_created_at_idx").on(table.createdAt),
     index("egress_denials_session_idx").on(table.sessionId, table.createdAt),
   ],
@@ -843,6 +848,8 @@ export const egressAccesses = pgTable(
     // The repository's catalog id or the registry's name; null for forward.
     routeRef: text("route_ref"),
     host: text().notNull(),
+    // The host was longer than a DNS name may be and is kept cut to 253.
+    hostTruncated: boolean("host_truncated").notNull().default(false),
     port: integer().notNull(),
     network: text().$type<"public" | "private">().notNull(),
     firstAllowedAt: timestamp("first_allowed_at", { withTimezone: true })
@@ -875,6 +882,7 @@ export const egressAccesses = pgTable(
       sql`${table.network} IN ('public', 'private')`,
     ),
     check("egress_accesses_port_check", sql`${table.port} BETWEEN 1 AND 65535`),
+    check("egress_accesses_host_check", sql`char_length(${table.host}) <= 253`),
     check(
       "egress_accesses_totals_check",
       sql`${table.connections} >= 0 AND ${table.bytesSent} >= 0 AND ${table.bytesReceived} >= 0`,
@@ -1122,6 +1130,8 @@ export const egressAllowRequestAgents = pgTable(
     }).notNull(),
     lastDeniedAt: timestamp("last_denied_at", { withTimezone: true }).notNull(),
     recordedDeniedTurns: integer("recorded_denied_turns").notNull(),
+    // Null on an ask from before it was kept, and when no method was read.
+    deniedMethods: text("denied_methods").array(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

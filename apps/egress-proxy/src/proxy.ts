@@ -53,7 +53,7 @@ import {
   owed,
   resendable,
 } from "./proxy-state.ts";
-import { describe, loggedHost, nameable, plainReply } from "./proxy-words.ts";
+import { describe, loggedHost, plainReply, reportable } from "./proxy-words.ts";
 import { createBodyFramer, type ProxyRequest, takeRequest } from "./request.ts";
 import { createResponseRewriter, type ResponseRewriter } from "./response.ts";
 import { MAX_CLIENT_HELLO_BYTES } from "./tls.ts";
@@ -789,7 +789,7 @@ export async function startEgressProxy(
       // port 0; neither is echoed, reported or asked about.
       const unlisted =
         decision.reason === NOT_ALLOWLISTED &&
-        nameable(request.host) &&
+        reportable(request.host) &&
         request.port >= 1 &&
         request.port <= 65_535;
       const token = unlisted

@@ -14,6 +14,7 @@ import {
   workerCredentials,
 } from "../schema.ts";
 import { sqlLiterals } from "../sql-literals.ts";
+import { storedEgressHost } from "./egress-denials.ts";
 
 export type EgressAccessAddress = {
   route: EgressAccessRoute;
@@ -41,6 +42,7 @@ export async function recordEgressAccess(
   db: Database,
   input: EgressAccessAddress & { attemptId: string },
 ): Promise<{ turnId: number | null; recorded: boolean }> {
+  const stored = storedEgressHost(input.host);
   const turnId = openTurnOf(attempts.id, attempts.sessionId);
   const [found] = await db
     .select({
@@ -53,7 +55,7 @@ export async function recordEgressAccess(
           AND e.turn_id IS NOT DISTINCT FROM ${turnId}
           AND e.route = ${input.route}
           AND e.route_ref IS NOT DISTINCT FROM ${input.routeRef}::text
-          AND e.host = ${input.host} AND e.port = ${input.port})`,
+          AND e.host = ${stored.host} AND e.port = ${input.port})`,
     })
     .from(attempts)
     .innerJoin(sessions, eq(sessions.id, attempts.sessionId))
@@ -72,7 +74,8 @@ export async function recordEgressAccess(
       turnId: found.turnId,
       route: input.route,
       routeRef: input.routeRef,
-      host: input.host,
+      host: stored.host,
+      hostTruncated: stored.truncated,
       port: input.port,
       network: input.network,
     })
@@ -169,12 +172,13 @@ export function addEgressAccessBatch(
         skipped += 1;
         continue;
       }
+      const stored = storedEgressHost(tally.host);
       const key = JSON.stringify([
         token.attemptId,
         token.turnId,
         tally.route,
         routeRef,
-        tally.host,
+        stored.host,
         tally.port,
       ]);
       const row = rows.get(key);
@@ -193,7 +197,8 @@ export function addEgressAccessBatch(
         turnId: token.turnId,
         route: tally.route,
         routeRef,
-        host: tally.host,
+        host: stored.host,
+        hostTruncated: stored.truncated,
         port: tally.port,
         network: tally.network,
         connections: tally.connections,

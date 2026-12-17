@@ -1040,6 +1040,7 @@ describe("/internal/worker", () => {
       status: "ready",
       revision: 0,
       manifest_ref: `sessions/${binding.session_id}/checkpoints/0000000000/${binding.attempt_id}/manifest.json`,
+      checkpoint_workspace_limit_bytes: 10_737_418_240,
     });
     expect(protocolCalls.at(-1)).toMatchObject({
       attemptId: binding.attempt_id,
