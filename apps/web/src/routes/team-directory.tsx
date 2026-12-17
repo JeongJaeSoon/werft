@@ -65,9 +65,12 @@ export function teamDirectorySearch(
  */
 export function TeamDirectoryScreen() {
   const { t } = useI18n();
-  const { teams, agents, managesTeams, rows } = useTeamDirectory();
+  const { teams, mine, agents, managesTeams, rows } = useTeamDirectory();
   const search = useSearch({ from: "/authed/teams" });
-  const [open, setOpen] = useState(false);
+  // A team named in the address (from the account menu) opens where there is
+  // no column for it; the panel root drops the ask where there is.
+  const [open, setOpen] = useState(search.team !== undefined);
+  const failed = teams.isError ? teams : mine.isError ? mine : null;
   // Unpicked, the panel shows the first row: my first team when I have one.
   const picked = rows.find((row) => row.id === search.team) ?? rows[0];
   return (
@@ -76,7 +79,11 @@ export function TeamDirectoryScreen() {
       description={t("teams.directory.intro")}
       actions={
         managesTeams ? (
-          <Link asChild underline="always">
+          <Link
+            asChild
+            underline="always"
+            className="inline-flex items-center gap-1 whitespace-nowrap"
+          >
             <RouterLink to="/members/teams">
               {t("teams.directory.manage")}
               <ChevronRight aria-hidden="true" className="size-3.5 shrink-0" />
@@ -85,8 +92,8 @@ export function TeamDirectoryScreen() {
         ) : undefined
       }
     >
-      {teams.isError ? (
-        <LoadFailure error={teams.error} onRetry={() => teams.refetch()} />
+      {failed ? (
+        <LoadFailure error={failed.error} onRetry={() => failed.refetch()} />
       ) : (
         <DetailPanelRoot open={open} onOpenChange={setOpen}>
           <DetailLayout>
@@ -103,7 +110,9 @@ export function TeamDirectoryScreen() {
                 <TeamDetail row={picked} agentsRead={agents} />
               ) : (
                 <Text as="p" variant="meta">
-                  {teams.isPending ? null : t("teams.directory.pick")}
+                  {teams.isPending || mine.isPending
+                    ? null
+                    : t("teams.directory.pick")}
                 </Text>
               )}
             </DetailPanel>
@@ -229,7 +238,10 @@ function TeamDetail({
   const { t } = useI18n();
   const principal = useMe()?.principal;
   const meId = principal?.kind === "user" ? principal.id : undefined;
-  const people = row.detail?.members ?? [];
+  // The public view already leaves out whoever stopped using the workspace.
+  const people = (row.detail?.members ?? []).filter(
+    (person) => !("disabled_at" in person && person.disabled_at),
+  );
   const facts = [
     row.myRole
       ? t("teams.directory.myRole", {
@@ -409,13 +421,19 @@ export function useTeamDirectory() {
   const teams = useQuery(teamsQuery(client));
   const mine = useQuery(myTeamsQuery(client));
   const agents = useQuery(agentsQuery(client));
-  const rows = directoryTeams(teams.data?.items ?? [], mine.data?.items ?? []);
+  // Held until my teams are read: before that every team would look like
+  // someone else's, its agents hidden and the order wrong.
+  const rows =
+    teams.data && mine.data
+      ? directoryTeams(teams.data.items, mine.data.items)
+      : [];
   const details = useQueries({
     queries: rows.map((row) => teamQuery(client, row.id)),
   });
   const agentItems = agents.data?.items;
   return {
     teams,
+    mine,
     agents,
     managesTeams,
     rows: rows.map((row, index) => {

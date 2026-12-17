@@ -348,6 +348,45 @@ describe("the team page", () => {
     expect(within(panel).queryByText("맡은 에이전트가 없습니다.")).toBeNull();
   });
 
+  test("a failed read of my teams says so, and no team of mine reads as someone else's", async () => {
+    renderAt(`/teams?team=${platform.id}`, {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/teams": () => json(200, { items: ALL, next_cursor: null }),
+      "GET /v1/my-teams": () => apiError(500, "INTERNAL", "down"),
+      "GET /v1/agents": () => json(200, { items: AGENTS, next_cursor: null }),
+    });
+    await screen.findByRole("button", { name: "다시 시도" });
+    expect(screen.queryByRole("table")).toBeNull();
+    expect(
+      screen.queryByText(
+        "이 팀이 맡은 에이전트는 그 팀 사람과 관리자에게만 보입니다.",
+      ),
+    ).toBeNull();
+  });
+
+  test("someone who left the workspace is not listed in my team", async () => {
+    renderAt(`/teams?team=${support.id}`, {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/teams": () => json(200, { items: ALL, next_cursor: null }),
+      "GET /v1/my-teams": () => json(200, { items: MINE, next_cursor: null }),
+      "GET /v1/agents": () => json(200, { items: AGENTS, next_cursor: null }),
+      [`GET /v1/teams/${support.id}`]: () =>
+        json(200, {
+          ...support,
+          members: [
+            full(USER_ID, "김도현", "member"),
+            {
+              ...full(crypto.randomUUID(), "한지우", "member"),
+              disabled_at: "2026-12-10T00:00:00.000Z",
+            },
+          ],
+        }),
+    });
+    const panel = await screen.findByRole("complementary", { name: "팀 정보" });
+    await within(panel).findByText("김도현");
+    expect(within(panel).queryByText("한지우")).toBeNull();
+  });
+
   test("whoever manages teams sees another team's agents", async () => {
     open(`/teams?team=${docs.id}`, me());
     const panel = await screen.findByRole("complementary", { name: "팀 정보" });
