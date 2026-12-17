@@ -3202,9 +3202,16 @@
       "breakpoints": true
     },
     {
+      "idx": 564,
+      "version": "7",
+      "when": 1797543624000,
+      "tag": "0564_mcp_connection_subjects",
+      "breakpoints": true
+    },
+    {
       "idx": 569,
       "version": "7",
-      "when": 1797540597046,
+      "when": 1797543624001,
       "tag": "0569_channel_introductions",
       "breakpoints": true
     }

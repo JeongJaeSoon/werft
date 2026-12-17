@@ -17,6 +17,8 @@ The `GATE-SPEC {…}` strings in the examples are scripts for the fake model on 
 2. Click **New session with this agent**, write the first message, choose **Only me** (the creator alone) or **Team** (`workspace`: the whole workspace, not the `team` scope in the table below) under **Who can see it**, and send. The choice is remembered per person and workspace as the next dialog's default; it starts as **Team**.
 3. Conditions known upfront (not yet published, so no settings in use; paused agent; missing permission) disable the button and display the reason; runtime refusals such as a missing credential binding appear in the dialog.
 
+You can also start without opening the agent's detail screen: click **New conversation** at the top of the sidebar, pick an agent (a box to find one by name appears past eight agents), write the **First message**, and press `Enter` to send (`Shift+Enter` breaks the line). When the session is created its screen opens, and the start of the first message becomes the session title. This dialog has no **Who can see it** choice: it uses the remembered choice (**Team** when none is remembered) and leaves the remembered choice as it was. An agent under an emergency stop, or one with no settings in use, cannot be picked, and **New conversation** is disabled without the `sessions:write` permission.
+
 ## Create via API or SDK
 
 `POST /v1/sessions` returns `201` once turn 1 is accepted (`status: "queued"`). Track turn progress and results in [Lifecycle](/sessions/lifecycle).
