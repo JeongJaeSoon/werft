@@ -157,7 +157,8 @@ export async function budgetChoiceOfCall(
 }
 
 // The account a reservation already made is held on, whichever kind it was
-// made on: a replay compares it, and nothing new is held there.
+// made on: a replay compares it, and nothing new is held there. A kind this
+// image does not know is refused, never read as another owner's account.
 function storedOwner(
   kind: BudgetAccountKind | null,
   id: string | null,
@@ -171,6 +172,7 @@ function storedOwner(
     case "agent":
       return { kind, agentId: id };
   }
+  throw new Error(`budget account of unknown owner kind: ${String(kind)}`);
 }
 
 // The requester of the session's first turn: who created it.

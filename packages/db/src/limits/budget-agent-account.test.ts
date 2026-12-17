@@ -8,6 +8,12 @@ import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { budgetAccounts, budgetLimits } from "../schema.ts";
+import {
+  budgetLimitOf,
+  budgetLimitRowOf,
+  reserveBudgetIn,
+  saveBudgetLimit,
+} from "./budget-accounts.ts";
 
 let client: PGlite;
 let db: Database;
@@ -92,6 +98,54 @@ test("an agent's limit row and month account are kept and read back", async () =
       reservedTokens: 600,
     },
   ]);
+});
+
+test("an agent's account is held to the agent's own limit row, not the person default", async () => {
+  const agentId = randomUUID();
+  const agent = { kind: "agent", agentId } as const;
+  await saveBudgetLimit(db, workspaceId, agent, { costUsd: 1, tokens: null });
+  await saveBudgetLimit(
+    db,
+    workspaceId,
+    { kind: "person_default" },
+    { costUsd: 1_000, tokens: null },
+  );
+  expect(await budgetLimitRowOf(db, workspaceId, agent)).toMatchObject({
+    limit: { costUsd: 1, tokens: null },
+  });
+  expect(await budgetLimitOf(db, workspaceId, agent)).toEqual({
+    costUsd: 1,
+    tokens: null,
+  });
+  const reserveOf = (costUsd: number) =>
+    reserveBudgetIn(db, {
+      callId: randomUUID(),
+      workspaceId,
+      choice: { rootKind: "user", owner: agent },
+      reserve: { costUsd, tokens: 10 },
+      unmetered: false,
+    });
+
+  const held = await reserveOf(0.75);
+  if (held.outcome !== "reserved" || held.accountId === null) {
+    throw new Error(`not held on an account: ${held.outcome}`);
+  }
+  expect(await reserveOf(0.5)).toMatchObject({ outcome: "refused" });
+  const [account] = await db
+    .select({
+      id: budgetAccounts.id,
+      ownerKind: budgetAccounts.ownerKind,
+      ownerId: budgetAccounts.ownerId,
+      reservedCostUsd: budgetAccounts.reservedCostUsd,
+    })
+    .from(budgetAccounts)
+    .where(eq(budgetAccounts.workspaceId, workspaceId));
+  expect(account).toEqual({
+    id: held.accountId,
+    ownerKind: "agent",
+    ownerId: agentId,
+    reservedCostUsd: 0.75,
+  });
 });
 
 test("an agent's limit row needs the agent's id, as a team's does", async () => {

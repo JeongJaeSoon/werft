@@ -41,17 +41,23 @@ export type BudgetLimitTarget =
   | { kind: "agent"; agentId: string };
 
 function subjectOf(target: BudgetLimitTarget) {
-  return {
-    subject: target.kind,
-    subjectId:
-      target.kind === "user"
-        ? target.userId
-        : target.kind === "team"
-          ? target.teamId
-          : target.kind === "agent"
-            ? target.agentId
-            : null,
-  };
+  return { subject: target.kind, subjectId: subjectIdOf(target) };
+}
+
+function subjectIdOf(target: BudgetLimitTarget): string | null {
+  switch (target.kind) {
+    case "person_default":
+      return null;
+    case "user":
+      return target.userId;
+    case "team":
+      return target.teamId;
+    case "agent":
+      return target.agentId;
+  }
+  throw new Error(
+    `budget limit of unknown subject: ${(target as BudgetLimitTarget).kind}`,
+  );
 }
 
 function subjectIs(workspaceId: string, target: BudgetLimitTarget) {
@@ -167,15 +173,21 @@ async function currentPeriodStart(tx: Database): Promise<string> {
 export const toStoredCost = (costUsd: number) =>
   Math.round(costUsd * 1e6) / 1e6;
 
-function ownerColumns(owner: BudgetOwner) {
+function ownerColumns(owner: BudgetOwner): {
+  ownerKind: BudgetAccountKind;
+  ownerId: string;
+} {
   switch (owner.kind) {
     case "user":
-      return { ownerKind: "user" as const, ownerId: owner.userId };
+      return { ownerKind: "user", ownerId: owner.userId };
     case "team":
-      return { ownerKind: "team" as const, ownerId: owner.teamId };
+      return { ownerKind: "team", ownerId: owner.teamId };
     case "agent":
-      return { ownerKind: "agent" as const, ownerId: owner.agentId };
+      return { ownerKind: "agent", ownerId: owner.agentId };
   }
+  throw new Error(
+    `budget account of unknown owner kind: ${(owner as BudgetOwner).kind}`,
+  );
 }
 
 /** This month's account row of an owner, made if missing, locked. */
