@@ -115,11 +115,16 @@ export function UsageBreakdown({
     );
     return () => clearTimeout(timer);
   }, [text]);
-  // "Show all" leaves with its row: the table takes the focus.
+  // "Show all" leaves with its row, dropping the focus: the table takes it,
+  // unless it is somewhere else by then, as in the search box.
   const table = useRef<HTMLDivElement>(null);
   const opened = useRef(all);
   useEffect(() => {
-    if (all && !opened.current) table.current?.focus();
+    const page = table.current?.ownerDocument;
+    const dropped =
+      page !== undefined &&
+      (page.activeElement === null || page.activeElement === page.body);
+    if (all && !opened.current && dropped) table.current?.focus();
     opened.current = all;
   }, [all]);
   const conversation = by !== "model";

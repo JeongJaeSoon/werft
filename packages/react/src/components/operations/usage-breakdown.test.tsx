@@ -11,6 +11,9 @@ const { WerftProvider } = await import("../../provider.tsx");
 const { foldBreakdown, UsageBreakdown, USAGE_BREAKDOWN_LIMIT } = await import(
   "./usage-breakdown.tsx"
 );
+const { USAGE_BREAKDOWN_MESSAGES } = await import(
+  "./usage-breakdown-messages.ts"
+);
 
 function withPlatform(node: ReactNode, locale: "ko" | "en" | "ja" = "ko") {
   return render(
@@ -232,6 +235,32 @@ describe("나눠 보기 카드", () => {
     );
     expect(getByRole("status").textContent).toBe("맞는 이름 11개");
     expect(getByRole("searchbox").getAttribute("maxlength")).toBe("100");
+  });
+
+  test("모두 보기 답이 올 때 찾기 칸에서 치고 있으면 초점은 그대로다", () => {
+    const answer = limited(12);
+    const view = (all: boolean) => (
+      <WerftProvider
+        client={{} as ApiClient}
+        locale="en"
+        renderLink={({ children }) => <span>{children}</span>}
+      >
+        <UsageBreakdown
+          by="agent"
+          answer={answer}
+          find={all ? "agent-12" : undefined}
+          onFind={() => {}}
+          all={all}
+          onShowAll={() => {}}
+        />
+      </WerftProvider>
+    );
+    const { getByRole, rerender } = render(view(false));
+    getByRole("searchbox").focus();
+    rerender(view(true));
+    expect(document.activeElement?.getAttribute("type")).toBe("search");
+    expect(getByRole("status").textContent).toBe("11 names match");
+    expect(USAGE_BREAKDOWN_MESSAGES.en.found("1")).toBe("1 name matches");
   });
 
   test("다 연 답이나 찾은 답은 접지 않는다", () => {

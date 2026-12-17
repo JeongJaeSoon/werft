@@ -60,7 +60,8 @@ export const USAGE_BREAKDOWN_MESSAGES: Readonly<
     ofAll: (percent) => `${percent} of all`,
     find: "Find by name",
     noMatch: "No name matches",
-    found: (count) => `${count} names match`,
+    found: (count) =>
+      count === "1" ? "1 name matches" : `${count} names match`,
   },
   ja: {
     // Japanese joins the split's name and 別の内訳 without a space.
