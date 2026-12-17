@@ -2356,7 +2356,7 @@ exports[`컴포넌트 갤러리 360px 1`] = `
             </span>
             <span class="flex min-w-0 flex-1 flex-col">
               <span class="truncate font-medium">현황</span>
-              <span class="truncate text-caption text-subtle-foreground leading-5">지금 상태와 할 일</span>
+              <span class="text-caption text-subtle-foreground leading-5">지금 상태와 할 일</span>
             </span>
             <span class="flex flex-none items-center gap-2"> <span data-slot="item-count" data-tone="attention" aria-hidden="true" class="inline-grid h-3.5 min-w-3.5 place-items-center rounded-full border px-0.75 font-medium text-[length:var(--werft-text-3xs)] tabular-nums leading-none border-(color:--werft-tone-attention-border) bg-(color:--werft-tone-attention-bg) text-(color:--werft-tone-attention-fg)">3</span>
               <span class="sr-only">할 일 3개</span>
@@ -2383,7 +2383,7 @@ exports[`컴포넌트 갤러리 360px 1`] = `
             </span>
             <span class="flex min-w-0 flex-1 flex-col">
               <span class="truncate font-medium">구성원·팀</span>
-              <span class="truncate text-caption text-subtle-foreground leading-5">사람, 팀, 초대</span>
+              <span class="text-caption text-subtle-foreground leading-5">사람, 팀, 초대</span>
             </span>
             <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" class="lucide lucide-chevron-right size-4 flex-none stroke-[1.5] text-subtle-foreground" aria-hidden="true">
               <path d="m9 18 6-6-6-6">
@@ -2396,7 +2396,7 @@ exports[`컴포넌트 갤러리 360px 1`] = `
             <span data-slot="avatar" class="inline-grid flex-none select-none place-items-center font-medium size-8 text-caption rounded-full bg-active text-muted-foreground" aria-hidden="true">서윤</span>
             <span class="flex min-w-0 flex-1 flex-col">
               <span class="truncate font-medium">정서윤</span>
-              <span class="truncate text-caption text-subtle-foreground leading-5">seoyun@hanbit.example</span>
+              <span class="text-caption text-subtle-foreground leading-5">seoyun@hanbit.example</span>
             </span>
             <span class="flex flex-none items-center gap-2">
               <span data-slot="badge" class="inline-flex w-fit shrink-0 items-center justify-center gap-1 overflow-hidden whitespace-nowrap h-5 rounded-full border px-2 font-medium text-caption transition-[color,box-shadow] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-focus-ring motion-reduce:transition-none [&amp;>svg]:pointer-events-none [&amp;>svg]:size-3 border-(color:--werft-tone-violet-border) bg-(color:--werft-tone-violet-bg) text-(color:--werft-tone-violet-fg)">어드민</span>

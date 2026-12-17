@@ -24,7 +24,7 @@ describe("styles.css", () => {
 
   test("below 768 the focus scrolls clear of the phone's header and tab lines", () => {
     expect(css).toMatch(
-      /@media \(width < 48rem\) \{\s*html \{\s*scroll-padding-top: var\(--werft-layout-mobile-header-height\);\s*scroll-padding-bottom: var\(--werft-layout-mobile-tabbar-height\);/,
+      /html \{\s*\/\*[^*]*\*\/\s*@variant max-md \{\s*scroll-padding-top: var\(--werft-layout-mobile-header-height\);\s*scroll-padding-bottom: var\(--werft-layout-mobile-tabbar-height\);/,
     );
   });
 

@@ -24,8 +24,9 @@ html {
 
 /* Below md the phone's header line and tab line lie over the page; what takes
    the focus scrolls clear of both. */
-@media (width < 48rem) {
-  html {
+html {
+  /* biome-ignore lint/suspicious/noUnknownAtRules: a Tailwind 4 directive */
+  @variant max-md {
     scroll-padding-top: var(--werft-layout-mobile-header-height);
     scroll-padding-bottom: var(--werft-layout-mobile-tabbar-height);
   }

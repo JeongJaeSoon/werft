@@ -5626,9 +5626,9 @@ describe("세션 상세 레이아웃", () => {
       const heading = await screen.findByRole("heading", { level: 1 });
       const frame = heading.closest('[data-slot="page-frame"]') as HTMLElement;
       const classes = frame.className.split(" ");
-      // Below md the menu line is still above the chat.
+      // Below md the phone's header line is still above the chat.
       const narrow =
-        "h-[calc(100dvh-var(--werft-topbar-h)-var(--werft-shell-notice-h))]";
+        "h-[calc(100dvh-var(--werft-layout-mobile-header-height)-var(--werft-shell-notice-h))]";
       // From md the frame runs the page's bottom 64 past the screen, so the
       // composer meets the screen's end until the page is scrolled down.
       const wide =

@@ -824,7 +824,8 @@ describe("사용량·한도", () => {
     expect(heading.querySelector(".sr-only")).toBeNull();
     const head = heading.closest("[data-slot=tool-detail-head]");
     expect(head?.className).toContain("sticky");
-    expect(head?.className).toContain("bottom-0");
+    // On a phone it stands on the tab line, not under it.
+    expect(head?.className).toContain("bottom-(--werft-shell-foot)");
     // It sticks over the table in their shared box, and keeps its own space
     // from it: nothing pulls the section up under it, whatever the box's gap.
     expect(head?.parentElement?.contains(table)).toBe(true);
