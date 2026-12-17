@@ -46,6 +46,7 @@ import {
   releaseBudgetIn,
   settleBudgetIn,
 } from "./budget-accounts.ts";
+import { budgetMonthStartInstant } from "./budget-month.ts";
 import {
   connectionNetworkColumns,
   connectionRatesColumn,
@@ -194,10 +195,9 @@ export const topicCallInProgress = (topicId: SQL) => sql`EXISTS (
     AND (topic_call.state = 'in_flight'
       OR topic_call.expires_at > clock_timestamp()))`;
 
-// The first instant of the month (UTC) `at` falls in, as budget accounts
-// cut months.
+// The first instant of the budget month `at` falls in, as accounts cut it.
 const monthStartOf = (at: Date) =>
-  sql`(date_trunc('month', ${at.toISOString()}::timestamptz AT TIME ZONE 'UTC') AT TIME ZONE 'UTC')`;
+  budgetMonthStartInstant(sql`${at.toISOString()}`);
 
 /**
  * Whether a call counts as one of unknown price: what settled it, once a
