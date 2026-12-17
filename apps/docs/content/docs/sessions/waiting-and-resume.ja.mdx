@@ -56,7 +56,8 @@ curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY
 
 - **自動一時停止**: 既定 5 分間回答がないか、空き実行スロットがなく別セッションが待機している場合、セッションは一時停止（`pause_reason: awaiting_input`）して worker を解放します。通知は Slack スレッド（それ以外は連携済み依頼者への Slack DM）と Web 会話に残ります。
 - **有効期限（既定 7 日）**: `on_expiry` が `hold`（park 済み）なら期限後も一時停止のまま残り、期限切れリクエストは `expired: true`（`pending_request_count` 除外）として遅れた回答も `409` なしで受け付けます。`carry_on`（実行中 park）は拒否扱いで続行します。期限後に人のメッセージ（Web・Slack スレッド、応答 `resumed: true`）または `resume` を送ると拒否扱いで再開します（API キー・Slack ボットは起こしません）。人が一時停止を引き継ぐかすでに再開した後の回答は `409 REQUEST_EXPIRED` です。
-- **park できないリクエスト**: 承認待ち checkpoint を残せなかったリクエストや `auto` モード分類器が拒否した呼び出しは 30 分で拒否として期限切れになります（`409 REQUEST_EXPIRED`）。
+- **park できないリクエスト**: 承認待ち checkpoint を残せなかったリクエストは 30 分で拒否として期限切れになります（`409 REQUEST_EXPIRED`）。
+- **`auto` モードがブロックした呼び出しのリクエスト**: 同じ規則で一時停止し、期限切れになります。一時停止後に許可すると、続きのターンでエージェントが同じ呼び出しをもう一度行ったときに 1 回だけ実行され、もう一度行わなければ実行されません。
 - **待機中の追加メッセージ**: `awaiting_input` 中もメッセージは待機ターンとして受理されます（receipt `accepted`、`waitForTurn` は `TurnBlockedError`）。回答または再開時は park 前の待機メッセージ → 回答付きターン → park 後の待機メッセージの順に実行されます。人が一時停止を引き継いだ後のメッセージは `409 SESSION_PAUSED` です。
 
 ### セッション中の許可（`remember: "session"`）

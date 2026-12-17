@@ -56,7 +56,8 @@ curl -sS "$API/v1/sessions/$SID/pending-requests" -H "Authorization: Bearer $KEY
 
 - **자동 일시 정지(park)**: 기본 5분 동안 답이 없거나 빈 실행 슬롯이 없고 다른 세션이 기다리면 세션이 일시 정지(`pause_reason: awaiting_input`)하고 worker를 내려놓는다. 알림은 Slack 스레드(그 외 세션은 연결된 요청자 Slack DM)와 웹 대화에 남는다.
 - **만료(기본 7일)**: `on_expiry`가 `hold`(park된 세션)이면 만료 뒤에도 일시 정지 상태로 남고, 만료된 요청은 `expired: true`(`pending_request_count` 미포함)로 남아 늦은 답변도 `409` 없이 받는다. `carry_on`(실행 중 park)이면 거절로 보고 턴을 이어 간다. 만료된 뒤 사람이 새 메시지(웹·Slack 스레드, 응답 `resumed: true`)를 보내거나 `resume`하면 거절로 보고 이어 가며(API 키·Slack 봇 메시지는 깨우지 않음), 사람이 일시 정지를 넘겨받았거나 이미 이어 간 뒤의 답변은 `409 REQUEST_EXPIRED`다.
-- **park 불가 요청**: 승인 대기 checkpoint를 못 남긴 요청이나 `auto` 모드 분류기 거절 요청은 30분 뒤 거절로 만료된다(`409 REQUEST_EXPIRED`).
+- **park 불가 요청**: 승인 대기 checkpoint를 못 남긴 요청은 30분 뒤 거절로 만료된다(`409 REQUEST_EXPIRED`).
+- **`auto` 모드가 막은 호출의 요청**: 같은 규칙으로 일시 정지하고 만료된다. 일시 정지 뒤에 허용하면 이어 하는 턴에서 에이전트가 같은 호출을 다시 할 때 한 번 실행되고, 다시 하지 않으면 실행되지 않는다.
 - **대기 중 추가 메시지**: `awaiting_input` 상태에서도 메시지는 대기 턴으로 접수된다(receipt `accepted`, `waitForTurn`은 `TurnBlockedError`). 답하거나 깨어나면 park 전 대기 메시지 → 답을 실은 턴 → park 후 대기 메시지 순으로 실행된다. 사람이 일시 정지를 넘겨받으면 이후 메시지는 `409 SESSION_PAUSED`다.
 
 ### 세션 동안 허용 (`remember: "session"`)

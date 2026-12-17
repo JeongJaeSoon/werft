@@ -56,7 +56,8 @@ Pending requests have `kind: "permission"` (`tool`, `input`) or `kind: "question
 
 - **Auto-pause (park)**: After 5 minutes without an answer—or immediately when no execution slot is free and another session is waiting—the session pauses (`pause_reason: awaiting_input`) and releases its worker. Notices post to the linked Slack thread (or the requester's Slack DM) and web chat.
 - **Expiry (default 7 days)**: When `on_expiry` is `hold` (parked), an expired request keeps the session paused (`expired: true`, omitted from `pending_request_count`) and still accepts late answers without `409`. When `on_expiry` is `carry_on` (unparked), expiry declines and continues. After expiry, a human message (web or Slack thread; response includes `resumed: true`) or `resume` treats the request as declined and continues (API keys and Slack bots do not wake it). Once a human takes over the pause or the session resumes, late answers return `409 REQUEST_EXPIRED`.
-- **Non-parkable requests**: Requests without an approval checkpoint or blocked by the `auto` mode classifier expire as declined after 30 minutes (`409 REQUEST_EXPIRED`).
+- **Non-parkable requests**: Requests without an approval checkpoint expire as declined after 30 minutes (`409 REQUEST_EXPIRED`).
+- **Calls blocked by `auto` mode**: A request for a call that `auto` mode blocked parks and expires by the same rules. If you allow it after the session parked, the call runs once when the agent makes the same call again in the turn that continues; if the agent does not make it again, nothing runs.
 - **Queued messages while parked**: Messages sent during `awaiting_input` queue as turns (receipt `accepted`; `waitForTurn` throws `TurnBlockedError`). When answered or woken, turns run in order: pre-park queued messages → answered turn → post-park queued messages. After a human takes over the pause, messages return `409 SESSION_PAUSED`.
 
 ### Allow for session (`remember: "session"`)
