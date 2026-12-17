@@ -456,11 +456,15 @@ function CostRow({
         </div>
       </GridTableCell>
       <GridTableCell>
-        <span className="min-w-0 truncate">{usd(row.total)}</span>
+        <span className="min-w-0 truncate" title={usd(row.total)}>
+          {usd(row.total)}
+        </span>
       </GridTableCell>
       {columns.map((column, index) => (
         <GridTableCell key={column.id} hideNarrow>
-          <span className="min-w-0 truncate">{usd(values[index] ?? 0)}</span>
+          <span className="min-w-0 truncate" title={usd(values[index] ?? 0)}>
+            {usd(values[index] ?? 0)}
+          </span>
         </GridTableCell>
       ))}
     </GridTableRow>
