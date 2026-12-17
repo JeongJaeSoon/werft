@@ -888,13 +888,16 @@ describe("routine store", () => {
     expect(await receiptsOf(routine.id)).toEqual([]);
   });
 
-  test("due lists the channel routines that are on and whose time has come, earliest first, as many as asked", async () => {
+  test("due lists the routines that are on and whose time has come, made in a channel or in a thread, earliest first, as many as asked", async () => {
     const now = Date.now();
     const later = await created({ nextRunAt: now - 60_000 });
     const earlier = await created({ nextRunAt: now - 120_000 });
     await created({ nextRunAt: now + 60_000 });
     await created({ nextRunAt: null });
-    await created({ threadTs: "1700000000.000100" });
+    const inThread = await created({
+      threadTs: "1700000000.000100",
+      nextRunAt: now - 30_000,
+    });
     const stopped = await created();
     await store.pause(stopped.id, "person");
     const deleted = await created();
@@ -903,8 +906,57 @@ describe("routine store", () => {
     expect((await store.due(10)).map((routine) => routine.id)).toEqual([
       earlier.id,
       later.id,
+      inThread.id,
     ]);
     expect(await store.due(1)).toEqual([earlier]);
+  });
+
+  test("joinedSession reads a session's last turn, whether a turn of it waits on a person, and what it has spent; none for a session there is not", async () => {
+    expect(await store.joinedSession(crypto.randomUUID())).toBeNull();
+    expect(await store.joinedSession("no-session")).toBeNull();
+
+    await setTokens(4_200);
+    const [first] = (
+      await client.query<{ status: string }>(
+        "SELECT status FROM turns WHERE session_id = $1 ORDER BY sequence",
+        [world.sessionId],
+      )
+    ).rows;
+    expect(await store.joinedSession(world.sessionId)).toEqual({
+      lastTurn: first?.status as never,
+      awaitsInput: false,
+      providerTokens: 4_200,
+    });
+
+    // A turn that waits on a person, with a later one queued behind it.
+    await client.query(
+      "UPDATE turns SET status = 'needs_input' WHERE session_id = $1",
+      [world.sessionId],
+    );
+    await client.query(
+      "INSERT INTO turns (session_id, sequence, message, status) VALUES ($1, 2, 'and then', 'queued')",
+      [world.sessionId],
+    );
+    expect(await store.joinedSession(world.sessionId)).toEqual({
+      lastTurn: "queued",
+      awaitsInput: true,
+      providerTokens: 4_200,
+    });
+
+    // Answered and over: the last turn alone says where the session is.
+    await client.query(
+      "UPDATE turns SET status = 'completed', ended_at = now() WHERE session_id = $1 AND sequence = 1",
+      [world.sessionId],
+    );
+    await client.query(
+      "UPDATE turns SET status = 'interrupted', ended_at = now() WHERE session_id = $1 AND sequence = 2",
+      [world.sessionId],
+    );
+    expect(await store.joinedSession(world.sessionId)).toEqual({
+      lastTurn: "interrupted",
+      awaitsInput: false,
+      providerTokens: 4_200,
+    });
   });
 
   test("claim with a routine named holds that one alone, and none when its time has not come or it is not on", async () => {

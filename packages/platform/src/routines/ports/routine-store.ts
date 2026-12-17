@@ -197,9 +197,8 @@ export interface RoutineStore {
   create(input: RoutineCreateInput): Promise<RoutineRecord>;
   find(workspaceId: string, routineId: string): Promise<RoutineRecord | null>;
   /**
-   * The `on` routines made in a channel whose next run time has come,
-   * earliest first, `limit` at most. Nothing is held: `claim` reads each
-   * again.
+   * The `on` routines whose next run time has come, earliest first, `limit`
+   * at most. Nothing is held: `claim` reads each again.
    */
   due(limit: number): Promise<RoutineRecord[]>;
   /**
