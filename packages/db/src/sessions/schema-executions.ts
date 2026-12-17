@@ -1,7 +1,11 @@
 import {
   CHECKPOINT_CHANGE_FILES_MAX,
   CHECKPOINT_CHANGE_PATH_MAX,
+  EGRESS_DENIAL_HINTS,
+  EGRESS_DENIAL_REASONS,
   EGRESS_PURPOSE_VALUES,
+  type EgressDenialHint,
+  type EgressDenialReason,
   ENDED_ATTEMPT_STATES,
   EXECUTION_SEATS_BASIS_VALUES,
   type ExecutionSeatsBasis,
@@ -332,6 +336,9 @@ export const attempts = pgTable(
     // The package list digest this attempt's claim announced: the only list
     // its worker may hand in. Null when the image announced none.
     imagePackagesDigest: text("image_packages_digest"),
+    // The fingerprints of the inspected-HTTPS authorities its claim handed
+    // the worker: what its tools trust. Null when it handed none.
+    egressCaFingerprints: text("egress_ca_fingerprints").array(),
     // When the egress authorizer first let a call of this attempt out to an
     // address the workspace allows, a turn open or not, written before that
     // allow is answered (forward-allowed-turn.ts); written once. A connection
@@ -517,6 +524,16 @@ export const workerLaunches = pgTable(
     // From then on the worker is handed no new turn; the replacement waits
     // for the one it runs, up to a deadline counted from here.
     drainRequestedAt: timestamp("drain_requested_at", { withTimezone: true }),
+    // A seat handover: when the scheduler asked this launch's idle worker to
+    // stop its background work for a waiting person, and when a poll last
+    // told the worker so. The ask stands while the first is set, and was
+    // delivered once the second is not before it. The first is cleared when
+    // the ask is taken back; the second is kept, so a worker that stayed is
+    // not asked again until its session ran another turn.
+    handoverRequestedAt: timestamp("handover_requested_at", {
+      withTimezone: true,
+    }),
+    handoverToldAt: timestamp("handover_told_at", { withTimezone: true }),
     slotReservedAt: timestamp("slot_reserved_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
@@ -542,6 +559,11 @@ export const workerLaunches = pgTable(
     index("worker_launches_open_slot_idx")
       .on(table.partition)
       .where(sql`${table.slotReleasedAt} IS NULL`),
+    // The launches a seat handover was told to: the few whose slot came back
+    // by one just now, and what the metrics count of them.
+    index("worker_launches_handover_told_idx")
+      .on(table.slotReleasedAt)
+      .where(sql`${table.handoverToldAt} IS NOT NULL`),
     // Every reservation asks whether this session already holds a launch.
     index("worker_launches_open_session_idx")
       .on(table.sessionId)
@@ -765,8 +787,20 @@ export const egressDenials = pgTable(
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
+    // Why, for a request to an address the workspace allows that was refused
+    // all the same (EGRESS_DENIAL_REASONS); null for one off the lists, and
+    // on rows from before it.
+    reason: text().$type<Exclude<EgressDenialReason, "not_listed">>(),
+    // The method refused, of a request the proxy read; never its path.
+    method: text(),
+    // What the refused request's path said that an admin can act on.
+    hint: text().$type<EgressDenialHint>(),
   },
   (table) => [
+    check(
+      "egress_denials_reason_check",
+      sql`(${table.reason} IS NULL OR ${table.reason} IN (${sqlLiterals(EGRESS_DENIAL_REASONS.filter((reason) => reason !== "not_listed"))})) AND (${table.method} IS NULL OR ${table.method} ~ '^[A-Za-z]{1,32}$') AND (${table.hint} IS NULL OR ${table.hint} IN (${sqlLiterals(EGRESS_DENIAL_HINTS)}))`,
+    ),
     unique("egress_denials_turn_host_key")
       .on(table.attemptId, table.turnId, table.host, table.port)
       .nullsNotDistinct(),
@@ -997,6 +1031,8 @@ export const egressAllowRequestAgents = pgTable(
     }).notNull(),
     lastDeniedAt: timestamp("last_denied_at", { withTimezone: true }).notNull(),
     recordedDeniedTurns: integer("recorded_denied_turns").notNull(),
+    // Null on an ask from before it was kept, and when no method was read.
+    deniedMethods: text("denied_methods").array(),
     createdAt: timestamp("created_at", { withTimezone: true })
       .notNull()
       .defaultNow(),

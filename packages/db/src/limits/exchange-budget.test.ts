@@ -691,7 +691,9 @@ describe("the account any turn's call is held on", () => {
                       id:
                         choice.owner.kind === "user"
                           ? choice.owner.userId
-                          : choice.owner.teamId,
+                          : choice.owner.kind === "team"
+                            ? choice.owner.teamId
+                            : choice.owner.agentId,
                     },
               reservedTokens: choice.owner === null ? null : 33_968,
             });
@@ -893,5 +895,81 @@ describe("the account a running turn's calls are held on", () => {
       budgetRootKind: "key",
       budgetAccountId: (await accountOf(open_.teamId))?.id,
     });
+  });
+
+  test("an open a newer image held on the agent's account is replayed as that reservation, and settles to the agent's account", async () => {
+    const who = await sessionOf();
+    await who.run({
+      requesterKind: "api_key",
+      requesterId: crypto.randomUUID(),
+      requesterAuth: { method: "agent_key", agent_id: who.agentId },
+    });
+    // The newer image's first open: held on the agent's own account, where
+    // this image would choose the agent's team.
+    const onAgent: BudgetChoice = {
+      rootKind: "key",
+      owner: { kind: "agent", agentId: who.agentId },
+    };
+    const exchangeId = crypto.randomUUID();
+    const ids = {
+      exchangeId,
+      sessionId: who.sessionId,
+      attemptId: who.attemptId,
+    };
+    expect(
+      await ledger().open({ ...ids, reserve: RESERVE, budget: onAgent }),
+    ).toEqual({ outcome: "created" });
+
+    const again = await open(who, exchangeId);
+    expect(again.budget).toEqual(onAgent);
+    expect(again.opened).toEqual({ outcome: "open" });
+    expect(await accountOf(who.teamId)).toBeUndefined();
+
+    await report(who, exchangeId);
+    const agentAccount = await accountOf(who.agentId);
+    expect({
+      ownerKind: agentAccount?.ownerKind,
+      spentCostUsd: agentAccount?.spentCostUsd,
+      reservedCostUsd: agentAccount?.reservedCostUsd,
+      reservedTokens: agentAccount?.reservedTokens,
+    }).toEqual({
+      ownerKind: "agent",
+      spentCostUsd: BILLED,
+      reservedCostUsd: 0,
+      reservedTokens: 0,
+    });
+    expect(await reservationOf(exchangeId)).toMatchObject({
+      accountId: agentAccount?.id,
+      state: "settled",
+    });
+    expect(await accountOf(who.teamId)).toBeUndefined();
+  });
+
+  test("a refusal on an agent's account is an error here, never named as a team's", async () => {
+    const who = await sessionOf();
+    await saveBudgetLimit(
+      db,
+      WORKSPACE,
+      { kind: "agent", agentId: who.agentId },
+      { costUsd: COST / 2, tokens: null },
+    );
+    await who.run(web(crypto.randomUUID()));
+    const call = {
+      exchangeId: crypto.randomUUID(),
+      sessionId: who.sessionId,
+      attemptId: who.attemptId,
+      reserve: RESERVE,
+    };
+    await expect(
+      ledger().open({
+        ...call,
+        budget: {
+          rootKind: "user",
+          owner: { kind: "agent", agentId: who.agentId },
+        },
+      }),
+    ).rejects.toThrow("budget refusal on an account of kind agent");
+    expect(await rowOf(call.exchangeId)).toBeUndefined();
+    expect(await reservationOf(call.exchangeId)).toBeUndefined();
   });
 });

@@ -239,7 +239,7 @@ describe("로그인 공급자 목록", () => {
 });
 
 describe("로그인 공급자 상세", () => {
-  test("목록을 못 읽어 이름을 모르면 제목과 위치의 마지막 칸이 '공급자'이고, 부모 '로그인'을 되풀이하지 않는다", async () => {
+  test("목록을 못 읽어 이름을 모르면 제목이 '공급자'이고, 위치 줄은 부모 '로그인' 하나다", async () => {
     renderAt(PAGE, {
       "GET /v1/auth/me": () => json(200, me()),
       [`GET ${API}`]: () =>
@@ -253,10 +253,8 @@ describe("로그인 공급자 상세", () => {
       ...screen
         .getByRole("navigation", { name: "위치" })
         .querySelectorAll("li"),
-    ]
-      .map((li) => li.textContent?.trim())
-      .filter((text) => text !== "/");
-    expect(trail).toEqual(["로그인", "공급자"]);
+    ].map((li) => li.textContent?.trim());
+    expect(trail).toEqual(["로그인"]);
   });
 
   test("the result line is a live region before the first result arrives", async () => {
