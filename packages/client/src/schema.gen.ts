@@ -8640,7 +8640,7 @@ export interface components {
                 code: "BUDGET_EXCEEDED";
                 reason: string;
                 /** @enum {string} */
-                budget_owner?: "user" | "team";
+                budget_owner?: "user" | "team" | "agent";
                 budget_reserve_cost_usd?: string;
                 /** @enum {string} */
                 session_limit?: "spend" | "unknown_price_tokens";

@@ -1,4 +1,5 @@
 import {
+  BUDGET_ACCOUNT_NOTICE,
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   BUDGET_OWNER_KIND_VALUES,
   type BudgetOwnerKind,
@@ -219,9 +220,7 @@ export async function recordBudgetAccountRefusal(
   return recordRefusalEvent(db, input, budgetAccountRefusalEvent(), {
     message:
       reserve === undefined
-        ? SLACK_NOTICE_MESSAGES.en[
-            owner === "user" ? "budgetAccountUser" : "budgetAccountTeam"
-          ]
+        ? SLACK_NOTICE_MESSAGES.en[BUDGET_ACCOUNT_NOTICE[owner]]
         : slackNoticeText("en", { message: "budgetReserve", cost: reserve }),
     budget_owner: owner,
     // A decimal string, as the API carries money; an older image reads past it.
