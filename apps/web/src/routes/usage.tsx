@@ -10,10 +10,22 @@ export function usageSummaryQuery(
   client: ApiClient,
   scope: UsageSummaryQuery["scope"],
   since: string,
-  { until, agentId }: { until?: string; agentId?: string } = {},
+  {
+    until,
+    agentId,
+    teamId,
+  }: { until?: string; agentId?: string; teamId?: string } = {},
 ) {
   return {
-    queryKey: scopedKey(client, "usage-summary", scope, since, until, agentId),
+    queryKey: scopedKey(
+      client,
+      "usage-summary",
+      scope,
+      since,
+      until,
+      agentId,
+      ...(teamId === undefined ? [] : [teamId]),
+    ),
     queryFn: () =>
       unwrap(
         client.GET("/v1/usage/summary", {
@@ -23,6 +35,7 @@ export function usageSummaryQuery(
               since,
               ...(until === undefined ? {} : { until }),
               ...(agentId === undefined ? {} : { agent_id: agentId }),
+              ...(teamId === undefined ? {} : { team_id: teamId }),
             },
           },
         }),

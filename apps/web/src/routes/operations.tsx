@@ -2,6 +2,7 @@ import {
   keepPreviousData,
   queryOptions,
   useQuery,
+  useQueryClient,
 } from "@tanstack/react-query";
 import {
   Link,
@@ -27,6 +28,8 @@ import {
   privateChannelsPending,
   refetchWhilePending,
   scopedKey,
+  teamsQuery,
+  type UsageNarrow,
   usageBreakdownQuery,
   usageOutcomesQuery,
   usagePeopleQuery,
@@ -64,6 +67,7 @@ import {
   UsageKpis,
   UsageOutcomes,
   type UsagePeriod,
+  type UsagePickOption,
   UsageTokenMix,
   UsageTotalsCard,
   UsageTrendCard,
@@ -86,6 +90,8 @@ import { useI18n } from "../i18n/i18n.tsx";
 import { slotsOf, useInstallationLimits } from "./execution-now.tsx";
 import {
   type OperationsSearch,
+  type OperationsToolsSearch,
+  type OperationsUsageSearch,
   operationsSearch,
 } from "./operations-search.ts";
 import { builtinToolNote } from "./operations-tool-notes.ts";
@@ -134,6 +140,111 @@ function useUsageFilters() {
       void navigate({ to: ".", search: (prev) => ({ ...prev, scope: next }) }),
     setDays: (next: UsagePeriod) =>
       void navigate({ to: ".", search: (prev) => ({ ...prev, days: next }) }),
+  };
+}
+
+type Picks = {
+  readonly team_id?: string | undefined;
+  readonly agent_id?: string | undefined;
+};
+
+/** `prev` with `next`'s picks, an unset one left out of the address. */
+function withPicks<T extends object>(prev: T, next: Picks): T {
+  const search: Record<string, unknown> = { ...prev, ...next };
+  for (const name of ["team_id", "agent_id"])
+    if (search[name] === undefined) delete search[name];
+  return search as T;
+}
+
+/** The agents a breakdown by agent lists, for an agent pick. */
+function agentOptions(
+  breakdown: UsageBreakdownResponse | undefined,
+): readonly UsagePickOption[] | undefined {
+  return breakdown?.rows.flatMap((row) =>
+    row.key === null ? [] : [{ id: row.key, label: row.label ?? row.key }],
+  );
+}
+
+/**
+ * The usage tab's team and agent picks, as the address holds them. The
+ * agents offered are the period's agents of the team picked; a team is
+ * picked only by a viewer who may list the workspace's teams.
+ */
+function useUsageNarrow(
+  scope: UsageSummaryScope,
+  since: string,
+  until: string,
+) {
+  const { client } = useWerft();
+  const queryClient = useQueryClient();
+  const navigate = useNavigate();
+  const search = useSearch({ from: "/authed/operations/usage" });
+  const listsTeams = useHasPermission("team.manage");
+  const teamId = listsTeams ? search.team_id : undefined;
+  const agentId = search.agent_id;
+  const teamAgents = (team: string | undefined) => ({
+    ...usageBreakdownQuery(
+      client,
+      scope,
+      since,
+      "agent",
+      until,
+      team === undefined ? {} : { team_id: team },
+    ),
+    staleTime: USAGE_STALE_MS,
+  });
+  const agents = useQuery({
+    ...teamAgents(teamId),
+    placeholderData: keepPreviousData,
+  });
+  const teams = useQuery({ ...teamsQuery(client), enabled: listsTeams });
+  // The latest pick wins over a team pick still reading its agents.
+  const turn = useRef(0);
+  const go = (next: Picks) =>
+    void navigate({
+      to: ".",
+      search: (prev: OperationsUsageSearch) => withPicks(prev, next),
+    });
+  const narrow: UsageNarrow = {
+    ...(teamId === undefined ? {} : { team_id: teamId }),
+    ...(agentId === undefined ? {} : { agent_id: agentId }),
+  };
+  return {
+    narrow,
+    team: listsTeams
+      ? {
+          value: teamId,
+          options: teams.data?.items.map((team) => ({
+            id: team.id,
+            label: team.name,
+          })),
+          onChange: async (next: string | undefined) => {
+            const mine = ++turn.current;
+            let agent = agentId;
+            // An agent outside the team picked goes with the old team.
+            if (agent !== undefined && next !== undefined) {
+              const listed = await queryClient
+                .fetchQuery(teamAgents(next))
+                .catch(() => undefined);
+              if (!listed?.rows.some((row) => row.key === agent))
+                agent = undefined;
+            }
+            if (mine === turn.current) go({ team_id: next, agent_id: agent });
+          },
+        }
+      : undefined,
+    agent: {
+      value: agentId,
+      options: agentOptions(agents.data),
+      onChange: (next: string | undefined) => {
+        turn.current++;
+        go({ agent_id: next });
+      },
+    },
+    onClear: () => {
+      turn.current++;
+      go({ team_id: undefined, agent_id: undefined });
+    },
   };
 }
 
@@ -495,27 +606,29 @@ export function OperationsUsageScreen() {
   const filters = useUsageFilters();
   const period = usagePeriod(filters.days);
   const { since, until } = period;
+  const picks = useUsageNarrow(filters.scope, since, until);
+  const { narrow } = picks;
   const series = useQuery({
-    ...usageSeriesQuery(client, filters.scope, since, until),
+    ...usageSeriesQuery(client, filters.scope, since, until, undefined, narrow),
     placeholderData: keepPreviousData,
     staleTime: USAGE_STALE_MS,
   });
   // The session, run time and token charts take the buckets the API picks
   // for the period (weeks over 90 days); the cost cards keep days.
   const trends = useQuery({
-    ...usageSeriesQuery(client, filters.scope, since, until, "auto"),
+    ...usageSeriesQuery(client, filters.scope, since, until, "auto", narrow),
     placeholderData: keepPreviousData,
     staleTime: USAGE_STALE_MS,
   });
   const breakdown = (by: UsageBreakdownBy) => ({
-    ...usageBreakdownQuery(client, filters.scope, since, by, until),
+    ...usageBreakdownQuery(client, filters.scope, since, by, until, narrow),
     placeholderData: keepPreviousData,
     staleTime: USAGE_STALE_MS,
   });
   const models = useQuery(breakdown("model"));
   const agents = useQuery(breakdown("agent"));
   const outcomes = useQuery({
-    ...usageOutcomesQuery(client, filters.scope, since, until),
+    ...usageOutcomesQuery(client, filters.scope, since, until, narrow),
     placeholderData: keepPreviousData,
     staleTime: USAGE_STALE_MS,
   });
@@ -524,7 +637,13 @@ export function OperationsUsageScreen() {
   const seesPeople =
     useHasPermission("usage.people_read") && filters.scope === "installation";
   const people = useQuery({
-    ...usagePeopleQuery(client, since, until),
+    ...usagePeopleQuery(
+      client,
+      since,
+      until,
+      narrow.agent_id ?? null,
+      narrow.team_id ?? null,
+    ),
     enabled: seesPeople,
     placeholderData: keepPreviousData,
     staleTime: USAGE_STALE_MS,
@@ -536,7 +655,7 @@ export function OperationsUsageScreen() {
   const queries = seesPeople
     ? [series, trends, models, agents, outcomes, people]
     : [series, trends, models, agents, outcomes];
-  const key = `${filters.scope} ${since} ${until}`;
+  const key = `${filters.scope} ${since} ${until} ${narrow.team_id} ${narrow.agent_id}`;
   const answered = queries.every(
     (query) => !query.isPlaceholderData && (query.isSuccess || query.isError),
   );
@@ -633,6 +752,9 @@ export function OperationsUsageScreen() {
           : {})}
         days={filters.days}
         onDaysChange={filters.setDays}
+        team={picks.team}
+        agent={picks.agent}
+        onClear={picks.onClear}
       />
       {shown?.series.error ? (
         <div aria-busy={fetching || undefined}>
@@ -745,6 +867,7 @@ export function OperationsUsageScreen() {
                 scope={filters.scope}
                 since={since}
                 until={until}
+                narrow={narrow}
               />
             </UsageCell>
           </UsageGrid>
@@ -759,9 +882,16 @@ export function OperationsToolsScreen() {
   const { client } = useWerft();
   const filters = useUsageFilters();
   const { agent_id: agentId } = useSearch({ from: "/authed/operations/tools" });
+  const navigate = useNavigate();
   const { since, until } = usagePeriod(filters.days);
   const tools = useQuery({
     ...usageToolsQuery(client, filters.scope, since, until, agentId),
+    placeholderData: keepPreviousData,
+    staleTime: USAGE_STALE_MS,
+  });
+  // The tab's one filter, over its table: no team and no split here.
+  const agents = useQuery({
+    ...usageBreakdownQuery(client, filters.scope, since, "agent", until),
     placeholderData: keepPreviousData,
     staleTime: USAGE_STALE_MS,
   });
@@ -881,6 +1011,16 @@ export function OperationsToolsScreen() {
               sort={sort}
               onSortChange={setSort}
               onQueryChange={setQuery}
+              agent={{
+                value: agentId,
+                options: agentOptions(agents.data),
+                onChange: (next) =>
+                  void navigate({
+                    to: ".",
+                    search: (prev: OperationsToolsSearch) =>
+                      withPicks(prev, { agent_id: next }),
+                  }),
+              }}
             />
             {tools.isError ? (
               <Card className="py-0">

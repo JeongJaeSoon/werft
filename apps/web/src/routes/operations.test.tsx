@@ -2514,3 +2514,220 @@ describe("사용량 탭: 관리자가 0원으로 바꾼 모델", () => {
     expect(reads).toBe(2);
   });
 });
+
+describe("사용량 탭: 팀·에이전트 필터", () => {
+  afterEach(() => {
+    setSystemTime();
+  });
+
+  const PLATFORM = crypto.randomUUID();
+  const SUPPORT = crypto.randomUUID();
+  const WRITER = crypto.randomUUID();
+  const TRIAGE = crypto.randomUUID();
+  const teamOf = { [WRITER]: PLATFORM, [TRIAGE]: SUPPORT };
+  const team = (id: string, name: string) => ({
+    id,
+    workspace_id: crypto.randomUUID(),
+    name,
+    member_count: 2,
+    created_by: null,
+    created_at: "2026-10-01T00:00:00.000Z",
+    revision: 1,
+  });
+  const routes = {
+    ...usageRoutes,
+    "GET /v1/teams": () =>
+      json(200, {
+        items: [team(PLATFORM, "플랫폼"), team(SUPPORT, "고객 지원")],
+        next_cursor: null,
+      }),
+    // Agent rows as the API narrows them: by the agents' team, and to one.
+    "GET /v1/usage/breakdown": (request: Request) => {
+      const query = new URL(request.url).searchParams;
+      if (query.get("by") === "model")
+        return json(200, {
+          rows: BREAKDOWN.model,
+          totals: figures(100, "1045.50"),
+        });
+      const rows = [
+        { key: WRITER, label: "release-notes-writer", ...figures(40, "412") },
+        { key: TRIAGE, label: "triage-bot", ...figures(30, "301") },
+      ].filter(
+        (row) =>
+          (query.get("team_id") === null ||
+            teamOf[row.key] === query.get("team_id")) &&
+          (query.get("agent_id") === null || row.key === query.get("agent_id")),
+      );
+      return json(200, { rows, totals: figures(70, "713") });
+    },
+  };
+  const usageCalls = (api: {
+    calls: readonly { path: string; search: string }[];
+  }) =>
+    api.calls
+      .filter((call) => call.path.startsWith("/v1/usage/"))
+      .map((call) => ({
+        path: call.path,
+        query: new URLSearchParams(call.search),
+      }));
+  const select = (name: string) =>
+    screen.findByRole("combobox", { name }) as Promise<HTMLSelectElement>;
+
+  test("주소로 열면 같은 필터가 고르기에 보이고, 모든 카드 읽기가 팀과 에이전트를 넘긴다", async () => {
+    setSystemTime(NOW);
+    const { api } = renderAt(
+      `/operations/usage?team_id=${PLATFORM}&agent_id=${WRITER}`,
+      { "GET /v1/auth/me": () => json(200, me()), ...routes },
+    );
+    await waitFor(async () =>
+      expect((await select("팀")).value).toBe(PLATFORM),
+    );
+    await waitFor(async () =>
+      expect((await select("에이전트")).value).toBe(WRITER),
+    );
+    expect(
+      [...(await select("에이전트")).options].map((option) => option.text),
+    ).toEqual(["모든 에이전트", "release-notes-writer"]);
+    expect(screen.getByRole("button", { name: "필터 지우기" })).toBeTruthy();
+    await waitFor(() =>
+      expect(new Set(usageCalls(api).map((call) => call.path))).toEqual(
+        new Set([
+          "/v1/usage/series",
+          "/v1/usage/breakdown",
+          "/v1/usage/outcomes",
+          "/v1/usage/people",
+          "/v1/usage/summary",
+        ]),
+      ),
+    );
+    const cardReads = usageCalls(api).filter(
+      // The agent pick's own list: the team's agents, not the one picked.
+      (call) =>
+        !(
+          call.path === "/v1/usage/breakdown" &&
+          call.query.get("by") === "agent" &&
+          call.query.get("agent_id") === null
+        ),
+    );
+    expect(cardReads.length).toBeGreaterThanOrEqual(7);
+    for (const call of cardReads) {
+      expect([call.path, call.query.get("team_id")]).toEqual([
+        call.path,
+        PLATFORM,
+      ]);
+      expect([call.path, call.query.get("agent_id")]).toEqual([
+        call.path,
+        WRITER,
+      ]);
+    }
+  });
+
+  test("팀을 바꾸면 그 팀 밖의 에이전트 고름은 지워지고, 그 팀 안이면 남는다", async () => {
+    setSystemTime(NOW);
+    const { history } = renderAt(`/operations/usage?agent_id=${WRITER}`, {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...routes,
+    });
+    const search = () =>
+      Object.fromEntries(new URLSearchParams(history.location.search));
+    const user = await setupUser();
+    await waitFor(async () =>
+      expect((await select("팀")).options.length).toBe(3),
+    );
+    await user.selectOptions(await select("팀"), PLATFORM);
+    await waitFor(() =>
+      expect(search()).toEqual({ team_id: PLATFORM, agent_id: WRITER }),
+    );
+    await user.selectOptions(await select("팀"), SUPPORT);
+    await waitFor(() => expect(search()).toEqual({ team_id: SUPPORT }));
+    await waitFor(async () =>
+      expect(
+        [...(await select("에이전트")).options].map((option) => option.text),
+      ).toEqual(["모든 에이전트", "triage-bot"]),
+    );
+    expect((await select("에이전트")).value).toBe("");
+  });
+
+  test("필터 지우기는 팀과 에이전트를 함께 지우고, 고른 것이 없으면 보이지 않는다", async () => {
+    setSystemTime(NOW);
+    const { history } = renderAt(
+      `/operations/usage?days=7&team_id=${SUPPORT}&agent_id=${TRIAGE}`,
+      { "GET /v1/auth/me": () => json(200, me()), ...routes },
+    );
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "필터 지우기" }),
+    );
+    await waitFor(() => expect(history.location.search).toBe("?days=7"));
+    expect(screen.queryByRole("button", { name: "필터 지우기" })).toBeNull();
+    expect((await select("팀")).value).toBe("");
+    expect((await select("에이전트")).value).toBe("");
+  });
+
+  test("팀 목록을 읽을 수 없는 멤버: 팀 고르기가 없고 주소의 팀도 넘기지 않으며, 에이전트는 고른다", async () => {
+    setSystemTime(NOW);
+    const { api, history } = renderAt(`/operations/usage?team_id=${PLATFORM}`, {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      ...routes,
+    });
+    const agent = await select("에이전트");
+    await waitFor(() => expect(agent.options.length).toBe(3));
+    expect(screen.queryByRole("combobox", { name: "팀" })).toBeNull();
+    expect(api.calls.some((call) => call.path === "/v1/teams")).toBe(false);
+    expect(
+      usageCalls(api).some((call) => call.query.get("team_id") !== null),
+    ).toBe(false);
+    const user = await setupUser();
+    await user.selectOptions(agent, TRIAGE);
+    await waitFor(() =>
+      expect(
+        usageCalls(api).some(
+          (call) =>
+            call.path === "/v1/usage/series" &&
+            call.query.get("agent_id") === TRIAGE,
+        ),
+      ).toBe(true),
+    );
+    expect(new URLSearchParams(history.location.search).get("agent_id")).toBe(
+      TRIAGE,
+    );
+  });
+
+  test("도구 활동 탭: 위 줄에 팀·에이전트 필터가 없고, 도구 표 위 에이전트 고르기가 도구 읽기를 좁힌다", async () => {
+    setSystemTime(NOW);
+    const { api, history } = renderAt("/operations/tools", {
+      "GET /v1/auth/me": () => json(200, me()),
+      ...routes,
+    });
+    const filters = await waitFor(() => {
+      const found = document.querySelector('[data-slot="usage-filters"]');
+      if (!(found instanceof HTMLElement)) throw new Error("no filters");
+      return found;
+    });
+    expect(within(filters).queryByRole("combobox")).toBeNull();
+    expect(screen.queryByRole("combobox", { name: "팀" })).toBeNull();
+    const toolsFilter = document.querySelector('[data-slot="tools-filter"]');
+    if (!(toolsFilter instanceof HTMLElement))
+      throw new Error("no tools filter");
+    const agent = within(toolsFilter).getByRole("combobox", {
+      name: "에이전트",
+    }) as HTMLSelectElement;
+    await waitFor(() => expect(agent.options.length).toBe(3));
+    const user = await setupUser();
+    await user.selectOptions(agent, TRIAGE);
+    await waitFor(() =>
+      expect(
+        api.calls.some(
+          (call) =>
+            call.path === "/v1/usage/tools" &&
+            new URLSearchParams(call.search).get("agent_id") === TRIAGE,
+        ),
+      ).toBe(true),
+    );
+    expect(
+      Object.fromEntries(new URLSearchParams(history.location.search)),
+    ).toEqual({
+      agent_id: TRIAGE,
+    });
+  });
+});

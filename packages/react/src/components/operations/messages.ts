@@ -1,6 +1,7 @@
 import type { SessionStatus, UsageSeriesUnit } from "@werft-ai/contracts";
 
 import type { Locale } from "../../messages/index.ts";
+import type { UsageSplit } from "./usage-filters.tsx";
 import type { UsageOutcomeKind } from "./usage-outcomes.tsx";
 
 /*
@@ -44,6 +45,13 @@ export interface UsageFiltersMessages {
   readonly installation: string;
   readonly period: string;
   readonly days: (days: number) => string;
+  readonly team: string;
+  readonly allTeams: string;
+  readonly agent: string;
+  readonly allAgents: string;
+  readonly clear: string;
+  readonly split: string;
+  readonly splits: Readonly<Record<UsageSplit, string>>;
 }
 
 export interface UsageKpisMessages {
@@ -362,6 +370,8 @@ export interface ToolsFilterMessages {
   readonly by: Readonly<Record<ToolSort, string>>;
   readonly search: string;
   readonly placeholder: string;
+  readonly agent: string;
+  readonly allAgents: string;
 }
 
 export type ToolCallSort = "recent" | "slowest";
@@ -595,6 +605,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         },
         search: "도구 찾기",
         placeholder: "도구나 명령 찾기",
+        agent: "에이전트",
+        allAgents: "모든 에이전트",
       },
       toolDetail: {
         label: "선택한 도구",
@@ -633,6 +645,13 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         installation: "설치 전체",
         period: "기간",
         days: (days) => `${days}일`,
+        team: "팀",
+        allTeams: "모든 팀",
+        agent: "에이전트",
+        allAgents: "모든 에이전트",
+        clear: "필터 지우기",
+        split: "나눠 보기",
+        splits: { agent: "에이전트", model: "모델", user: "사람", team: "팀" },
       },
       usageKpis: {
         sessions: "세션",
@@ -885,6 +904,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         },
         search: "ツールを検索",
         placeholder: "ツールやコマンドを検索",
+        agent: "エージェント",
+        allAgents: "すべてのエージェント",
       },
       toolDetail: {
         label: "選択したツール",
@@ -923,6 +944,18 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         installation: "インストール全体",
         period: "期間",
         days: (days) => `${days}日`,
+        team: "チーム",
+        allTeams: "すべてのチーム",
+        agent: "エージェント",
+        allAgents: "すべてのエージェント",
+        clear: "フィルターを解除",
+        split: "内訳",
+        splits: {
+          agent: "エージェント",
+          model: "モデル",
+          user: "人",
+          team: "チーム",
+        },
       },
       usageKpis: {
         sessions: "セッション",
@@ -1180,6 +1213,8 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         },
         search: "Find a tool",
         placeholder: "Find a tool or command",
+        agent: "Agent",
+        allAgents: "All agents",
       },
       toolDetail: {
         label: "Selected tool",
@@ -1218,6 +1253,18 @@ export const OPERATIONS_MESSAGES: Readonly<Record<Locale, OperationsMessages>> =
         installation: "Whole installation",
         period: "Period",
         days: (days) => `${days} days`,
+        team: "Team",
+        allTeams: "All teams",
+        agent: "Agent",
+        allAgents: "All agents",
+        clear: "Clear filters",
+        split: "Split by",
+        splits: {
+          agent: "Agent",
+          model: "Model",
+          user: "Person",
+          team: "Team",
+        },
       },
       usageKpis: {
         sessions: "Sessions",

@@ -1,5 +1,6 @@
 import { keepPreviousData, useQuery } from "@tanstack/react-query";
 import type { UsageSummaryScope } from "@werft-ai/contracts";
+import type { UsageNarrow } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { OPERATIONS_MESSAGES, UsageCard } from "@werft-ai/react/components";
 import {
@@ -26,16 +27,22 @@ export function UsageAdminZeroed({
   scope,
   since,
   until,
+  narrow,
 }: {
   readonly scope: UsageSummaryScope;
   readonly since: string;
   readonly until: string;
+  readonly narrow: UsageNarrow;
 }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
   // The previous period's figures stay until the new one's answer.
   const summary = useQuery({
-    ...usageSummaryQuery(client, scope, since, { until }),
+    ...usageSummaryQuery(client, scope, since, {
+      until,
+      ...(narrow.agent_id === undefined ? {} : { agentId: narrow.agent_id }),
+      ...(narrow.team_id === undefined ? {} : { teamId: narrow.team_id }),
+    }),
     placeholderData: keepPreviousData,
   });
   const { format } = OPERATIONS_MESSAGES[locale];

@@ -184,6 +184,30 @@ export const queryKeys = {
   loginMethods: ["login-methods"] as const,
 };
 
+/** A usage read kept to a team's agents, one agent, or both. */
+export interface UsageNarrow {
+  readonly team_id?: string | undefined;
+  readonly agent_id?: string | undefined;
+}
+
+function narrowed(narrow: UsageNarrow): boolean {
+  return narrow.team_id !== undefined || narrow.agent_id !== undefined;
+}
+
+// Nothing for an unnarrowed read, so its key stays the one it always had.
+function narrowKey(narrow: UsageNarrow) {
+  return narrowed(narrow)
+    ? ([narrow.team_id ?? null, narrow.agent_id ?? null] as const)
+    : ([] as const);
+}
+
+function narrowQuery(narrow: UsageNarrow) {
+  return {
+    ...(narrow.team_id === undefined ? {} : { team_id: narrow.team_id }),
+    ...(narrow.agent_id === undefined ? {} : { agent_id: narrow.agent_id }),
+  };
+}
+
 /** Every other query key: the cache's public names, in the client's scope. */
 export function queryKeysOf(client: ApiClient) {
   const s = scopedKey(client)[0];
@@ -272,26 +296,53 @@ export function queryKeysOf(client: ApiClient) {
       since: string,
       until: string | null,
       bucket?: UsageSeriesQuery["bucket"],
+      narrow: UsageNarrow = {},
     ) =>
-      bucket === undefined
-        ? ([s, "usage-series", scope, since, until] as const)
-        : ([s, "usage-series", scope, since, until, bucket] as const),
+      narrowed(narrow)
+        ? ([
+            s,
+            "usage-series",
+            scope,
+            since,
+            until,
+            bucket ?? null,
+            ...narrowKey(narrow),
+          ] as const)
+        : bucket === undefined
+          ? ([s, "usage-series", scope, since, until] as const)
+          : ([s, "usage-series", scope, since, until, bucket] as const),
     usageBreakdown: (
       scope: UsageSummaryScope,
       since: string,
       until: string | null,
       by: UsageBreakdownBy,
-    ) => [s, "usage-breakdown", scope, since, until, by] as const,
+      narrow: UsageNarrow = {},
+    ) =>
+      [
+        s,
+        "usage-breakdown",
+        scope,
+        since,
+        until,
+        by,
+        ...narrowKey(narrow),
+      ] as const,
     usageOutcomes: (
       scope: UsageSummaryScope,
       since: string,
       until: string | null,
-    ) => [s, "usage-outcomes", scope, since, until] as const,
+      narrow: UsageNarrow = {},
+    ) =>
+      [s, "usage-outcomes", scope, since, until, ...narrowKey(narrow)] as const,
     usagePeople: (
       since: string,
       until: string | null,
       agentId: string | null,
-    ) => [s, "usage-people", since, until, agentId] as const,
+      teamId: string | null = null,
+    ) =>
+      teamId === null
+        ? ([s, "usage-people", since, until, agentId] as const)
+        : ([s, "usage-people", since, until, agentId, teamId] as const),
   };
 }
 
@@ -1040,9 +1091,16 @@ export function usageSeriesQuery(
   until: string | null = null,
   /** Left out, the API reads days. */
   bucket?: UsageSeriesQuery["bucket"],
+  narrow: UsageNarrow = {},
 ) {
   return queryOptions({
-    queryKey: queryKeysOf(client).usageSeries(scope, since, until, bucket),
+    queryKey: queryKeysOf(client).usageSeries(
+      scope,
+      since,
+      until,
+      bucket,
+      narrow,
+    ),
     queryFn: () =>
       unwrap(
         client.GET("/v1/usage/series", {
@@ -1052,6 +1110,7 @@ export function usageSeriesQuery(
               since,
               ...(until === null ? {} : { until }),
               ...(bucket === undefined ? {} : { bucket }),
+              ...narrowQuery(narrow),
             },
           },
         }),
@@ -1066,14 +1125,27 @@ export function usageBreakdownQuery(
   since: string,
   by: UsageBreakdownBy,
   until: string | null = null,
+  narrow: UsageNarrow = {},
 ) {
   return queryOptions({
-    queryKey: queryKeysOf(client).usageBreakdown(scope, since, until, by),
+    queryKey: queryKeysOf(client).usageBreakdown(
+      scope,
+      since,
+      until,
+      by,
+      narrow,
+    ),
     queryFn: () =>
       unwrap(
         client.GET("/v1/usage/breakdown", {
           params: {
-            query: { scope, since, by, ...(until === null ? {} : { until }) },
+            query: {
+              scope,
+              since,
+              by,
+              ...(until === null ? {} : { until }),
+              ...narrowQuery(narrow),
+            },
           },
         }),
       ) as Promise<UsageBreakdownResponse>,
@@ -1087,14 +1159,20 @@ export function usageOutcomesQuery(
   scope: UsageSummaryScope,
   since: string,
   until: string | null = null,
+  narrow: UsageNarrow = {},
 ) {
   return queryOptions({
-    queryKey: queryKeysOf(client).usageOutcomes(scope, since, until),
+    queryKey: queryKeysOf(client).usageOutcomes(scope, since, until, narrow),
     queryFn: () =>
       unwrap(
         client.GET("/v1/usage/outcomes", {
           params: {
-            query: { scope, since, ...(until === null ? {} : { until }) },
+            query: {
+              scope,
+              since,
+              ...(until === null ? {} : { until }),
+              ...narrowQuery(narrow),
+            },
           },
         }),
       ) as Promise<UsageOutcomesResponse>,
@@ -1107,9 +1185,10 @@ export function usagePeopleQuery(
   since: string,
   until: string | null = null,
   agentId: string | null = null,
+  teamId: string | null = null,
 ) {
   return queryOptions({
-    queryKey: queryKeysOf(client).usagePeople(since, until, agentId),
+    queryKey: queryKeysOf(client).usagePeople(since, until, agentId, teamId),
     queryFn: () =>
       unwrap(
         client.GET("/v1/usage/people", {
@@ -1118,6 +1197,7 @@ export function usagePeopleQuery(
               since,
               ...(until === null ? {} : { until }),
               ...(agentId === null ? {} : { agent_id: agentId }),
+              ...(teamId === null ? {} : { team_id: teamId }),
             },
           },
         }),

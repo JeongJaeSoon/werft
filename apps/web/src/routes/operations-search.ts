@@ -1,5 +1,10 @@
 import type { UsageSummaryScope } from "@werft-ai/contracts";
-import { USAGE_PERIODS, type UsagePeriod } from "@werft-ai/react/components";
+import {
+  USAGE_PERIODS,
+  USAGE_SPLITS,
+  type UsagePeriod,
+  type UsageSplit,
+} from "@werft-ai/react/components";
 
 export interface OperationsSearch {
   readonly scope?: UsageSummaryScope;
@@ -21,6 +26,28 @@ export function operationsSearch(
       ? { scope: search.scope }
       : {}),
     ...(days ? { days } : {}),
+  };
+}
+
+export interface OperationsUsageSearch extends OperationsSearch {
+  readonly team_id?: string;
+  readonly agent_id?: string;
+  readonly by?: UsageSplit;
+}
+
+export function operationsUsageSearch(
+  search: Record<string, unknown>,
+): OperationsUsageSearch {
+  const id = (value: unknown) =>
+    typeof value === "string" && UUID.test(value) ? value : undefined;
+  const teamId = id(search.team_id);
+  const agentId = id(search.agent_id);
+  const by = USAGE_SPLITS.find((split) => split === search.by);
+  return {
+    ...operationsSearch(search),
+    ...(teamId ? { team_id: teamId } : {}),
+    ...(agentId ? { agent_id: agentId } : {}),
+    ...(by ? { by } : {}),
   };
 }
 

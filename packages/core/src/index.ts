@@ -56,6 +56,7 @@ export {
   teamPagesQuery,
   teamQuery,
   teamsQuery,
+  type UsageNarrow,
   usageBreakdownQuery,
   usageOutcomesQuery,
   usagePeopleQuery,

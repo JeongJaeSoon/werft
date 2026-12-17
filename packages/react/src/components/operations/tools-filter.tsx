@@ -7,6 +7,7 @@ import { type JSX, useEffect, useRef, useState } from "react";
 
 import type { ToolSort, ToolsFilterMessages } from "./messages.ts";
 import type { UsageTool } from "./tools.ts";
+import { type UsageFilterPick, UsagePick } from "./usage-filters.tsx";
 import { useOperationsMessages } from "./use-messages.ts";
 
 const SORTS: readonly ToolSort[] = ["calls", "time", "slow", "failed"];
@@ -46,6 +47,8 @@ export interface ToolsFilterProps {
   readonly onSortChange: (sort: ToolSort) => void;
   /** Called with the search text once typing stops. */
   readonly onQueryChange: (query: string) => void;
+  /** The one agent whose calls are counted; without it there is no pick. */
+  readonly agent?: UsageFilterPick | undefined;
   readonly messages?: Partial<ToolsFilterMessages> | undefined;
 }
 
@@ -53,6 +56,7 @@ export function ToolsFilter({
   sort,
   onSortChange,
   onQueryChange,
+  agent,
   messages: override,
 }: ToolsFilterProps): JSX.Element {
   const { messages } = useOperationsMessages("toolsFilter", override);
@@ -84,6 +88,14 @@ export function ToolsFilter({
           </SegmentedControlItem>
         ))}
       </SegmentedControl>
+      {agent === undefined ? null : (
+        <UsagePick
+          label={messages.agent}
+          all={messages.allAgents}
+          {...agent}
+          className="flex-[1_1_100%] sm:ml-auto sm:w-48 sm:flex-none"
+        />
+      )}
       <SearchInput
         aria-label={messages.search}
         type="search"
@@ -93,7 +105,7 @@ export function ToolsFilter({
           typed.current = true;
           setText(event.currentTarget.value);
         }}
-        wrapperClassName="max-w-none flex-[1_1_100%] sm:ml-auto sm:w-60 sm:flex-none"
+        wrapperClassName={`max-w-none flex-[1_1_100%] sm:w-60 sm:flex-none ${agent === undefined ? "sm:ml-auto" : ""}`}
       />
     </div>
   );
