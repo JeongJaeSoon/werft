@@ -20,15 +20,15 @@ export const agentCredentialsKo = {
   "agent.credentials.revokeFor": "{name} 연결 해제",
   "agent.credentials.revokeTitle": "{name}의 연결을 해제할까요?",
   "agent.credentials.revokeConsequence":
-    "이 이름을 쓰는 릴리스는 다음 세션부터 시작하지 못하고, 실행 중인 세션도 다음 메시지부터 막힙니다. 원격 MCP 호출은 30초 안에 끊기지만 이미 보낸 호출은 끝까지 실행되니, 값 자체는 외부 서비스에서 폐기하세요.",
+    "이 이름을 쓰는 설정으로는 다음 세션부터 시작하지 못하고, 실행 중인 세션도 다음 메시지부터 막힙니다. 원격 MCP 호출은 30초 안에 끊기지만 이미 보낸 호출은 끝까지 실행되니, 값 자체는 외부 서비스에서 폐기하세요.",
   "agent.credentials.revokeRunning":
     "지금 실행 중인 세션이 {count}개 있습니다.",
   "agent.credentials.revoked": "{name}의 연결을 해제했습니다.",
   "agent.unbound.title": "연결되지 않은 자격이 있어 이 설정을 쓰지 못했습니다",
   "agent.unbound.body":
-    "이 릴리스가 쓰는 자격 증명 {names}이(가) 에이전트에 연결되어 있지 않습니다. 자격 증명 연결에서 연결한 뒤 다시 시도하세요.",
+    "이 설정이 쓰는 자격 증명 {names}이(가) 에이전트에 연결되어 있지 않습니다. 자격 증명 연결에서 연결한 뒤 다시 시도하세요.",
   "agent.unbound.bodyUnnamed":
-    "이 릴리스가 쓰는 자격 증명 중 연결되지 않은 것이 있습니다. 자격 증명 연결에서 연결한 뒤 다시 시도하세요.",
+    "이 설정이 쓰는 자격 증명 중 연결되지 않은 것이 있습니다. 자격 증명 연결에서 연결한 뒤 다시 시도하세요.",
   "agent.unbound.go": "자격 증명 연결로 가기",
   "agent.packages.title": "패키지 레지스트리",
   "agent.packages.description":
@@ -66,15 +66,15 @@ export const agentCredentialsEn: Record<
   "agent.credentials.revokeFor": "Disconnect {name}",
   "agent.credentials.revokeTitle": "Disconnect {name}?",
   "agent.credentials.revokeConsequence":
-    "Releases that name it will not start their next session, and running sessions take no further message. Remote MCP calls are cut within 30 seconds, but a call already sent still finishes; revoke the value itself at the external service.",
+    "Settings that name it will not start their next session, and running sessions take no further message. Remote MCP calls are cut within 30 seconds, but a call already sent still finishes; revoke the value itself at the external service.",
   "agent.credentials.revokeRunning": "{count} sessions are running now.",
   "agent.credentials.revoked": "Disconnected {name}.",
   "agent.unbound.title":
     "Could not use these settings: a credential is not connected",
   "agent.unbound.body":
-    "This release uses {names}, which is not connected to the agent. Connect it under Credentials, then try again.",
+    "These settings use {names}, which is not connected to the agent. Connect it under Credentials, then try again.",
   "agent.unbound.bodyUnnamed":
-    "This release uses a credential that is not connected to the agent. Connect it under Credentials, then try again.",
+    "These settings use a credential that is not connected to the agent. Connect it under Credentials, then try again.",
   "agent.unbound.go": "Go to Credentials",
   "agent.packages.title": "Package registries",
   "agent.packages.description":
@@ -110,15 +110,15 @@ export const agentCredentialsJa: Record<
   "agent.credentials.revokeFor": "{name}の接続を解除",
   "agent.credentials.revokeTitle": "{name}の接続を解除しますか？",
   "agent.credentials.revokeConsequence":
-    "この認証情報を使うリリースでは新しいセッションを開始できなくなり、実行中のセッションも次のメッセージから受け付けなくなります。リモート MCP 呼び出しは30秒以内に遮断されますが、送信済みの呼び出しは最後まで実行されます。認証情報そのものは外部サービスで失効させてください。",
+    "この認証情報を使う設定では新しいセッションを開始できなくなり、実行中のセッションも次のメッセージから受け付けなくなります。リモート MCP 呼び出しは30秒以内に遮断されますが、送信済みの呼び出しは最後まで実行されます。認証情報そのものは外部サービスで失効させてください。",
   "agent.credentials.revokeRunning": "現在 {count}件のセッションが実行中です。",
   "agent.credentials.revoked": "{name}の接続を解除しました。",
   "agent.unbound.title":
     "この設定を使えませんでした: 認証情報が接続されていません",
   "agent.unbound.body":
-    "このリリースは {names} を使いますが、エージェントに接続されていません。「認証情報」で接続してから、もう一度お試しください。",
+    "この設定は {names} を使いますが、エージェントに接続されていません。「認証情報」で接続してから、もう一度お試しください。",
   "agent.unbound.bodyUnnamed":
-    "このリリースは、エージェントに接続されていない認証情報を使います。「認証情報」で接続してから、もう一度お試しください。",
+    "この設定は、エージェントに接続されていない認証情報を使います。「認証情報」で接続してから、もう一度お試しください。",
   "agent.unbound.go": "認証情報へ移動",
   "agent.packages.title": "パッケージレジストリ",
   "agent.packages.description":

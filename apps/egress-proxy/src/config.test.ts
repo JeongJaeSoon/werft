@@ -164,8 +164,6 @@ describe("egressProxyConfigFromEnv", () => {
         EGRESS_AUTHORIZER_TOKEN: token,
       }).credential,
     ).toEqual({
-      allow: [],
-      allowPrivate: [],
       authorizerToken: token,
       authorizerUrl: "http://api:3100/",
       port: 3129,
@@ -178,17 +176,16 @@ describe("egressProxyConfigFromEnv", () => {
         EGRESS_CREDENTIAL_PORT: "4000",
       }).credential?.port,
     ).toBe(4000);
-    // The object store is reached by the credential routes only.
+    // A credential list left set reaches neither listener.
     const routed = egressProxyConfigFromEnv({
       ...base,
       EGRESS_AUTHORIZER_URL: "http://api:3100",
       EGRESS_AUTHORIZER_TOKEN: token,
       EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "localstack:4566",
     });
-    expect(routed.credential?.allowPrivate).toEqual([
-      { host: "localstack", port: 4566 },
-    ]);
+    expect(routed.credential).not.toHaveProperty("allowPrivate");
     expect(routed.allowPrivate).toEqual([{ host: "api", port: 3200 }]);
+    expect(routed.removed).toEqual(["EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST"]);
     expect(() =>
       egressProxyConfigFromEnv({
         ...base,
@@ -255,39 +252,42 @@ describe("forward and credential allowlists", () => {
     EGRESS_AUTHORIZER_TOKEN: "t".repeat(32),
   };
 
-  // The gateway and the trace ingest are forwarded to every worker without
-  // the route.
-  test("refuse to start when a credential route's upstream is the worker gateway or the trace ingest", () => {
-    expect(() =>
-      egressProxyConfigFromEnv({
-        ...routes,
-        WORKER_GATEWAY_URL: "http://fake-git:3000",
-        EGRESS_CREDENTIAL_ALLOWLIST: "api.anthropic.com:443",
-        EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "fake-git:3000,localstack:4566",
-      }),
-    ).toThrow(
-      "fake-git:3000 must not be a credential route's upstream: it is WORKER_GATEWAY_URL",
-    );
-    expect(() =>
-      egressProxyConfigFromEnv({
-        ...routes,
-        ...GATEWAY,
-        TRACE_INGEST_URL: "http://localstack:4566",
-        EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "fake-git:3000,localstack:4566",
-      }),
-    ).toThrow(
-      "localstack:4566 must not be a credential route's upstream: it is TRACE_INGEST_URL",
-    );
-    // The old forward lists go round nothing now: they are read no more.
-    const split = egressProxyConfigFromEnv({
+  // A credential route's upstream is opened by its grant's mark alone; a
+  // list left over from an older release, even one naming the gateway or
+  // the trace ingest, is set aside and named, not obeyed or refused.
+  test("the four lists are read no more: left set, they neither stop the start nor reach a listener, and are named as removed", () => {
+    const left = egressProxyConfigFromEnv({
       ...routes,
-      WORKER_GATEWAY_URL: "http://api:3000",
+      WORKER_GATEWAY_URL: "http://fake-git:3000",
+      TRACE_INGEST_URL: "http://localstack:4566",
       EGRESS_ALLOWLIST: "api.anthropic.com:443",
       EGRESS_PRIVATE_ALLOWLIST: "fake-git:3000,LocalStack:4566",
       EGRESS_CREDENTIAL_ALLOWLIST: "api.anthropic.com:443",
       EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST: "fake-git:3000,localstack:4566",
     });
-    expect(split.allowPrivate).toEqual([{ host: "api", port: 3000 }]);
+    expect(left.allowPrivate).toEqual([
+      { host: "fake-git", port: 3000 },
+      { host: "localstack", port: 4566 },
+    ]);
+    expect(Object.keys(left.credential ?? {}).sort()).toEqual([
+      "authorizerToken",
+      "authorizerUrl",
+      "port",
+    ]);
+    expect(left.removed).toEqual([
+      "EGRESS_ALLOWLIST",
+      "EGRESS_PRIVATE_ALLOWLIST",
+      "EGRESS_CREDENTIAL_ALLOWLIST",
+      "EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST",
+    ]);
+    // A malformed list is not parsed, so it stops nothing either.
+    expect(
+      egressProxyConfigFromEnv({
+        ...routes,
+        ...GATEWAY,
+        EGRESS_CREDENTIAL_ALLOWLIST: "not a destination",
+      }).removed,
+    ).toEqual(["EGRESS_CREDENTIAL_ALLOWLIST"]);
   });
 
   // The console's packages redirect hosts come on each grant; a list the
@@ -299,8 +299,6 @@ describe("forward and credential allowlists", () => {
       EGRESS_PACKAGES_REDIRECT_ALLOWLIST: "cdn.example.test:443",
     });
     expect(Object.keys(config.credential ?? {}).sort()).toEqual([
-      "allow",
-      "allowPrivate",
       "authorizerToken",
       "authorizerUrl",
       "port",

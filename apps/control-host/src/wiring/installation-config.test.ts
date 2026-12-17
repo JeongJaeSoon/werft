@@ -20,7 +20,7 @@ import {
 const carryEgressAllowlist = (
   env: Parameters<typeof carryJudged>[0],
   store: Parameters<typeof carryJudged>[1],
-) => carryJudged(env, store, { listed: null, resolve: async () => [] });
+) => carryJudged(env, store, { objectStoreUrl: null, resolve: async () => [] });
 
 function memoryStore(initial: Record<string, unknown> = {}) {
   const saved: Record<string, unknown> = { ...initial };
@@ -37,6 +37,7 @@ function memoryStore(initial: Record<string, unknown> = {}) {
       return { changed: true };
     },
     allowedAddresses: async () => [],
+    budgetTimeZoneChange: async () => null,
     async importValue(key, value) {
       calls.importValue++;
       if (failing) throw new Error("database is down");
@@ -57,7 +58,22 @@ function memoryStore(initial: Record<string, unknown> = {}) {
 
 const carried = (name: string) =>
   `${name} was carried into Settings > Workspace > Execution settings and is no longer read; remove it`;
-const IGNORED = "Ignored removed settings: PENDING_REQUEST_TTL_SEC";
+const IGNORED = "Ignored removed settings: SLACK_ROLE_INPUT_HOLD_SEC";
+
+/** The variables carried first, from v0.4.0, and carried no more. */
+const FIRST_CARRIED = [
+  "PENDING_REQUEST_TTL_SEC",
+  "STORAGE_LIMIT_BYTES",
+  "SESSION_COST_LIMIT_USD",
+  "SESSION_TOKEN_LIMIT",
+  "WORKSPACE_ENFORCE",
+  "MAX_TURN_SECONDS",
+  "PROVIDER_MAX_RETRIES",
+  "SESSION_ARCHIVE_AFTER_DAYS",
+  "SESSION_ARCHIVE_DRY_RUN",
+  "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",
+  "EXECUTION_WORKSPACE_PAUSED_TTL_SEC",
+];
 
 describe("carryInstallationConfig", () => {
   test("nothing set reads nothing", async () => {
@@ -81,46 +97,87 @@ describe("carryInstallationConfig", () => {
 
   test("a valid value with nothing saved is carried in once; after that it is ignored", async () => {
     const memory = memoryStore();
-    const env = { PENDING_REQUEST_TTL_SEC: " 90 " };
+    const env = { SLACK_ROLE_INPUT_HOLD_SEC: " 90 " };
     expect(await carryInstallationConfig(env, memory.store)).toEqual({
-      warnings: [carried("PENDING_REQUEST_TTL_SEC")],
+      warnings: [carried("SLACK_ROLE_INPUT_HOLD_SEC")],
     });
-    expect(memory.saved).toEqual({ pending_request_ttl_sec: 90 });
+    expect(memory.saved).toEqual({ slack_input_hold_sec: 90 });
     expect(await carryInstallationConfig(env, memory.store)).toEqual({
       warnings: [IGNORED],
     });
   });
 
-  test("every limit the roles read from env is carried in, as each read it; a removed key's variable is not", async () => {
-    const memory = memoryStore();
-    await carryInstallationConfig(
-      {
-        QUEUED_INPUT_LIMIT_PER_SESSION: "5",
-        STORAGE_LIMIT_BYTES: "2048",
-        SESSION_COST_LIMIT_USD: "0.5",
-        SESSION_TOKEN_LIMIT: "0",
-        WORKSPACE_ENFORCE: "fail",
-        MAX_TURN_SECONDS: "600",
-        PROVIDER_MAX_RETRIES: "0",
-        EXECUTION_WORKSPACE_STOPPED_TTL_SEC: "0",
-        EXECUTION_WORKSPACE_PAUSED_TTL_SEC: "3600",
-        CHECKPOINT_GC_DRY_RUN: "true",
-        RECONCILER_DRY_RUN: "1",
-        SLACK_ROLE_CLOSE_LINKS: "false",
-        EXECUTION_WORKSPACE_GC_MIN_AGE_SEC: "0",
-        WORKER_IDLE_TIMEOUT_SEC: "600",
-      },
-      memory.store,
-    );
+  test("the eleven first carried are carried no more: any value, even one once refused, is only named as ignored, and each key runs on its default", async () => {
+    for (const raw of ["0", "600", "0.5", "true", "fail", "-1", "30m"]) {
+      const memory = memoryStore();
+      expect(
+        await carryInstallationConfig(
+          {
+            QUEUED_INPUT_LIMIT_PER_SESSION: "5",
+            ...Object.fromEntries(FIRST_CARRIED.map((name) => [name, raw])),
+          },
+          memory.store,
+        ),
+      ).toEqual({
+        warnings: [`Ignored removed settings: ${FIRST_CARRIED.join(", ")}`],
+      });
+      expect(memory.saved).toEqual({});
+      expect(memory.calls.readAll).toBe(0);
+      expect(memory.calls.importValue).toBe(0);
+      const view = await sourceOver(memory).source.view();
+      for (const key of [
+        "pending_request_ttl_sec",
+        "storage_limit_bytes",
+        "session_cost_limit_usd",
+        "session_token_limit",
+        "workspace_enforce",
+        "max_turn_seconds",
+        "provider_max_retries",
+        "session_archive_after_days",
+        "session_archive_dry_run",
+        "workspace_stopped_ttl_sec",
+        "workspace_paused_ttl_sec",
+      ] as const) {
+        const entry: Record<string, unknown> = { key, ...view[key] };
+        expect(entry).toEqual({
+          key,
+          value: INSTALLATION_CONFIG[key].default,
+          default: INSTALLATION_CONFIG[key].default,
+          saved: false,
+          blocked: false,
+        });
+      }
+    }
+    // Compose passed `${X:-}` through; a blank one was set by nobody.
+    for (const raw of ["", " ", "\t"]) {
+      const memory = memoryStore();
+      expect(
+        await carryInstallationConfig(
+          Object.fromEntries(FIRST_CARRIED.map((name) => [name, raw])),
+          memory.store,
+        ),
+      ).toEqual({ warnings: [] });
+    }
+  });
+
+  test("one of the eleven saved stays as saved, and its old variable is only named", async () => {
+    const memory = memoryStore({
+      pending_request_ttl_sec: 600,
+      session_cost_limit_usd: 3,
+    });
+    expect(
+      await carryInstallationConfig(
+        { SESSION_COST_LIMIT_USD: "8", PENDING_REQUEST_TTL_SEC: "nonsense" },
+        memory.store,
+      ),
+    ).toEqual({
+      warnings: [
+        "Ignored removed settings: PENDING_REQUEST_TTL_SEC, SESSION_COST_LIMIT_USD",
+      ],
+    });
     expect(memory.saved).toEqual({
-      storage_limit_bytes: 2048,
-      session_cost_limit_usd: 0.5,
-      session_token_limit: 0,
-      workspace_enforce: "fail",
-      max_turn_seconds: 600,
-      provider_max_retries: 0,
-      workspace_stopped_ttl_sec: 0,
-      workspace_paused_ttl_sec: 3600,
+      pending_request_ttl_sec: 600,
+      session_cost_limit_usd: 3,
     });
   });
 
@@ -339,14 +396,14 @@ describe("carryInstallationConfig", () => {
   });
 
   test("a saved value wins over the env, whatever it holds", async () => {
-    const memory = memoryStore({ pending_request_ttl_sec: 600 });
+    const memory = memoryStore({ slack_input_hold_sec: 600 });
     expect(
       await carryInstallationConfig(
-        { PENDING_REQUEST_TTL_SEC: "nonsense" },
+        { SLACK_ROLE_INPUT_HOLD_SEC: "nonsense" },
         memory.store,
       ),
     ).toEqual({ warnings: [IGNORED] });
-    expect(memory.saved).toEqual({ pending_request_ttl_sec: 600 });
+    expect(memory.saved).toEqual({ slack_input_hold_sec: 600 });
   });
 
   // What the earlier env parser took (`Number`), so an upgrade keeps it.
@@ -359,52 +416,11 @@ describe("carryInstallationConfig", () => {
       const memory = memoryStore();
       expect(
         await carryInstallationConfig(
-          { PENDING_REQUEST_TTL_SEC: raw },
+          { SLACK_ROLE_INPUT_HOLD_SEC: raw },
           memory.store,
         ),
-      ).toEqual({ warnings: [carried("PENDING_REQUEST_TTL_SEC")] });
-      expect(memory.saved).toEqual({ pending_request_ttl_sec: value });
-    });
-  }
-
-  // The archive read whole digits for its days and booleanFlag's four words
-  // for its dry run, nothing looser.
-  for (const [name, key, raw, value] of [
-    ["SESSION_ARCHIVE_AFTER_DAYS", "session_archive_after_days", "0", 0],
-    ["SESSION_ARCHIVE_AFTER_DAYS", "session_archive_after_days", "180", 180],
-    ["SESSION_ARCHIVE_DRY_RUN", "session_archive_dry_run", "true", true],
-    ["SESSION_ARCHIVE_DRY_RUN", "session_archive_dry_run", "1", true],
-    ["SESSION_ARCHIVE_DRY_RUN", "session_archive_dry_run", "0", false],
-    ["SESSION_ARCHIVE_DRY_RUN", "session_archive_dry_run", "false", false],
-  ] as const) {
-    test(`${name}=${JSON.stringify(raw)} is carried in as ${value}, as the archive read it`, async () => {
-      const memory = memoryStore();
-      expect(
-        await carryInstallationConfig({ [name]: raw }, memory.store),
-      ).toEqual({ warnings: [carried(name)] });
-      expect(memory.saved).toEqual({ [key]: value });
-    });
-  }
-
-  // `integerSetting` took what `Number` reads as a safe integer, blanks
-  // around it included.
-  for (const [raw, value] of [
-    [" 30 ", 30],
-    ["1e3", 1000],
-    ["0x10", 16],
-    ["315360000", 315_360_000],
-  ] as const) {
-    test(`EXECUTION_WORKSPACE_STOPPED_TTL_SEC=${JSON.stringify(raw)} is carried in as ${value}`, async () => {
-      const memory = memoryStore();
-      expect(
-        await carryInstallationConfig(
-          { EXECUTION_WORKSPACE_STOPPED_TTL_SEC: raw },
-          memory.store,
-        ),
-      ).toEqual({
-        warnings: [carried("EXECUTION_WORKSPACE_STOPPED_TTL_SEC")],
-      });
-      expect(memory.saved).toEqual({ workspace_stopped_ttl_sec: value });
+      ).toEqual({ warnings: [carried("SLACK_ROLE_INPUT_HOLD_SEC")] });
+      expect(memory.saved).toEqual({ slack_input_hold_sec: value });
     });
   }
 
@@ -434,62 +450,25 @@ describe("carryInstallationConfig", () => {
   });
 
   test("the packages redirect variable is named after the ones a saved value outlived", async () => {
-    const memory = memoryStore({ pending_request_ttl_sec: 60 });
+    const memory = memoryStore({ slack_input_hold_sec: 60 });
     expect(
       await carryInstallationConfig(
         {
-          PENDING_REQUEST_TTL_SEC: "90",
+          SLACK_ROLE_INPUT_HOLD_SEC: "90",
           EGRESS_PACKAGES_REDIRECT_ALLOWLIST: "objects.example.com:443",
         },
         memory.store,
       ),
     ).toEqual({
       warnings: [
-        "Ignored removed settings: PENDING_REQUEST_TTL_SEC, EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
+        "Ignored removed settings: SLACK_ROLE_INPUT_HOLD_SEC, EGRESS_PACKAGES_REDIRECT_ALLOWLIST",
       ],
     });
-    expect(memory.saved).toEqual({ pending_request_ttl_sec: 60 });
-  });
-
-  test("an empty workspace TTL is unset, as Compose's ${X:-default} made it", async () => {
-    const memory = memoryStore();
-    expect(
-      await carryInstallationConfig(
-        {
-          EXECUTION_WORKSPACE_STOPPED_TTL_SEC: "",
-          EXECUTION_WORKSPACE_PAUSED_TTL_SEC: "",
-        },
-        memory.store,
-      ),
-    ).toEqual({ warnings: [] });
-    expect(memory.saved).toEqual({});
+    expect(memory.saved).toEqual({ slack_input_hold_sec: 60 });
   });
 
   // The values that used to stop a role at start.
   for (const [name, key, raw] of [
-    ["SESSION_ARCHIVE_AFTER_DAYS", "session_archive_after_days", "29"],
-    ["SESSION_ARCHIVE_AFTER_DAYS", "session_archive_after_days", "3e1"],
-    ["SESSION_ARCHIVE_AFTER_DAYS", "session_archive_after_days", "+30"],
-    ["SESSION_ARCHIVE_AFTER_DAYS", "session_archive_after_days", " 30"],
-    // Only "" was unset to the archive; blank space was a refusal.
-    ["SESSION_ARCHIVE_AFTER_DAYS", "session_archive_after_days", "   "],
-    ["SESSION_ARCHIVE_DRY_RUN", "session_archive_dry_run", "\t"],
-    ["SESSION_ARCHIVE_DRY_RUN", "session_archive_dry_run", "maybe"],
-    ["SESSION_ARCHIVE_DRY_RUN", "session_archive_dry_run", "TRUE"],
-    ["PENDING_REQUEST_TTL_SEC", "pending_request_ttl_sec", "30m"],
-    ["PENDING_REQUEST_TTL_SEC", "pending_request_ttl_sec", "604801"],
-    ["SESSION_COST_LIMIT_USD", "session_cost_limit_usd", "0"],
-    ["SESSION_TOKEN_LIMIT", "session_token_limit", "1.5"],
-    ["STORAGE_LIMIT_BYTES", "storage_limit_bytes", "lots"],
-    ["WORKSPACE_ENFORCE", "workspace_enforce", "force"],
-    ["MAX_TURN_SECONDS", "max_turn_seconds", "0"],
-    ["PROVIDER_MAX_RETRIES", "provider_max_retries", "11"],
-    // A blank one stopped the scheduler; only "" was unset.
-    ["EXECUTION_WORKSPACE_STOPPED_TTL_SEC", "workspace_stopped_ttl_sec", "   "],
-    ["EXECUTION_WORKSPACE_PAUSED_TTL_SEC", "workspace_paused_ttl_sec", "\t"],
-    ["EXECUTION_WORKSPACE_STOPPED_TTL_SEC", "workspace_stopped_ttl_sec", "-1"],
-    ["EXECUTION_WORKSPACE_PAUSED_TTL_SEC", "workspace_paused_ttl_sec", "1.5"],
-    ["EXECUTION_WORKSPACE_PAUSED_TTL_SEC", "workspace_paused_ttl_sec", "abc"],
     // A blank one stopped the API; only an unset one was the default.
     ["SSE_REPLAY_MAX_BYTES", "event_replay_batch_bytes", "  "],
     ["SSE_REPLAY_MAX_BYTES", "event_replay_batch_bytes", "25O"],
@@ -533,12 +512,6 @@ describe("carryInstallationConfig", () => {
     ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "+7"],
     ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "00007"],
     ["PACKAGES_MIN_RELEASE_AGE_DAYS", "packages_min_release_age_days", "3651"],
-    // Past the console's range, though the earlier parser had no top.
-    [
-      "EXECUTION_WORKSPACE_STOPPED_TTL_SEC",
-      "workspace_stopped_ttl_sec",
-      "315360001",
-    ],
   ] as const) {
     test(`${name}=${JSON.stringify(raw)} is kept as a refusal, and the warning never carries it`, async () => {
       const memory = memoryStore();

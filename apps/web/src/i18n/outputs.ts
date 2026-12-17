@@ -136,7 +136,7 @@ export const outputsKo = {
   "session.github.reason.over_workspace_ceiling":
     "워크스페이스 상한을 넘는 요청입니다.",
   "session.github.reason.repository_not_allowed":
-    "이 저장소는 릴리스가 허용하지 않습니다.",
+    "이 저장소는 에이전트 설정이 허용하지 않습니다.",
   "session.github.reason.checkpoint_unavailable":
     "고정한 체크포인트를 읽을 수 없습니다.",
   "session.github.reason.source_missing": "push할 소스가 없습니다.",
@@ -299,7 +299,7 @@ export const outputsJa: Record<keyof typeof outputsKo, string> = {
   "session.github.reason.over_workspace_ceiling":
     "ワークスペースの上限を超えるリクエストです。",
   "session.github.reason.repository_not_allowed":
-    "このリポジトリはリリースで許可されていません。",
+    "このリポジトリはエージェントの設定で許可されていません。",
   "session.github.reason.checkpoint_unavailable":
     "固定したチェックポイントを読み取れません。",
   "session.github.reason.source_missing": "push するソースがありません。",
@@ -462,7 +462,7 @@ export const outputsEn: Record<keyof typeof outputsKo, string> = {
   "session.github.reason.over_workspace_ceiling":
     "The request exceeds the workspace ceiling.",
   "session.github.reason.repository_not_allowed":
-    "The release does not allow this repository.",
+    "The agent's settings do not allow this repository.",
   "session.github.reason.checkpoint_unavailable":
     "The pinned checkpoint cannot be read.",
   "session.github.reason.source_missing": "There is no source to push.",

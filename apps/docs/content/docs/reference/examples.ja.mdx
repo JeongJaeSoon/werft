@@ -25,7 +25,7 @@ description: ユースケース別に @werft-ai/sdk を呼び出す実行可能�
 
 1. リポジトリルートで `bun install --frozen-lockfile` を実行し、`scripts/local.sh up --fake-model` でスタックを起動します（[開発用サーバーの実行](/run-server/dev-server)。`GATE-SPEC` は fake モデル専用）。
 2. Webコンソールに admin でログインし、**個人設定 › API キー** から個人キーを発行します。
-3. `sdk-events`・`sdk-push` はコンソールで `fake-messages` 接続と `sample-app` リポジトリのリリースを有効化し、`sessions:read`・`sessions:write`・`sessions:control` のエージェントキーを発行します（`sdk-push` の PR には別途 `sessions:approve` の個人キーを使用）。
+3. `sdk-events`・`sdk-push` はコンソールで `fake-messages` 接続と `sample-app` リポジトリでエージェントを保存してその設定を使い、`sessions:read`・`sessions:write`・`sessions:control` のエージェントキーを発行します（`sdk-push` の PR には別途 `sessions:approve` の個人キーを使用）。
 4. `WERFT_BASE_URL` と `WERFT_API_KEY`（ソースや出力に貼らない）を設定して実行します。
 
 ```sh

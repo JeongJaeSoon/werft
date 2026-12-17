@@ -4,6 +4,7 @@ import type { WorkerCapabilities } from "@werft-ai/contracts";
 import {
   createEgressForwardService,
   type EgressClientAddress,
+  type EgressForwardFinding,
   type EgressForwardMove,
   egressClientAddressOf,
   forwardHostOf,
@@ -178,6 +179,19 @@ async function narrowed(
   );
 }
 
+/** The finding with its rules in one order: entries are read by their ids. */
+function sortedRules(finding: EgressForwardFinding): EgressForwardFinding {
+  if (finding.outcome !== "listed" || finding.rules === undefined) {
+    return finding;
+  }
+  return {
+    ...finding,
+    rules: [...finding.rules].sort((a, b) =>
+      JSON.stringify(a).localeCompare(JSON.stringify(b)),
+    ),
+  };
+}
+
 async function anotherWorkspace(): Promise<string> {
   const id = crypto.randomUUID();
   await db
@@ -263,38 +277,127 @@ describe("the proxy's question about a destination", () => {
     });
   });
 
-  test("an allow narrowed to some methods or paths opens nothing, even to a proxy keeping entry rules", async () => {
+  test("an allow narrowed to some methods or paths is listed with its rules to a proxy keeping entry rules", async () => {
     const { workspaceId, find } = await asking();
     await narrowed(workspaceId, [
       { methods: ["GET"] },
       { pathPatterns: ["^/docs/"] },
     ]);
-    expect(await find("api.example.com", 443, undefined, true)).toEqual({
-      outcome: "unlisted",
+    expect(
+      sortedRules(await find("api.example.com", 443, undefined, true)),
+    ).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+      rules: [
+        { kind: "allow", methods: ["GET"], pathPatterns: [] },
+        { kind: "allow", methods: null, pathPatterns: ["^/docs/"] },
+      ],
     });
+    expect(await find()).toEqual({ outcome: "unlisted" });
+  });
+
+  test("an allow the store's one way in saved with methods and a path is told the same, and opens nothing for a proxy that reads none", async () => {
+    const { workspaceId, find } = await asking();
+    await insertEgressBundleEntries(db, [
+      {
+        id: crypto.randomUUID(),
+        bundleId: await placedBundle(db, workspaceId, null),
+        workspaceId,
+        host: "api.example.com",
+        port: 443,
+        network: "public",
+        methods: ["GET", "HEAD"],
+        pathPatterns: ["^/v1/"],
+      },
+    ]);
+    expect(await find("api.example.com", 443, undefined, true)).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+      rules: [
+        { kind: "allow", methods: ["GET", "HEAD"], pathPatterns: ["^/v1/"] },
+      ],
+    });
+    expect(await find()).toEqual({ outcome: "unlisted" });
   });
 
   test("a proxy without entry rules is not opened an address an entry narrows", async () => {
     const { workspaceId, find } = await asking();
     await row({ workspaceId });
     await narrowed(workspaceId, [{ methods: ["GET", "HEAD", "OPTIONS"] }]);
-    expect(await find("api.example.com", 443, undefined, true)).toEqual({
+    expect(
+      sortedRules(await find("api.example.com", 443, undefined, true)),
+    ).toEqual({
       outcome: "listed",
       workspaceId,
       network: "public",
+      rules: [
+        {
+          kind: "allow",
+          methods: ["GET", "HEAD", "OPTIONS"],
+          pathPatterns: [],
+        },
+        { kind: "allow", methods: null, pathPatterns: [] },
+      ],
     });
     expect(await find()).toEqual({ outcome: "unlisted" });
     // Another port is not that address.
     await row({ workspaceId, port: 8443 });
     expect((await find("api.example.com", 8443)).outcome).toBe("listed");
+    expect(await find("api.example.com", 8443, undefined, true)).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+    });
   });
 
-  test("a block narrowed to some methods shuts the whole address while nothing reads them", async () => {
+  test("a block narrowed to some methods shuts the whole address only where nothing reads them", async () => {
     const { workspaceId, find } = await asking();
     await row({ workspaceId });
     await narrowed(workspaceId, [{ kind: "block", methods: ["POST"] }]);
+    expect(await find()).toEqual({ outcome: "unlisted" });
+    expect(
+      sortedRules(await find("api.example.com", 443, undefined, true)),
+    ).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
+      rules: [
+        { kind: "allow", methods: null, pathPatterns: [] },
+        { kind: "block", methods: ["POST"], pathPatterns: [] },
+      ],
+    });
+  });
+
+  test("to a proxy keeping entry rules, a whole-address block still shuts and no allow is still unlisted", async () => {
+    const { workspaceId, agentId, find } = await asking();
+    await narrowed(workspaceId, [{ kind: "block", pathPatterns: ["^/a"] }]);
     expect(await find("api.example.com", 443, undefined, true)).toEqual({
       outcome: "unlisted",
+    });
+    await narrowed(workspaceId, [{ methods: ["GET"] }]);
+    expect((await find("api.example.com", 443, undefined, true)).outcome).toBe(
+      "listed",
+    );
+    await row({ workspaceId, agentId, kind: "block" });
+    expect(await find("api.example.com", 443, undefined, true)).toEqual({
+      outcome: "unlisted",
+    });
+  });
+
+  test("to a proxy keeping entry rules, another agent's narrowed entries are not told", async () => {
+    const { workspaceId, find } = await asking();
+    await row({ workspaceId });
+    await row({
+      workspaceId,
+      agentId: await anotherAgent(workspaceId),
+      kind: "block",
+    });
+    expect(await find("api.example.com", 443, undefined, true)).toEqual({
+      outcome: "listed",
+      workspaceId,
+      network: "public",
     });
   });
 
@@ -466,6 +569,8 @@ async function forwarding(capabilities?: WorkerCapabilities) {
       port: 4318,
       client: peer(client),
     });
+  // The same asked by a request without a token, known by its peer alone.
+  const listedAt = (client: string) => service.markAt({ client: peer(client) });
   const credentials = () =>
     db
       .select({
@@ -499,42 +604,51 @@ async function forwarding(capabilities?: WorkerCapabilities) {
     answer,
     start,
     listed,
+    listedAt,
     credentials,
     revocations,
     refusals,
   };
 }
 
-describe("a destination on the proxy's own lists asked about with a token", () => {
-  /** A forwarding attempt running turn 1, the marks it holds, and its trace. */
-  async function runningTurn() {
-    const asked = await forwarding();
-    const next = await gateway.nextInput(
-      asked.worker.principal,
-      asked.worker.scope,
-    );
-    if (!next.input) throw new Error("no input delivered");
-    const sessionId = asked.worker.sessionId;
-    const marks = async () =>
-      (
-        await db
-          .select({
-            attempt: sql<string | null>`${attempts.forwardAllowedAt}::text`,
-            turn: sql<string | null>`${turns.forwardAllowedAt}::text`,
-          })
-          .from(turns)
-          .innerJoin(attempts, eq(attempts.id, turns.attemptId))
-          .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)))
-      )[0];
-    const trace = () =>
-      cutTurnTrace(db, {
-        ownerId: OWNER.ownerId,
-        sessionId,
-        turnSequence: 1,
-      });
-    return { ...asked, marks, trace };
+/**
+ * A forwarding attempt running turn 1, the marks it holds, and its trace;
+ * with `bindAt`, its token bound there by its worker before the turn.
+ */
+async function runningTurn(bindAt?: string) {
+  const asked = await forwarding(
+    bindAt === undefined ? undefined : { egress_start_bind: true },
+  );
+  if (bindAt !== undefined) {
+    expect(await asked.start(bindAt)).toEqual({ bound: true });
   }
+  const next = await gateway.nextInput(
+    asked.worker.principal,
+    asked.worker.scope,
+  );
+  if (!next.input) throw new Error("no input delivered");
+  const sessionId = asked.worker.sessionId;
+  const marks = async () =>
+    (
+      await db
+        .select({
+          attempt: sql<string | null>`${attempts.forwardAllowedAt}::text`,
+          turn: sql<string | null>`${turns.forwardAllowedAt}::text`,
+        })
+        .from(turns)
+        .innerJoin(attempts, eq(attempts.id, turns.attemptId))
+        .where(and(eq(turns.sessionId, sessionId), eq(turns.sequence, 1)))
+    )[0];
+  const trace = () =>
+    cutTurnTrace(db, {
+      ownerId: OWNER.ownerId,
+      sessionId,
+      turnSequence: 1,
+    });
+  return { ...asked, marks, trace };
+}
 
+describe("a destination on the proxy's own lists asked about with a token", () => {
   test("the trace ingest is seen as the token's attempt's and marks neither it nor its turn, which a cut leaves to be run again", async () => {
     const running = await runningTurn();
     expect(await running.listed(WORKER)).toBe("token");
@@ -661,6 +775,25 @@ describe("the forward token held to the address that first asked", () => {
     expect(await revocations()).toHaveLength(1);
     expect(moves.map((move) => [move.attemptId, move.firstAddress])).toEqual([
       [attemptId, THIEF],
+    ]);
+  });
+
+  test("a revoking question about a name longer than DNS allows keeps its refusal, cut to 253 characters and marked, with no reason", async () => {
+    const { attemptId, answer } = await forwarding();
+    const long = Array.from({ length: 6 }, () => "a".repeat(60)).join(".");
+    expect(await answer(WORKER)).toBe("allow");
+    expect(await answer(THIEF, long)).toBe("stale");
+    expect(
+      await db
+        .select({
+          host: egressDenials.host,
+          hostTruncated: egressDenials.hostTruncated,
+          reason: egressDenials.reason,
+        })
+        .from(egressDenials)
+        .where(eq(egressDenials.attemptId, attemptId)),
+    ).toEqual([
+      { host: long.slice(0, 253), hostTruncated: true, reason: null },
     ]);
   });
 
@@ -1140,6 +1273,17 @@ describe("the attempts bound to the address a request without a token came from"
     expect(await markedOf(next.attemptId)).toBeNull();
     expect(await markedOf(alone.attemptId)).toBeNull();
     expect(await markedOf(dead.attemptId)).toBeNull();
+  });
+
+  test("a request without a token asked about at a running turn's address marks neither the attempt nor its turn, which a cut leaves to be run again", async () => {
+    const running = await runningTurn("10.0.3.6");
+    expect(await running.listedAt("10.0.3.6")).toBe("address");
+    expect(await running.listedAt("10.0.3.6")).toBe("address");
+    expect(await running.marks()).toEqual({ attempt: null, turn: null });
+    expect(await running.trace()).toBeNull();
+    // A call out to an address the workspace allows still marks both.
+    expect(await running.answer("10.0.3.6")).toBe("allow");
+    expect(await running.trace()).toBe("turn_marked");
   });
 
   test("a row of another purpose with the same binding text is not found", async () => {

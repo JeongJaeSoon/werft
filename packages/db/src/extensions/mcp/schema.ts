@@ -43,8 +43,8 @@ export const workspaceMcpServers = pgTable(
     /**
      * What the URL's name resolved to at registration: `public`, or
      * `private` once a manager acknowledged it, or carried over from the
-     * operator's private allowlist. Null on a row from before: the egress
-     * proxy's own lists then decide, as they did. Set once, like the URL.
+     * operator's private allowlist. Null on a row from before, which is
+     * judged as a public one. Set once, like the URL.
      */
     network: text().$type<"public" | "private">(),
     oauth: jsonb().$type<WorkspaceMcpOAuthPin>(),

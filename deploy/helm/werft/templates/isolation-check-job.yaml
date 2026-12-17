@@ -10,20 +10,16 @@ that does not finish inside activeDeadlineSeconds (a slow pull, Pending, a
 quota) still fails it.
 */}}
 {{- $installation := include "ap.installationId" . -}}
-{{- /* By the Service variables the kubelet sets: with the policy held, the Pod cannot look a name up. */ -}}
-{{- $host := "$(%s_SERVICE_HOST)" -}}
-{{- $api := include "ap.apiHost" . -}}
-{{- $closed := list
-  (printf "api=%s:3000" (printf $host ($api | upper | replace "-" "_")))
-  (printf "authorizer=%s:3100" (printf $host (printf "%s-authorizer" $api | upper | replace "-" "_"))) -}}
-{{- if not .Values.networkPolicy.worker.allowDirectGateway }}
-{{- $closed = append $closed (printf "internal=%s:3200" (printf $host (include "ap.apiInternalHost" . | upper | replace "-" "_"))) -}}
-{{- end }}
+{{- /* In the workers' namespace, under their policy; by address, since with the policy held the Pod cannot look a name up. */ -}}
+{{- $check := include "ap.isolationCheckTargets" . | fromJson -}}
 {{- $name := printf "%s-isolation-check" (include "ap.fullname" .) }}
 apiVersion: batch/v1
 kind: Job
 metadata:
   name: {{ $name }}
+  {{- if ne $check.namespace .Release.Namespace }}
+  namespace: {{ $check.namespace }}
+  {{- end }}
   labels:
     {{- include "ap.labels" (dict "root" . "component" "isolation-check") | nindent 4 }}
   annotations:
@@ -68,12 +64,17 @@ spec:
           image: {{ include "ap.image" (dict "root" . "name" "controlHost") }}
           imagePullPolicy: {{ .Values.images.pullPolicy }}
           env:
+            {{- if $check.unknown }}
+            - name: UNJUDGED
+              value: {{ include "ap.isolationCheckUnjudged" . | quote }}
+            {{- else }}
             - name: PROXY
-              value: {{ printf "%s:3128" (printf $host (include "ap.proxyHost" . | upper | replace "-" "_")) | quote }}
+              value: {{ $check.proxy | quote }}
             - name: PROXY_WAIT_SECONDS
               value: "45"
             - name: CLOSED
-              value: {{ join " " $closed | quote }}
+              value: {{ join " " $check.closed | quote }}
+            {{- end }}
             - name: RESOLV_CONF
               value: /etc/resolv.conf
           args:
@@ -90,6 +91,12 @@ spec:
               verdict() { printf '{"verdict":"%s","reached":[%s]}\n' "$1" "$2"; exit 0; }
               # An unset Service variable is left as written.
               unresolved() { case "$1" in "" | *'$('*) return 0 ;; esac; return 1; }
+              {{- if $check.unknown }}
+              if [ -n "${UNJUDGED:-}" ]; then
+                echo "UNPROVEN ${UNJUDGED}"
+                verdict unproven ""
+              fi
+              {{- end }}
               if unresolved "${PROXY%:*}"; then
                 echo "UNPROVEN the egress proxy Service has no address in this Pod"
                 verdict unproven ""

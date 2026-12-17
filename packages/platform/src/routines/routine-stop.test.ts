@@ -87,6 +87,18 @@ describe("nextFailStreak", () => {
     ).toEqual({ streak: 3, stop: true });
   });
 
+  test("a streak already at three stops on the next counted result, not on a server that was down, and a success clears it", () => {
+    expect(nextFailStreak(3, "server_down")).toEqual({
+      streak: 3,
+      stop: false,
+    });
+    expect(nextFailStreak(3, "budget_refused")).toEqual({
+      streak: 4,
+      stop: true,
+    });
+    expect(nextFailStreak(3, "succeeded")).toEqual({ streak: 0, stop: false });
+  });
+
   test("one success in between clears the streak", () => {
     expect(streakOf(["failed", "failed", "succeeded", "failed"])).toEqual({
       streak: 1,
@@ -119,9 +131,14 @@ describe("nextFailStreak", () => {
               r !== "server_down" &&
               r !== "membership_unconfirmed",
           ).length;
+        const last = results.at(-1);
         const state = streakOf(results);
         expect(state.streak).toBe(counted);
-        expect(state.stop).toBe(counted >= 3);
+        expect(state.stop).toBe(
+          counted >= 3 &&
+            last !== "server_down" &&
+            last !== "membership_unconfirmed",
+        );
       }),
     );
   });

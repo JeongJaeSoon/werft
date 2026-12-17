@@ -331,6 +331,21 @@ describe("the proxy's question about a destination off its lists", () => {
     expect(asked).toEqual([]);
   });
 
+  test("a name longer than DNS allows is no 400: it reaches the service whole, which keeps its refusal cut", async () => {
+    const long = Array.from({ length: 6 }, () => "a".repeat(60)).join(".");
+    expect(long.length).toBeGreaterThan(253);
+    const { asked, handler } = setup(async () => ({
+      kind: "answer",
+      answer: { decision: "deny", reason: "not_listed" },
+    }));
+    const response = await handler(post({ ...question, host: long }));
+    expect([response.status, await response.json()]).toEqual([
+      200,
+      { decision: "deny", reason: "not_listed" },
+    ]);
+    expect(asked.map((one) => one.host)).toEqual([long]);
+  });
+
   test("a body over 4 KiB is refused unread", async () => {
     const { asked, handler } = setup();
     const response = await handler(
@@ -612,30 +627,28 @@ describe("the proxy's mark of a listed destination for a request without a token
     );
   });
 
-  test("an address shared by two attempts is refused with one line saying why", async () => {
-    const shared = markAtHandler(async () => "shared_address");
-    const response = await shared.ask();
-    expect([response.status, await response.json()]).toEqual([
-      200,
-      { decision: "deny", reason: "shared_address" },
-    ]);
-    expect(
-      shared.records.map(({ level, message, fields }) => ({
-        level,
-        message,
-        fields,
-      })),
-    ).toEqual([
-      {
-        level: "info",
-        message: "Forward mark refused",
-        fields: {
-          host: "registry.example.com",
-          port: 443,
-          reason: "shared_address",
+  test("a refused question is answered with one line saying why, naming no peer, attempt or token", async () => {
+    for (const reason of ["shared_address", "stale"] as const) {
+      const refused = markAtHandler(async () => reason);
+      const response = await refused.ask();
+      expect([response.status, await response.json()]).toEqual([
+        200,
+        { decision: "deny", reason },
+      ]);
+      expect(
+        refused.records.map(({ level, message, fields }) => ({
+          level,
+          message,
+          fields,
+        })),
+      ).toEqual([
+        {
+          level: "info",
+          message: "Forward mark refused",
+          fields: { host: "registry.example.com", port: 443, reason },
         },
-      },
-    ]);
+      ]);
+    }
   });
 
   test("an IPv4-mapped peer finds the token bound as IPv4", async () => {

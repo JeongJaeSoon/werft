@@ -163,6 +163,8 @@ function notified(stopWaiting?: AbortSignal) {
     naps: [] as number[],
     waiters: [] as { sessionId: string; signal: AbortSignal; wake(): void }[],
     queued: false,
+    /** What the next fenced reads say of a seat handover, one each. */
+    handover: [] as ({ handoverUnread: true } | { stopBackground: true })[],
     listening: true,
     async napping(count: number) {
       for (let tries = 0; harness.naps.length < count; tries += 1) {
@@ -181,6 +183,7 @@ function notified(stopWaiting?: AbortSignal) {
           outcome: "ok",
           leaseExpiresAt: new Date(input.now.getTime() + 30_000),
           input: harness.queued ? GO(input.now) : null,
+          ...harness.handover.shift(),
         };
       },
       async nextInputPending() {
@@ -725,6 +728,47 @@ describe("WorkerGateway", () => {
       true,
       true,
       true,
+    ]);
+  });
+
+  test("a fenced read that found a seat handover's launch row held is made again at the poll's next wake, the short interval on, and tells the worker once the row is free", async () => {
+    const poll = notified();
+    poll.handover.push(
+      { handoverUnread: true },
+      { handoverUnread: true },
+      { stopBackground: true },
+    );
+    const polling = poll.instance.nextInput(principal, {
+      ...scope,
+      wait_ms: 20_000,
+    });
+    await poll.napping(1);
+    // Nothing is handed out, and the wait is not the 5 s of a poll nothing
+    // is queued for: the lock-free question is not even asked.
+    expect(poll.naps).toEqual([250]);
+    expect(poll.order).toEqual(["armed", "fenced"]);
+
+    // The wait over (a wake stands in for the 250 ms), the fenced read is
+    // made again without the lock-free question, which knows of no miss.
+    poll.waiters[0]?.wake();
+    await poll.napping(2);
+    expect(poll.naps).toEqual([250, 250]);
+    expect(poll.order).toEqual(["armed", "fenced", "armed", "fenced"]);
+
+    poll.waiters[1]?.wake();
+    expect(await polling).toEqual({
+      input: null,
+      lease_expires_at: "2026-09-22T00:00:30.000Z",
+      stop_background: true,
+    });
+    expect(poll.naps).toEqual([250, 250]);
+    expect(poll.order).toEqual([
+      "armed",
+      "fenced",
+      "armed",
+      "fenced",
+      "armed",
+      "fenced",
     ]);
   });
 
@@ -2357,6 +2401,7 @@ describe("WorkerGateway", () => {
       status: "ready",
       revision: 4,
       manifest_ref: "sessions/s/checkpoints/0000000004/att_1/manifest.json",
+      checkpoint_workspace_limit_bytes: 10 * 1024 ** 3,
     });
     // The pointer the protocol sees is the one the fenced read returned.
     expect(protocolCalls).toEqual([
@@ -2412,9 +2457,69 @@ describe("WorkerGateway", () => {
       pendingReason: "workspace_too_large",
       workspaceLimitBytes: 10 * 1024 ** 3,
     });
+    // The worker's own words go along, for the thread to be told what went
+    // over.
+    expect(stateCalls[3]).toMatchObject({
+      preparation: {
+        status: "rejected",
+        reason: "workspace_too_large",
+        detail: "the checkpoint would pin 11 bytes",
+      },
+    });
     // The protocol was consulted for the ready request only: a refusal is
     // answered without reading the pointer.
     expect(protocolCalls).toHaveLength(1);
+  });
+
+  test("each ready checkpoint answer carries the workspace limit as saved now, not as the claim read it", async () => {
+    let workspaceLimit = 10 * 1024 ** 3;
+    const instance = createWorkerGateway({
+      work: work({
+        async checkpointStateAtomic() {
+          return {
+            outcome: "ok",
+            pointer: null,
+            restorable: true,
+            pendingReason: null,
+          };
+        },
+      }),
+      catalog: { connections: {}, repositories: {} },
+      checkpoints: acceptAllCheckpoints,
+      checkpointProtocol: {
+        async requestCheckpoint(input) {
+          return {
+            status: "ready",
+            request: {
+              manifestRef:
+                "sessions/s/checkpoints/0000000000/att_1/manifest.json",
+              revision: 0,
+              sessionId: input.sessionId,
+            },
+          };
+        },
+        async getRestorePlan() {
+          return unimplemented();
+        },
+      },
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        checkpointWorkspaceLimitBytes: async () => workspaceLimit,
+        leaseTtlMs: 30_000,
+      },
+    });
+    const ask = () =>
+      instance.requestCheckpoint(principal, {
+        ...scope,
+        preparation: { status: "ready" },
+      });
+    expect(await ask()).toMatchObject({
+      checkpoint_workspace_limit_bytes: 10 * 1024 ** 3,
+    });
+    workspaceLimit = 20 * 1024 ** 3;
+    expect(await ask()).toMatchObject({
+      checkpoint_workspace_limit_bytes: 20 * 1024 ** 3,
+    });
   });
 
   describe("protectedCommits", () => {
@@ -3429,7 +3534,6 @@ describe("authorizeEgress", () => {
     const gates = {
       privateUpstream: {
         deny: async () => OWN,
-        operatorListed: () => false,
       },
       publicUpstream: {
         judge: async (url: string) => {

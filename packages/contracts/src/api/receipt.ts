@@ -89,6 +89,8 @@ export const RECEIPT_OPERATION_VALUES = [
   "set_agent_managing_team",
   // A team's monthly budget limit, set, changed or taken off.
   "set_team_budget_limit",
+  // An agent's monthly budget limit, set, changed or taken off.
+  "set_agent_budget_limit",
   // Who may use an agent: its scope and teams.
   "set_agent_usage",
   // What a caller may do through an agent, per caller target.
@@ -282,6 +284,9 @@ export const RECEIPT_OPERATION_VALUES = [
   // counts only.
   "set_password_login",
   "set_emergency_admin",
+  // How long a sign-in and each kind of API key may live at most, for the
+  // whole installation: every kind's days before and after.
+  "set_credential_lifetimes",
   // The Slack events address for the whole installation: the address saved
   // and the one before it.
   "update_slack_settings",

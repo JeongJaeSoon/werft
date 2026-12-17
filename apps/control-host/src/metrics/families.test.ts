@@ -40,9 +40,17 @@ function snapshot(
       }),
     ),
     overheardUnlistenedDropped: 0,
+    repositoryReads: [],
     sessionWorkerImages: [],
     inputStorage: { usedBytes: 0, limitBytes: null },
     providerThrottles: [],
+    seatHandovers: {
+      told: 0,
+      handed: 0,
+      seconds: 0,
+      le: [0, 0, 0, 0, 0, 0],
+      late: 0,
+    },
     providerLineWaits: [],
     providerLineOuts: [],
     schedulerPasses: null,
@@ -176,6 +184,9 @@ const ALLOWED_LABELS: Record<string, string[]> = {
   scheduler_pass_phase_seconds_total: ["phase"],
   scheduler_last_pass_end_timestamp_seconds: [],
   sessions_waiting_for_capacity: [],
+  seat_handover_requested_total: [],
+  seat_handover_duration_seconds: ["le"],
+  seat_handover_late_total: [],
   held_replies_unanswered: [],
   input_queue_oldest_age_seconds: [],
   egress_denials_last_10m: [],
@@ -185,6 +196,7 @@ const ALLOWED_LABELS: Record<string, string[]> = {
   conversation_turns_oldest_wait_seconds: ["class"],
   conversation_turns_running: ["class"],
   conversation_overheard_unlistened_dropped_total: [],
+  conversation_repository_reads_total: ["tool", "outcome"],
   input_storage_used_bytes: [],
   input_storage_limit_bytes: [],
   input_storage_limit_reached: ["threshold"],
@@ -419,6 +431,52 @@ describe("exposition", () => {
       );
     }
   });
+
+  test("seat handovers are a counter of the workers told, a histogram of the slots that came back and a counter of those that came back late, zeros included", () => {
+    const none = renderMetrics(snapshot()).trimEnd().split("\n");
+    expect(none).toContain(
+      "# TYPE werft_seat_handover_requested_total counter",
+    );
+    expect(none).toContain("werft_seat_handover_requested_total 0");
+    expect(none).toContain("werft_seat_handover_duration_seconds_count 0");
+    expect(none).toContain("# TYPE werft_seat_handover_late_total counter");
+    expect(none).toContain("werft_seat_handover_late_total 0");
+
+    const lines = renderMetrics(
+      snapshot({
+        seatHandovers: {
+          told: 5,
+          handed: 3,
+          seconds: 142.5,
+          le: [0, 1, 1, 2, 2, 3],
+          late: 1,
+        },
+      }),
+    )
+      .trimEnd()
+      .split("\n");
+
+    expect(lines).toContain("werft_seat_handover_requested_total 5");
+    expect(lines).toContain("werft_seat_handover_late_total 1");
+    expect(lines).toContain(
+      "# TYPE werft_seat_handover_duration_seconds histogram",
+    );
+    expect(
+      lines.filter((line) =>
+        line.startsWith("werft_seat_handover_duration_seconds"),
+      ),
+    ).toEqual([
+      'werft_seat_handover_duration_seconds_bucket{le="5"} 0',
+      'werft_seat_handover_duration_seconds_bucket{le="15"} 1',
+      'werft_seat_handover_duration_seconds_bucket{le="30"} 1',
+      'werft_seat_handover_duration_seconds_bucket{le="60"} 2',
+      'werft_seat_handover_duration_seconds_bucket{le="120"} 2',
+      'werft_seat_handover_duration_seconds_bucket{le="300"} 3',
+      'werft_seat_handover_duration_seconds_bucket{le="+Inf"} 3',
+      "werft_seat_handover_duration_seconds_sum 142.5",
+      "werft_seat_handover_duration_seconds_count 3",
+    ]);
+  });
 });
 
 describe("conversation turns", () => {
@@ -527,6 +585,49 @@ describe("overheard posts dropped as listening stopped", () => {
     expect(of(0).at(-1)).toBe(
       "werft_conversation_overheard_unlistened_dropped_total 0",
     );
+  });
+});
+
+describe("repository reads of agents' own turns", () => {
+  const lines = (repositoryReads: PlatformMetricsSnapshot["repositoryReads"]) =>
+    renderMetrics(snapshot({ repositoryReads }))
+      .trimEnd()
+      .split("\n")
+      .filter((line) =>
+        line.includes("werft_conversation_repository_reads_total"),
+      );
+
+  test("one counter by tool and outcome, as the tallies hold them", () => {
+    const out = lines([
+      { tool: "read_repository_file", outcome: "read", count: 4 },
+      {
+        tool: "read_repository_file",
+        outcome: "private_repository",
+        count: 2,
+      },
+      { tool: "read_ci_status", outcome: "unavailable", count: 1 },
+    ]);
+    expect(out).toEqual([
+      "# HELP werft_conversation_repository_reads_total Repository reads by agents' own conversation turns, by tool and outcome: read, or the reason it was refused (such as private_repository, repository_not_allowed or unavailable).",
+      "# TYPE werft_conversation_repository_reads_total counter",
+      'werft_conversation_repository_reads_total{tool="read_repository_file",outcome="read"} 4',
+      'werft_conversation_repository_reads_total{tool="read_repository_file",outcome="private_repository"} 2',
+      'werft_conversation_repository_reads_total{tool="read_ci_status",outcome="unavailable"} 1',
+    ]);
+  });
+
+  test("no agent, repository or path is a label, so series do not grow with them", () => {
+    const [family] = metricFamilies(
+      snapshot({
+        repositoryReads: [
+          { tool: "list_repositories", outcome: "read", count: 1 },
+        ],
+      }),
+    ).filter((each) => each.name === "conversation_repository_reads_total");
+    expect(
+      family?.samples.flatMap((sample) => Object.keys(sample.labels)),
+    ).toEqual(["tool", "outcome"]);
+    expect(lines([]).length).toBe(2);
   });
 });
 
@@ -781,7 +882,7 @@ describe("scheduler passes", () => {
       "# HELP werft_scheduler_pass_workspaces_scanned_total Workspace volumes the scheduler passes listed for reclaim, every one listed, summed over the passes.",
       "# TYPE werft_scheduler_pass_workspaces_scanned_total counter",
       "werft_scheduler_pass_workspaces_scanned_total 16",
-      "# HELP werft_scheduler_pass_phase_seconds_total Time the scheduler passes spent in each phase: reconcile (rows against the provider, orphans, networks), make_room (idle stops, parks, yields), fill (launches), workspaces (volume reclaim).",
+      "# HELP werft_scheduler_pass_phase_seconds_total Time the scheduler passes spent in each phase: reconcile (rows against the provider, orphans, networks), make_room (idle stops, parks, seat handovers, yields), fill (launches), workspaces (volume reclaim).",
       "# TYPE werft_scheduler_pass_phase_seconds_total counter",
       'werft_scheduler_pass_phase_seconds_total{phase="reconcile"} 1.5',
       'werft_scheduler_pass_phase_seconds_total{phase="make_room"} 0.25',

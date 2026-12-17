@@ -362,6 +362,10 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "agent.ownerless.manage",
   // Who may use an agent: its scope and teams.
   "agent.usage.manage",
+  // An agent's monthly budget limit and this month's account: read by the
+  // workspace's managers and the agent's admins, set by the managers alone.
+  "agent.budget_read",
+  "agent.budget.manage",
   "credential.bind",
   // User variables: a workspace's own, and one agent's.
   "variable.workspace.manage",
@@ -389,6 +393,9 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "session.admin_list",
   // Bringing back, as it was, a session the cleanup of unused sessions hid.
   "session.cleanup_restore",
+  // Revoking and restoring any session's execution Grant by its id, share
+  // and private channel aside: it stops the run and opens no content.
+  "session.execution_revoke",
   // A conversation's topics, threads, summary and turns.
   "conversation.view",
   // A new topic or a thread reply from the web, posted under the person.
@@ -464,6 +471,8 @@ const ACTION_RESOURCE_KINDS: Record<
   "agent.admin.manage": new Set(["agent"]),
   "agent.ownerless.manage": new Set(["workspace"]),
   "agent.usage.manage": new Set(["agent"]),
+  "agent.budget_read": new Set(["agent"]),
+  "agent.budget.manage": new Set(["agent"]),
   "credential.bind": new Set(["agent"]),
   "variable.workspace.manage": new Set(["workspace"]),
   "variable.agent.manage": new Set(["agent"]),
@@ -481,6 +490,7 @@ const ACTION_RESOURCE_KINDS: Record<
   "session.audit_read": new Set(["session", "conversation"]),
   "session.admin_list": new Set(["workspace"]),
   "session.cleanup_restore": new Set(["workspace"]),
+  "session.execution_revoke": new Set(["workspace"]),
   "conversation.view": new Set(["conversation"]),
   "conversation.post": new Set(["conversation"]),
   "task.spawn": new Set(["conversation"]),
