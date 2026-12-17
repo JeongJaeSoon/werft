@@ -22,6 +22,12 @@ describe("styles.css", () => {
     expect(css).toMatch(/html \{\s*scrollbar-gutter: stable;/);
   });
 
+  test("below 768 the focus scrolls clear of the phone's header and tab lines", () => {
+    expect(css).toMatch(
+      /@media \(width < 48rem\) \{\s*html \{\s*scroll-padding-top: var\(--werft-layout-mobile-header-height\);\s*scroll-padding-bottom: var\(--werft-layout-mobile-tabbar-height\);/,
+    );
+  });
+
   test("Japanese wraps between characters, not only at spaces", () => {
     expect(css).toMatch(/:lang\(ja\) body \{\s*word-break: normal;/);
   });

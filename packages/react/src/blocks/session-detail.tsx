@@ -173,7 +173,7 @@ export interface SessionOutputsSummary {
 // screen's end and the 64px shows only once the page is scrolled to its end;
 // below md nothing is under it.
 const CHAT_FRAME =
-  "h-[calc(100dvh-var(--werft-topbar-h)-var(--werft-shell-notice-h))] min-h-min pb-0 md:h-[calc(100dvh-var(--werft-shell-notice-h)+var(--werft-space-page-bottom))] [&>[data-slot=page-frame-body]]:min-h-0";
+  "h-[calc(100dvh-var(--werft-layout-mobile-header-height)-var(--werft-shell-notice-h))] min-h-min pb-0 md:h-[calc(100dvh-var(--werft-shell-notice-h)+var(--werft-space-page-bottom))] [&>[data-slot=page-frame-body]]:min-h-0";
 
 /**
  * When the cleanup of unused sessions hid it: the API says so on the 404, and

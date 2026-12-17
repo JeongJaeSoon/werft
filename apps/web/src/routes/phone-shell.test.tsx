@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import { setViewport } from "@werft-ai/ui/test-support/dom";
-import { json, me } from "../test-support/fake-api.ts";
+import { json, me, memberMe } from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 
 const { renderAt, screen, waitFor, within } = await appHarness();
@@ -74,15 +74,39 @@ describe("the phone's header line", () => {
     );
   });
 
-  test("a work page: its title, no way back, [New conversation] leading to the conversations", async () => {
+  test("the conversations: their title, no way back, and no [New conversation], which leads here", async () => {
     renderAt("/dm", signedIn);
     const line = await header();
     await waitFor(() => expect(headerTitle(line)).toBe("대화"));
     expect(within(line).queryByRole("link", { name: "뒤로" })).toBeNull();
+    expect(within(line).queryByRole("link", { name: "새 대화" })).toBeNull();
+    expect(main().className).toContain(H1_HIDDEN);
+  });
+
+  test("a session: [New conversation] leading to the conversations, back to the sessions, no tab line", async () => {
+    renderAt("/sessions/session-1", signedIn);
+    const line = await header();
+    await waitFor(() => expect(headerTitle(line)).toBe("세션"));
     const start = within(line).getByRole("link", { name: "새 대화" });
     expect(start.getAttribute("href")).toBe("/dm");
     expect(start.getAttribute("title")).toBe("새 대화");
-    expect(main().className).toContain(H1_HIDDEN);
+    expect(start.getAttribute("aria-current")).toBeNull();
+    expect(
+      within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
+    ).toBe("/sessions");
+    expect(document.querySelector('[data-slot="phone-tab-bar"]')).toBeNull();
+  });
+
+  test("a page no item names for this person still leads back to More", async () => {
+    renderAt("/", { "GET /v1/auth/me": () => json(200, memberMe()) });
+    const line = await header();
+    await waitFor(() =>
+      expect(
+        within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
+      ).toBe("/more"),
+    );
+    expect(headerTitle(line)).toBe("");
+    expect(main().className).not.toContain(H1_HIDDEN);
   });
 
   test("a settings page leads back to More too", async () => {
@@ -98,9 +122,10 @@ describe("the phone's header line", () => {
     renderAt("/agents/new", signedIn);
     const line = await header();
     await waitFor(() => expect(headerTitle(line)).toBe("에이전트"));
-    expect(
-      within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
-    ).toBe("/agents");
+    const back = within(line).getByRole("link", { name: "뒤로" });
+    expect(back.getAttribute("href")).toBe("/agents");
+    // The list above is not the page shown.
+    expect(back.getAttribute("aria-current")).toBeNull();
     expect(main().className).not.toContain(H1_HIDDEN);
   });
 
@@ -233,16 +258,27 @@ describe("the phone's tab line", () => {
     });
   }
 
-  test("a conversation fills the phone: no tab line, the header leads back to its list", async () => {
+  test("a conversation fills the phone: no tab line, the header leads back to its list and says the title once", async () => {
     renderAt("/dm/agent-1", signedIn);
     const line = await header();
     await waitFor(() => expect(headerTitle(line)).toBe("대화"));
-    expect(
-      within(line).getByRole("link", { name: "뒤로" }).getAttribute("href"),
-    ).toBe("/dm");
-    expect(within(line).getByRole("link", { name: "새 대화" })).toBeDefined();
-    expect(screen.queryByRole("navigation", { name: "탭 메뉴" })).toBeNull();
+    const back = within(line).getByRole("link", { name: "뒤로" });
+    expect(back.getAttribute("href")).toBe("/dm");
+    expect(back.getAttribute("aria-current")).toBeNull();
+    const start = within(line).getByRole("link", { name: "새 대화" });
+    expect(start.getAttribute("aria-current")).toBeNull();
+    expect(document.querySelector('[data-slot="phone-tab-bar"]')).toBeNull();
     expect(main().className).not.toContain(TABS_ROOM);
+    // The page's h1 is the same word: kept for screen readers only.
+    expect(main().className).toContain(H1_HIDDEN);
+  });
+
+  test("with the tab line, what sticks to the screen's foot stands on it", async () => {
+    renderAt("/agents", signedIn);
+    await tabBar();
+    expect(main().className).toContain(
+      "max-md:[--werft-shell-foot:var(--werft-layout-mobile-tabbar-height)]",
+    );
   });
 
   test("reading order: header, page, then the tab line", async () => {

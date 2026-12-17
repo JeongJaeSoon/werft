@@ -246,7 +246,11 @@ function AuthedShell() {
     <LogoutContext.Provider value={run}>
       <div className="flex flex-1 flex-col md:grid md:grid-cols-[auto_minmax(0,1fr)]">
         {phone ? (
-          <ShellPhoneHeader head={head} work={WORK_PATH.test(pathname)} />
+          <ShellPhoneHeader
+            head={head}
+            // The conversations list is where the button leads.
+            work={WORK_PATH.test(pathname) && !/^\/dm\/?$/.test(pathname)}
+          />
         ) : null}
         <AppSidebar
           id={sidebarId}
@@ -321,8 +325,18 @@ function usePhoneHead(
     [...groups, ...settings, PERSONAL_SETTINGS_GROUP],
     pathname,
   );
-  if (!here) return { own: false };
+  // A page no item names for this person still leads back to where the
+  // phone reaches the admin side, unless it is the work side's.
+  if (!here) {
+    return WORK_PATH.test(pathname)
+      ? { own: false }
+      : { own: false, back: "/more" };
+  }
   const title = t(here.item.label);
+  // A conversation's h1 is the conversations' own word, so it is their page.
+  if (DM_AGENT_PATH.test(pathname)) {
+    return { title, own: true, back: here.item.to };
+  }
   const own =
     pathname === here.item.to ||
     pathname === `${here.item.to}/` ||
@@ -348,7 +362,8 @@ function ShellPhoneHeader({
             aria-label={t("shell.back")}
             title={t("shell.back")}
           >
-            <Link to={head.back}>
+            {/* The list above is not the page shown. */}
+            <Link to={head.back} activeOptions={{ exact: true }}>
               <ChevronLeft aria-hidden="true" />
             </Link>
           </PhoneHeaderButton>
@@ -551,9 +566,10 @@ function ShellMain({
         "max-md:[&_[data-slot=page-breadcrumb]]:hidden",
         titled && "max-md:[&_[data-slot=page-header]_h1]:sr-only",
         // The fixed tab line covers the page's last 56px; the frame's own
-        // 16 and this 16 keep 32 above it.
+        // 16 and this 16 keep 32 above it, and what sticks to the screen's
+        // foot stands on the line instead of under it.
         tabs &&
-          "max-md:pb-[calc(var(--werft-layout-mobile-tabbar-height)+var(--werft-space-4))]",
+          "max-md:pb-[calc(var(--werft-layout-mobile-tabbar-height)+var(--werft-space-4))] max-md:[--werft-shell-foot:var(--werft-layout-mobile-tabbar-height)]",
       )}
     >
       <InstallationNotices />

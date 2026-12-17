@@ -252,7 +252,7 @@ export function PhoneMenuRow({
       <span className="flex min-w-0 flex-1 flex-col">
         <span className="truncate font-medium">{title}</span>
         {description ? (
-          <span className="truncate text-caption text-subtle-foreground leading-5">
+          <span className="text-caption text-subtle-foreground leading-5">
             {description}
           </span>
         ) : null}
