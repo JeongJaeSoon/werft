@@ -62,14 +62,30 @@ export function chooseMcpAccount(input: {
   connections: McpServerConnections;
 }): McpAccountChoice {
   const { place, personalChosen, connections } = input;
-  if (place.kind === "external") {
-    return { outcome: "refused", reason: "place_external" };
+  let placeIsPersonal = false;
+  let placeIsAgentFirst = false;
+  switch (place.kind) {
+    case "external":
+      return { outcome: "refused", reason: "place_external" };
+    case "personal":
+      placeIsPersonal = true;
+      break;
+    case "team_web":
+      placeIsAgentFirst = true;
+      break;
+    case "channel":
+      placeIsAgentFirst =
+        place.switchedOn === true && place.guests === "absent";
+      break;
+    case "wide_web":
+      break;
+    default: {
+      const unknownPlace: never = place;
+      throw new Error(`unknown MCP account place: ${String(unknownPlace)}`);
+    }
   }
-  const personal = personalChosen || place.kind === "personal";
-  const agentFirst =
-    personal ||
-    place.kind === "team_web" ||
-    (place.kind === "channel" && place.switchedOn && place.guests === "absent");
+  const personal = personalChosen === true || placeIsPersonal;
+  const agentFirst = personal || placeIsAgentFirst;
   const account: McpAccount | null =
     personal && connections.user !== null
       ? { kind: "user", userId: connections.user }

@@ -139,6 +139,18 @@ describe("chooseMcpAccount", () => {
     });
   });
 
+  test("a value outside the types never opens the agent's or the person's account", () => {
+    const loose = (value: unknown) => value as boolean;
+    for (const value of ["true", 1, {}]) {
+      expect(choose({ ...offChannel, switchedOn: loose(value) }, all)).toEqual(
+        asWorkspace,
+      );
+      expect(choose({ kind: "wide_web" }, all, loose(value))).toEqual(
+        asWorkspace,
+      );
+    }
+  });
+
   test("an API key's turn takes its place's shared account, though the person has a connection", () => {
     expect(choose(onChannel, all)).toEqual(asAgent);
     expect(
