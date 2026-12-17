@@ -1948,6 +1948,70 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       ]);
     });
 
+    test("a budget that refuses three times in a row: the third pauses it for misses and its one line goes in the thread, not at the top of the channel, calling its maker once", async () => {
+      const fixture = await agentInSlack({ budgetUsd: null });
+      await db.execute(
+        sql`UPDATE users SET locale = 'en' WHERE id = ${fixture.ownerId}::uuid`,
+      );
+      const routine = await inThread(fixture);
+      const store = createPostgresRoutineStore(db);
+      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+      await dueAgain(routine.id);
+      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+      expect(await store.find(fixture.workspaceId, routine.id)).toMatchObject({
+        state: "on",
+        consecutiveMisses: 2,
+      });
+
+      await dueAgain(routine.id);
+      expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+      expect(await store.find(fixture.workspaceId, routine.id)).toMatchObject({
+        state: "paused",
+        pausedReason: "misses",
+        consecutiveMisses: 3,
+      });
+      await dueAgain(routine.id);
+      expect(await pass()).toEqual(NOTHING);
+
+      const third = (await runsOf(routine.id)).at(-1);
+      expect(
+        await db
+          .select({
+            channelId: schema.slackOutbox.channelId,
+            threadTs: schema.slackOutbox.threadTs,
+            dedupeKey: schema.slackOutbox.dedupeKey,
+          })
+          .from(schema.slackOutbox)
+          .where(sql`${schema.slackOutbox.dedupeKey} LIKE 'routine-paused:%'`),
+      ).toEqual([
+        {
+          channelId: CHANNEL,
+          threadTs: THREAD,
+          dedupeKey: routinePausedKey(third?.id ?? ""),
+        },
+      ]);
+      await sendOutbox();
+      expect(
+        slack.messages.map((message) => [
+          message.channelId,
+          message.threadTs,
+          message.text,
+        ]),
+      ).toEqual([
+        [
+          CHANNEL,
+          THREAD,
+          routineNoticeText("en", {
+            kind: "paused_itself",
+            name: "Monday pull requests",
+            cause: "missed",
+            count: 3,
+            mentionUserIds: [PERSON],
+          }),
+        ],
+      ]);
+    });
+
     test("T2: its next run is one try in the thread's line that the server hands to the session there with no model: route_to_task decided, routed, no call and no permit", async () => {
       const fixture = await agentInSlack();
       const routine = await inThread(fixture);
