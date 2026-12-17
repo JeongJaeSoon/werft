@@ -218,9 +218,14 @@ export function HomeScreen() {
     enabled: operator,
   });
   const keys = useQuery(apiKeysQuery(client));
-  const expiring = (keys.data?.items ?? []).filter(
-    (key) => key.revoked_at === null && expiryState(key.expires_at) === "soon",
-  );
+  // A key an admin gave an expiry shows from then, not only in its last week.
+  const expiring = (keys.data?.items ?? []).filter((key) => {
+    const state = expiryState(key.expires_at);
+    return (
+      key.revoked_at === null &&
+      (state === "soon" || (state === "later" && !!key.lifetime_applied_at))
+    );
+  });
   // The agents this page names, the cards' and the expiring keys', read
   // with their summaries in one request instead of the whole list.
   const named = [
@@ -527,12 +532,17 @@ export function HomeScreen() {
             />
           ),
           dot: "wait" as const,
-          value: t("home.glance.keyExpires", {
-            when: formatRelativeTime(key.expires_at ?? "", locale, now, {
-              future: true,
-              inSentence: true,
-            }),
-          }),
+          value: t(
+            key.lifetime_applied_at
+              ? "home.glance.keyLifetimeApplied"
+              : "home.glance.keyExpires",
+            {
+              when: formatRelativeTime(key.expires_at ?? "", locale, now, {
+                future: true,
+                inSentence: true,
+              }),
+            },
+          ),
         })),
         {
           label: t("home.overview.agents"),

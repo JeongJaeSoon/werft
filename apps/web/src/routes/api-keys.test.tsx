@@ -1070,6 +1070,88 @@ describe("API key", () => {
   });
 });
 
+describe("최대 수명과 key 목록", () => {
+  const LIFETIMES = {
+    lifetimes: {
+      web_session_max_days: 90,
+      personal_key_max_days: 365,
+      agent_key_max_days: 365,
+      operator_key_max_days: 365,
+      org_admin_key_max_days: 90,
+    },
+  };
+  const personal = (overrides: Partial<ApiKeyView>) =>
+    key({ kind: "personal", agent_id: null, ...overrides });
+  // Answered to anyone: the page alone keeps a member from reading it.
+  const lifetimesServer = {
+    "GET /v1/credential-lifetimes": () => json(200, LIFETIMES),
+  };
+  const pills = () =>
+    [...document.querySelectorAll("[data-beyond-lifetime]")].map(
+      (pill) =>
+        pill.closest("li")?.querySelector("[data-unnamed]")?.textContent,
+    );
+
+  // Created 2026-10-11 against a 365-day personal maximum.
+  const items = () => [
+    personal({ id: crypto.randomUUID(), name: "never ends" }),
+    personal({
+      id: crypto.randomUUID(),
+      name: "two years",
+      expires_at: "2028-10-11T00:00:00.000Z",
+    }),
+    personal({
+      id: crypto.randomUUID(),
+      name: "inside",
+      expires_at: "2027-01-11T00:00:00.000Z",
+    }),
+  ];
+  const readsLifetimes = (calls: { path: string }[]) =>
+    calls.some((c) => c.path === "/v1/credential-lifetimes");
+
+  test("admin에게는 최대 수명 밖의 key에만 그 알약이 붙는다", async () => {
+    const { api } = renderAt(PERSONAL, {
+      ...ownerOk,
+      ...keysServer(items()),
+      ...lifetimesServer,
+    });
+    await screen.findByText("inside");
+    await waitFor(() => expect(pills()).toEqual(["never ends", "two years"]));
+    expect(screen.getAllByText("최대 수명 밖")).toHaveLength(2);
+    expect(readsLifetimes(api.calls)).toBe(true);
+  });
+
+  test("멤버는 최대 수명 설정을 읽지 않고 알약도 보지 않는다", async () => {
+    const { api } = renderAt(PERSONAL, {
+      ...memberOk,
+      ...keysServer(items()),
+      ...lifetimesServer,
+    });
+    await screen.findByText("inside");
+    // The member keeps the no-expiry warning; only the admin's pill is withheld.
+    expect(screen.getAllByText("만료 없음").length).toBeGreaterThan(0);
+    expect(readsLifetimes(api.calls)).toBe(false);
+    expect(pills()).toEqual([]);
+  });
+
+  test("관리자가 적용한 key는 적용했다는 말과 그 만료일을 보인다", async () => {
+    renderAt(PERSONAL, {
+      ...memberOk,
+      ...keysServer([
+        personal({
+          name: "applied",
+          expires_at: new Date(Date.now() + 30 * DAY).toISOString(),
+          lifetime_applied_at: new Date().toISOString(),
+        }),
+      ]),
+    });
+    await screen.findByText("applied");
+    const meta = document.querySelector("[data-expiry]") as HTMLElement;
+    expect(meta.dataset.expiry).toBe("applied");
+    expect(meta.textContent).toStartWith("관리자가 최대 수명을 적용함 · ");
+  });
+});
+
 function describedBy(element: HTMLElement): string[] {
   return (element.getAttribute("aria-describedby") ?? "")
     .split(" ")
