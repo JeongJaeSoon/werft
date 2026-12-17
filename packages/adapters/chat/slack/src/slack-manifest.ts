@@ -51,6 +51,7 @@ export function buildAgentAppManifest(input: AgentAppManifestInput) {
     display_information: { name },
     features: {
       app_home: {
+        home_tab_enabled: true,
         messages_tab_enabled: true,
         messages_tab_read_only_enabled: false,
       },

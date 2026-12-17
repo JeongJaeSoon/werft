@@ -617,7 +617,7 @@ describe("Slack events service", () => {
     });
   });
 
-  test("events other than messages pass the bot rules: joins and leaves are received, a reaction is unsupported", async () => {
+  test("events other than messages pass the bot rules: joins, leaves and the Home tab opening are received, a reaction is unsupported", async () => {
     const w = world();
     await w.install();
     w.readyChannels.set("C0CHAN", "public_channel");
@@ -634,6 +634,16 @@ describe("Slack events service", () => {
       ],
       [{ type: "channel_left", channel: "C0CHAN" }, "received", undefined],
       [{ type: "group_left", channel: "G0CHAN" }, "received", undefined],
+      [
+        {
+          type: "app_home_opened",
+          user: "U0P",
+          channel: "D0HOME",
+          tab: "home",
+        },
+        "received",
+        undefined,
+      ],
       [{ type: "reaction_added", user: "U0P" }, "dropped", "unsupported_event"],
     ] as const;
     for (const [fields, status, reason] of cases) {

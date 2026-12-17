@@ -51,7 +51,7 @@ describe("agent app manifest", () => {
     for (const event of events) expect(event).not.toMatch(/^reaction_/);
   });
 
-  test("Finalize subscribes to these events, the bot's join and leave, the channel's archive, rename and delete, and its sharing with another organization included", () => {
+  test("Finalize subscribes to these events, the bot's join and leave, the channel's archive, rename and delete, its sharing with another organization and the Home tab opening included", () => {
     expect([...SLACK_AGENT_BOT_EVENTS]).toEqual([
       "app_mention",
       "message.im",
@@ -71,6 +71,7 @@ describe("agent app manifest", () => {
       "group_deleted",
       "channel_shared",
       "channel_unshared",
+      "app_home_opened",
       "app_uninstalled",
       "tokens_revoked",
     ]);
@@ -102,6 +103,7 @@ describe("agent app manifest", () => {
       display_information: { name: "Release notes" },
       features: {
         app_home: {
+          home_tab_enabled: true,
           messages_tab_enabled: true,
           messages_tab_read_only_enabled: false,
         },

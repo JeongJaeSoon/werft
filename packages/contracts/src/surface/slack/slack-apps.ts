@@ -47,7 +47,8 @@ export const BOT_SCOPES = [
  * archived, renamed or deleted comes as `channel_*` (public) or `group_*`
  * (private), on scopes the app already holds, as does a channel being
  * shared with another organization or no longer (`channel_shared`,
- * `channel_unshared`). An app made before
+ * `channel_unshared`). `app_home_opened` draws the app's Home tab for the
+ * person who opened it; it needs no scope. An app made before
  * an event was added receives it once its manifest is sent again: by the
  * API's next start on its own, or by an events recheck.
  */
@@ -70,6 +71,7 @@ export const SLACK_AGENT_BOT_EVENTS = [
   "group_deleted",
   "channel_shared",
   "channel_unshared",
+  "app_home_opened",
   "app_uninstalled",
   "tokens_revoked",
 ] as const;

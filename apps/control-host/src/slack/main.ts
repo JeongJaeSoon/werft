@@ -474,6 +474,8 @@ export function slackSessionHandler(deps: {
     welcomeAgents: agentStore,
     welcomeApps: createPostgresSlackAppStore(db, secretKey),
     welcomeOutbox: createPostgresSlackOutboxStore(db),
+    homeAgents: createPostgresSlackAppStore(db, secretKey),
+    homeReaders: createPostgresSlackOutboxStore(db),
     cards: createPostgresSlackOutboxStore(db).cards,
     logger,
   });

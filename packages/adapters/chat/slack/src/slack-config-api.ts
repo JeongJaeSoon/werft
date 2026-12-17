@@ -622,6 +622,11 @@ export interface SlackBotApi {
     botToken: string,
     input: { triggerId: string; view: Record<string, unknown> },
   ): Promise<{ viewId: string }>;
+  /** `views.publish`: the app's Home tab as one person sees it. */
+  publishView?(
+    botToken: string,
+    input: { userId: string; view: Record<string, unknown> },
+  ): Promise<void>;
   /** `views.update` of a modal this app opened. */
   updateView?(
     botToken: string,
@@ -1115,6 +1120,14 @@ export function createSlackBotApi(
         z.object({ view: z.object({ id: z.string().min(1) }) }),
       );
       return { viewId: view.id };
+    },
+
+    async publishView(botToken, input) {
+      await call(
+        "views.publish",
+        { token: botToken, body: { user_id: input.userId, view: input.view } },
+        z.object({}),
+      );
     },
 
     async updateView(botToken, input) {

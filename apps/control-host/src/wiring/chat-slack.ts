@@ -7,6 +7,7 @@ export {
   composeSlackFinalize,
   createOutboxSlackNoticeSink,
   createRowDelivery,
+  createSlackAppHomeHandler,
   createSlackAppService,
   createSlackAudience,
   createSlackAudienceCache,

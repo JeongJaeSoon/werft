@@ -73,6 +73,28 @@ describe("chat.postEphemeral", () => {
   });
 });
 
+describe("views.publish", () => {
+  test("draws the Home tab for the one person it names", async () => {
+    const calls: { url: string; body: unknown }[] = [];
+    await createSlackBotApi({
+      apiUrl: "http://slack.invalid/api",
+      fetch: (async (url: string, init: RequestInit) => {
+        calls.push({ url, body: JSON.parse(String(init.body)) });
+        return Response.json({ ok: true, view: { id: "V0HOME" } });
+      }) as unknown as typeof fetch,
+    }).publishView?.("xoxb-fixture", {
+      userId: "U0READER",
+      view: { type: "home", blocks: [] },
+    });
+    expect(calls).toEqual([
+      {
+        url: "http://slack.invalid/api/views.publish",
+        body: { user_id: "U0READER", view: { type: "home", blocks: [] } },
+      },
+    ]);
+  });
+});
+
 describe("conversations.open", () => {
   const openWith = (answer: unknown) => {
     const calls: { url: string; body: string }[] = [];
