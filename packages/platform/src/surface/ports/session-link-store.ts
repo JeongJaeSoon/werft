@@ -93,6 +93,16 @@ export interface SessionLinkStore {
     lastEndedAt: Date | null;
   }>;
   /**
+   * Sets whether the link's thread is muted: while it is, the agent posts
+   * nothing there but its cleanup's line, and its work and reading go on.
+   * True when this changed it, its revision then one up; false when it was
+   * so already.
+   */
+  setMuted(
+    link: { id: string; sessionId: string },
+    muted: boolean,
+  ): Promise<boolean>;
+  /**
    * Hands the opening to another message while the link names no session;
    * the answer is the row as it stands.
    */

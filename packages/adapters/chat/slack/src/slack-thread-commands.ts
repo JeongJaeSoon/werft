@@ -18,6 +18,7 @@ import {
   type SurfaceInboundClaim,
   type SurfaceOutboxCards,
   type ThreadCommand,
+  type ThreadConversationMutable,
   type ThreadConversationReadable,
   threadCommandOf,
 } from "@werft-ai/platform";
@@ -84,10 +85,10 @@ export type ThreadCommandDeps = Parameters<typeof authorizeSlackInput>[0] & {
     SurfaceBindingLookup,
     "ensureDmBinding" | "findLiveSlackChannel"
   >;
-  notices: Pick<SlackNoticeSink, "record">;
+  notices: Pick<SlackNoticeSink, "record" | "recordInThread">;
   sessions: Pick<SessionService, "getSession">;
-  sessionLinks: Pick<SessionLinkStore, "statusOf">;
-  threadConversations: ThreadConversationReadable;
+  sessionLinks: Pick<SessionLinkStore, "statusOf" | "setMuted">;
+  threadConversations: ThreadConversationReadable & ThreadConversationMutable;
   logger: SlackInboxLogger;
   connectUrl: string;
 };
@@ -156,37 +157,36 @@ export function slackWorkStatus(
   return lines;
 }
 
+/** A command's post, as `runThreadCommand` reads it. */
+type CommandPost = {
+  workspaceId: string;
+  agentId: string;
+  installationId: string;
+  slackAppId: string;
+  teamId: string;
+  claim: Pick<SurfaceInboundClaim, "appId" | "agentId" | "teamId">;
+  user: SlackInput["user"];
+  event: { user: string };
+  channelId: string;
+  threadTs: string;
+  ts: string;
+  dm: boolean;
+  /** The thread's work: its link and session; null for none. */
+  work: { linkId: string; sessionId: string } | null;
+};
+
 /**
- * `!status`: what its writer alone reads. Work is told only to whoever may
- * read its session, one the decision refuses told why instead; a thread with
- * no work, to anyone the agent hears. Empty: nothing to tell (the app or the
- * channel gone, or a refusal with no notice).
+ * The decision on a command about the thread's work, for `action`: the
+ * caller it goes on as, or what its writer is told instead, `refused` for a
+ * right they lack; nothing told for the app or the channel gone.
  */
-async function statusOf(
+async function decideOnWork(
   deps: ThreadCommandDeps,
-  post: {
-    claim: Pick<SurfaceInboundClaim, "appId" | "agentId" | "teamId">;
-    agentId: string;
-    user: SlackInput["user"];
-    channelId: string;
-    threadTs: string;
-    dm: boolean;
-    work: { linkId: string; sessionId: string } | null;
-  },
-): Promise<SlackNotice[]> {
-  const { work } = post;
-  if (work === null) {
-    const turn = await deps.threadConversations.conversationTurnOf({
-      agentId: post.agentId,
-      teamId: post.claim.teamId,
-      channelId: post.channelId,
-      threadTs: post.threadTs,
-    });
-    if (turn === null) return [{ message: "statusNothing" }];
-    return turn.state === "answering"
-      ? [{ message: "statusAnswering" }]
-      : [{ message: "statusWaitingTurn", count: turn.seconds }];
-  }
+  post: CommandPost,
+  work: { linkId: string },
+  action: "session.read" | "session.submit",
+  refused: SlackNotice,
+): Promise<{ caller: Caller } | { told: SlackNotice[] }> {
   const requestId = crypto.randomUUID();
   const decided = await authorizeSlackInput(deps, {
     event: {
@@ -195,23 +195,57 @@ async function statusOf(
       agentId: post.claim.agentId,
     },
     user: post.user,
-    action: "session.read",
+    action,
     channel: { id: post.channelId, dm: post.dm },
     resource: { kind: "session_link", id: work.linkId },
     requestId,
     connectUrl: deps.connectUrl,
   });
-  if (decided.status === "dropped") return [];
+  if (decided.status === "dropped") return { told: [] };
   if (decided.decision.outcome === "deny") {
     if (decided.decision.reason_code === "error") {
-      throw new Error("Slack status decision failed");
+      throw new Error("Slack command decision failed");
     }
     const told = decided.notice;
-    if (told === null) return [];
-    return [told.message === "noRequestRight" ? STATUS_NO_READ : told];
+    if (told === null) return { told: [] };
+    return { told: [told.message === "noRequestRight" ? refused : told] };
   }
+  return { caller: slackCallerOf(decided, requestId) };
+}
+
+/**
+ * `!status`: what its writer alone reads. Work is told only to whoever may
+ * read its session, one the decision refuses told why instead; a thread with
+ * no work, to anyone the agent hears. Empty: nothing to tell (the app or the
+ * channel gone, or a refusal with no notice).
+ */
+async function statusOf(
+  deps: ThreadCommandDeps,
+  post: CommandPost,
+): Promise<SlackNotice[]> {
+  const { work } = post;
+  if (work === null) {
+    const { turn, muted } = await deps.threadConversations.conversationOf(
+      threadOf(post),
+    );
+    const said: SlackNotice =
+      turn === null
+        ? { message: "statusNothing" }
+        : turn.state === "answering"
+          ? { message: "statusAnswering" }
+          : { message: "statusWaitingTurn", count: turn.seconds };
+    return muted ? [said, { message: "statusMuted" }] : [said];
+  }
+  const decided = await decideOnWork(
+    deps,
+    post,
+    work,
+    "session.read",
+    STATUS_NO_READ,
+  );
+  if ("told" in decided) return decided.told;
   const detail = await deps.sessions
-    .getSession(slackCallerOf(decided, requestId), work.sessionId)
+    .getSession(decided.caller, work.sessionId)
     .catch((error: unknown) => {
       if (
         !(error instanceof SessionServiceError) ||
@@ -241,6 +275,128 @@ async function statusOf(
 }
 
 const STATUS_NO_READ: SlackNotice = { message: "statusNoRead" };
+
+/** What a line in the post's thread is said with. */
+type ThreadPost = Pick<
+  CommandPost,
+  | "workspaceId"
+  | "agentId"
+  | "installationId"
+  | "slackAppId"
+  | "teamId"
+  | "event"
+  | "channelId"
+  | "threadTs"
+  | "ts"
+  | "dm"
+>;
+
+const threadOf = (post: ThreadPost) => ({
+  workspaceId: post.workspaceId,
+  agentId: post.agentId,
+  teamId: post.teamId,
+  channelId: post.channelId,
+  threadTs: post.threadTs,
+  dm: post.dm,
+});
+
+/** The thread hears its agent was muted or unmuted there, once per post. */
+async function sayMuted(
+  deps: Pick<ThreadCommandDeps, "notices">,
+  post: ThreadPost,
+  muted: boolean,
+): Promise<void> {
+  // No link: a muted link's row would not go, this line about it included.
+  await deps.notices.recordInThread({
+    workspaceId: post.workspaceId,
+    agentId: post.agentId,
+    installationId: post.installationId,
+    slackAppId: post.slackAppId,
+    teamId: post.teamId,
+    channelId: post.channelId,
+    threadTs: post.threadTs,
+    sessionId: null,
+    sessionLinkId: null,
+    readerSlackUserId: post.event.user,
+    notice: { message: muted ? "muteOn" : "muteOff" },
+    onceKey: `${post.installationId}:${slackCommandKey(post)}`,
+  });
+}
+
+/**
+ * `!mute` / `!unmute`: the agent stops or goes on posting in the thread; its
+ * reading and work go on either way. Work's thread only by whoever may
+ * write to its session; a thread with no work, by anyone the agent hears.
+ * What the writer alone is told: that it was so already, or why not.
+ */
+async function muteOf(
+  deps: ThreadCommandDeps,
+  post: CommandPost,
+  muted: boolean,
+): Promise<SlackNotice[]> {
+  const { work } = post;
+  let went: "changed" | "same" | "no_topic";
+  if (work === null) {
+    went = await deps.threadConversations.setConversationMuted(
+      threadOf(post),
+      muted,
+    );
+  } else {
+    const decided = await decideOnWork(deps, post, work, "session.submit", {
+      message: "muteNotPermitted",
+    });
+    if ("told" in decided) return decided.told;
+    const link = { id: work.linkId, sessionId: work.sessionId };
+    went = (await deps.sessionLinks.setMuted(link, muted)) ? "changed" : "same";
+  }
+  if (went === "no_topic") return [{ message: "muteNothing" }];
+  if (went === "same") {
+    return [{ message: muted ? "muteAlready" : "unmuteAlready" }];
+  }
+  await sayMuted(deps, post, muted);
+  return [];
+}
+
+/**
+ * A person's post that asks the agent something in a muted thread, once
+ * the decision let it in, unmutes it as `!unmute` does, and the thread hears
+ * so once. The caller passes no bot's post and no stop word.
+ */
+export async function unmuteOnRequest(
+  deps: Pick<ThreadCommandDeps, "notices" | "sessionLinks"> & {
+    threadConversations: ThreadConversationMutable;
+  },
+  asked: {
+    workspaceId: string;
+    agentId: string;
+    installationId: string;
+    claim: Pick<SurfaceInboundClaim, "slackAppId" | "teamId">;
+    event: { channel: string; ts: string; user: string };
+    threadTs: string;
+    dm: boolean;
+    work: { linkId: string; sessionId: string } | null;
+  },
+): Promise<void> {
+  const post = {
+    ...asked,
+    slackAppId: asked.claim.slackAppId,
+    teamId: asked.claim.teamId,
+    channelId: asked.event.channel,
+    ts: asked.event.ts,
+  };
+  const { work } = post;
+  const unmuted =
+    work === null
+      ? (await deps.threadConversations.setConversationMuted(
+          threadOf(post),
+          false,
+        )) === "changed"
+      : await deps.sessionLinks.setMuted(
+          { id: work.linkId, sessionId: work.sessionId },
+          false,
+        );
+  if (unmuted) await sayMuted(deps, post, false);
+}
 
 /**
  * Runs a person's `!` command where the handling table hears it: the post is
@@ -314,7 +470,7 @@ export async function runThreadCommand(
     return false;
   }
   const { name } = command;
-  // Each command its own branch; `help`, `unknown` and `status` only answer.
+  // Each command its own branch; `lines`: what its writer alone reads.
   let lines: SlackNotice[];
   switch (name) {
     case "help":
@@ -330,6 +486,10 @@ export async function runThreadCommand(
       lines = await statusOf(deps, { ...post, work });
       break;
     }
+    case "mute":
+    case "unmute":
+      lines = await muteOf(deps, post, name === "mute");
+      break;
   }
   const [notice, ...more] = lines;
   if (notice !== undefined) {
@@ -346,6 +506,11 @@ export async function runThreadCommand(
       notice,
       ...(more.length === 0 ? {} : { more }),
       onceKey: `${post.installationId}:${slackCommandKey(post)}`,
+      // The post's other event changed it and said so in the thread: that
+      // one's "already" is not said.
+      ...(name === "mute" || name === "unmute"
+        ? { unlessThreadLine: true as const }
+        : {}),
     });
   }
   deps.logger.info("Slack command run", { ...post.ids, command: name });

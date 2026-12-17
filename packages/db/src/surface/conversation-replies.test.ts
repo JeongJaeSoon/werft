@@ -147,6 +147,23 @@ const rowsOfTurn = async (turnId: string) =>
   ).rows;
 
 describe("a conversation turn's reply decision", () => {
+  test("in a thread `!mute` muted, its answer stays off Slack: no row; unmuted, it goes", async () => {
+    const threadTs = nextTs();
+    const turnId = await turnOf({ threadTs });
+    await client.query(
+      "UPDATE conversation_topics SET muted_at = now() WHERE slack_thread_ts = $1",
+      [threadTs],
+    );
+    expect(await replies().post(turnId)).toBe("none");
+    expect(await rowsOfTurn(turnId)).toEqual([]);
+    await client.query(
+      "UPDATE conversation_topics SET muted_at = NULL WHERE slack_thread_ts = $1",
+      [threadTs],
+    );
+    expect(await replies().post(turnId)).toBe("enqueued");
+    expect(await rowsOfTurn(turnId)).toHaveLength(1);
+  });
+
   test("enqueues its answer once, in the topic's thread, as no session's row", async () => {
     const threadTs = nextTs();
     const turnId = await turnOf({ threadTs, answer: "The **plan** is set." });

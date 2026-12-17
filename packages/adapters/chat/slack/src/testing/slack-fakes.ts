@@ -30,10 +30,21 @@ export function createMemorySlackNoticeSink() {
   const sink: SlackNoticeSink = {
     async record(notice) {
       if (notices.some((held) => held.onceKey === notice.onceKey)) return;
+      if (
+        notice.unlessThreadLine &&
+        threadNotices.some((held) => held.onceKey === notice.onceKey)
+      ) {
+        return;
+      }
       notices.push(notice);
     },
     async recordInThread(notice) {
-      if (threadNotices.some((held) => held.onceKey === notice.onceKey)) {
+      if (
+        threadNotices.some((held) => held.onceKey === notice.onceKey) ||
+        notices.some(
+          (held) => held.unlessThreadLine && held.onceKey === notice.onceKey,
+        )
+      ) {
         return;
       }
       threadNotices.push(notice);

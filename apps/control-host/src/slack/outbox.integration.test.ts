@@ -3359,7 +3359,13 @@ describe.each(ENGINES)("the Slack outbox on %s", (engine) => {
     await mention(fixture, THREAD);
     await endTurn(await sessionOf(fixture), 1, "completed", [[text("hi")]]);
     await outboxPass({ botToken: null });
-    await db.update(sessionLinks).set({ muted: true });
+    // As `!mute` writes it.
+    const [link] = await db.select().from(sessionLinks);
+    if (link?.sessionId == null) throw new Error("no linked session");
+    const links = schema.createPostgresSessionLinkStore(db);
+    expect(
+      await links.setMuted({ id: link.id, sessionId: link.sessionId }, true),
+    ).toBe(true);
 
     expect(await outboxPass()).toMatchObject({ failed: 1, claimed: 0 });
     await outboxPass();
