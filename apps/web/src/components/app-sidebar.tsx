@@ -23,6 +23,7 @@ import {
   Briefcase,
   Check,
   ChevronRight,
+  Ellipsis,
   ExternalLink,
   Gauge,
   Globe,
@@ -49,6 +50,7 @@ import {
   useRef,
   useState,
 } from "react";
+import { myTeamsQuery } from "../api/queries.ts";
 import { useCan, useHasPermission, useMe, useRole } from "../auth/guard.tsx";
 import { docsSiteUrl } from "../docs-site.ts";
 import {
@@ -58,6 +60,7 @@ import {
   type MessageKey,
   useI18n,
 } from "../i18n/i18n.tsx";
+import { menuTeams } from "../routes/team-directory.tsx";
 import { EgressRequestMarker } from "./egress-request-marker.tsx";
 import { MAIN_CONTENT_ID } from "./main.tsx";
 import { useSidebarFold } from "./sidebar-fold.ts";
@@ -375,6 +378,9 @@ export function navItemFor(
   return found && { group: found.group, item: found.item };
 }
 
+/** Work-side pages with no row of their own; the account menu leads there. */
+const WORK_PAGES: readonly string[] = ["/teams"];
+
 function useWaitingSessions() {
   const { client } = useWerft();
   const canRead = useCan("sessions:read");
@@ -409,9 +415,12 @@ export function AppSidebar({
     select: (state) => state.location.pathname,
   });
   const [work, admin] = groups;
-  // The address says which side shows: the work side's own rows, and the
-  // admin side for everything else, the settings included.
-  const side = navItemFor([work], pathname) ? work : admin;
+  // The address says which side shows: the work side's own rows and its pages
+  // with no row, and the admin side for everything else, settings included.
+  const side =
+    navItemFor([work], pathname) || WORK_PAGES.includes(pathname)
+      ? work
+      : admin;
   const appName = t("common.appName");
   const workspace = me?.workspace?.name;
   return (
@@ -599,6 +608,70 @@ function moveFocus(items: readonly HTMLElement[], key: string) {
 }
 
 const ARROWS = ["ArrowDown", "ArrowUp", "Home", "End"];
+
+/**
+ * My teams by name, the first few with my role in each, and every team. Read
+ * once the menu opens, not on every page; until then, or when the read fails,
+ * the way to every team stands alone.
+ */
+function MenuTeams({ onFollow }: { readonly onFollow: () => void }) {
+  const { t } = useI18n();
+  const { client } = useWerft();
+  const captionId = useId();
+  const mine = useQuery(myTeamsQuery(client)).data?.items;
+  const { shown, more } = menuTeams(mine ?? []);
+  const link = {
+    role: "menuitem",
+    "data-menu": "account",
+    tabIndex: -1,
+    onClick: onFollow,
+  } as const;
+  return (
+    // biome-ignore lint/a11y/useSemanticElements: a fieldset groups form controls, these are menu items
+    <div role="group" aria-labelledby={captionId}>
+      <Text
+        as="div"
+        id={captionId}
+        variant="meta"
+        className="flex gap-1 px-2 py-1.5"
+      >
+        {t("teams.menu.mine")}{" "}
+        {mine ? <span className="tabular-nums">{mine.length}</span> : null}
+      </Text>
+      {mine?.length === 0 ? (
+        <Text as="p" variant="meta" className="px-2 pb-1.5">
+          {t("teams.menu.none")}
+        </Text>
+      ) : null}
+      {shown.map((team) => (
+        <MenuItem key={team.id} asChild>
+          <Link to="/teams" search={{ team: team.id }} {...link}>
+            <Users aria-hidden="true" className={MENU_ICON} />
+            <span className="min-w-0 truncate">{team.name}</span>
+            <Text as="span" variant="meta" className="ml-auto shrink-0">
+              <span className="sr-only"> · </span>
+              {t(`teams.directory.role.${team.role}`)}
+            </Text>
+          </Link>
+        </MenuItem>
+      ))}
+      {more > 0 ? (
+        <MenuItem asChild>
+          <Link to="/teams" {...link}>
+            <Ellipsis aria-hidden="true" className={MENU_ICON} />
+            {t("teams.menu.more", { count: more })}
+          </Link>
+        </MenuItem>
+      ) : null}
+      <MenuItem asChild>
+        <Link to="/teams" {...link}>
+          <ListIcon strokeWidth={2} className={MENU_ICON} />
+          {t("teams.menu.all")}
+        </Link>
+      </MenuItem>
+    </div>
+  );
+}
 
 /** The person's row and the account menu it opens. */
 function UserMenu({
@@ -821,6 +894,8 @@ function UserMenu({
               </Text>
             </div>
           ) : null}
+          <hr className={MENU_RULE} />
+          <MenuTeams onFollow={followLink} />
           <hr className={MENU_RULE} />
           <MenuItem asChild>
             <Link

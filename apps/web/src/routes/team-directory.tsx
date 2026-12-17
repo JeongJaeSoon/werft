@@ -1,4 +1,5 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
+import { Link as RouterLink } from "@tanstack/react-router";
 import type {
   AgentListItem,
   GetTeamResponse,
@@ -7,6 +8,8 @@ import type {
   TeamView,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
+import { Link, Page, Text } from "@werft-ai/ui";
+import { ChevronRight } from "lucide-react";
 import {
   agentsQuery,
   myTeamsQuery,
@@ -14,12 +17,55 @@ import {
   teamsQuery,
 } from "../api/queries.ts";
 import { useHasPermission } from "../auth/guard.tsx";
+import { useI18n } from "../i18n/i18n.tsx";
 
 type MyTeam = ListMyTeamsResponse["items"][number];
 type TeamPerson = GetTeamResponse["members"][number];
 
 /** How many of my teams the account menu names; the rest wait on the page. */
 export const MENU_TEAMS = 3;
+
+export interface TeamDirectorySearch {
+  /** The team picked on the page. */
+  readonly team?: string;
+}
+
+export function teamDirectorySearch(
+  search: Record<string, unknown>,
+): TeamDirectorySearch {
+  return typeof search.team === "string" && search.team !== ""
+    ? { team: search.team }
+    : {};
+}
+
+/**
+ * The work side's team page, read only and the same for every member. Changes
+ * are made under 관리 › 구성원, so the managers get the one way there.
+ */
+export function TeamDirectoryScreen() {
+  const { t } = useI18n();
+  const managesTeams = useHasPermission("team.manage");
+  return (
+    <Page
+      title={t("teams.directory.title")}
+      description={t("teams.directory.intro")}
+      actions={
+        managesTeams ? (
+          <Link asChild underline="always">
+            <RouterLink to="/members/teams">
+              {t("teams.directory.manage")}
+              <ChevronRight aria-hidden="true" className="size-3.5 shrink-0" />
+            </RouterLink>
+          </Link>
+        ) : undefined
+      }
+    >
+      <Text as="p" variant="meta">
+        {t("teams.directory.adminNote")}
+      </Text>
+    </Page>
+  );
+}
 
 export interface DirectoryTeam {
   readonly id: string;

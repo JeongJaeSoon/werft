@@ -1,12 +1,17 @@
 import { describe, expect, test } from "bun:test";
 import type { TeamView } from "@werft-ai/contracts";
+import { json, me, memberMe } from "../test-support/fake-api.ts";
+import { appHarness } from "../test-support/render-app.tsx";
 import {
   directoryTeams,
   MENU_TEAMS,
   menuTeams,
   teamAgents,
+  teamDirectorySearch,
   teamLeads,
 } from "./team-directory.tsx";
+
+const { renderAt, screen } = await appHarness();
 
 const WORKSPACE = crypto.randomUUID();
 const ME = crypto.randomUUID();
@@ -132,5 +137,37 @@ describe("menuTeams", () => {
 
   test("no team: nothing named", () => {
     expect(menuTeams([])).toEqual({ shown: [], more: 0 });
+  });
+});
+
+describe("teamDirectorySearch", () => {
+  test("keeps a picked team and drops anything else", () => {
+    expect(teamDirectorySearch({ team: "a-team", tab: "x" })).toEqual({
+      team: "a-team",
+    });
+    expect(teamDirectorySearch({ team: "" })).toEqual({});
+    expect(teamDirectorySearch({ team: 3 })).toEqual({});
+  });
+});
+
+describe("the team page's head", () => {
+  test("a member reads every team's page with the note on who changes teams, and no way to change them", async () => {
+    renderAt("/teams", { "GET /v1/auth/me": () => json(200, memberMe()) });
+    await screen.findByRole("heading", { level: 1, name: "팀" });
+    expect(
+      screen.getByText(
+        "워크스페이스의 모든 팀과 팀원입니다. 에이전트는 팀이 맡고, 한 사람은 여러 팀에 속할 수 있습니다.",
+      ),
+    ).toBeDefined();
+    expect(
+      screen.getByText("팀을 만들거나 사람을 넣고 빼는 일은 관리자가 합니다."),
+    ).toBeDefined();
+    expect(screen.queryByRole("link", { name: "관리에서 바꾸기" })).toBeNull();
+  });
+
+  test("whoever manages teams gets the one way to the admin side", async () => {
+    renderAt("/teams", { "GET /v1/auth/me": () => json(200, me()) });
+    const link = await screen.findByRole("link", { name: "관리에서 바꾸기" });
+    expect(link.getAttribute("href")).toBe("/members/teams");
   });
 });

@@ -108,6 +108,17 @@ describe("app shell", () => {
     ]);
   });
 
+  test("/teams has no row but is a work-side page", async () => {
+    renderAt("/teams", signedIn);
+    const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
+    await waitFor(() => expect(rows(nav)).toEqual([["대화", "/dm"]]));
+    expect(pressed()).toEqual([
+      ["업무", "true"],
+      ["관리", "false"],
+    ]);
+    await screen.findByRole("heading", { level: 1, name: "팀" });
+  });
+
   // Settings are no row of the work side, a person's own included.
   for (const path of ["/settings/preferences", "/settings/workspace/login"]) {
     test(`${path} shows the admin side`, async () => {
@@ -210,6 +221,7 @@ describe("app shell", () => {
         .getAllByRole("menuitem")
         .map((item) => [item.textContent, item.getAttribute("href")]),
     ).toEqual([
+      ["모든 팀 보기", "/teams"],
       ["개인 설정", "/settings/preferences"],
       ["연동 계정", "/settings/linked-accounts"],
       ["언어한국어", null],
@@ -599,6 +611,7 @@ describe("app shell", () => {
         .getAllByRole("menuitem")
         .map((item) => item.textContent),
     ).toEqual([
+      "모든 팀 보기",
       "개인 설정",
       "연동 계정",
       "언어한국어",
@@ -822,6 +835,8 @@ describe("app shell", () => {
     const user = await setupUser();
     trigger.focus();
     await user.keyboard("{ArrowUp}");
+    expect(document.activeElement?.textContent).toBe("모든 팀 보기");
+    await user.keyboard("{ArrowDown}");
     expect(document.activeElement?.textContent).toBe("개인 설정");
     await user.keyboard("{ArrowDown}{ArrowDown}{ArrowRight}");
     expect(document.activeElement?.textContent).toBe("한국어");
@@ -1044,6 +1059,127 @@ describe("folding the sidebar", () => {
   });
 });
 
+describe("my teams in the account menu", () => {
+  // The list comes by name from the server.
+  const myTeams = (...names: string[]) =>
+    names.map((name, index) => ({
+      id: crypto.randomUUID(),
+      name,
+      role: index === 1 ? "lead" : "member",
+    }));
+  const withTeams = (items: readonly { id: string }[]) => ({
+    ...signedIn,
+    "GET /v1/my-teams": () => json(200, { items, next_cursor: null }),
+  });
+  const openMenu = async () => {
+    const region = await screen.findByRole("region", { name: "사용자 메뉴" });
+    const user = await setupUser();
+    await user.click(within(region).getByRole("button", { name: /Owner/ }));
+    return { user, menu: screen.getByRole("menu", { name: /Owner/ }) };
+  };
+  const items = (menu: HTMLElement) =>
+    within(menu)
+      .getAllByRole("menuitem")
+      .map((item) => [item.textContent, item.getAttribute("href")]);
+  // What the menu held before teams came to it, all still there.
+  const ACCOUNT_ITEMS = [
+    ["개인 설정", "/settings/preferences"],
+    ["연동 계정", "/settings/linked-accounts"],
+    ["언어한국어", null],
+    ["테마시스템 설정", null],
+    ["API 키", "/settings/api-keys"],
+    ["Werft 문서(새 탭에서 열림)", "https://jeongjaesoon.github.io/werft/ko/"],
+    ["로그아웃", null],
+  ];
+
+  test("from the fourth team on, the menu names three and counts the rest", async () => {
+    const teams = myTeams("고객지원 팀", "문서 팀", "플랫폼 팀", "회계 팀");
+    renderAt("/", withTeams(teams));
+    const { menu } = await openMenu();
+    await waitFor(() =>
+      expect(items(menu)).toEqual([
+        ["고객지원 팀 · 멤버", `/teams?team=${teams[0]?.id}`],
+        ["문서 팀 · 리드", `/teams?team=${teams[1]?.id}`],
+        ["플랫폼 팀 · 멤버", `/teams?team=${teams[2]?.id}`],
+        ["내 팀 1개 더", "/teams"],
+        ["모든 팀 보기", "/teams"],
+        ...ACCOUNT_ITEMS,
+      ]),
+    );
+    expect(within(menu).getByRole("group", { name: "내 팀 4" })).toBeDefined();
+  });
+
+  test("my teams are read when the menu opens, not on every page", async () => {
+    // Not the home page: it shows my teams itself.
+    const { api } = renderAt("/agents", withTeams(myTeams("고객지원 팀")));
+    await screen.findByRole("heading", { level: 1, name: "에이전트" });
+    const read = () => api.calls.some((call) => call.path === "/v1/my-teams");
+    expect(read()).toBe(false);
+    const { menu } = await openMenu();
+    await within(menu).findByRole("menuitem", { name: "고객지원 팀 · 멤버" });
+    expect(read()).toBe(true);
+  });
+
+  test("three teams are all named, with nothing more", async () => {
+    const teams = myTeams("고객지원 팀", "문서 팀", "플랫폼 팀");
+    renderAt("/", withTeams(teams));
+    const { menu } = await openMenu();
+    await waitFor(() =>
+      expect(items(menu)).toEqual([
+        ["고객지원 팀 · 멤버", `/teams?team=${teams[0]?.id}`],
+        ["문서 팀 · 리드", `/teams?team=${teams[1]?.id}`],
+        ["플랫폼 팀 · 멤버", `/teams?team=${teams[2]?.id}`],
+        ["모든 팀 보기", "/teams"],
+        ...ACCOUNT_ITEMS,
+      ]),
+    );
+    expect(within(menu).getByRole("group", { name: "내 팀 3" })).toBeDefined();
+  });
+
+  test("no team says so, and every team is still a click away", async () => {
+    renderAt("/", withTeams([]));
+    const { menu } = await openMenu();
+    const group = await within(menu).findByRole("group", { name: "내 팀 0" });
+    expect(within(group).getByText("아직 속한 팀이 없습니다")).toBeDefined();
+    expect(items(menu)).toEqual([["모든 팀 보기", "/teams"], ...ACCOUNT_ITEMS]);
+  });
+
+  test("the folded sidebar opens the same menu", async () => {
+    localStorage.setItem(SIDEBAR_FOLD_STORAGE_KEY, "folded");
+    const teams = myTeams("고객지원 팀", "문서 팀", "플랫폼 팀", "회계 팀");
+    renderAt("/", withTeams(teams));
+    await waitFor(() => expect(appSidebar().dataset.collapsed).toBe("true"));
+    const { menu } = await openMenu();
+    await waitFor(() =>
+      expect(items(menu).map(([text]) => text)).toEqual([
+        "고객지원 팀 · 멤버",
+        "문서 팀 · 리드",
+        "플랫폼 팀 · 멤버",
+        "내 팀 1개 더",
+        "모든 팀 보기",
+        ...ACCOUNT_ITEMS.map(([text]) => text),
+      ]),
+    );
+  });
+
+  test("a team in the menu opens the team page on the work side, the team picked", async () => {
+    const teams = myTeams("고객지원 팀");
+    const { history } = renderAt("/agents", withTeams(teams));
+    const { user, menu } = await openMenu();
+    await user.click(
+      await within(menu).findByRole("menuitem", { name: "고객지원 팀 · 멤버" }),
+    );
+    expect(history.location.pathname).toBe("/teams");
+    expect(history.location.search).toBe(`?team=${teams[0]?.id}`);
+    expect(screen.queryByRole("menu")).toBeNull();
+    await screen.findByRole("heading", { level: 1, name: "팀" });
+    expect(pressed()).toEqual([
+      ["업무", "true"],
+      ["관리", "false"],
+    ]);
+  });
+});
+
 describe("focus after a page change", () => {
   test("a sidebar link puts focus on the next page's title", async () => {
     renderAt("/", signedIn);
@@ -1261,7 +1397,7 @@ describe("focus after a page change", () => {
     const user = await setupUser();
     within(region).getByRole("button", { name: /Owner/ }).focus();
     await user.keyboard("{ArrowUp}");
-    const item = screen.getByRole("menuitem", { name: "개인 설정" });
+    const item = screen.getByRole("menuitem", { name: "모든 팀 보기" });
     expect(document.activeElement === item).toBe(true);
     history.back();
     await screen.findByRole("heading", { level: 1, name: "에이전트" });
