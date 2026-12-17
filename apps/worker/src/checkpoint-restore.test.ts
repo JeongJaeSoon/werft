@@ -889,7 +889,8 @@ describe("a session without a repository, from init through a lost volume", () =
     });
     return target;
   };
-  const excludes = "node_modules/\n.venv/\n__pycache__/\n.cache/\n";
+  const excludes =
+    "node_modules/\n.venv/\n__pycache__/\n.cache/\ndist/\nbuild/\ntarget/\n.next/\n.nuxt/\n.svelte-kit/\n.turbo/\n.gradle/\n";
 
   test("captures what the engine wrote, out/ and a symlink included, and brings it back with no origin", async () => {
     await init(root);
@@ -902,6 +903,11 @@ describe("a session without a repository, from init through a lost volume", () =
     await writeFile(join(root, "notes", "draft.txt"), "draft\n");
     await mkdir(join(root, "node_modules", "x"), { recursive: true });
     await writeFile(join(root, "node_modules", "x", "index.js"), "x\n");
+    // Build output an engine makes again, at the top or deeper down.
+    for (const built of ["dist", "app/.next", "crate/target", "web/build"]) {
+      await mkdir(join(root, built), { recursive: true });
+      await writeFile(join(root, built, "chunk.js"), "built\n");
+    }
 
     const first = await capturedLocal(root);
 
@@ -911,7 +917,7 @@ describe("a session without a repository, from init through a lost volume", () =
 
     const target = await restoredOnANewVolume(first);
 
-    // The dependency stayed out.
+    // The dependency and the build output stayed out.
     expect(await git(target, "ls-files")).toBe(
       "notes/draft.txt\nout/chart.png\nout/latest.md\nout/report.md\n",
     );
@@ -926,6 +932,8 @@ describe("a session without a repository, from init through a lost volume", () =
       "draft\n",
     );
     expect(existsSync(join(target, "node_modules"))).toBe(false);
+    expect(existsSync(join(target, "dist"))).toBe(false);
+    expect(existsSync(join(target, "app"))).toBe(false);
     expect(existsSync(join(target, "written-after-the-checkpoint.txt"))).toBe(
       false,
     );

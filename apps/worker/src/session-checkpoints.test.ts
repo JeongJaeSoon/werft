@@ -4311,7 +4311,9 @@ describe("SessionCheckpoints for a session without a repository", () => {
     expect(await git(workspace, "remote")).toBe("");
     expect(
       await readFile(join(workspace, ".git", "info", "exclude"), "utf8"),
-    ).toBe("node_modules/\n.venv/\n__pycache__/\n.cache/\n");
+    ).toBe(
+      "node_modules/\n.venv/\n__pycache__/\n.cache/\ndist/\nbuild/\ntarget/\n.next/\n.nuxt/\n.svelte-kit/\n.turbo/\n.gradle/\n",
+    );
   });
 
   test.skipIf(!existsSync("/proc/self/fd"))(
