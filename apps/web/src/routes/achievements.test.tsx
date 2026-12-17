@@ -338,11 +338,6 @@ describe("성과", () => {
         (tag) => tag.textContent,
       ),
     ).toEqual(["Luna", "바로 인정", "Luna", "바로 인정"]);
-    expect(
-      within(recent)
-        .getAllByRole("columnheader")
-        .map((head) => head.getAttribute("data-ratio")),
-    ).toEqual(["0", null, "3", null, "0", "0", "2"]);
     for (const name of ["규칙별", "에이전트별", "최근 성과"])
       expect(
         (screen.getAllByRole("region", { name }).at(-1) as HTMLElement)

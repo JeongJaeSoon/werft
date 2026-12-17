@@ -419,25 +419,25 @@ export function AchievementsScreen() {
                     <Table stackOnPhone>
                       <TableHeader>
                         <TableRow>
-                          <TableHead scope="col" variant="nowrap" ratio={0}>
+                          <TableHead scope="col" variant="nowrap">
                             {t("achievements.column.at")}
                           </TableHead>
                           <TableHead scope="col">
                             {t("achievements.column.agent")}
                           </TableHead>
-                          <TableHead scope="col" ratio={3}>
+                          <TableHead scope="col">
                             {t("achievements.column.session")}
                           </TableHead>
                           <TableHead scope="col">
                             {t("achievements.column.rule")}
                           </TableHead>
-                          <TableHead scope="col" variant="nowrap" ratio={0}>
+                          <TableHead scope="col" variant="nowrap">
                             {t("achievements.column.judge")}
                           </TableHead>
-                          <TableHead scope="col" variant="nowrap" ratio={0}>
+                          <TableHead scope="col" variant="nowrap">
                             {t("achievements.column.state")}
                           </TableHead>
-                          <TableHead scope="col" ratio={2}>
+                          <TableHead scope="col">
                             {t("achievements.column.evidence")}
                           </TableHead>
                         </TableRow>
