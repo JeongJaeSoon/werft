@@ -162,15 +162,50 @@
     scrollWidth: document.documentElement.scrollWidth,
   };
 
-  // Shell: the sidebar's brand block, and the menu line above the page, which
-  // only screens below md have.
+  // Shell: the sidebar's head, switch, rows and foot, and the menu line above
+  // the page, which only screens below md have.
   if (sidebar) {
-    const head = sidebar.firstElementChild;
+    const head = sidebar.querySelector("[data-slot=app-nav-head]");
     const bar = topbar && !hidden(topbar) ? topbar : null;
     const hs = head ? getComputedStyle(head) : null;
     const firstNav = sidebar.querySelector("nav a");
+    const collapsed = sidebar.getAttribute("data-collapsed") === "true";
+    const side = sidebar.querySelector("[data-slot=segmented-control]");
+    const foot = sidebar.querySelector("[data-slot=app-nav-foot]");
+    const middle = (el) => {
+      const b = el.getBoundingClientRect();
+      return b.left + b.width / 2;
+    };
+    // Folded, every icon, the workspace's tile and the person's avatar stand
+    // on the sidebar's centre line: how far each one's middle is from it, to
+    // a hundredth of a px.
+    const marks = collapsed
+      ? [
+          ...sidebar.querySelectorAll(
+            "svg, [data-slot=avatar], [data-slot=app-nav-head] [aria-hidden=true]",
+          ),
+        ].filter((el) => !hidden(el) && !el.closest("[data-slot=item-count]"))
+      : [];
     out.shell = {
       sidebar: rect(sidebar),
+      collapsed,
+      switch: side && !hidden(side) ? rect(side) : null,
+      rows: [...sidebar.querySelectorAll("[data-slot=app-nav-item]")]
+        .filter((row) => !hidden(row))
+        .map((row) => ({
+          // Folded, the words are still there, only faded.
+          text: (row.innerText.trim() || row.getAttribute("title") || "")
+            .split("\n")[0]
+            .slice(0, 28),
+          current: row.getAttribute("aria-current") === "page",
+          foot: Boolean(foot?.contains(row)),
+          ...rect(row),
+        })),
+      foot: foot && !hidden(foot) ? rect(foot) : null,
+      centre: marks.map((el) => ({
+        what: name(el.closest("[data-slot]") ?? el),
+        off: Math.round((middle(el) - middle(sidebar)) * 100) / 100,
+      })),
       topbar: bar && {
         ...rect(bar),
         borderBottom: parseFloat(getComputedStyle(bar).borderBottomWidth),

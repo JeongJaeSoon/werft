@@ -1,0 +1,55 @@
+import { useMediaQuery } from "@werft-ai/ui";
+import { useSyncExternalStore } from "react";
+
+export const SIDEBAR_FOLD_STORAGE_KEY = "ap.sidebar";
+
+const listeners = new Set<() => void>();
+// Set only when storage refuses the write, so the button still folds this page.
+let unsaved: boolean | undefined;
+
+function chosen(): boolean {
+  try {
+    const stored = globalThis.localStorage?.getItem(SIDEBAR_FOLD_STORAGE_KEY);
+    if (stored === "folded" || stored === "open") return stored === "folded";
+  } catch {
+    // Storage can be blocked; the choice made on this page still applies.
+  }
+  return unsaved ?? false;
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+function choose(folded: boolean) {
+  try {
+    globalThis.localStorage?.setItem(
+      SIDEBAR_FOLD_STORAGE_KEY,
+      folded ? "folded" : "open",
+    );
+    unsaved = undefined;
+  } catch {
+    unsaved = folded;
+  }
+  for (const listener of listeners) listener();
+}
+
+/**
+ * Whether the sidebar is folded to its icons. From 1280px it is the person's
+ * choice, kept in this browser. Narrower, beside the page, it is folded with
+ * no way to open it (`onCollapsedChange` left out draws no fold button). Below
+ * 768px the sidebar is the menu under its button and never folds.
+ */
+export function useSidebarFold(): {
+  readonly collapsed: boolean;
+  readonly onCollapsedChange: ((collapsed: boolean) => void) | undefined;
+} {
+  const beside = useMediaQuery("(min-width: 768px)", true);
+  const roomy = useMediaQuery("(min-width: 1280px)", true);
+  const folded = useSyncExternalStore(subscribe, chosen, () => false);
+  return {
+    collapsed: beside && (!roomy || folded),
+    onCollapsedChange: roomy ? choose : undefined,
+  };
+}
