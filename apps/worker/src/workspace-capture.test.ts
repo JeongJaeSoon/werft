@@ -806,6 +806,7 @@ exec "$REAL_GIT" "$@"`);
       expect(await capture()).toMatchObject({ status: "captured" });
     });
 
+    // Over the limit like a large file, so the thread hears it the same way.
     test("more untracked files than a checkpoint carries", async () => {
       await commitFiles({ "a.txt": "a\n" });
       for (const name of ["x", "y", "z"]) {
@@ -814,6 +815,7 @@ exec "$REAL_GIT" "$@"`);
       expect(await capture({ limits: { maxUntrackedFiles: 2 } })).toEqual({
         status: "refused",
         reason: "3 untracked files, over the 2 a checkpoint carries",
+        overLimit: true,
       });
     });
 

@@ -1200,7 +1200,7 @@ describe("a publish that fails for a reason other than the mirror", () => {
         options: async () => ({
           captureWorkspace: async () => ({
             status: "refused",
-            reason: "5000 untracked files, over the 10 a checkpoint carries",
+            reason: "an untracked file's name is not valid UTF-8",
           }),
         }),
       },
