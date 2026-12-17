@@ -112,4 +112,51 @@ describe("Pagination", () => {
     next.click();
     expect(onPageChange.mock.calls).toEqual([[3]]);
   });
+
+  test("칸은 28 높이 모서리 6이고, 지금 쪽만 옅은 선과 500, 끝 화살표는 0.4로 흐리다", () => {
+    const { getByRole, getAllByRole } = render(
+      <Pagination
+        page={1}
+        pageCount={3}
+        onPageChange={() => {}}
+        range="1–12 / 30"
+        messages={messages}
+      />,
+    );
+    for (const button of getAllByRole("button")) {
+      for (const name of [
+        "size-[var(--werft-control-height-sm)]",
+        "rounded-[var(--werft-radius-sm)]",
+        "font-normal",
+        "aria-disabled:opacity-40",
+        "text-muted-foreground",
+      ])
+        expect(button.classList.contains(name)).toBe(true);
+      expect(button.classList.contains("aria-disabled:opacity-50")).toBe(false);
+      expect(button.classList.contains("rounded-control")).toBe(false);
+    }
+    const current = getByRole("button", { name: "1페이지" });
+    for (const name of [
+      "aria-[current=page]:border-border",
+      "aria-[current=page]:font-medium",
+      "aria-[current=page]:text-foreground",
+      "w-auto",
+      "min-w-[var(--werft-control-height-sm)]",
+      "px-1",
+    ])
+      expect(current.classList.contains(name)).toBe(true);
+    // Every number takes the same look; only aria-current turns its line on.
+    expect(getByRole("button", { name: "2페이지" }).className).toBe(
+      current.className,
+    );
+    const list = getByRole("navigation").querySelector("ul");
+    expect(list?.classList.contains("gap-0.5")).toBe(true);
+    const range = getByRole("navigation").previousElementSibling;
+    expect(range?.textContent).toBe("1–12 / 30");
+    for (const name of ["text-caption", "text-subtle-foreground"])
+      expect(range?.classList.contains(name)).toBe(true);
+    expect(
+      getByRole("navigation").parentElement?.classList.contains("gap-x-3"),
+    ).toBe(true);
+  });
 });

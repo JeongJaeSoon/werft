@@ -54,8 +54,12 @@ export function paginationItems(
 
 /*
  * Page links under a list. The edge buttons are aria-disabled, not disabled,
- * so the keyboard stays on "next" when it reaches the last page.
+ * so the keyboard stays on "next" when it reaches the last page. Every control
+ * is a 28px rounded rectangle, a number as wide as its digits need; only the
+ * page shown has a line round it.
  */
+const PAGE_CONTROL =
+  "rounded-[var(--werft-radius-sm)] font-normal aria-disabled:opacity-40";
 export function Pagination({
   page,
   pageCount,
@@ -74,7 +78,7 @@ export function Pagination({
     <div
       data-slot="pagination"
       className={cn(
-        "flex w-full flex-wrap items-center gap-x-4 gap-y-2",
+        "flex w-full flex-wrap items-center gap-x-3 gap-y-2",
         range === undefined ? "justify-end" : "justify-between",
         className,
       )}
@@ -85,12 +89,13 @@ export function Pagination({
         </Text>
       )}
       <nav aria-label={messages.label}>
-        <ul className="m-0 flex list-none items-center gap-1 p-0">
+        <ul className="m-0 flex list-none items-center gap-0.5 p-0">
           <li>
             <Button
               type="button"
               variant="ghost"
               size="icon-sm"
+              className={PAGE_CONTROL}
               aria-label={messages.previous}
               aria-disabled={atStart || undefined}
               onClick={go(page - 1, atStart)}
@@ -103,9 +108,12 @@ export function Pagination({
               <li key={item}>
                 <Button
                   type="button"
-                  variant={item === page ? "outline" : "ghost"}
+                  variant="ghost"
                   size="icon-sm"
-                  className="w-auto min-w-[var(--werft-control-height-sm)] px-1.5 tabular-nums aria-[current=page]:text-foreground"
+                  className={cn(
+                    PAGE_CONTROL,
+                    "w-auto min-w-[var(--werft-control-height-sm)] px-1 tabular-nums aria-[current=page]:border-border aria-[current=page]:font-medium aria-[current=page]:text-foreground",
+                  )}
                   aria-label={messages.page(item)}
                   aria-current={item === page ? "page" : undefined}
                   onClick={go(item, false)}
@@ -126,6 +134,7 @@ export function Pagination({
               type="button"
               variant="ghost"
               size="icon-sm"
+              className={PAGE_CONTROL}
               aria-label={messages.next}
               aria-disabled={atEnd || undefined}
               onClick={go(page + 1, atEnd)}

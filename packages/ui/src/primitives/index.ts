@@ -135,11 +135,15 @@ export {
   type TableCellVariant,
   TableContainer,
   type TableContainerProps,
+  TableFooter,
   TableHead,
   TableHeader,
   type TableHeadProps,
+  type TableProps,
   TableRow,
   type TableRowProps,
+  TableSum,
+  type TableSumProps,
 } from "./table.tsx";
 export { TableTime, type TableTimeProps } from "./table-time.tsx";
 export {
