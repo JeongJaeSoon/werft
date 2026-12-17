@@ -797,13 +797,14 @@ function UserMenu({
           id={menuId}
           role="menu"
           aria-labelledby={triggerId}
-          // Below md over the foot, at its width. From md it hangs from the
-          // sidebar's box: 4 above the person's row (the box's 8 and the
-          // row's 32 from its bottom), 8 in from its left, as wide as the
-          // open sidebar's rows, also over the folded one.
+          // Below md under the foot, at its width, over the page: a side
+          // with one row leaves no room above the person's row. From md it
+          // hangs from the sidebar's box: 4 above the person's row (the
+          // box's 8 and the row's 32 from its bottom), 8 in from its left,
+          // as wide as the open sidebar's rows, also over the folded one.
           className={cn(
             MENU_CARD,
-            "inset-x-0 bottom-full mb-1 md:right-auto md:bottom-11 md:left-2 md:mb-0 md:w-[calc(var(--werft-layout-sidebar-width)-1rem)]",
+            "inset-x-0 top-full mt-1 md:top-auto md:right-auto md:bottom-11 md:left-2 md:mt-0 md:w-[calc(var(--werft-layout-sidebar-width)-1rem)]",
           )}
           onKeyDown={onAccountKey}
         >

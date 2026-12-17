@@ -737,6 +737,13 @@ describe("app shell", () => {
     expect(anchor?.contains(region)).toBe(true);
     expect(anchor).not.toBe(region);
     expect(anchor?.dataset.slot).toBe("app-nav-foot");
+    // Under the foot, not over it: the work side's one row leaves no room
+    // above, and what opens past the screen's top cannot be scrolled to.
+    const classes = menu.className.split(" ");
+    expect(classes).toContain("top-full");
+    expect(classes).not.toContain("bottom-full");
+    expect(classes).toContain("md:top-auto");
+    expect(classes).toContain("md:bottom-11");
   });
 
   // The sidebar cuts what passes its edge while it folds. The menu is wider
