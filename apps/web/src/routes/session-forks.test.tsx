@@ -218,9 +218,14 @@ describe("세션 화면: 갈라진 세션", () => {
 
 describe("세션 화면: 이름 바꾸기", () => {
   test("서버가 바꿀 수 없다고 한 사람에게는 이름 바꾸기 단추가 없다", async () => {
-    at({ renamable: false });
+    // The fork line stands under the title, so the line is drawn either way.
+    at({
+      renamable: false,
+      forks: [fork(FORK_ID, "v2 브랜치에도 고치기", "running", 4)],
+    });
     await heading();
     await screen.findByText("결제 봇");
+    expect(forkLine()).not.toBeNull();
     expect(screen.queryByRole("button", { name: "이름 바꾸기" })).toBeNull();
   });
 
