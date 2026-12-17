@@ -25,6 +25,8 @@ description: 팀 월 예산 한도와 설치 실행 설정을 관리하고 사�
 
 API로는 `GET /v1/teams/{team_id}/budget-limit`으로 읽고 `PUT /v1/teams/{team_id}/budget-limit`으로 바꾼다(읽기·쓰기 모두 admin 전용). `PUT`은 `cost_usd`와 `tokens`를 함께 교체하며 둘 다 `null`이면 한도를 해제한다. 저장한 한도는 다음 모델 호출 예약부터 이번 달 기사용량과 예약량 합계에 비교되며, 값이 바뀌면 `set_team_budget_limit` receipt가 남는다.
 
+에이전트 월 예산은 API로 `GET /v1/agents/{id}/budget-limit`으로 읽고 `PUT /v1/agents/{id}/budget-limit`으로 바꾼다. 읽기는 admin과 그 에이전트의 관리자, 쓰기는 admin만 할 수 있다. `PUT`은 `cost_usd`와 `tokens`를 함께 교체하며 둘 다 `null`이면 예산을 지우고, 읽은 `revision`을 `expected_revision`으로 보내면 그사이 바뀐 예산은 409로 거절된다. 저장한 예산은 다음 모델 호출 예약부터 쓰이고 에이전트 릴리스에는 들어가지 않으며, 값이 바뀌면 `set_agent_budget_limit` receipt가 남는다. 응답의 `usage`는 부분마다 80%에 닿았는지(`agent_stopped`)와 100%에 닿았는지(`stopped`)를 함께 보여 준다.
+
 ## 실행 설정 바꾸기
 
 **실행 설정**(`/settings/workspace/limits`)은 이 설치의 모든 워크스페이스에 공통 적용되며 admin만 열 수 있다.
