@@ -1,6 +1,6 @@
 {
-  "id": "46185a11-fc5f-421e-9188-9a203931f5d8",
-  "prevId": "5b95ec3d-f775-493a-9d62-b90b7073d45c",
+  "id": "82dcbf04-6f24-481c-b4ff-1673556a5e12",
+  "prevId": "c2be5864-b4b4-4282-88a9-de254ef7c106",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -5744,6 +5744,12 @@
         },
         "objects_purged_at": {
           "name": "objects_purged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "context_retired_at": {
+          "name": "context_retired_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
