@@ -1,6 +1,7 @@
 import { type SQL, sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { authzDecisionsAuditSource } from "../access-control/index.ts";
+import { findPgError } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import {
   auditExportBackfills,
@@ -25,7 +26,11 @@ import { rowsOf } from "../statement-rows.ts";
  * is now. Nothing here talks to the bucket.
  */
 
-/** The audited tables, each with a trigger that marks its rows. */
+/**
+ * The audited tables, each with a trigger that marks its rows, in the order
+ * startAuditExport locks them: two starts at once take them in the same
+ * order, so neither waits on the other in a cycle.
+ */
 export const AUDIT_EXPORT_TABLES = [
   "receipts",
   "authz_decisions",
@@ -83,13 +88,29 @@ function sourceOf(table: AuditExportTable): AuditSource {
  * Starts the export: from here on the triggers mark every audit row as it is
  * written or changed, and each table's rows from before are left to
  * markAuditExportBacklog. Once started it stays started, the export turned
- * off or not. A table is taken one statement at a time, each waiting a moment
- * for the writes of that table under way; one that waits too long throws,
- * and the next call takes the tables it left.
+ * off or not.
+ *
+ * All five tables start in one transaction, locked in AUDIT_EXPORT_TABLES
+ * order, each waiting a moment for the writes of that table under way. A
+ * wait that runs out, or a deadlock with a transaction writing the tables in
+ * another order, rolls the whole start back and is "busy": nothing is
+ * started, and the next call begins again from the first table. Any other
+ * failure is thrown.
  */
-export async function startAuditExport(db: Database): Promise<void> {
-  for (const table of AUDIT_EXPORT_TABLES)
-    await db.execute(sql`SELECT audit_export_start(${table})`);
+export async function startAuditExport(
+  db: Database,
+): Promise<"started" | "busy"> {
+  try {
+    await db.transaction(async (tx) => {
+      for (const table of AUDIT_EXPORT_TABLES)
+        await tx.execute(sql`SELECT audit_export_start(${table})`);
+    });
+    return "started";
+  } catch (error) {
+    if (findPgError(error, "55P03") || findPgError(error, "40P01"))
+      return "busy";
+    throw error;
+  }
 }
 
 export type AuditExportRow = {

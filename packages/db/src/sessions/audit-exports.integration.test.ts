@@ -99,6 +99,7 @@ integration("audit export marks racing on PostgreSQL", () => {
       throw error;
     }
     return {
+      query: (text: string, values: unknown[]) => client.query(text, values),
       async end(how: "COMMIT" | "ROLLBACK") {
         try {
           await client.query(how);
@@ -267,33 +268,94 @@ integration("audit export marks racing on PostgreSQL", () => {
     expect(await marks("receipts")).toHaveLength(rows[0]?.n ?? -1);
   });
 
-  test("a row written before the start by a transaction still open is not lost: its table's start waits for it, and the backlog marks it once it commits", async () => {
-    // An installation that has not turned the export on.
+  // An installation that has not turned the export on.
+  async function notStarted() {
     await pool.query("DELETE FROM audit_export_start");
     await pool.query("DELETE FROM audit_export_backfills");
+  }
+  const startedState = async () => ({
+    start: (await pool.query("SELECT id FROM audit_export_start")).rows,
+    backfills: (
+      await pool.query(
+        "SELECT table_name FROM audit_export_backfills ORDER BY table_name",
+      )
+    ).rows,
+  });
+  const ALL_STARTED = {
+    start: [{ id: true }],
+    backfills: [
+      { table_name: "authz_decisions" },
+      { table_name: "egress_accesses" },
+      { table_name: "egress_denials" },
+      { table_name: "receipts" },
+      { table_name: "tool_call_audits" },
+    ],
+  };
+
+  test("a start that waits too long on a write of the last table it locks is busy, leaves nothing started, and the next start begins again from the first table", async () => {
+    await notStarted();
+    const writer = await open((client) =>
+      client.query("LOCK TABLE egress_accesses IN ROW EXCLUSIVE MODE").then(),
+    );
+    try {
+      expect(await startAuditExport(db)).toBe("busy");
+      expect(await startedState()).toEqual({ start: [], backfills: [] });
+      const meanwhile = randomUUID();
+      await pool.query(RECEIPT, [meanwhile]);
+      expect(await marks("receipts")).toEqual([]);
+    } finally {
+      await writer.end("COMMIT");
+    }
+    expect(await startAuditExport(db)).toBe("started");
+    expect(await startedState()).toEqual(ALL_STARTED);
+  });
+
+  test("a start caught in a deadlock with a transaction writing the tables in the other order is busy and leaves nothing started, and that transaction goes on", async () => {
+    await notStarted();
+    const writer = await open((client) =>
+      client.query("LOCK TABLE egress_accesses IN ROW EXCLUSIVE MODE").then(),
+    );
+    const written = randomUUID();
+    try {
+      const starting = startAuditExport(db);
+      await waitForLockWaiters(1);
+      // The start holds receipts and waits on egress_accesses; the writer
+      // now waits on receipts.
+      const writing = writer.query(RECEIPT, [written]);
+      expect(await starting).toBe("busy");
+      await writing;
+    } finally {
+      await writer.end("COMMIT");
+    }
+    expect(await startedState()).toEqual({ start: [], backfills: [] });
+    expect(
+      (
+        await pool.query(
+          "SELECT count(*)::int AS n FROM receipts WHERE id = $1",
+          [written],
+        )
+      ).rows,
+    ).toEqual([{ n: 1 }]);
+    expect(await startAuditExport(db)).toBe("started");
+    expect(await startedState()).toEqual(ALL_STARTED);
+  });
+
+  test("a row written before the start by a transaction still open is not lost: the start waits for it, starts nothing until it commits, and the backlog marks it once it does", async () => {
+    await notStarted();
     const late = randomUUID();
     const writer = await open((client) =>
       client.query(DECISION, [late]).then(),
     );
-    let started = false;
-    let starting: Promise<void>;
+    let starting: Promise<"started" | "busy">;
     try {
-      starting = startAuditExport(db).then(() => {
-        started = true;
-      });
+      starting = startAuditExport(db);
       await waitForLockWaiters(1);
-      // The start is in: a row another table writes now is marked.
-      const meanwhile = randomUUID();
-      await pool.query(RECEIPT, [meanwhile]);
-      expect((await marks("receipts")).map(({ id }) => id)).toEqual([
-        meanwhile,
-      ]);
-      expect(started).toBe(false);
-      expect(await marks("authz_decisions")).toEqual([]);
+      expect(await startedState()).toEqual({ start: [], backfills: [] });
     } finally {
       await writer.end("COMMIT");
     }
-    await starting;
+    expect(await starting).toBe("started");
+    expect(await startedState()).toEqual(ALL_STARTED);
     expect(await marks("authz_decisions")).toEqual([]);
     let calls = 0;
     while (

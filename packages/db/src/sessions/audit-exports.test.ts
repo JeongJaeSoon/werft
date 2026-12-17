@@ -281,6 +281,88 @@ describe("an installation that has not turned the export on", () => {
   });
 });
 
+describe("a start cut off part way", () => {
+  // PGlite has one connection, so no lock can be waited on: the failure a
+  // lock would raise is raised as the start opens the named table's backlog.
+  const cutOffAt = (table: AuditExportTable, code: string) =>
+    client.exec(`
+      CREATE FUNCTION cut_off_start() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.table_name = '${table}' THEN
+          RAISE EXCEPTION 'cut off at %', NEW.table_name USING ERRCODE = '${code}';
+        END IF;
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER cut_off_start BEFORE INSERT ON audit_export_backfills
+        FOR EACH ROW EXECUTE FUNCTION cut_off_start();`);
+  const startedState = async () => ({
+    start: (await client.query("SELECT id FROM audit_export_start")).rows,
+    backfills: (
+      await client.query(
+        "SELECT table_name FROM audit_export_backfills ORDER BY table_name",
+      )
+    ).rows,
+  });
+
+  test.each([
+    ["a lock waited on too long", "55P03", "egress_accesses"],
+    ["a deadlock", "40P01", "tool_call_audits"],
+  ] as const)(
+    "by %s is busy, leaves no table started and no backlog open, and the next start begins again from the first table",
+    async (_, code, table) => {
+      await cutOffAt(table, code);
+      expect(await startAuditExport(db)).toBe("busy");
+      expect(await startedState()).toEqual({ start: [], backfills: [] });
+      await row("receipts", null);
+      expect(await markedNothing()).toEqual({ marks: 0, versionTaken: false });
+
+      await client.exec("DROP TRIGGER cut_off_start ON audit_export_backfills");
+      expect(await startAuditExport(db)).toBe("started");
+      expect(await startedState()).toEqual({
+        start: [{ id: true }],
+        backfills: [
+          { table_name: "authz_decisions" },
+          { table_name: "egress_accesses" },
+          { table_name: "egress_denials" },
+          { table_name: "receipts" },
+          { table_name: "tool_call_audits" },
+        ],
+      });
+    },
+  );
+
+  test("by any other failure throws it, and leaves nothing started", async () => {
+    await cutOffAt("egress_denials", "22023");
+    await expect(startAuditExport(db)).rejects.toMatchObject({
+      cause: { code: "22023", message: "cut off at egress_denials" },
+    });
+    expect(await startedState()).toEqual({ start: [], backfills: [] });
+  });
+
+  test("takes the tables in one order, the same every time", async () => {
+    await client.exec(`
+      CREATE TABLE start_order (n serial PRIMARY KEY, table_name text NOT NULL);
+      CREATE FUNCTION log_start_order() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        INSERT INTO public.start_order (table_name) VALUES (NEW.table_name);
+        RETURN NEW;
+      END $$;
+      CREATE TRIGGER log_start_order AFTER INSERT ON audit_export_backfills
+        FOR EACH ROW EXECUTE FUNCTION log_start_order();`);
+    expect(await startAuditExport(db)).toBe("started");
+    expect(
+      (await client.query("SELECT table_name FROM start_order ORDER BY n"))
+        .rows,
+    ).toEqual([
+      { table_name: "receipts" },
+      { table_name: "authz_decisions" },
+      { table_name: "tool_call_audits" },
+      { table_name: "egress_denials" },
+      { table_name: "egress_accesses" },
+    ]);
+  });
+});
+
 describe("the mark of an audit row", () => {
   beforeEach(() => startAuditExport(db));
 

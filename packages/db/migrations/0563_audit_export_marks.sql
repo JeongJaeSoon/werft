@@ -96,10 +96,12 @@ REVOKE EXECUTE ON FUNCTION "audit_export_mark"() FROM PUBLIC;--> statement-break
 -- left to the backlog, which reads them up to through_at. The SHARE lock
 -- waits for every write of the table under way, and holds new ones back until
 -- this commits, so each of those rows has committed by through_at and every
--- row written after is marked. One table a call: two held together could
--- deadlock with writes that take them in the other order. Writers queue
--- behind the lock, so its wait is short; one that runs out throws, and the
--- call is made again. A table already started is left as it is. SECURITY
+-- row written after is marked. The caller starts all five tables in one
+-- transaction, in one fixed order, so a start cut off part way leaves none
+-- started. Writers queue behind the lock, so its wait is short; one that runs
+-- out, or a deadlock with writes that take the tables in another order,
+-- rolls the whole start back, and it is made again from the first table. A
+-- table already started is left as it is. SECURITY
 -- DEFINER: the role the apps connect as may not lock an audit table, nor
 -- write the start.
 CREATE OR REPLACE FUNCTION "audit_export_start"("p_table_name" text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '1s' AS $$
