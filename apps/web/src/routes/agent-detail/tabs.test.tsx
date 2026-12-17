@@ -315,15 +315,21 @@ describe("에이전트 상세 탭", () => {
     });
   }
 
-  test("옛 주소의 구역은 위쪽이 늦게 채워져 패널이 자라면 다시 그 구역으로 가고, 읽는 사람이 움직이면 멈춘다", async () => {
+  /**
+   * Counts how often the old address's section is scrolled to. The panel's
+   * size changes, told by hand: the DOM here lays nothing out. Timers set for
+   * `LANDING_MS` are held, so a test decides when the landing time is over.
+   */
+  function watchLanding() {
     const scrolled: string[] = [];
+    const panels: { grow: () => void; live: boolean }[] = [];
+    const timeUps: { delay: number; fire: () => void }[] = [];
     const scroll = HTMLElement.prototype.scrollIntoView;
+    const Observer = globalThis.ResizeObserver;
+    const timeout = globalThis.setTimeout;
     HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
       scrolled.push(this.id);
     };
-    // The panel's size changes, told by hand: the DOM here lays nothing out.
-    const panels: { grow: () => void; live: boolean }[] = [];
-    const Observer = globalThis.ResizeObserver;
     globalThis.ResizeObserver = class {
       readonly watch: { grow: () => void; live: boolean };
       constructor(callback: ResizeObserverCallback) {
@@ -340,10 +346,31 @@ describe("에이전트 상세 탭", () => {
         this.watch.live = false;
       }
     } as unknown as typeof ResizeObserver;
-    const grow = () => {
-      for (const panel of panels) if (panel.live) panel.grow();
+    globalThis.setTimeout = ((
+      callback: () => void,
+      delay?: number,
+      ...rest: unknown[]
+    ) => {
+      if (delay !== 10_000) return timeout(callback, delay, ...rest);
+      timeUps.push({ delay, fire: callback });
+      return timeout(() => {}, 0);
+    }) as unknown as typeof setTimeout;
+    return {
+      landings: () => scrolled.filter((id) => id === "set-release").length,
+      grow: () => {
+        for (const panel of panels) if (panel.live) panel.grow();
+      },
+      timeUps,
+      restore: () => {
+        HTMLElement.prototype.scrollIntoView = scroll;
+        globalThis.ResizeObserver = Observer;
+        globalThis.setTimeout = timeout;
+      },
     };
-    const landings = () => scrolled.filter((id) => id === "set-release").length;
+  }
+
+  test("옛 주소의 구역은 위쪽이 늦게 채워져 패널이 자라면 다시 그 구역으로 가고, 읽는 사람이 움직이면 멈춘다", async () => {
+    const { landings, grow, restore } = watchLanding();
     try {
       renderAt(`${DETAIL}?tab=release`, { ...meOk, ...agentServer().routes });
       await waitFor(() => expect(landings()).toBe(1));
@@ -353,12 +380,27 @@ describe("에이전트 상세 탭", () => {
       grow();
       expect(landings()).toBe(2);
     } finally {
-      HTMLElement.prototype.scrollIntoView = scroll;
-      globalThis.ResizeObserver = Observer;
+      restore();
     }
   });
 
-  test("카드 탭은 읽기 두 칸으로 시작하고, 카드 편집은 제자리에서 열고 취소하면 버튼으로 돌아간다", async () => {
+  test("옛 주소의 구역은 10초가 지나면 패널이 더 자라도 다시 가지 않는다", async () => {
+    const { landings, grow, timeUps, restore } = watchLanding();
+    try {
+      renderAt(`${DETAIL}?tab=release`, { ...meOk, ...agentServer().routes });
+      await waitFor(() => expect(landings()).toBe(1));
+      grow();
+      expect(landings()).toBe(2);
+      expect(timeUps.map((timer) => timer.delay)).toEqual([10_000]);
+      timeUps[0]?.fire();
+      grow();
+      expect(landings()).toBe(2);
+    } finally {
+      restore();
+    }
+  });
+
+  test("설정 탭의 카드 구역은 읽기 두 칸으로 시작하고, 카드 편집은 제자리에서 열고 취소하면 버튼으로 돌아간다", async () => {
     renderAt(`${DETAIL}?tab=card`, { ...meOk, ...agentServer().routes });
     const user = await setupUser();
     const summary = await screen.findByRole("region", {
@@ -429,7 +471,7 @@ describe("에이전트 상세 탭", () => {
     ).toBe("en");
   });
 
-  test("다른 탭으로 옮긴 뒤 끝난 저장은 카드 탭을 다시 열고 결과로 포커스를 옮긴다", async () => {
+  test("다른 탭으로 옮긴 뒤 끝난 저장은 설정 탭을 다시 열고 결과로 포커스를 옮긴다", async () => {
     const server = agentServer();
     const patch = server.routes[`PATCH /v1/agents/${AGENT_ID}`];
     let respond: () => void = () => {};
@@ -1090,7 +1132,7 @@ describe("에이전트 상세 탭", () => {
     expect(summary.textContent).not.toContain("변경 이력");
   });
 
-  test("version이 없는 에이전트도 카드 탭에 이름과 식별자를 보인다", async () => {
+  test("version이 없는 에이전트도 설정 탭에 이름과 식별자를 보인다", async () => {
     const server = agentServer();
     const path = `/v1/agents/${AGENT_ID}`;
     renderAt(`${DETAIL}?tab=card`, {
@@ -1130,7 +1172,7 @@ describe("에이전트 상세 탭", () => {
     expect(history.location.pathname).toBe(DETAIL);
   });
 
-  test("카드 탭은 카드를 읽기 전용으로 보이고 원문 JSON을 함께 둔다", async () => {
+  test("설정 탭은 카드를 읽기 전용으로 보이고 원문 JSON을 함께 둔다", async () => {
     renderAt(`${DETAIL}?tab=card`, {
       ...meOk,
       ...agentServer({ description: "결제 문의 담당" }).routes,
@@ -1194,7 +1236,7 @@ describe("에이전트 상세 탭", () => {
     }
   });
 
-  test("관리하지 않는 구성원에게 관리자 탭은 담당 팀과 관리자 목록만 보이고 편집 행동이 없다", async () => {
+  test("관리하지 않는 구성원에게 권한 탭은 담당 팀과 관리자 목록만 보이고 편집 행동이 없다", async () => {
     renderAt(`${DETAIL}?tab=admins`, {
       ...agentServer().routes,
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -1386,7 +1428,7 @@ describe("에이전트 상세 탭", () => {
     ).toBeNull();
   });
 
-  test("구성원 목록은 배포 탭을 열 때 읽고, 다른 탭을 볼 때는 읽지 않는다", async () => {
+  test("구성원 목록은 설정 탭을 열 때 읽고, 다른 탭을 볼 때는 읽지 않는다", async () => {
     const server = agentServer();
     await released(server);
     const { api } = renderAt(DETAIL, {
