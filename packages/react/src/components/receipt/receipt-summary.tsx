@@ -61,6 +61,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   set_team_member_role: "팀 역할 변경",
   set_agent_managing_team: "담당 팀 지정",
   set_team_budget_limit: "팀 월 예산 한도 변경",
+  set_agent_budget_limit: "에이전트 월 예산 변경",
   set_agent_usage: "에이전트 사용 범위 변경",
   set_agent_caller_limits: "에이전트 호출자 제한 변경",
   set_agent_access_settings: "에이전트 접근 설정 변경",

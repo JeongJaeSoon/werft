@@ -3,6 +3,7 @@ import type {
   AttemptState,
   CheckpointBlockReason,
   CheckpointRef,
+  CheckpointRequest,
   EGRESS_PURPOSE_VALUES,
   FinalizeRequest,
   ImagePackagesDigest,
@@ -223,6 +224,10 @@ export type ClaimInput = {
   // The worker announced `egress_start_bind`: its `egress_report` token waits
   // for the worker's own bind, and no `/forward` question binds it.
   egressStartBind?: true;
+  // The fingerprints of the authorities the claim hands the worker
+  // (`egress_trust`), kept on the attempt as what it trusts; absent when it
+  // hands none.
+  egressCaFingerprints?: string[];
 };
 
 export type EgressPurpose = (typeof EGRESS_PURPOSE_VALUES)[number];
@@ -464,6 +469,18 @@ export type NextInputResult =
        * has spent its budget. The worker should release its slot.
        */
       blocked?: "BUDGET_EXCEEDED";
+      /**
+       * A seat handover was asked of the attempt's launch and no turn waits:
+       * the worker stops its background work, captures, and goes or stays.
+       */
+      stopBackground?: true;
+      /**
+       * A seat handover is asked of the attempt's launch, and another
+       * transaction held the launch row: nothing was read of the ask and
+       * nothing handed out. The poll reads again at its next wake, a short
+       * interval on, and not a whole long wait later.
+       */
+      handoverUnread?: true;
     }
   | FenceRejection;
 export type NextInputPendingInput = {
@@ -640,6 +657,9 @@ export type CheckpointStateInput = {
   // With `workspace_too_large`: the limit the thread is told the workspace
   // went over, when that reason is first recorded.
   workspaceLimitBytes?: number;
+  // The runtime's verdict as sent: a size refusal's detail tells the thread
+  // what went over, when it reads as one.
+  preparation?: CheckpointRequest["preparation"];
   // Set for a verdict on a checkpoint committed outside a turn: the reason
   // is recorded only while that turn still takes one, judged under the fence.
   outsideTurnId?: string;

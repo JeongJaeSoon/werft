@@ -387,6 +387,54 @@ describe("runtime profiles", () => {
     ).toBe("/etc/egress/ca.pem");
   });
 
+  test("[보안] points the five TLS variables at the platform's files, over the host's, and sets none that turns verification off", () => {
+    const host = {
+      PATH: "/bin",
+      CURL_CA_BUNDLE: "/host/curl.pem",
+      GIT_SSL_CAINFO: "/host/git.pem",
+      NODE_EXTRA_CA_CERTS: "/host/ca.pem",
+      REQUESTS_CA_BUNDLE: "/host/requests.pem",
+      SSL_CERT_FILE: "/host/roots.pem",
+    };
+    expect(
+      Object.keys(runtimeEnvironment(baseConfig, host)).filter(
+        (name) => name in host && name !== "PATH",
+      ),
+    ).toEqual([]);
+    const environment = runtimeEnvironment(
+      {
+        ...baseConfig,
+        trustedCaBundle: "/tenant/home/.werft/egress-trust/authorities.pem",
+        combinedCaBundle: "/tenant/home/.werft/egress-trust/bundle.pem",
+      },
+      host,
+    );
+    expect({
+      NODE_EXTRA_CA_CERTS: environment.NODE_EXTRA_CA_CERTS,
+      SSL_CERT_FILE: environment.SSL_CERT_FILE,
+      GIT_SSL_CAINFO: environment.GIT_SSL_CAINFO,
+      CURL_CA_BUNDLE: environment.CURL_CA_BUNDLE,
+      REQUESTS_CA_BUNDLE: environment.REQUESTS_CA_BUNDLE,
+    }).toEqual({
+      NODE_EXTRA_CA_CERTS: "/tenant/home/.werft/egress-trust/authorities.pem",
+      SSL_CERT_FILE: "/tenant/home/.werft/egress-trust/bundle.pem",
+      GIT_SSL_CAINFO: "/tenant/home/.werft/egress-trust/bundle.pem",
+      CURL_CA_BUNDLE: "/tenant/home/.werft/egress-trust/bundle.pem",
+      REQUESTS_CA_BUNDLE: "/tenant/home/.werft/egress-trust/bundle.pem",
+    });
+    for (const name of [
+      "NODE_TLS_REJECT_UNAUTHORIZED",
+      "GIT_SSL_NO_VERIFY",
+      "PYTHONHTTPSVERIFY",
+      "CURL_INSECURE",
+      "PIP_TRUSTED_HOST",
+      "UV_INSECURE_HOST",
+      "CARGO_HTTP_CHECK_REVOKE",
+    ]) {
+      expect(environment).not.toHaveProperty(name);
+    }
+  });
+
   test("forwards each proxy variable only when the host sets it", () => {
     // A lowercase-only host must not grow uppercase twins the engine would
     // then read with a different precedence than the host intended.

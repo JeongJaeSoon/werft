@@ -202,7 +202,7 @@ describe("usage reads narrowed to a team or an agent", () => {
       rowsCost,
     ]);
 
-    const series = await reader().usageSeries(team, period);
+    const series = await reader().usageSeries(team, period, "day");
     expect(
       series.buckets.reduce((sum, day) => sum + micro(day.costUsd), 0),
     ).toBe(rowsCost);
@@ -255,7 +255,7 @@ describe("usage reads narrowed to a team or an agent", () => {
     expect([summary.sessionCount, micro(summary.costUsd)]).toEqual([
       1, 1_000_000,
     ]);
-    const series = await reader().usageSeries(mine, period);
+    const series = await reader().usageSeries(mine, period, "day");
     expect(
       series.buckets.reduce(
         (sum, day) => sum + micro(day.conversationCostUsd),
@@ -299,7 +299,7 @@ describe("usage reads narrowed to a team or an agent", () => {
     expect(breakdown.totals.conversation?.callCount).toBe(0);
     const byModel = await reader().usageBreakdown(filter, period, "model");
     expect([byModel.rows, byModel.totals.inputTokens]).toEqual([[], 0]);
-    const series = await reader().usageSeries(filter, period);
+    const series = await reader().usageSeries(filter, period, "day");
     expect(
       series.buckets.every(
         (day) => day.sessionCount === 0 && micro(day.conversationCostUsd) === 0,
