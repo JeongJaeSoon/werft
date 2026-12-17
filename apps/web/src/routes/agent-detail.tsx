@@ -64,13 +64,13 @@ import {
 } from "./agent-detail/new-session.tsx";
 import { OverviewTab } from "./agent-detail/overview-tab.tsx";
 import { PermissionsTab } from "./agent-detail/permissions-tab.tsx";
-import { ProposalsTab } from "./agent-detail/proposals.tsx";
 import {
   LandOnHash,
   type Place,
   type Placed,
   PlacedOutcome,
 } from "./agent-detail/placement.tsx";
+import { ProposalsTab } from "./agent-detail/proposals.tsx";
 import { RoutinesTab } from "./agent-detail/routines.tsx";
 import {
   SettingsTab,
