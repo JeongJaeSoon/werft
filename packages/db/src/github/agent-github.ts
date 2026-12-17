@@ -17,7 +17,7 @@ import type {
 import { receiptActorOf } from "@werft-ai/platform";
 import { and, desc, eq, inArray, or, sql } from "drizzle-orm";
 import { sessionVisibleTo } from "../access-control/index.ts";
-import { lockAgentToChange } from "../agents/agents.ts";
+import { lockAgentToChange } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentGitHubSettings,
