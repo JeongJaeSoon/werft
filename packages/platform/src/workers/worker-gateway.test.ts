@@ -2401,6 +2401,7 @@ describe("WorkerGateway", () => {
       status: "ready",
       revision: 4,
       manifest_ref: "sessions/s/checkpoints/0000000004/att_1/manifest.json",
+      checkpoint_workspace_limit_bytes: 10 * 1024 ** 3,
     });
     // The pointer the protocol sees is the one the fenced read returned.
     expect(protocolCalls).toEqual([
@@ -2456,9 +2457,69 @@ describe("WorkerGateway", () => {
       pendingReason: "workspace_too_large",
       workspaceLimitBytes: 10 * 1024 ** 3,
     });
+    // The worker's own words go along, for the thread to be told what went
+    // over.
+    expect(stateCalls[3]).toMatchObject({
+      preparation: {
+        status: "rejected",
+        reason: "workspace_too_large",
+        detail: "the checkpoint would pin 11 bytes",
+      },
+    });
     // The protocol was consulted for the ready request only: a refusal is
     // answered without reading the pointer.
     expect(protocolCalls).toHaveLength(1);
+  });
+
+  test("each ready checkpoint answer carries the workspace limit as saved now, not as the claim read it", async () => {
+    let workspaceLimit = 10 * 1024 ** 3;
+    const instance = createWorkerGateway({
+      work: work({
+        async checkpointStateAtomic() {
+          return {
+            outcome: "ok",
+            pointer: null,
+            restorable: true,
+            pendingReason: null,
+          };
+        },
+      }),
+      catalog: { connections: {}, repositories: {} },
+      checkpoints: acceptAllCheckpoints,
+      checkpointProtocol: {
+        async requestCheckpoint(input) {
+          return {
+            status: "ready",
+            request: {
+              manifestRef:
+                "sessions/s/checkpoints/0000000000/att_1/manifest.json",
+              revision: 0,
+              sessionId: input.sessionId,
+            },
+          };
+        },
+        async getRestorePlan() {
+          return unimplemented();
+        },
+      },
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        checkpointWorkspaceLimitBytes: async () => workspaceLimit,
+        leaseTtlMs: 30_000,
+      },
+    });
+    const ask = () =>
+      instance.requestCheckpoint(principal, {
+        ...scope,
+        preparation: { status: "ready" },
+      });
+    expect(await ask()).toMatchObject({
+      checkpoint_workspace_limit_bytes: 10 * 1024 ** 3,
+    });
+    workspaceLimit = 20 * 1024 ** 3;
+    expect(await ask()).toMatchObject({
+      checkpoint_workspace_limit_bytes: 20 * 1024 ** 3,
+    });
   });
 
   describe("protectedCommits", () => {
