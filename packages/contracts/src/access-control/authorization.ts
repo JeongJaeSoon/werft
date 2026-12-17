@@ -362,6 +362,10 @@ export const AUTHORIZATION_ACTION_VALUES = [
   "agent.ownerless.manage",
   // Who may use an agent: its scope and teams.
   "agent.usage.manage",
+  // An agent's monthly budget limit and this month's account: read by the
+  // workspace's managers and the agent's admins, set by the managers alone.
+  "agent.budget_read",
+  "agent.budget.manage",
   "credential.bind",
   // User variables: a workspace's own, and one agent's.
   "variable.workspace.manage",
@@ -467,6 +471,8 @@ const ACTION_RESOURCE_KINDS: Record<
   "agent.admin.manage": new Set(["agent"]),
   "agent.ownerless.manage": new Set(["workspace"]),
   "agent.usage.manage": new Set(["agent"]),
+  "agent.budget_read": new Set(["agent", "workspace"]),
+  "agent.budget.manage": new Set(["agent"]),
   "credential.bind": new Set(["agent"]),
   "variable.workspace.manage": new Set(["workspace"]),
   "variable.agent.manage": new Set(["agent"]),

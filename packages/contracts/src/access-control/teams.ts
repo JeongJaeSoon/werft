@@ -167,30 +167,6 @@ export const putTeamBudgetLimitResponseSchema = teamBudgetLimitBaseSchema
   })
   .strict();
 
-export const listTeamBudgetsQuerySchema = paginationQuerySchema;
-const teamBudgetDaySchema = z
-  .object({
-    date: z.iso.date().meta({ description: "The day, UTC." }),
-    cost_usd: z.number().meta({
-      description:
-        "Charged on the day. A late report that gives back part of a charge can make a day negative.",
-    }),
-    tokens: z.number().int(),
-  })
-  .strict();
-/** Every live team's budget this month, by name then id. */
-export const listTeamBudgetsResponseSchema = pageSchema(
-  teamBudgetLimitResponseSchema
-    .extend({
-      name: teamNameSchema,
-      days: z.array(teamBudgetDaySchema).meta({
-        description:
-          "What the team's account was charged each day this month, oldest first, days with no charge left out. The days add up to `usage`'s spent.",
-      }),
-    })
-    .strict(),
-);
-
 export const TEAM_SEARCH_MAX_CHARS = 200;
 export const listTeamsQuerySchema = paginationQuerySchema.extend({
   q: z.string().trim().min(1).max(TEAM_SEARCH_MAX_CHARS).optional().meta({
@@ -363,10 +339,6 @@ export type TeamBudgetLimitResponse = z.infer<
 export type TeamBudgetUsage = z.infer<typeof teamBudgetUsageSchema>;
 export type PutTeamBudgetLimitResponse = z.infer<
   typeof putTeamBudgetLimitResponseSchema
->;
-export type ListTeamBudgetsQuery = z.infer<typeof listTeamBudgetsQuerySchema>;
-export type ListTeamBudgetsResponse = z.infer<
-  typeof listTeamBudgetsResponseSchema
 >;
 export type ListTeamsQuery = z.infer<typeof listTeamsQuerySchema>;
 export type ListTeamsResponse = z.infer<typeof listTeamsResponseSchema>;

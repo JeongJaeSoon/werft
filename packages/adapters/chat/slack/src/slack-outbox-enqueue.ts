@@ -1,4 +1,5 @@
 import {
+  BUDGET_ACCOUNT_NOTICE,
   costUsdSchema,
   DEFAULT_USER_LOCALE,
   eventText,
@@ -225,9 +226,7 @@ function budgetRefusalText(
         message: "budgetReserve",
         cost: Number(reserve.data),
       })
-    : SLACK_NOTICE_MESSAGES[locale][
-        refusal.owner === "user" ? "budgetAccountUser" : "budgetAccountTeam"
-      ];
+    : SLACK_NOTICE_MESSAGES[locale][BUDGET_ACCOUNT_NOTICE[refusal.owner]];
 }
 
 export function slackPromptDedupeKey(

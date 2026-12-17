@@ -123,6 +123,7 @@ import {
 } from "./receipt-agent-refs.ts";
 import { forkExtensionsChanged, forkNotCopied } from "./session-forks.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
+import { startShareOf } from "./session-share-service.ts";
 import { deriveSessionTitle } from "./session-title.ts";
 import { pendingField, viewerFor, viewerOf } from "./session-viewer.ts";
 import { startRepositoryRefusal } from "./start-repositories.ts";
@@ -1073,9 +1074,7 @@ export function createSessionService(deps: {
         ...(notRunnableReason === null ? {} : { notRunnableReason }),
         ...(preview
           ? { preview: true as const, shareScope: "private" as const }
-          : input.shareScope === undefined
-            ? {}
-            : { shareScope: input.shareScope }),
+          : startShareOf(input, signedInPerson(actor))),
         ...(input.parentConversationId === undefined
           ? {}
           : { parentConversationId: input.parentConversationId }),

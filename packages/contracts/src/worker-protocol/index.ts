@@ -953,7 +953,7 @@ export const registerPendingRequestSchema = workerScopeSchema
     // a tool run that the checkpoint does not hold. A server older than the
     // field refuses the body, so servers deploy first.
     checkpoint: checkpointRefSchema
-      .extend({ answers_through: z.number().int().nonnegative() })
+      .extend({ answers_through: z.number().int().nonnegative().max(INT4_MAX) })
       .strict()
       .optional(),
     // Why the request goes without the approval-wait checkpoint the worker
@@ -1087,7 +1087,7 @@ export const pendingControlRequestSchema = workerScopeSchema
     // The poller is the one that parses the answers it gets back, so it
     // declares here what it parses (see `workerCapabilitiesSchema`).
     capabilities: workerCapabilitiesSchema.optional(),
-    answers_after: z.number().int().nonnegative(),
+    answers_after: z.number().int().nonnegative().max(INT4_MAX),
     settled: z
       .array(pendingSettlementSchema)
       .max(PENDING_SETTLEMENTS_MAX)

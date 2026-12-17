@@ -26,6 +26,7 @@ import {
   agentAdminChangeResponseSchema,
   agentAdminParamsSchema,
   agentAdminsViewSchema,
+  agentBudgetLimitResponseSchema,
   agentCallerLimitsSchema,
   agentDetailSchema,
   agentDmSettingsSchema,
@@ -187,6 +188,8 @@ import {
   listAchievementTypesResponseSchema,
   listAdministeredAgentsResponseSchema,
   listAdminSessionsResponseSchema,
+  listAgentBudgetsQuerySchema,
+  listAgentBudgetsResponseSchema,
   listAgentEgressAllowRequestsQuerySchema,
   listAgentEgressAllowRequestsResponseSchema,
   listAgentGitHubRepositoriesResponseSchema,
@@ -243,8 +246,6 @@ import {
   listSlackBindingsResponseSchema,
   listTakeoversQuerySchema,
   listTakeoversResponseSchema,
-  listTeamBudgetsQuerySchema,
-  listTeamBudgetsResponseSchema,
   listTeamsQuerySchema,
   listTeamsResponseSchema,
   listTurnsQuerySchema,
@@ -295,6 +296,8 @@ import {
   pullRequestReviewParamsSchema,
   pushRequestParamsSchema,
   pushRequestSchema,
+  putAgentBudgetLimitRequestSchema,
+  putAgentBudgetLimitResponseSchema,
   putAgentCallerLimitsRequestSchema,
   putAgentCallerLimitsResponseSchema,
   putAgentGitHubEnabledRequestSchema,
@@ -576,7 +579,6 @@ const requestComponents = {
   ListMemoryHarvestRefusalsQuery: listMemoryHarvestRefusalsQuerySchema,
   ListMemoryHeldRevisionsQuery: listMemoryHeldRevisionsQuerySchema,
   ListMyTeamsQuery: listMyTeamsQuerySchema,
-  ListTeamBudgetsQuery: listTeamBudgetsQuerySchema,
   ListMembersQuery: listMembersQuerySchema,
   ListTakeoversQuery: listTakeoversQuerySchema,
   ListSessionCleanupsQuery: listSessionCleanupsQuerySchema,
@@ -700,6 +702,8 @@ const requestComponents = {
   EmergencyStopSlackBindingRequest: emergencyStopSlackBindingRequestSchema,
   ReenableSlackBindingRequest: reenableSlackBindingRequestSchema,
   AgentEmergencyStopRequest: agentEmergencyStopRequestSchema,
+  PutAgentBudgetLimitRequest: putAgentBudgetLimitRequestSchema,
+  ListAgentBudgetsQuery: listAgentBudgetsQuerySchema,
 } satisfies Record<string, z.ZodType>;
 const responseComponents = {
   ApiErrorResponse: apiErrorResponseSchema,
@@ -911,7 +915,6 @@ const responseComponents = {
   DeleteTeamResponse: deleteTeamResponseSchema,
   TeamBudgetLimitResponse: teamBudgetLimitResponseSchema,
   PutTeamBudgetLimitResponse: putTeamBudgetLimitResponseSchema,
-  ListTeamBudgetsResponse: listTeamBudgetsResponseSchema,
   AgentUsage: agentUsageSchema,
   PutAgentUsageResponse: putAgentUsageResponseSchema,
   AgentCallerLimits: agentCallerLimitsSchema,
@@ -1023,6 +1026,9 @@ const responseComponents = {
   AgentDmSettings: agentDmSettingsSchema,
   AgentEmergencyStopResponse: agentEmergencyStopResponseSchema,
   ReenableAgentResponse: reenableAgentResponseSchema,
+  AgentBudgetLimitResponse: agentBudgetLimitResponseSchema,
+  PutAgentBudgetLimitResponse: putAgentBudgetLimitResponseSchema,
+  ListAgentBudgetsResponse: listAgentBudgetsResponseSchema,
   ListRoutinesResponse: listRoutinesResponseSchema,
   PreviewRoutineRequest: previewRoutineRequestSchema,
   RoutineCounts: routineCountsSchema,
@@ -1872,6 +1878,7 @@ const INSTALLATION_CONFIG_EXAMPLE = {
     ]),
   ),
   session_archive: { available: true, reason: null },
+  budget_time_zone_change: null,
 };
 const LOGIN_PROVIDER_MANAGERS = SETTINGS_MANAGERS;
 const EMERGENCY_ADMIN_NOTE =
@@ -4184,7 +4191,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "getInstallationConfig",
     tag: "Installation settings",
     summary: "Execution settings for the whole installation",
-    description: `${SETTINGS_MANAGERS} Each key gives \`value\`, what applies now; \`default\`, what applies while nothing is saved; \`saved\`, false until an admin saves the key or an upgrade carries its old environment variable in; and \`blocked\`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. \`pending_request_ttl_sec\` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. \`storage_limit_bytes\` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. \`session_cost_limit_usd\` (above 0, up to 1000000) and \`session_token_limit\` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. \`workspace_enforce\` (\`warn\`, \`fail\`, \`off\`) is what a worker does once its workspace outgrows its quota, read at each claim. \`session_archive_after_days\` (0 archives nothing, otherwise 30 to 3650) and \`session_archive_dry_run\` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. \`session_archive\` is not a setting: whether this API's object store settings could hold archived events (\`reason\`: \`object_store_disabled\` or \`unversioned\` when not); it does not know whether the job itself is turned off. \`workspace_stopped_ttl_sec\` and \`workspace_paused_ttl_sec\` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. A permission or question with an approval-wait checkpoint that nobody answers for \`pending_request_park_after_sec\` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until \`parked_request_ttl_sec\` (1 to 604800, default 604800) after it was registered. A session's \`permission_wait\` only shortens either. Unless the park wait is below \`pending_request_ttl_sec\` and that is not above the parked lifetime, requests wait on their worker and expire at \`pending_request_ttl_sec\`. No setting turns parks off. The values apply to every workspace of the installation. \`packages_redirect_overlaps\` is not a setting: the saved \`packages_redirect_hosts\` entries some workspace also allows its agents to reach directly, kept from before saving them was refused; a save may drop them one by one or leave them and change the others. Absent from an API older than it. \`allowed_address_refusals\` is not a setting either: the saved allowed addresses of any workspace, public or private, that adding there now is refused as \`credential_route_host\`, \`packages_redirect_host\` or \`resolves_to_private\`, each \`host:port\` once with its \`reason\`; kept from a carry of an old list, which carries a name on a private address all the same, or an add before the address became one, they stay until an admin removes them. Absent from an API older than it.`,
+    description: `${SETTINGS_MANAGERS} Each key gives \`value\`, what applies now; \`default\`, what applies while nothing is saved; \`saved\`, false until an admin saves the key or an upgrade carries its old environment variable in; and \`blocked\`, true while that variable held a value the key does not accept and nothing is saved: only what the key sets is refused (503, retryable) until a value is saved, and no default stands in. \`pending_request_ttl_sec\` is how long a permission or question a session raised takes answers once registered (1 to 604800 seconds); while blocked, a permission or question is not registered. A session queues every input it is given; no key limits how many. \`storage_limit_bytes\` is the input bytes the installation retains before the next input answers 413; while it is blocked, a new session or input is refused. \`session_cost_limit_usd\` (above 0, up to 1000000) and \`session_token_limit\` (0 sets none) stop a session that reached either: it is launched, claimed and given nothing more, and a new provider call is refused. A raised limit reaches a running worker at its next claim; a lowered one stops the next provider call. While either is blocked, no session is launched and no provider call is opened. \`workspace_enforce\` (\`warn\`, \`fail\`, \`off\`) is what a worker does once its workspace outgrows its quota, read at each claim. \`session_archive_after_days\` (0 archives nothing, otherwise 30 to 3650) and \`session_archive_dry_run\` (true only counts) are read by the session event archive job at each run; while either is blocked, the job moves nothing and exits 1. \`session_archive\` is not a setting: whether this API's object store settings could hold archived events (\`reason\`: \`object_store_disabled\` or \`unversioned\` when not); it does not know whether the job itself is turned off. \`workspace_stopped_ttl_sec\` and \`workspace_paused_ttl_sec\` (0 to 315360000 seconds) are how long a stopped session, and a paused one with a checkpoint to resume from, keep their workspace before a scheduler pass reclaims it; 0 reclaims it at the next pass, and a later resume restores from the checkpoint. While either is blocked, no stopped or paused session's workspace is reclaimed. A permission or question with an approval-wait checkpoint that nobody answers for \`pending_request_park_after_sec\` (1 to 604800, default 300; at once for a turn no person asked, and when every execution slot is taken while a session waits for one) parks its turn and frees the worker, and then takes answers until \`parked_request_ttl_sec\` (1 to 604800, default 604800) after it was registered. A session's \`permission_wait\` only shortens either. Unless the park wait is below \`pending_request_ttl_sec\` and that is not above the parked lifetime, requests wait on their worker and expire at \`pending_request_ttl_sec\`. No setting turns parks off. The values apply to every workspace of the installation. \`packages_redirect_overlaps\` is not a setting: the saved \`packages_redirect_hosts\` entries some workspace also allows its agents to reach directly, kept from before saving them was refused; a save may drop them one by one or leave them and change the others. Absent from an API older than it. \`allowed_address_refusals\` is not a setting either: the saved allowed addresses of any workspace, public or private, that adding there now is refused as \`credential_route_host\`, \`packages_redirect_host\` or \`resolves_to_private\`, each \`host:port\` once with its \`reason\`; kept from a carry of an old list, which carries a name on a private address all the same, or an add before the address became one, they stay until an admin removes them. Absent from an API older than it. \`budget_time_zone\` (an IANA time zone name, default \`UTC\`) is where team and person budget accounts, and the month an unknown price is held to, start each month: at 00:00 on the 1st there. A saved change starts from the 1st of the next month as the zone in force counts it; the month under way keeps its boundary and its account row. \`budget_time_zone_change\` is not a setting: \`{previous, applies_from}\` while a saved zone waits for that 1st, \`previous\` cutting months until \`applies_from\`, and null once the saved zone cuts them. A second change in the same month keeps \`previous\` and \`applies_from\`. Absent from an API older than it.`,
     auth: "session",
     success: {
       status: 200,
@@ -4231,7 +4238,7 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [400, 401, 403, 503],
     errorNotes: {
       BAD_REQUEST:
-        "Also when a value is outside its key's range or of another type; `details.issues[].path` names that key. An unknown key is reported on the body itself, with an empty `path`. `packages_redirect_hosts` adding an entry some workspace also allows its agents to reach directly (the same host at the same port, case, a trailing dot and IPv6 brackets aside) is `details.reason_code: allowed_address_overlap`, those entries as sent in `details.hosts`; nothing is saved. Entries the saved list already shared with an allowed address are not counted: a list that drops one of them, or adds or drops one that overlaps nothing, is saved. An allowed address added at the same time is judged after the save or before it, never beside it.",
+        "Also when a value is outside its key's range or of another type; `details.issues[].path` names that key. An unknown key is reported on the body itself, with an empty `path`. `packages_redirect_hosts` adding an entry some workspace also allows its agents to reach directly (the same host at the same port, case, a trailing dot and IPv6 brackets aside) is `details.reason_code: allowed_address_overlap`, those entries as sent in `details.hosts`; nothing is saved. Entries the saved list already shared with an allowed address are not counted: a list that drops one of them, or adds or drops one that overlaps nothing, is saved. An allowed address added at the same time is judged after the save or before it, never beside it. A `budget_time_zone` this API's runtime lists but the database does not know is `details.reason_code: unknown_time_zone`; nothing is saved.",
     },
     idempotent: false,
   },
@@ -4801,7 +4808,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Change who sees the session",
     description:
-      "`private` is the creator alone; `people` and `team` add the people or the current members of the teams named; `workspace` is every member, or only those inside the agent while `audience_limited` holds (GET /v1/sessions/{id}/share). A person's session is changed only by its creator; a session an API key made, by admins and the admins of its agent. Anyone else the session is visible to gets 403; anyone it is not visible to, 404. Open event streams that may no longer see the session end. Writes a `share_session` receipt unless the share was already as asked (`receipt_id` null).",
+      "`private` is the creator alone; `people` and `team` add the people or the current members of the teams named; `workspace` is every member, or only those inside the agent while `audience_limited` holds (GET /v1/sessions/{id}/share). A person's session is changed only by its creator; a session an API key made, by admins and the admins of its agent. Anyone else the session is visible to gets 403; anyone it is not visible to, 404. A session that is `private` now stays so: any other scope is 409 `REVISION_CONFLICT` with `reason_code` `private_session`, whoever asks, and the team goes on in a new session. Narrowing a shared session to `private` is allowed and is then kept. A preview is 409 with `preview_session`, a private channel's session with `private_channel_session`. Open event streams that may no longer see the session end. Writes a `share_session` receipt unless the share was already as asked (`receipt_id` null).",
     auth: "session",
     body: "SetSessionShareRequest",
     success: { status: 200, schema: "SetSessionShareResponse" },
@@ -9032,6 +9039,123 @@ export const API_ROUTE_DECLARATIONS = [
   },
   {
     method: "get",
+    path: "/v1/agents/{id}/budget-limit",
+    operationId: "getAgentBudgetLimit",
+    tag: "Agents",
+    summary: "An agent's monthly budget limit",
+    description:
+      "Admins and the agent's admins (`agent.budget_read`); anyone else is 403. An id that is no live agent of this workspace is 404. What the agent's calls are held to each month, months cut in the installation's budget time zone. Both parts `null` is no limit. `revision` is opaque: compare it, never read it as a number or a time. It changes on every write of the limit and is `null` while the agent has no limit. `usage` is the agent's account this month as the budget ledger keeps it: `spent` counts calls settled from an estimate, `reserved` what running calls hold. `agent_stopped` judges the two together against `agent_stop_percent` of the part's limit, and `stopped` against all of it, as a reservation does.",
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "AgentBudgetLimitResponse",
+      description: "The agent's limit and its account this month.",
+      example: {
+        agent_id: EXAMPLE_AGENT_ID,
+        limit: { cost_usd: 50, tokens: null },
+        revision: "1764892800123456",
+        usage: {
+          period_start: "2026-12-01",
+          agent_stop_percent: 80,
+          estimated_call_count: 1,
+          cost_usd: {
+            spent: 41.6,
+            reserved: 0.5,
+            agent_stopped: true,
+            stopped: false,
+          },
+          tokens: {
+            spent: 1250000,
+            reserved: 8000,
+            agent_stopped: null,
+            stopped: null,
+          },
+        },
+      },
+    },
+    errors: [401, 403, 404, 503],
+  },
+  {
+    method: "put",
+    path: "/v1/agents/{id}/budget-limit",
+    operationId: "putAgentBudgetLimit",
+    tag: "Agents",
+    summary: "Set an agent's monthly budget limit",
+    description:
+      "Admins (`agent.budget.manage`); the agent's admins and anyone else are 403. An id that is no live agent of this workspace is 404. Replaces both parts: `cost_usd` (USD, kept to six decimals) and `tokens`, each `null` for no limit on it; both `null` takes the limit off. It holds from the next reservation on, against what the agent's account has spent and holds this month, and is no part of a release. Writes a `set_agent_budget_limit` receipt with the limit before and after unless nothing changed (`receipt_id` null). Send the `revision` you read as `expected_revision` (`null` when it was `null`): a limit changed since (another tab, another admin) is 409 REVISION_CONFLICT and nothing is written. Left out, the limit is replaced whatever it is now.",
+    auth: "session",
+    body: "PutAgentBudgetLimitRequest",
+    requestExample: {
+      cost_usd: 50,
+      tokens: null,
+      expected_revision: "1764892800123456",
+    },
+    success: {
+      status: 200,
+      schema: "PutAgentBudgetLimitResponse",
+      description: "The limit now held.",
+      example: {
+        agent_id: EXAMPLE_AGENT_ID,
+        limit: { cost_usd: 50, tokens: null },
+        revision: "1764892800234567",
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 413, 503],
+    errorCodes: { 409: ["REVISION_CONFLICT"] },
+  },
+  {
+    method: "get",
+    path: "/v1/agent-budgets",
+    operationId: "listAgentBudgets",
+    tag: "Agents",
+    summary: "Every agent's monthly budget",
+    description:
+      "Admins (`agent.budget_read` on the workspace); an agent's admins read one agent with `GET /v1/agents/{id}/budget-limit` and are 403 here, as is anyone else. Each agent of this workspace that is not deleted, drafts never published included, as that route reads it, with its `name`, its managing `team` (null when that team is archived) and `days`: what the agent's account was charged each day this month, days cut in the installation's budget time zone like the month. A call counts on the day it settled or an operator resolved it, and a late report on the day it came, so the days add up to `usage.cost_usd.spent` and `usage.tokens.spent`; a late report that gives back part of a charge can make a day negative. Days with no charge are left out. By `name`, then `id`, `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. An agent renamed while the pages are read can show twice or not at all; every other agent shows once.",
+    auth: "session",
+    query: "ListAgentBudgetsQuery",
+    success: {
+      status: 200,
+      schema: "ListAgentBudgetsResponse",
+      description: "A page of the workspace's agents and their budgets.",
+      example: {
+        items: [
+          {
+            agent_id: EXAMPLE_AGENT_ID,
+            name: "release keeper",
+            team: { id: EXAMPLE_TEAM_ID, name: EXAMPLE_TEAM.name },
+            limit: { cost_usd: 50, tokens: null },
+            revision: "1764892800123456",
+            usage: {
+              period_start: "2026-12-01",
+              agent_stop_percent: 80,
+              estimated_call_count: 0,
+              cost_usd: {
+                spent: 12.75,
+                reserved: 0.5,
+                agent_stopped: false,
+                stopped: false,
+              },
+              tokens: {
+                spent: 410000,
+                reserved: 8000,
+                agent_stopped: null,
+                stopped: null,
+              },
+            },
+            days: [
+              { date: "2026-12-01", cost_usd: 4.5, tokens: 150000 },
+              { date: "2026-12-03", cost_usd: 8.25, tokens: 260000 },
+            ],
+          },
+        ],
+        next_cursor: null,
+      },
+    },
+    errors: [400, 401, 403, 503],
+  },
+  {
+    method: "get",
     path: "/v1/agents/{id}/routines",
     operationId: "listAgentRoutines",
     tag: "Agents",
@@ -10541,44 +10665,6 @@ export const API_ROUTE_DECLARATIONS = [
     },
     errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: { 409: ["REVISION_CONFLICT"] },
-  },
-  {
-    method: "get",
-    path: "/v1/team-budgets",
-    operationId: "listTeamBudgets",
-    tag: "Teams",
-    summary: "Every team's monthly budget",
-    description: `Admins. Each live team as \`GET /v1/teams/{team_id}/budget-limit\` reads it, with its name and \`days\`: what its account was charged each day this month (UTC), as the budget ledger charges it. A call counts on the day it settled or an operator resolved it, and a late report on the day it came; so the days add up to \`usage.cost_usd.spent\` and \`usage.tokens.spent\`. It is what the ledger charged the team, not every call of its agents: a call a person or their personal key started is charged to that person, and a call is charged to the team that managed its agent when it was reserved. Archived teams are left out. ${TEAM_PAGES}`,
-    auth: "session",
-    query: "ListTeamBudgetsQuery",
-    success: {
-      status: 200,
-      schema: "ListTeamBudgetsResponse",
-      description: "A page of the workspace's live teams and their budgets.",
-      example: {
-        items: [
-          {
-            team_id: EXAMPLE_TEAM_ID,
-            name: EXAMPLE_TEAM.name,
-            limit: { cost_usd: 50, tokens: null },
-            revision: "1764892800123456",
-            usage: {
-              period_start: "2026-12-01",
-              agent_stop_percent: 80,
-              estimated_call_count: 0,
-              cost_usd: { spent: 12.75, reserved: 0.5, agent_stopped: false },
-              tokens: { spent: 410000, reserved: 8000, agent_stopped: null },
-            },
-            days: [
-              { date: "2026-12-01", cost_usd: 4.5, tokens: 150000 },
-              { date: "2026-12-03", cost_usd: 8.25, tokens: 260000 },
-            ],
-          },
-        ],
-        next_cursor: null,
-      },
-    },
-    errors: [400, 401, 403, 503],
   },
   {
     method: "get",

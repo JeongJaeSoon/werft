@@ -23,7 +23,7 @@ export const SESSION_EVENT_NAMES = [
 export const SSE_SCHEMA_VERSION = 1;
 /**
  * The `error` event code for a provider call a monthly budget account
- * refused; `data.budget_owner` (`user` or `team`) says whose. Written once
+ * refused; `data.budget_owner` (`user`, `team` or `agent`) says whose. Written once
  * per turn. Carried as an extra field: the worker sends `error` events too,
  * and a field the schema named would refuse a value an older worker sent.
  */
@@ -107,7 +107,29 @@ export const PLATFORM_SYSTEM_SUBTYPE_VALUES = [
   // A turn stopped before a tool because it had run long; the turn it
   // names carries it on. Nothing failed.
   "turn_ran_long",
+  // Written by a worker: a wakeup the engine set for itself, one that went
+  // without firing, by WAKEUP_DROP_REASON_VALUES, and one that fired, right
+  // before the answer it woke for. A control plane that lacks these stores
+  // them as engine events for good, so they reach it a release before any
+  // worker writes them.
+  "wakeup_set",
+  "wakeup_dropped",
+  "wakeup_fired",
 ] as const;
+/** Why a `wakeup_dropped` wakeup never fired. */
+export const WAKEUP_DROP_REASON_VALUES = [
+  "idle_exit",
+  "drained",
+  "parked",
+  // A person stopped the turn, so the engine's calls between turns are refused.
+  "turn_stopped",
+  "budget",
+  // The answers it woke for came out the same three times running.
+  "repeated",
+  // A person turned the session's wakeups off.
+  "turned_off",
+] as const;
+export type WakeupDropReason = (typeof WAKEUP_DROP_REASON_VALUES)[number];
 // Why an approval request waits without the checkpoint the worker tried to
 // take for it, so a crash during the wait cannot resume it: the capture
 // failed, ran past the wait's time limit, or the control plane could not
