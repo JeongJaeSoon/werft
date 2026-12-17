@@ -181,12 +181,9 @@ describe("로그인 뒤 주소", () => {
     expect(overviewReads(api.calls)).toEqual([]);
   });
 
-  test("관리자가 돌아갈 곳 /로 로그인하면 현황을 본다", async () => {
-    const { history } = await signIn(
-      `/login?redirect=${encodeURIComponent("/")}`,
-      me,
-    );
-    await screen.findByRole("heading", { level: 1, name: "홈" });
-    expect(history.location.pathname).toBe("/");
+  test("로그아웃 상태로 /를 연 관리자도 로그인 뒤 수신함으로 간다", async () => {
+    const { history } = await signIn("/", me);
+    await screen.findByRole("heading", { level: 1, name: "수신함" });
+    expect(history.location.href).toBe("/inbox");
   });
 });

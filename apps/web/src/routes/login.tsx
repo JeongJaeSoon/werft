@@ -40,6 +40,16 @@ export function safeRedirect(value: unknown): string | undefined {
 /** Where a sign-in lands when it was not sent from somewhere: everyone's inbox. */
 export const SIGNED_IN_PATH = "/inbox";
 
+/**
+ * Where a sign-in lands. The bare console address is no page someone was
+ * on (the sign-in guard records it for a fresh visit too), so it lands on
+ * the inbox like a sign-in sent from nowhere.
+ */
+export function signedInPath(redirect: unknown): string {
+  const path = safeRedirect(redirect);
+  return path && path !== "/" ? path : SIGNED_IN_PATH;
+}
+
 /** On this form a 401 or 429 is about the password just typed. */
 function passwordRefusal(code: string): MessageKey {
   if (code === "UNAUTHORIZED") return "login.wrongCredentials";
@@ -106,7 +116,7 @@ export function LoginScreen() {
       ),
     onSuccess: async () => {
       queryClient.clear();
-      await navigate({ to: redirect ?? SIGNED_IN_PATH });
+      await navigate({ to: signedInPath(redirect) });
     },
   });
 

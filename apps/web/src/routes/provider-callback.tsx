@@ -22,7 +22,7 @@ import { reasonCode } from "../components/refusal.ts";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
 import { INVITE_FLOW_KEY } from "./invite.tsx";
-import { POST_LOGIN_PATH_KEY, SIGNED_IN_PATH, safeRedirect } from "./login.tsx";
+import { POST_LOGIN_PATH_KEY, SIGNED_IN_PATH, signedInPath } from "./login.tsx";
 
 export interface ProviderCallbackSearch {
   readonly code?: string;
@@ -172,7 +172,7 @@ function takePostLoginPath(): string {
   try {
     const stored = sessionStorage.getItem(POST_LOGIN_PATH_KEY);
     sessionStorage.removeItem(POST_LOGIN_PATH_KEY);
-    return safeRedirect(stored) ?? SIGNED_IN_PATH;
+    return signedInPath(stored);
   } catch {
     return SIGNED_IN_PATH;
   }

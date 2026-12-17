@@ -55,8 +55,7 @@ import {
   LoginScreen,
   type LoginSearch,
   loginSearch,
-  SIGNED_IN_PATH,
-  safeRedirect,
+  signedInPath,
 } from "./routes/login.tsx";
 import {
   LoginProviderScreen,
@@ -139,7 +138,7 @@ const login = createRoute({
     // The root route passes the raw query through, so a value loginSearch
     // dropped can still be here.
     throw redirect({
-      to: safeRedirect(search.redirect) ?? SIGNED_IN_PATH,
+      to: signedInPath(search.redirect),
       replace: true,
     });
   },

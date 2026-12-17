@@ -292,7 +292,7 @@ describe("workspace shell", () => {
 });
 
 describe("로그인", () => {
-  test("성공하면 캐시를 비우고 원래 가려던 곳으로 간다", async () => {
+  test("성공하면 캐시를 비우고, 가려던 곳이 첫 주소 /였으면 수신함으로 간다", async () => {
     let signedIn = false;
     const { api, history, services } = renderAt("/login?redirect=%2F", {
       ...meOk,
@@ -316,8 +316,10 @@ describe("로그인", () => {
     );
     await user.type(screen.getByLabelText("비밀번호"), "correct horse battery");
     await user.click(screen.getByRole("button", { name: "로그인" }));
-    expect(await screen.findByRole("heading", { name: "홈" })).toBeDefined();
-    expect(history.location.pathname).toBe("/");
+    expect(
+      await screen.findByRole("heading", { level: 1, name: "수신함" }),
+    ).toBeDefined();
+    expect(history.location.pathname).toBe("/inbox");
     expect(services.queryClient.getQueryData(["stale"])).toBeUndefined();
     expect(callsTo(api.calls, "/v1/auth/login")[0]?.body).toEqual({
       email: "owner@example.com",
@@ -750,7 +752,7 @@ describe("i18n·반응형·키보드", () => {
     );
     await user.type(screen.getByLabelText("비밀번호"), "long enough to pass");
     await user.click(screen.getByRole("button", { name: "로그인" }));
-    await screen.findByRole("heading", { name: "홈" });
+    await screen.findByRole("heading", { level: 1, name: "수신함" });
     await waitFor(() => expect(streams()).toBe(2));
   });
 
@@ -799,7 +801,7 @@ describe("i18n·반응형·키보드", () => {
       );
       await user.type(screen.getByLabelText("비밀번호"), "long enough to pass");
       await user.click(screen.getByRole("button", { name: "로그인" }));
-      await screen.findByRole("heading", { name: "홈" });
+      await screen.findByRole("heading", { level: 1, name: "수신함" });
       await waitFor(() => expect(streams()).toBe(2));
     },
   );
