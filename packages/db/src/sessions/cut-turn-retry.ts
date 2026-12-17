@@ -244,7 +244,7 @@ async function passOver(
 }
 
 /** How many runs of one input the cut-off turn ends: it and the runs before it. */
-async function cutTurnRuns(
+export async function cutTurnRuns(
   tx: Database,
   cut: Pick<TurnRow, "sessionId" | "prependedTurn" | "prependSkipReason">,
 ): Promise<number> {

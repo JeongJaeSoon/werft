@@ -36,6 +36,7 @@ import type {
   SurfaceInboundFollower,
   SurfaceOutboxCards,
   TaskReplyRoute,
+  ThreadConversationReadable,
   ThreadSessionRouter,
 } from "@werft-ai/platform";
 import {
@@ -175,13 +176,15 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   /** Whether the agent waits for a mention in every channel in use. */
   settings: Pick<SurfaceAppLookup, "getSettings">;
   /**
-   * A turn's record, the thread's closed work and its cut-off turn, as Slack
-   * names them.
+   * A turn's record, the thread's closed work, its cut-off turn and what its
+   * status reads, as Slack names them.
    */
   sessionLinks: Pick<
     SessionLinkStore,
-    "closedSessions" | "slackTurn" | "cutOffTurn"
+    "closedSessions" | "slackTurn" | "cutOffTurn" | "statusOf"
   >;
+  /** Where a thread with no work stands, for its status. */
+  threadConversations: ThreadConversationReadable;
   /** The AI line of a cut-off turn's notice a bare mention redraws. */
   outbox: Pick<SurfaceOutboxCards, "aiLabelFor">;
   /**
@@ -212,8 +215,12 @@ export type SlackSessionHandlerDeps = BotTalkDeps & {
   /**
    * `resumeSession`: a mention in the thread of stopped work resumes it.
    * `continueTurn`: a bare one goes on from the thread's cut-off turn.
+   * `getSession`: what a status of the thread's work tells.
    */
-  sessions: Pick<SessionService, "resumeSession" | "continueTurn">;
+  sessions: Pick<
+    SessionService,
+    "resumeSession" | "continueTurn" | "getSession"
+  >;
   /** Stops a thread's work when its requester asks. */
   stops: Pick<SessionStop, "stop" | "stoppedBefore">;
   /** The agent's active release, which a new thread's session runs. */
@@ -2525,7 +2532,11 @@ export function createSlackSessionHandler(
     }
     // After the channel checks, before the decision to submit: `!help` asks
     // for no linked account.
-    const asked = { ...agent, claim, event, user, threadTs, dm, ids };
+    const work =
+      found === null || sessionId === null
+        ? null
+        : { linkId: found.id, sessionId };
+    const asked = { ...agent, claim, event, user, threadTs, dm, ids, work };
     if (await runThreadCommand(deps, command, asked)) return;
 
     let release: { id: string } | null = null;

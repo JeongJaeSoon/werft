@@ -18,6 +18,8 @@ export type SlackNoticeRecord = {
   /** The policy's reason, or the channel kind Slack's event disagreed on. */
   reason: string;
   notice: SlackNotice;
+  /** Lines said after `notice`'s, in the same message; its link stays last. */
+  more?: readonly SlackNotice[];
   /** `<installationId>:<surfaceRef>:<slackUserId>`: the same key, one notice. */
   onceKey: string;
   /** The language it is written in whoever reads it; absent, the reader's. */
@@ -29,7 +31,7 @@ export type SlackNoticeRecord = {
 /** A line everyone in the thread sees, once per `onceKey`. */
 export type SlackThreadNoticeRecord = Omit<
   SlackNoticeRecord,
-  "slackUserId" | "reason"
+  "slackUserId" | "reason" | "more"
 > & {
   /** The thread's session when the agent has one there; null for none. */
   sessionId: string | null;

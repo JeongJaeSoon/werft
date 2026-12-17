@@ -1,4 +1,9 @@
-import { type SlackNoticeMessage, slackUserKindOf } from "@werft-ai/contracts";
+import {
+  type SessionDetail,
+  type SlackNotice,
+  type SlackNoticeMessage,
+  slackUserKindOf,
+} from "@werft-ai/contracts";
 import {
   type Caller,
   inboundHandling,
@@ -13,9 +18,15 @@ import {
   type SurfaceInboundClaim,
   type SurfaceOutboxCards,
   type ThreadCommand,
+  type ThreadConversationReadable,
   threadCommandOf,
 } from "@werft-ai/platform";
 import type { SlackBotApi } from "./slack-config-api.ts";
+import {
+  authorizeSlackInput,
+  type SlackInput,
+  slackCallerOf,
+} from "./slack-decision.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
 import type { SlackInboxLogger } from "./slack-inbox.ts";
 import { withoutBotMention } from "./slack-mention.ts";
@@ -26,6 +37,7 @@ import {
   withSlackAiLabel,
 } from "./slack-outbox-render.ts";
 import { slackOwnershipLostNotice } from "./slack-prompts.ts";
+import { stoppedWorkNotice } from "./slack-stopped-work.ts";
 
 /**
  * A person's `!` command alone, in a post put to the agent (a mention, or any
@@ -66,15 +78,169 @@ const ANSWER = (
       ? "commandHelpStop"
       : "commandHelp";
 
-export type ThreadCommandDeps = {
+export type ThreadCommandDeps = Parameters<typeof authorizeSlackInput>[0] & {
   buffer: Pick<JudgmentBufferStore, "place">;
   bindings: Pick<
     SurfaceBindingLookup,
     "ensureDmBinding" | "findLiveSlackChannel"
   >;
   notices: Pick<SlackNoticeSink, "record">;
+  sessions: Pick<SessionService, "getSession">;
+  sessionLinks: Pick<SessionLinkStore, "statusOf">;
+  threadConversations: ThreadConversationReadable;
   logger: SlackInboxLogger;
+  connectUrl: string;
 };
+
+/**
+ * The lines of a status of work, in the order they are read: where it
+ * stands, how its turn goes, then whether its thread is muted.
+ */
+export function slackWorkStatus(
+  detail: Pick<
+    SessionDetail,
+    | "admission_state"
+    | "pause_reason"
+    | "pending_request_count"
+    | "last_turn_cut_off"
+    | "current_turn_id"
+    | "queued_turn_count"
+  >,
+  facts: Awaited<ReturnType<SessionLinkStore["statusOf"]>>,
+  now: Date,
+): SlackNotice[] {
+  const lines: SlackNotice[] = [];
+  const admission = detail.admission_state;
+  const { on } = facts;
+  if (
+    admission === "stopping" ||
+    admission === "stopped" ||
+    admission === "pausing" ||
+    admission === "paused"
+  ) {
+    const pauseReason = detail.pause_reason ?? null;
+    lines.push({ message: stoppedWorkNotice({ admission, pauseReason }) });
+  } else if (admission === "recovery_required") {
+    lines.push({ message: "needsPersonRecovery" });
+  } else if (detail.pending_request_count > 0) {
+    lines.push({
+      message: "statusNeedsInput",
+      count: detail.pending_request_count,
+    });
+  } else if (detail.last_turn_cut_off) {
+    lines.push({ message: "statusCutOff" });
+  } else if (on !== null) {
+    const started = detail.current_turn_id === null ? null : on.startedAt;
+    lines.push(
+      started === null
+        ? { message: "statusStarting" }
+        : {
+            message: "statusRunning",
+            count: Math.max(
+              1,
+              Math.floor((now.getTime() - started.getTime()) / 60_000),
+            ),
+          },
+    );
+    if (on.run > 1) lines.push({ message: "statusRetrying", count: on.run });
+    // The turn about to start is one of the queued, not one waiting.
+    const waiting =
+      detail.queued_turn_count - (detail.current_turn_id === null ? 1 : 0);
+    if (waiting > 0) lines.push({ message: "statusQueued", count: waiting });
+  } else if (facts.lastEndedAt !== null) {
+    lines.push({ message: "statusIdle", time: facts.lastEndedAt });
+  } else {
+    lines.push({ message: "statusNothing" });
+  }
+  if (facts.muted) lines.push({ message: "statusMuted" });
+  return lines;
+}
+
+/**
+ * `!status`: what its writer alone reads. Work is told only to whoever may
+ * read its session, one the decision refuses told why instead; a thread with
+ * no work, to anyone the agent hears. Empty: nothing to tell (the app or the
+ * channel gone, or a refusal with no notice).
+ */
+async function statusOf(
+  deps: ThreadCommandDeps,
+  post: {
+    claim: Pick<SurfaceInboundClaim, "appId" | "agentId" | "teamId">;
+    agentId: string;
+    user: SlackInput["user"];
+    channelId: string;
+    threadTs: string;
+    dm: boolean;
+    work: { linkId: string; sessionId: string } | null;
+  },
+): Promise<SlackNotice[]> {
+  const { work } = post;
+  if (work === null) {
+    const turn = await deps.threadConversations.conversationTurnOf({
+      agentId: post.agentId,
+      teamId: post.claim.teamId,
+      channelId: post.channelId,
+      threadTs: post.threadTs,
+    });
+    if (turn === null) return [{ message: "statusNothing" }];
+    return turn.state === "answering"
+      ? [{ message: "statusAnswering" }]
+      : [{ message: "statusWaitingTurn", count: turn.seconds }];
+  }
+  const requestId = crypto.randomUUID();
+  const decided = await authorizeSlackInput(deps, {
+    event: {
+      appId: post.claim.appId,
+      teamId: post.claim.teamId,
+      agentId: post.claim.agentId,
+    },
+    user: post.user,
+    action: "session.read",
+    channel: { id: post.channelId, dm: post.dm },
+    resource: { kind: "session_link", id: work.linkId },
+    requestId,
+    connectUrl: deps.connectUrl,
+  });
+  if (decided.status === "dropped") return [];
+  if (decided.decision.outcome === "deny") {
+    if (decided.decision.reason_code === "error") {
+      throw new Error("Slack status decision failed");
+    }
+    const told = decided.notice;
+    if (told === null) return [];
+    return [told.message === "noRequestRight" ? STATUS_NO_READ : told];
+  }
+  const detail = await deps.sessions
+    .getSession(slackCallerOf(decided, requestId), work.sessionId)
+    .catch((error: unknown) => {
+      if (
+        !(error instanceof SessionServiceError) ||
+        RETRYABLE_SESSION_CODES.has(error.code)
+      ) {
+        throw error;
+      }
+      return null;
+    });
+  if (detail === null) return [STATUS_NO_READ];
+  const facts = await deps.sessionLinks.statusOf({
+    id: work.linkId,
+    sessionId: work.sessionId,
+  });
+  const [first, ...rest] = slackWorkStatus(detail, facts, new Date());
+  // "" with no console: no link.
+  const linkUrl = sessionUrl(
+    deps.connectUrl === "" ? null : new URL(deps.connectUrl).origin,
+    work.sessionId,
+  );
+  return first === undefined
+    ? []
+    : [
+        { ...first, ...(linkUrl === undefined ? {} : { link_url: linkUrl }) },
+        ...rest,
+      ];
+}
+
+const STATUS_NO_READ: SlackNotice = { message: "statusNoRead" };
 
 /**
  * Runs a person's `!` command where the handling table hears it: the post is
@@ -90,11 +256,16 @@ export async function runThreadCommand(
     workspaceId: string;
     agentId: string;
     installationId: string;
-    claim: Pick<SurfaceInboundClaim, "slackAppId" | "teamId">;
+    claim: Pick<
+      SurfaceInboundClaim,
+      "slackAppId" | "appId" | "agentId" | "teamId"
+    >;
     event: { channel: string; ts: string; user: string };
-    user: Parameters<typeof slackUserKindOf>[0];
+    user: Parameters<typeof slackUserKindOf>[0] & SlackInput["user"];
     threadTs: string;
     dm: boolean;
+    /** The thread's work: its link and session; null for none. */
+    work: { linkId: string; sessionId: string } | null;
     /** The inbox row's ids, for the log. */
     ids: Record<string, unknown>;
   },
@@ -143,24 +314,33 @@ export async function runThreadCommand(
     return false;
   }
   const { name } = command;
-  // Each command its own branch; `help` and `unknown` only answer.
+  // Each command its own branch; `help`, `unknown` and `status` only answer.
+  let lines: SlackNotice[];
   switch (name) {
     case "help":
     case "unknown":
-      await deps.notices.record({
-        workspaceId: post.workspaceId,
-        agentId: post.agentId,
-        installationId: post.installationId,
-        slackAppId: post.slackAppId,
-        teamId: post.teamId,
-        channelId: post.channelId,
-        threadTs: post.threadTs,
-        slackUserId: post.event.user,
-        reason: `command_${name}`,
-        notice: { message: ANSWER(name, place.rollout === "on") },
-        onceKey: `${post.installationId}:${slackCommandKey(post)}`,
-      });
+      lines = [{ message: ANSWER(name, place.rollout === "on") }];
       break;
+    case "status":
+      lines = await statusOf(deps, post);
+      break;
+  }
+  const [notice, ...more] = lines;
+  if (notice !== undefined) {
+    await deps.notices.record({
+      workspaceId: post.workspaceId,
+      agentId: post.agentId,
+      installationId: post.installationId,
+      slackAppId: post.slackAppId,
+      teamId: post.teamId,
+      channelId: post.channelId,
+      threadTs: post.threadTs,
+      slackUserId: post.event.user,
+      reason: `command_${name}`,
+      notice,
+      ...(more.length === 0 ? {} : { more }),
+      onceKey: `${post.installationId}:${slackCommandKey(post)}`,
+    });
   }
   deps.logger.info("Slack command run", { ...post.ids, command: name });
   return true;

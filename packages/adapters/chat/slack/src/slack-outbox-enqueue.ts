@@ -322,7 +322,9 @@ export function createOutboxSlackNoticeSink(
         sessionId: null,
         sessionLinkId: null,
         body: {
-          text: slackNoticeText(locale, notice.notice),
+          text: [notice.notice, ...(notice.more ?? [])]
+            .map((line) => slackNoticeText(locale, line))
+            .join(" "),
           locale,
           ...link,
           ...(notice.threadIfRefused ? { thread_if_refused: true } : {}),

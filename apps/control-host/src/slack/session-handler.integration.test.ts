@@ -16845,3 +16845,324 @@ describe.each(ENGINES)("a bare mention of cut-off work on %s", (engine) => {
     ).toEqual([{ slackUserId: "U0STRANGER", reason: "unlinked" }]);
   });
 });
+
+// `!status` (Refs 94S-2988, C2): where the thread's work or conversation
+// stands, for its writer alone; it makes no turn and no receipt.
+describe.each(ENGINES)("`!status` on %s", (engine) => {
+  useDatabase(engine);
+  const ROOT = "100.000100";
+  const STATUS = `<@${BOT_USER}> !status`;
+  const told = (view: ReturnType<typeof handler>) =>
+    view.notices.map(({ slackUserId, reason, notice, more }) => ({
+      slackUserId,
+      reason,
+      notice,
+      ...(more === undefined ? {} : { more }),
+    }));
+  const receiptCount = async () =>
+    (await db.select({ id: schema.receipts.id }).from(schema.receipts)).length;
+  const cut = (reason: string) => ({
+    status: "failed" as const,
+    attemptId: `att-${randomUUID()}`,
+    endedAt: new Date(),
+    terminalReason: reason,
+  });
+
+  /** Work in ROOT's thread, its first turn as `first` sets it. */
+  async function work(first: Partial<typeof turns.$inferInsert> = {}) {
+    const fixture = await agentInSlack();
+    const view = handler();
+    await deliver(fixture, mention(ROOT));
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    const [session] = await sessionsOf(fixture);
+    const [link] = await links();
+    if (session === undefined || link === undefined) throw new Error("none");
+    await db
+      .update(turns)
+      .set(first)
+      .where(and(eq(turns.sessionId, session.id), eq(turns.sequence, 1)));
+    return { fixture, view, sessionId: session.id, linkId: link.id };
+  }
+
+  /**
+   * `!status` in ROOT's thread, as Slack sends it (two events), by `user`:
+   * what was told, once the work's turns and the receipts are seen not to
+   * grow.
+   */
+  async function asked(
+    at: { fixture: Fixture; view: ReturnType<typeof handler> },
+    sessionId: string | null,
+    options: { ts?: string; user?: string } = {},
+  ) {
+    const ts = options.ts ?? "100.000900";
+    const extra = {
+      text: STATUS,
+      thread_ts: ROOT,
+      ...(options.user === undefined ? {} : { user: options.user }),
+    };
+    const turnsBefore =
+      sessionId === null ? 0 : (await turnsOf(sessionId)).length;
+    const receiptsBefore = await receiptCount();
+    await deliver(at.fixture, mention(ts, extra));
+    await deliver(at.fixture, message(ts, extra));
+    expect(await drain(at.view.handle)).toMatchObject({ failed: 0 });
+    if (sessionId !== null) {
+      expect(await turnsOf(sessionId)).toHaveLength(turnsBefore);
+    }
+    expect(await receiptCount()).toBe(receiptsBefore);
+    return told(at.view);
+  }
+
+  test("work on a turn: how long the turn has run and the messages waiting behind it, once for the post's two events", async () => {
+    const at = await work({
+      status: "running",
+      attemptId: `att-${randomUUID()}`,
+      startedAt: new Date(Date.now() - 12 * 60_000 - 5_000),
+    });
+    for (const ts of ["100.000200", "100.000300"]) {
+      await deliver(
+        at.fixture,
+        mention(ts, { text: `<@${BOT_USER}> and this`, thread_ts: ROOT }),
+      );
+    }
+    expect(await drain(at.view.handle)).toMatchObject({ failed: 0 });
+    expect(await turnsOf(at.sessionId)).toHaveLength(3);
+    // The first run of its input: no line that it is tried again.
+    expect(await asked(at, at.sessionId)).toEqual([
+      {
+        slackUserId: PERSON,
+        reason: "command_status",
+        notice: { message: "statusRunning", count: 12 },
+        more: [{ message: "statusQueued", count: 2 }],
+      },
+    ]);
+  });
+
+  for (const run of [2, 3] as const) {
+    test(`the platform's run ${run} of a cut-off turn's input says it is run ${run}`, async () => {
+      const at = await work(cut("worker_gone"));
+      const [first] = await db
+        .select()
+        .from(turns)
+        .where(and(eq(turns.sessionId, at.sessionId), eq(turns.sequence, 1)));
+      if (first === undefined) throw new Error("no first turn");
+      const { id: _id, ...row } = first;
+      // Each run again of the one before, as retryCutTurn writes it.
+      for (let sequence = 2; sequence <= run; sequence++) {
+        const last = sequence === run;
+        await db.insert(turns).values({
+          ...row,
+          sequence,
+          slackMessage: null,
+          prependedTurn: sequence - 1,
+          prependSkipReason: "retry",
+          ...(last
+            ? {
+                status: "running" as const,
+                attemptId: `att-${randomUUID()}`,
+                startedAt: new Date(Date.now() - 30_000),
+                endedAt: null,
+                terminalReason: null,
+              }
+            : cut("worker_gone")),
+        });
+      }
+      expect(await asked(at, at.sessionId)).toEqual([
+        {
+          slackUserId: PERSON,
+          reason: "command_status",
+          notice: { message: "statusRunning", count: 1 },
+          more: [{ message: "statusRetrying", count: run }],
+        },
+      ]);
+    });
+  }
+
+  test("work whose last turn was cut off says a bare mention goes on from it", async () => {
+    const at = await work(cut("worker_ownership_lost"));
+    expect(await asked(at, at.sessionId)).toEqual([
+      {
+        slackUserId: PERSON,
+        reason: "command_status",
+        notice: { message: "statusCutOff" },
+      },
+    ]);
+  });
+
+  test("idle work says when its last turn ended", async () => {
+    const endedAt = new Date("2026-12-17T05:02:00.000Z");
+    const at = await work({
+      status: "completed",
+      attemptId: `att-${randomUUID()}`,
+      endedAt,
+    });
+    const [said] = await asked(at, at.sessionId);
+    expect(said?.notice.message).toBe("statusIdle");
+    expect(said?.notice.time?.toISOString()).toBe(endedAt.toISOString());
+    expect(said?.more).toBeUndefined();
+  });
+
+  test("a muted thread's status ends with a line that it is muted", async () => {
+    const at = await work(cut("worker_gone"));
+    await db
+      .update(schema.sessionLinks)
+      .set({ muted: true })
+      .where(eq(schema.sessionLinks.id, at.linkId));
+    expect(await asked(at, at.sessionId)).toEqual([
+      {
+        slackUserId: PERSON,
+        reason: "command_status",
+        notice: { message: "statusCutOff" },
+        more: [{ message: "statusMuted" }],
+      },
+    ]);
+  });
+
+  test("paused work says what its thread's posts are told of it, and stays paused", async () => {
+    const at = await work(cut("worker_gone"));
+    await db
+      .update(sessions)
+      .set({ admissionState: "paused" })
+      .where(eq(sessions.id, at.sessionId));
+    expect(await asked(at, at.sessionId)).toEqual([
+      {
+        slackUserId: PERSON,
+        reason: "command_status",
+        notice: { message: "workPaused" },
+      },
+    ]);
+    const [session] = await sessionsOf(at.fixture);
+    expect(session?.admissionState).toBe("paused");
+  });
+
+  test("someone linked who may not read the work gets no status, only that they can't see it", async () => {
+    const at = await work({
+      status: "running",
+      attemptId: `att-${randomUUID()}`,
+      startedAt: new Date(),
+    });
+    const outsiderId = randomUUID();
+    await db.insert(users).values({
+      id: outsiderId,
+      email: `${outsiderId}@example.invalid`,
+      passwordHash: "argon2id$placeholder",
+      displayName: "outsider",
+    });
+    await db.insert(memberships).values({
+      workspaceId: at.fixture.workspaceId,
+      userId: outsiderId,
+      role: "member",
+    });
+    await db.insert(linkedAccounts).values({
+      id: randomUUID(),
+      workspaceId: at.fixture.workspaceId,
+      userId: outsiderId,
+      provider: "slack",
+      externalTenant: TEAM,
+      externalUserId: "U0OUTSIDER",
+      verifiedVia: "slack_oidc",
+      verifiedAt: new Date(),
+    });
+    expect(await asked(at, at.sessionId, { user: "U0OUTSIDER" })).toEqual([
+      {
+        slackUserId: "U0OUTSIDER",
+        reason: "command_status",
+        notice: { message: "statusNoRead" },
+      },
+    ]);
+  });
+
+  test("someone with no linked account is asked to link it, and gets no status", async () => {
+    const at = await work(cut("worker_gone"));
+    const [said, ...rest] = await asked(at, at.sessionId, {
+      user: "U0STRANGER",
+    });
+    expect(rest).toEqual([]);
+    expect(said).toMatchObject({
+      slackUserId: "U0STRANGER",
+      reason: "command_status",
+      notice: { message: "connect" },
+    });
+    expect(said?.more).toBeUndefined();
+  });
+
+  test("the outbox says the status's lines as one message, in its reader's language", async () => {
+    const fixture = await agentInSlack();
+    const sink = createOutboxSlackNoticeSink(
+      schema.createPostgresSlackOutboxStore(db),
+    );
+    const view = handler(undefined, logger, undefined, LIMITS, undefined, sink);
+    await deliver(fixture, mention(ROOT));
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    const [session] = await sessionsOf(fixture);
+    if (session === undefined) throw new Error("none");
+    await db
+      .update(turns)
+      .set(cut("worker_gone"))
+      .where(and(eq(turns.sessionId, session.id), eq(turns.sequence, 1)));
+    await db.update(schema.sessionLinks).set({ muted: true });
+    await deliver(
+      fixture,
+      mention("100.000900", { text: STATUS, thread_ts: ROOT }),
+    );
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    const rows = await db
+      .select({ body: schema.slackOutbox.body })
+      .from(schema.slackOutbox)
+      .where(eq(schema.slackOutbox.kind, "notice"));
+    expect(rows).toHaveLength(1);
+    const body = rows[0]?.body as {
+      text: string;
+      locale: keyof typeof SLACK_NOTICE_MESSAGES;
+    };
+    const copy = SLACK_NOTICE_MESSAGES[body.locale];
+    expect(body.text).toBe(`${copy.statusCutOff} ${copy.statusMuted}`);
+  });
+
+  test("a thread with no work and no conversation turn says nothing is running", async () => {
+    const fixture = await agentInSlack();
+    const view = handler();
+    expect(await asked({ fixture, view }, null)).toEqual([
+      {
+        slackUserId: PERSON,
+        reason: "command_status",
+        notice: { message: "statusNothing" },
+      },
+    ]);
+    expect(await sessionsOf(fixture)).toEqual([]);
+  });
+
+  test("a conversation's thread says its turn waits, then that it is answering", async () => {
+    const fixture = await agentInSlack("main", { rollout: "on" });
+    const view = handler();
+    await deliver(fixture, mention(ROOT, { text: `<@${BOT_USER}> hello` }));
+    expect(await drain(view.handle)).toMatchObject({ failed: 0 });
+    expect(await sessionsOf(fixture)).toEqual([]);
+    const queue = schema.conversationTurnQueue;
+    expect(
+      (await db.select({ state: queue.state }).from(queue)).map(
+        ({ state }) => state,
+      ),
+    ).toEqual(["queued"]);
+    const [waiting] = await asked({ fixture, view }, null);
+    expect(waiting?.notice.message).toBe("statusWaitingTurn");
+    expect(waiting?.notice.count).toBeGreaterThanOrEqual(0);
+    expect(waiting?.notice.count).toBeLessThan(60);
+    // Taken by a runtime, as a lease writes it.
+    await db.update(queue).set({
+      state: "leased",
+      leaseId: randomUUID(),
+      runtimeId: randomUUID(),
+      leaseExpiresAt: new Date(Date.now() + 60_000),
+      inputKeptUntil: new Date(Date.now() + 60_000),
+    });
+    const answering = await asked({ fixture, view }, null, {
+      ts: "100.000950",
+    });
+    expect(answering.at(-1)).toEqual({
+      slackUserId: PERSON,
+      reason: "command_status",
+      notice: { message: "statusAnswering" },
+    });
+  });
+});

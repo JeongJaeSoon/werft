@@ -63,9 +63,16 @@ export interface SlackInboundDeps {
   conversations: ConversationStore;
   sessions: Pick<
     SessionService,
-    "createSession" | "appendMessage" | "resumeSession" | "continueTurn"
+    | "createSession"
+    | "appendMessage"
+    | "resumeSession"
+    | "continueTurn"
+    | "getSession"
   >;
   outbox: Param<typeof createSlackSessionHandler>["outbox"];
+  threadConversations: Param<
+    typeof createSlackSessionHandler
+  >["threadConversations"];
   stops: Param<typeof createSlackSessionHandler>["stops"];
   botTalk: Param<typeof createSlackSessionHandler>["botTalk"];
   agentDetails: Param<typeof createSlackSessionHandler>["agentDetails"];
@@ -116,6 +123,7 @@ export function wireSlackInbound(deps: SlackInboundDeps): SlackInboundHandler {
     settings: deps.settings,
     sessionLinks: deps.sessionLinks,
     outbox: deps.outbox,
+    threadConversations: deps.threadConversations,
     threadSessions: createThreadSessionRouter({
       links: deps.sessionLinks,
       sessions: deps.sessions,

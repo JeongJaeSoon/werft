@@ -128,12 +128,28 @@ const SLACK_NOTICE_MESSAGES_KO = {
   // `!help`, to its writer alone: only the commands there are now. The stop
   // line is for an agent whose rollout is on, the only one that hears a stop.
   commandHelp:
-    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기",
+    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• `!status` 지금 무엇을 하는지 보기(나에게만 보여요)\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기",
   commandHelpStop:
-    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기\n• 멈추기: 작업을 맡긴 사람이 작업 스레드에 `그만`, `멈춰`, `stop` 가운데 하나만 쓰기",
+    "쓸 수 있는 명령이에요. 저를 멘션하고 명령만 써 주세요.\n• `!help` 쓸 수 있는 명령 보기(나에게만 보여요)\n• `!status` 지금 무엇을 하는지 보기(나에게만 보여요)\n• 끊긴 일 이어 가기: 하던 턴이 끊긴 작업 스레드에서 저를 멘션만 하기\n• 멈추기: 작업을 맡긴 사람이 작업 스레드에 `그만`, `멈춰`, `stop` 가운데 하나만 쓰기",
   // A `!` word alone that names no command: no turn is made of it.
   commandUnknown:
     "모르는 명령이에요. `!help`로 쓸 수 있는 명령을 볼 수 있어요.",
+  // `!status`: its writer alone reads it, one line after another.
+  statusRunning: "작업 중이에요. 이번 턴 {count}분째예요.",
+  statusStarting: "곧 시작해요.",
+  statusQueued: "기다리는 글 {count}개.",
+  // The platform's own run again of a cut-off turn: the request's `{count}`th run.
+  statusRetrying: "다시 시도하는 중이에요({count}번째).",
+  statusNeedsInput:
+    "승인을 기다리고 있어요({count}건). 이 스레드의 카드나 웹에서 답해 주세요.",
+  statusCutOff:
+    "하던 턴이 끊겨 있어요. 저를 멘션만 하면 마지막 저장 지점에서 이어서 해요.",
+  statusIdle: "도는 일이 없어요. 마지막 턴은 {time}에 끝났어요.",
+  statusNothing: "도는 일이 없어요.",
+  statusAnswering: "지금 답을 만들고 있어요.",
+  statusWaitingTurn: "차례를 기다리고 있어요({count}초째).",
+  statusMuted: "이 스레드는 음소거돼 있어요.",
+  statusNoRead: "이 작업의 상태를 볼 수 없어요.",
   // A bot's mention in a thread where bot talk repeated itself or made no
   // progress with no person in it: no turn until a person writes there.
   botTalkWaitsForPerson:
@@ -454,11 +470,26 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "ご依頼どおり、作業を始める前に止めて閉じました。待っていた{count}件のメッセージも処理していません。もう一度行うには、新しく依頼してください。",
     nothingToStop: "今止める作業はありません。",
     commandHelp:
-      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする",
+      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする",
     commandHelpStop:
-      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする\n• 止める: 作業を依頼した人が、作業スレッドに `止めて`、`やめて`、`stop` のどれかだけを書く",
+      "使えるコマンドです。私をメンションして、コマンドだけを書いてください。\n• `!help` 使えるコマンドを見る（自分にだけ表示されます）\n• `!status` 今何をしているかを見る（自分にだけ表示されます）\n• 途切れた作業を続ける: ターンが途切れた作業スレッドで、私をメンションだけする\n• 止める: 作業を依頼した人が、作業スレッドに `止めて`、`やめて`、`stop` のどれかだけを書く",
     commandUnknown:
       "知らないコマンドです。`!help`で使えるコマンドを見られます。",
+    statusRunning: "作業中です。このターンは{count}分目です。",
+    statusStarting: "まもなく始めます。",
+    statusQueued: "待っているメッセージ{count}件。",
+    statusRetrying: "もう一度試しています（{count}回目）。",
+    statusNeedsInput:
+      "承認を待っています（{count}件）。このスレッドのカードかWebで答えてください。",
+    statusCutOff:
+      "途中のターンが途切れています。私をメンションだけすると、最後の保存地点から続けます。",
+    statusIdle:
+      "動いている作業はありません。最後のターンは{time}に終わりました。",
+    statusNothing: "動いている作業はありません。",
+    statusAnswering: "今、答えを作っています。",
+    statusWaitingTurn: "順番を待っています（{count}秒目）。",
+    statusMuted: "このスレッドはミュートされています。",
+    statusNoRead: "この作業の状態は見られません。",
     botTalkWaitsForPerson:
       "人を挟まずにボットと同じやり取りを繰り返しているか、進展のないやり取りが続いているため、ここで待ちます。人がこのスレッドに書き込むと続けます",
     stopNotPermitted: "作業を依頼した人だけが止められます",
@@ -696,11 +727,25 @@ export const SLACK_NOTICE_MESSAGES: Readonly<
       "Stopped and closed the task before it started, as you asked. {count} waiting messages were not processed either. To do it again, ask for it as a new task.",
     nothingToStop: "There's nothing to stop right now.",
     commandHelp:
-      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else",
+      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else",
     commandHelpStop:
-      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else\n• Stop: the person who asked for a task writes only `stop` in its thread",
+      "Here are the commands you can use. Mention me and write only the command.\n• `!help` See the commands you can use (only you see this)\n• `!status` See what I'm doing now (only you see this)\n• Continue cut-off work: in a task's thread whose turn was cut off, mention me with nothing else\n• Stop: the person who asked for a task writes only `stop` in its thread",
     commandUnknown:
       "I don't know that command. Write `!help` to see the commands you can use.",
+    statusRunning: "Working on it. This turn has run {count} min.",
+    statusStarting: "Starting soon.",
+    statusQueued: "{count} messages waiting.",
+    statusRetrying: "Trying again (run {count}).",
+    statusNeedsInput:
+      "Waiting for approval ({count}). Answer on the card in this thread or on the web.",
+    statusCutOff:
+      "The turn I was on was cut off. Mention me with nothing else and I'll go on from the last save point.",
+    statusIdle: "Nothing is running. The last turn ended at {time}.",
+    statusNothing: "Nothing is running.",
+    statusAnswering: "Writing an answer now.",
+    statusWaitingTurn: "Waiting for my turn ({count}s so far).",
+    statusMuted: "This thread is muted.",
+    statusNoRead: "You can't see the status of this task.",
     botTalkWaitsForPerson:
       "A bot and I have been repeating ourselves or talking with no progress and no person in between, so I'll wait here. I'll carry on once a person writes in this thread",
     stopNotPermitted: "Only the person who asked for this task can stop it",
