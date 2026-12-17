@@ -453,13 +453,7 @@ OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`ge
 
 セッション一つ、または期間全体でいくらかかったかを見ます。
 
-費用の推移 `GET /v1/usage/series` は、長い期間でも読みやすい数の点で描けるようにまとめる単位を選びます。
-
-- `bucket` は `hour`・`day`・`week`・`auto` です。省略すると `day` です。
-- `auto` は期間が 1 日以下なら `hour`、31 日以下なら `day`、それより長ければ `week` でまとめます。`until` がなければ現在までで測ります。
-- `week` は期間の最後の UTC 日から逆に 7 日ずつ数えます。そのため最初のまとまりは 7 日より短いことがあります。
-- `hour` は 31 日以下の期間にだけ使えます。それより長い期間は `400 BAD_REQUEST` です。
-- 応答の最上位の `bucket` は実際に使った単位です。まとまりごとに `since`・`until` と、そのまとまりがかかる UTC 日数 `days` が返ります。`team_id`・`agent_id` の絞り込みと併用できます。
+費用の推移 `GET /v1/usage/series` の `bucket` は `hour`・`day`・`week`・`auto` で、省略すると `day` です。`auto` は期間が 1 日以下なら `hour`、31 日以下なら `day`、それより長ければ `week` でまとめ、`hour` は 31 日以下の期間にだけ使えます（それより長いと `400 BAD_REQUEST`）。
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${H[@]}"

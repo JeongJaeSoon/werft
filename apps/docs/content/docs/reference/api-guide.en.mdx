@@ -453,13 +453,7 @@ OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`ge
 
 See what one session, or a whole period, has cost.
 
-The cost trend `GET /v1/usage/series` picks a bucket size so that a long period still draws a readable number of points.
-
-- `bucket` is `hour`, `day`, `week`, or `auto`. Omitted, it is `day`.
-- `auto` groups by `hour` for a period of a day or less, by `day` for 31 days or less, and by `week` beyond that. Without `until`, the period runs to now.
-- `week` counts back 7 days at a time from the period's last UTC day, so the first bucket can be shorter than 7 days.
-- `hour` works only for periods of 31 days or less. A longer period returns `400 BAD_REQUEST`.
-- The top-level `bucket` in the response is the size actually used. Each bucket carries `since`, `until`, and `days`, the number of UTC days it touches. It combines with the `team_id` and `agent_id` filters.
+For the cost trend `GET /v1/usage/series`, `bucket` is `hour`, `day`, `week`, or `auto`, and `day` when omitted. `auto` groups by `hour` for a period of a day or less, by `day` for 31 days or less, and by `week` beyond that; `hour` works only for periods of 31 days or less (a longer one returns `400 BAD_REQUEST`).
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${H[@]}"

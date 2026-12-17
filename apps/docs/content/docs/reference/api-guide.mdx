@@ -453,13 +453,7 @@ OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`ge
 
 세션 하나나 기간 전체에 비용이 얼마나 들었는지 본다.
 
-비용 추이 `GET /v1/usage/series`는 긴 기간도 읽기 좋은 수의 점으로 그리도록 묶음 단위를 고른다.
-
-- `bucket`은 `hour`·`day`·`week`·`auto`다. 생략하면 `day`다.
-- `auto`는 기간이 하루 이하면 `hour`, 31일 이하면 `day`, 그보다 길면 `week`로 묶는다. `until`이 없으면 지금까지로 잰다.
-- `week`는 기간의 마지막 UTC 날부터 거꾸로 7일씩 센다. 그래서 첫 묶음이 7일보다 짧을 수 있다.
-- `hour`는 31일 이하 기간에만 쓸 수 있다. 더 긴 기간은 `400 BAD_REQUEST`다.
-- 응답 맨 위 `bucket`은 실제로 쓴 단위다. 묶음마다 `since`·`until`과 그 묶음이 닿는 UTC 날 수 `days`가 온다. `team_id`·`agent_id` 거름과 함께 쓸 수 있다.
+비용 추이 `GET /v1/usage/series`의 `bucket`은 `hour`·`day`·`week`·`auto`이고 생략하면 `day`다. `auto`는 기간이 하루 이하면 `hour`, 31일 이하면 `day`, 그보다 길면 `week`로 묶으며, `hour`는 31일 이하 기간에만 쓸 수 있다(더 길면 `400 BAD_REQUEST`).
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${H[@]}"
