@@ -23,7 +23,6 @@ import {
   createPostgresAuthAttemptStore,
   createPostgresCallerLimitGate,
   createPostgresCatalogRepositoryStore,
-  createPostgresChannelIntroductionStore,
   createPostgresCommitAttributionLedger,
   createPostgresConversationCalls,
   createPostgresConversationReadToolStore,
@@ -184,7 +183,6 @@ import {
   createSettingsDocumentService,
   createSkillRepositoryService,
   createSkillService,
-  createSurfaceBindingService,
   createTaskClose,
   createTeamService,
   createThreadPostTexts,
@@ -244,6 +242,7 @@ import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
   type SlackServicesStageDeps,
   slackEventsStores,
+  wireSlackBindings,
   wireSlackBot,
   wireSlackChannels,
   wireSlackConfig,
@@ -873,13 +872,13 @@ const { tokenRevoked: slackTokenRevoked, channelKinds: slackChannelKinds } =
         error: messageOf(error),
       }),
   });
-const slackBindings = createSurfaceBindingService({
+const slackBindings = wireSlackBindings(db, {
   authorization,
   store: surfaceBindingStore,
   channels: slackChannelKinds,
   join: slackJoin,
   welcome: slackWelcome,
-  introductions: createPostgresChannelIntroductionStore(db),
+  logger,
 });
 const slackJudgments = createJudgmentReviewService({
   authorization,

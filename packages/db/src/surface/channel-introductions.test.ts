@@ -133,6 +133,53 @@ describe("a channel's one introduction", () => {
     expect(await w.stored()).toHaveLength(1);
   });
 
+  test("the same channel id under another install is a channel of its own, with one introduction each", async () => {
+    const first = await world();
+    const second = await world();
+    expect(await first.claim()).toBe("queued");
+    expect(await second.claim()).toBe("queued");
+    expect(await first.claim()).toBe("introduced_before");
+    expect(await second.claim("U0OTHER")).toBe("introduced_before");
+    expect((await first.stored()).map((row) => row.inviter)).toEqual([
+      "U0PERSON",
+    ]);
+    expect((await second.stored()).map((row) => row.inviter)).toEqual([
+      "U0PERSON",
+    ]);
+    const [firstRow] = await first.stored();
+    const [secondRow] = await second.stored();
+    expect(firstRow?.workspaceId).not.toBe(secondRow?.workspaceId);
+  });
+
+  type BindingValues = Partial<typeof surfaceBindings.$inferInsert>;
+  test.each<[string, BindingValues, BindingValues, BindingValues]>([
+    [
+      "a private channel the bot left",
+      { surfaceKind: "private_channel", approvedAt: new Date() },
+      { status: "left", approvedAt: null },
+      { status: "ready", approvedAt: new Date() },
+    ],
+    [
+      "a public channel the bot left",
+      { membership: "joined" },
+      { membership: "awaiting_invite" },
+      { membership: "joined" },
+    ],
+  ])(
+    "%s and was invited again keeps its one introduction",
+    async (_name, binding, left, back) => {
+      const w = await world(binding);
+      expect(await w.claim()).toBe("queued");
+      const written = await w.stored();
+      await w.setBinding(left);
+      await w.claim("U0OTHER");
+      expect(await w.stored()).toEqual(written);
+      await w.setBinding(back);
+      expect(await w.claim("U0OTHER")).toBe("introduced_before");
+      expect(await w.stored()).toEqual(written);
+    },
+  );
+
   test("a private channel waiting for approval is held, then queued once approved", async () => {
     const w = await world({
       surfaceKind: "private_channel",

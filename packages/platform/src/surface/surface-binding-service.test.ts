@@ -376,7 +376,12 @@ describe("a private channel waits for one of the agent's admins", () => {
     const joined: string[] = [];
     const welcomed: string[] = [];
     const actions: string[] = [];
+    const warned: { message: string; fields?: Record<string, unknown> }[] = [];
     const withJoin = createSurfaceBindingService({
+      logger: {
+        warn: (message, fields) =>
+          warned.push({ message, fields: { ...fields } }),
+      },
       authorization: {
         authorize: async (request) => {
           actions.push(request.action);
@@ -419,7 +424,15 @@ describe("a private channel waits for one of the agent's admins", () => {
         },
       },
     });
-    return { bindings: withJoin, seen, joined, welcomed, actions, introduced };
+    return {
+      bindings: withJoin,
+      seen,
+      joined,
+      welcomed,
+      actions,
+      introduced,
+      warned,
+    };
   }
 
   test("an approval, or the same one replayed, releases the introduction a person's invite held", async () => {
@@ -456,6 +469,16 @@ describe("a private channel waits for one of the agent's admins", () => {
     );
     expect(t.introduced).toEqual([["installation-1", "G0PRIVATE"]]);
     expect(done.receipt_id).toBe("receipt-2");
+    expect(t.warned).toEqual([
+      {
+        message: "A channel introduction was not released",
+        fields: {
+          installationId: "installation-1",
+          channelId: "G0PRIVATE",
+          error: "database gone",
+        },
+      },
+    ]);
   });
 
   test("a rejection, or an approval that did not land, releases no introduction", async () => {

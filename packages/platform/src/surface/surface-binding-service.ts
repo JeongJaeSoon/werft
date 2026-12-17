@@ -133,6 +133,9 @@ export function createSurfaceBindingService(deps: {
   join?: ChannelJoinable;
   welcome?: Pick<AgentWelcomable, "welcome">;
   introductions?: Pick<ChannelIntroductionStore, "approved">;
+  logger?: {
+    warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
+  };
 }) {
   const { authorization, store, channels } = deps;
 
@@ -216,7 +219,13 @@ export function createSurfaceBindingService(deps: {
     ) {
       await deps.introductions
         ?.approved(installationId, channelId)
-        .catch(() => undefined);
+        .catch((error: unknown) =>
+          deps.logger?.warn("A channel introduction was not released", {
+            installationId,
+            channelId,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        );
     }
     if (result.outcome === "replayed") {
       return {
