@@ -371,7 +371,7 @@ describe("a session pinned to an agent release", () => {
   });
 
   test("a detail reads other sessions, its forks, with the private channels the policy found its caller a member of, and says while some are still being confirmed", async () => {
-    const channel = "019a0000-0000-7000-8000-00000000d0a1";
+    const channel = crypto.randomUUID();
     const confirming = setup({
       session: sessionOn(),
       privateChannels: { conversationIds: [channel], pending: true },
@@ -435,7 +435,7 @@ describe("a session pinned to an agent release", () => {
       const s = setup({ session: sessionOn(), ...options });
       return (await s.service.getSession(s.caller, SESSION)).renamable;
     };
-    const someoneElse = "019a0000-0000-7000-8000-0000000000a2";
+    const someoneElse = crypto.randomUUID();
 
     expect(await renamable({ origin: someoneElse })).toBe(false);
     expect(await renamable({ origin: someoneElse, agentAdmin: true })).toBe(

@@ -429,7 +429,8 @@ export async function openFork(
  * A session's forks both ways, as `viewer` may read them now. A session the
  * viewer may not read, cleaned up included, is withheld: the source by its
  * id and title, a fork altogether, so neither the list nor its length tells
- * that one is there.
+ * that one is there. Read for a caller only, `viewer`: another session's name
+ * is theirs to see, so a read without one carries neither.
  */
 export async function forkLinksOf(
   tx: Database,
@@ -440,8 +441,9 @@ export async function forkLinksOf(
     forkedFromSessionId: string | null;
     forkedFromRevision: number | null;
   },
-  viewer: SessionViewer,
-): Promise<{ forked_from: SessionForkedFrom | null; forks: SessionFork[] }> {
+  viewer: SessionViewer | undefined,
+): Promise<{ forked_from?: SessionForkedFrom | null; forks?: SessionFork[] }> {
+  if (viewer === undefined) return {};
   const readable = and(
     eq(sessions.ownerId, session.ownerId),
     sessionVisibleTo(tx, viewer),

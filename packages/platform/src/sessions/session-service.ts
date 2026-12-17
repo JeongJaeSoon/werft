@@ -122,6 +122,7 @@ import {
   targetsHidden,
 } from "./receipt-agent-refs.ts";
 import { forkExtensionsChanged, forkNotCopied } from "./session-forks.ts";
+import { renameAccess } from "./session-rename-access.ts";
 import { attachedRepositoriesOf } from "./session-repository.ts";
 import { startShareOf } from "./session-share-service.ts";
 import { deriveSessionTitle } from "./session-title.ts";
@@ -674,7 +675,6 @@ export function createSessionService(deps: {
     actor: Caller,
     sessionId: string,
   ): Promise<SessionDetail> {
-    // The detail reads its forks, other sessions, with the private channels.
     const { viewer, pending } = await viewerFor(authorization, actor);
     const record = await reader.getSession(actor.ownerId, sessionId, viewer);
     if (!record) {
@@ -712,11 +712,7 @@ export function createSessionService(deps: {
       ...detail,
       ...pendingField(pending),
       ...(await egressDenialsAccess(authorization, actor, detail)),
-      // Asked without a record, as the screen asks with every read.
-      renamable: await wouldAllow(authorization, actor, "session.rename", {
-        kind: "session",
-        id: sessionId,
-      }),
+      ...(await renameAccess(authorization, actor, sessionId)),
       ...(attached === undefined ? {} : { attached_repositories: attached }),
       attention:
         detail.attention ??

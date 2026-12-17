@@ -150,19 +150,21 @@ export function SessionForkLine({
       data-slot="session-fork-line"
       className="m-0 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5 text-control text-foreground leading-5 md:text-body"
     >
-      <GitBranch
-        className="size-4 shrink-0"
-        strokeWidth={1.5}
-        aria-hidden="true"
-      />
-      {/* Each dot leads the part after it, so a wrap never strands one. */}
+      {/* Each dot leads the part after it, and the icon the first part's
+          text, so a wrap never strands either. */}
       {parts.map((part, at) => (
         <span key={part.key} className="min-w-0">
           {at > 0 ? (
             <span className="mr-2 text-muted-foreground" aria-hidden="true">
               ·
             </span>
-          ) : null}
+          ) : (
+            <GitBranch
+              className="mr-2 inline size-4 align-[-3px]"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+          )}
           {part.node}
         </span>
       ))}
@@ -305,8 +307,8 @@ export function SessionForkGroup({
                       <StatusLabel
                         axis="session"
                         state={fork.status}
-                        label={t(`sessions.status.${fork.status}`)}
                         axisLabel={t("sessions.column.status")}
+                        appearance="dot"
                         className="shrink-0 whitespace-nowrap"
                       />
                     </>

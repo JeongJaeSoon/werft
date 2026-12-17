@@ -18,7 +18,7 @@ import {
 } from "@werft-ai/platform";
 import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
-import { eq } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/pglite";
 import { createPostgresCheckpointStore } from "../checkpoints/checkpoint-store.ts";
 import {
@@ -33,6 +33,7 @@ import {
   checkpointOutputs,
   checkpoints,
   conversations,
+  deletedSources,
   sessionCleanups,
   sessionForks,
   sessionLinks,
@@ -1240,6 +1241,83 @@ describe("a session detail's forks", () => {
       forks: [],
     });
     expect((await linksOf(fork, viewerOf(ASKER))).forked_from).toEqual({
+      session_id: null,
+      title: null,
+      revision: 0,
+      readable: false,
+    });
+  });
+
+  test("a title withheld for its deleted Slack message reads as none, both in the list and as the source", async () => {
+    const fork = await openedFork();
+    const workspaceId = randomUUID();
+    await db
+      .insert(workspaces)
+      .values({ id: workspaceId, slug: `ws-${workspaceId}`, name: "ws" });
+    const place = { team_id: "T0FORK", channel_id: "C0TITLE", ts: "1.000200" };
+    // In a workspace, as a Slack source is; ASKER started both, so reads both.
+    for (const id of [source, fork]) {
+      await db
+        .update(sessions)
+        .set({
+          workspaceId,
+          createdByUserId: ASKER.actor.userId,
+          title: "asked in Slack",
+          titleSource: "derived",
+        })
+        .where(eq(sessions.id, id));
+      await db
+        .update(turns)
+        .set({ sources: { direct: [place], inherited: [] } as never })
+        .where(and(eq(turns.sessionId, id), eq(turns.sequence, 1)));
+    }
+    // Shown before the deletion, so what follows is a withholding.
+    expect(
+      (await linksOf(source, viewerOf(ASKER))).forks?.map((row) => row.title),
+    ).toEqual(["asked in Slack"]);
+    expect((await linksOf(fork, viewerOf(ASKER))).forked_from).toEqual({
+      session_id: source,
+      title: "asked in Slack",
+      revision: 0,
+      readable: true,
+    });
+
+    await db.insert(deletedSources).values({
+      workspaceId,
+      teamId: place.team_id,
+      channelId: place.channel_id,
+      ts: place.ts,
+      deletedAt: new Date(),
+    });
+    expect(
+      (await linksOf(source, viewerOf(ASKER))).forks?.map((row) => [
+        row.id,
+        row.title,
+      ]),
+    ).toEqual([[fork, null]]);
+    expect((await linksOf(fork, viewerOf(ASKER))).forked_from).toEqual({
+      session_id: source,
+      title: null,
+      revision: 0,
+      readable: true,
+    });
+  });
+
+  test("a session of another owner is neither listed as a fork nor read as the source", async () => {
+    const fork = await openedFork();
+    const elsewhere = randomUUID();
+    await db
+      .update(sessions)
+      .set({ ownerId: elsewhere })
+      .where(eq(sessions.id, fork));
+
+    expect((await linksOf(source, viewerOf(ASKER))).forks).toEqual([]);
+    const detail = await createPostgresSessionReader(db).getSession(
+      elsewhere,
+      fork,
+      viewerOf(ASKER),
+    );
+    expect(detail?.forked_from).toEqual({
       session_id: null,
       title: null,
       revision: 0,
