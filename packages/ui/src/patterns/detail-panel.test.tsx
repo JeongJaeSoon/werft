@@ -100,7 +100,7 @@ describe("DetailPanel", () => {
   });
 
   test("초점이 시트 밖으로 새지 않는다", async () => {
-    const { user, sheet } = await openSheet();
+    const { user, view, sheet } = await openSheet();
     await waitFor(() => {
       expect(sheet.contains(document.activeElement)).toBe(true);
     });
@@ -109,6 +109,12 @@ describe("DetailPanel", () => {
       await user.tab();
       expect(sheet.contains(document.activeElement)).toBe(true);
     }
+    // Tab wraps even in a non-modal Radix dialog; only a trap pulls back
+    // focus that something outside takes.
+    act(() => {
+      view.getByText("바깥 버튼").focus();
+    });
+    expect(sheet.contains(document.activeElement)).toBe(true);
   });
 
   test("Esc로 닫으면 연 단추로 초점이 돌아온다", async () => {
