@@ -4,8 +4,8 @@ import type { ComponentProps, JSX } from "react";
 import { cn } from "../foundations/cn.ts";
 
 /*
- * shadcn/ui new-york Dialog — the only place packages/ui imports the Radix
- * dialog. Changed from upstream: no built-in close (X) button, since every
+ * shadcn/ui new-york Dialog — with sheet.tsx, the only place packages/ui
+ * imports the Radix dialog. Changed from upstream: no built-in close (X) button, since every
  * dialog here states its own way out, and no tw-animate-css classes; motion
  * comes from the caller's styles, which also own reduced-motion. The overlay
  * reads the overlay token instead of `bg-black/50`: colours live in tokens.css.

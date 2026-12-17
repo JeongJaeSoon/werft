@@ -1,5 +1,5 @@
 import type { ComponentProps, JSX, ReactNode } from "react";
-import { createContext, useContext, useEffect, useState } from "react";
+import { createContext, useContext, useEffect, useRef, useState } from "react";
 
 import { cn } from "../foundations/cn.ts";
 import { useMediaQuery } from "../foundations/use-media-query.ts";
@@ -15,10 +15,7 @@ import { Sheet, SheetContent, SheetTrigger } from "../primitives/sheet.tsx";
 
 const WIDE = "(min-width: 64rem)";
 
-type PanelState = {
-  readonly open: boolean;
-  readonly setOpen: (open: boolean) => void;
-};
+type PanelState = { readonly open: boolean };
 
 const PanelContext = createContext<PanelState | null>(null);
 
@@ -66,14 +63,23 @@ export function DetailPanelRoot({
   onOpenChange,
   children,
 }: DetailPanelRootProps): JSX.Element {
+  const wide = useMediaQuery(WIDE, false);
   const [own, setOwn] = useState(false);
-  const open = openProp ?? own;
+  const asked = openProp ?? own;
   const setOpen = (next: boolean) => {
     if (openProp === undefined) setOwn(next);
     onOpenChange?.(next);
   };
+  // From 1024px there is no sheet: a row picked there only changes the column.
+  const open = asked && !wide;
+  // Widened with the sheet up: it closes, and narrowing again does not bring it back.
+  const wasWide = useRef(wide);
+  useEffect(() => {
+    if (wide && !wasWide.current && asked) setOpen(false);
+    wasWide.current = wide;
+  });
   return (
-    <PanelContext.Provider value={{ open, setOpen }}>
+    <PanelContext.Provider value={{ open }}>
       <Sheet open={open} onOpenChange={setOpen}>
         {children}
       </Sheet>
@@ -106,15 +112,12 @@ export function DetailPanel({
 }: DetailPanelProps): JSX.Element {
   const state = useContext(PanelContext);
   if (!state) throw new Error("DetailPanel needs a DetailPanelRoot around it");
-  const { open, setOpen } = state;
-  const wide = useMediaQuery(WIDE, false);
-  // Widened past 1024px with the sheet up: the column shows the contents now.
-  useEffect(() => {
-    if (wide && open) setOpen(false);
-  });
+  const { open } = state;
   return (
     <>
-      {/* One copy of the contents at a time, so what is typed in them is not split in two. */}
+      {/* One copy of the contents at a time, so what is typed in them is not
+          split in two. Moving between column and sheet mounts them again: a
+          screen keeps what must survive that (the panel's picked tab) itself. */}
       <aside
         data-slot="detail-panel"
         aria-label={label}

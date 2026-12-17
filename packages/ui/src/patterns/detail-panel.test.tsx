@@ -157,16 +157,61 @@ describe("DetailPanel", () => {
   test("시트가 열린 채 1024 이상으로 넓어지면 닫히고 내용은 패널로 돌아간다", async () => {
     const { view } = await openSheet();
     expect(view.container.querySelector("aside")?.textContent).toBe("");
-    act(() => {
-      setViewport({ width: 1440, height: 900 });
-    });
-    await waitFor(() => {
+    try {
+      act(() => {
+        setViewport({ width: 1440, height: 900 });
+      });
+      await waitFor(() => {
+        expect(sheetOf(view.baseElement)).toBeNull();
+      });
+      expect(view.container.querySelector("aside")?.textContent).toBe(
+        "이름 바꾸기세션 끝내기",
+      );
+      // Narrowing again shows the list, not the sheet it closed.
+      act(() => {
+        setViewport({ width: 800, height: 900 });
+      });
       expect(sheetOf(view.baseElement)).toBeNull();
-    });
-    expect(view.container.querySelector("aside")?.textContent).toBe(
-      "이름 바꾸기세션 끝내기",
-    );
-    setViewport({ width: 800, height: 900 });
+    } finally {
+      setViewport({ width: 800, height: 900 });
+    }
+  });
+
+  test("1024 이상에서 줄을 고르면 시트 없이 패널만 바뀌고, 닫힘을 알리지 않는다", async () => {
+    const changes: boolean[] = [];
+    function WidePick() {
+      const [open, setOpen] = useState(false);
+      return (
+        <DetailPanelRoot
+          open={open}
+          onOpenChange={(next) => {
+            changes.push(next);
+            setOpen(next);
+          }}
+        >
+          <DetailLayout>
+            <button type="button" onClick={() => setOpen(true)}>
+              결제 오류 재현
+            </button>
+            <DetailPanel label="세션 상세" closeLabel="닫기">
+              <p>내용</p>
+            </DetailPanel>
+          </DetailLayout>
+        </DetailPanelRoot>
+      );
+    }
+    setViewport({ width: 1440, height: 900 });
+    try {
+      const user = await setupUser();
+      const view = render(<WidePick />);
+      await user.click(view.getByText("결제 오류 재현"));
+      expect(sheetOf(view.baseElement)).toBeNull();
+      expect(document.body.hasAttribute("data-scroll-locked")).toBe(false);
+      expect(view.container.querySelector("aside")?.textContent).toBe("내용");
+      expect(changes).toEqual([]);
+    } finally {
+      setViewport({ width: 800, height: 900 });
+    }
   });
 
   test("DetailPanelRoot 없이 쓰면 바로 알린다", () => {

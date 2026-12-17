@@ -64,7 +64,7 @@ export function SheetContent({
         aria-modal="true"
         aria-describedby={undefined}
         className={cn(
-          "fixed inset-x-0 bottom-0 z-50 max-h-[80vh] overflow-y-auto rounded-t-(--werft-radius-sheet) bg-background px-4 pt-2 pb-6 text-foreground shadow-pop outline-none",
+          "fixed inset-x-0 bottom-0 z-50 max-h-[80vh] overflow-y-auto rounded-t-(--werft-radius-sheet) bg-background px-4 pt-2 pb-6 text-foreground outline-none",
           className,
         )}
         onOpenAutoFocus={(event) => {
