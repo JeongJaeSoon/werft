@@ -16,6 +16,7 @@ import {
   type Observation,
   plannedJobs,
   reportedFiles,
+  selectByReach,
   summarize,
   summaryLine,
 } from "../.github/scripts/select-observe.ts";
@@ -191,6 +192,138 @@ describe("newList", () => {
     expect(list(["packages/contracts/src/x.ts"]).files).toEqual([
       "tests/policy.test.ts",
     ]);
+  });
+});
+
+describe("selectByReach", () => {
+  const domains = new Map([
+    ["db", ["packages/db/a.test.ts", "packages/db/b.test.ts"]],
+    ["surface", ["apps/web/c.test.ts"]],
+    ["worker", ["tests/w.test.ts"]],
+    ["policy", ["tests/policy.test.ts"]],
+  ]);
+  const reaches: Record<string, string[]> = {
+    "packages/db/a.test.ts": ["packages/db/x.ts"],
+    "apps/web/c.test.ts": ["apps/web/y.ts"],
+  };
+  const select = (changed: string[], treeReaders: string[] = []) => {
+    const list = newList({
+      domains,
+      changed,
+      exists: () => true,
+      reachOf: (file) => reaches[file] ?? [],
+      preload: [],
+      treeReaders,
+      declaration,
+    });
+    return {
+      list,
+      picked: selectByReach({ declaration, domains, list, paths: changed }),
+    };
+  };
+
+  test("runs the domains that own a file of the list, in declaration order, and no other", () => {
+    const { picked } = select(["apps/web/y.ts", "packages/db/x.ts"]);
+    expect(picked.domains).toEqual(["db", "surface", "policy"]);
+    expect(picked.reason).toBe("what the changed paths reach");
+  });
+
+  test("a domain that owns a tree reader runs for a change no file reaches", () => {
+    expect(select(["packages/db/unused.ts"]).picked.domains).toEqual([
+      "policy",
+    ]);
+    expect(
+      select(["packages/db/unused.ts"], ["tests/w."]).picked.domains,
+    ).toEqual(["worker", "policy"]);
+  });
+
+  test("a failure the new list keeps in a domain is never left out of the domains", () => {
+    // The guard of the whole switch: whatever file the list would run, the
+    // domain that owns it runs, so a file that fails there still turns the
+    // job red.
+    for (const changed of [
+      ["packages/db/x.ts"],
+      ["apps/web/y.ts"],
+      ["packages/db/x.ts", "apps/web/y.ts"],
+      ["tests/w.test.ts"],
+      ["packages/db/unused.ts"],
+    ]) {
+      const { list, picked } = select(changed, ["tests/w."]);
+      const owners = new Set(
+        list.files
+          .flatMap((file) =>
+            [...domains].filter(([, files]) => files.includes(file)),
+          )
+          .map(([domain]) => domain),
+      );
+      expect(owners.size).toBeGreaterThan(0);
+      expect(picked.domains.sort()).toEqual([...owners].sort());
+    }
+  });
+
+  test("a root file runs every domain, and a path no file reaches the policy domain alone", () => {
+    expect(select(["README.txt"]).picked.domains).toEqual([...domains.keys()]);
+    expect(select(["packages/db/unused.ts"]).picked.domains).toEqual([
+      "policy",
+    ]);
+  });
+
+  test("an empty list keeps the declared rules' domains rather than none", () => {
+    const picked = selectByReach({
+      declaration,
+      domains,
+      list: { files: [], reason: "what the changed paths reach", deleted: [] },
+      paths: ["packages/storage/src/a.ts"],
+    });
+    expect(picked.domains).toEqual([
+      "api",
+      "storage",
+      "docker",
+      "egress",
+      "worker",
+      "policy",
+    ]);
+    expect(picked.reason).toBe("no file in the new list: the declared rules");
+  });
+
+  test("e2e and the guides follow the declared rules, not the list", () => {
+    expect(select(["tests/architecture.test.ts"]).picked.product).toBe(false);
+    expect(select(["apps/worker/src/a.ts"]).picked.product).toBe(true);
+  });
+
+  describe("of this repository's declaration", () => {
+    const owned = assign(suiteFiles(repo), readJobs(declaration));
+    const pick = (changed: string[]) =>
+      selectByReach({
+        declaration,
+        domains: owned,
+        list: newList({
+          domains: owned,
+          changed,
+          exists: () => true,
+          // A change no file reaches: only what runs for every change stays.
+          reachOf: () => [],
+          preload: [],
+          treeReaders: treeReaders(declaration),
+          declaration,
+        }),
+        paths: changed,
+      }).domains;
+
+    test("the domains that own a tree reader or the policy files run for every change", () => {
+      expect(pick(["packages/db/src/no-file-reaches-this.ts"])).toEqual([
+        "api",
+        "surface",
+        "docker",
+        "worker",
+        "policy",
+      ]);
+    });
+
+    test("a change to scripts/test-ops.sh runs the worker domain, which owns the shell reader #3364 missed", () => {
+      expect(pick(["scripts/test-ops.sh"])).toContain("worker");
+      expect(owned.get("worker")).toContain("tests/shell-early-close.test.ts");
+    });
   });
 });
 

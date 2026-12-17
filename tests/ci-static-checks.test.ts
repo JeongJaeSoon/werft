@@ -1556,15 +1556,18 @@ test("an integration domain no changed path reaches starts no job", () => {
   expect(changes?.outputs?.integration_matrix).toBe(
     "${{ steps.domains.outputs.matrix }}",
   );
-  // The bun the plan and the planners need, before the plan selects a pull
-  // request's domains, on every run.
+  // The bun the plan and the planners need, and the packages the file graph
+  // that selects a pull request's domains reads (typescript), before the plan,
+  // on every run.
   const setup = changes?.steps.find(
     (s) => s.uses === "./.github/actions/bun-setup",
   );
   expect(setup?.if).toBeUndefined();
-  expect(changes?.steps.indexOf(setup!)).toBe(
-    changes!.steps.findIndex((s) => s.id === "plan") - 1,
-  );
+  const planIndex = changes!.steps.findIndex((s) => s.id === "plan");
+  expect(changes?.steps.indexOf(setup!)).toBe(planIndex - 2);
+  const install = changes?.steps[planIndex - 1];
+  expect(install?.run).toBe("scripts/bun-install.sh --frozen-lockfile");
+  expect(install?.if).toBeUndefined();
   expect(changes?.steps.find((s) => s.id === "plan")?.env?.PLAN_DOMAINS).toBe(
     "true",
   );

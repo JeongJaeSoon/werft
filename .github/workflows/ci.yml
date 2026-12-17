@@ -96,10 +96,13 @@ jobs:
       - id: tested-tree
         name: Tested tree ${{ steps.tree.outputs.sha }}
         run: "true"
-      # The plan selects a pull request's integration domains with bun.
+      # The plan selects a pull request's integration domains with bun, by
+      # what each test file reaches (select-observe.ts), which reads the
+      # file graph with the typescript package.
       - uses: ./.github/actions/bun-setup
         with:
           restore-cache: "false"
+      - run: scripts/bun-install.sh --frozen-lockfile
       - id: plan
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
@@ -724,8 +727,8 @@ jobs:
           exit 1
 
   # Observation of choosing integration test files by what each reaches
-  # (select-observe.ts), not by whole domain. It selects nothing: the domains
-  # above run as the plan says. It lists the files the new rule would run and
+  # (select-observe.ts), not by whole domain. It selects nothing: the files of
+  # the domains above all run. It lists the files the new rule would run and
   # counts the failed ones it would have left out, in the job summary and an
   # artifact. No gate waits for it and it never fails the run: a red run is
   # one ci-reuse.sh cannot reuse on main.

@@ -1,11 +1,15 @@
 #!/usr/bin/env bun
-// Observation of selecting integration test files by what each reaches, in
-// place of selecting whole domains. Nothing here selects: the domains a pull
-// request runs stay what ci-plan.sh plans. After the run's integration and e2e
-// jobs, this lists the files the new rule would run, and counts the failed
-// files it would have left out.
+// Selecting integration test files by what each reaches, in place of selecting
+// whole domains. `select` gives a pull request the domains that own a file the
+// changed paths reach (ci-plan.sh). `observe` keeps counting, after the run's
+// integration and e2e jobs, the failed files that list would have left out of
+// the files this run's domains ran: the files themselves still all run, so the
+// count stays what decides whether to select by file.
 //
 // usage:
+//   select-observe.ts select <code paths, NUL-separated>       `domains=<JSON array>` and
+//                                                              `product=true|false`, like
+//                                                              integration-jobs.ts select
 //   select-observe.ts observe --paths <code paths, NUL-separated> --domains <JSON array>
 //                             --junit <dir> --e2e <dir> --out <json>
 //   select-observe.ts report [--days 3] [--repo owner/name]   what the runs of the last days recorded
@@ -25,6 +29,7 @@ import {
   type IntegrationJob,
   readJobs,
   runAllReason,
+  type Selection,
   selectDomains,
   shardFiles,
   treeReaders,
@@ -89,8 +94,11 @@ export function newList(input: {
       for (const file of domains.get(domain) ?? []) hit.add(file);
     }
   }
-  for (const file of every) {
-    if (!hit.has(file) && touches(reachOf(file))) hit.add(file);
+  // reach() parses the tree: only a change that leaves a file to follow needs it.
+  if (present.length > 0) {
+    for (const file of every) {
+      if (!hit.has(file) && touches(reachOf(file))) hit.add(file);
+    }
   }
   return {
     files: [...hit].sort(),
@@ -132,6 +140,35 @@ export function changedList(input: {
     treeReaders: treeReaders(declaration),
     declaration,
   });
+}
+
+/**
+ * The integration domains a pull request runs, in declaration order: those
+ * with a file in the new list, so a domain none of the changed paths reaches
+ * takes no runner. `product` (e2e and the guides) stays what the declared
+ * rules say. An empty list would hand the matrix nothing, which fails the
+ * job instead of skipping it; it keeps the declared rules' domains, which
+ * cannot happen while the policy files, always in the list, exist.
+ */
+export function selectByReach(input: {
+  declaration: string;
+  domains: Map<string, string[]>;
+  list: NewList;
+  paths: string[];
+}): Selection {
+  const { declaration, domains, list, paths } = input;
+  const declared = selectDomains(declaration, paths);
+  const files = new Set(list.files);
+  const picked = [...domains.keys()].filter((domain) =>
+    (domains.get(domain) ?? []).some((file) => files.has(file)),
+  );
+  if (picked.length === 0) {
+    return {
+      ...declared,
+      reason: "no file in the new list: the declared rules",
+    };
+  }
+  return { domains: picked, product: declared.product, reason: list.reason };
 }
 
 /** The files with a failed or errored test case in a bun junit report. */
@@ -329,20 +366,50 @@ function artifactReports(dir: string, name: RegExp) {
   });
 }
 
-function observe(args: Record<string, string>) {
+/** The declaration, its jobs and the test files each domain owns, in this checkout. */
+function readSuite() {
   const cwd = join(import.meta.dir, "..", "..");
   const declaration = readFileSync(
     join(cwd, ".github/integration-domains.yml"),
     "utf8",
   );
   const jobs = readJobs(declaration);
-  const domains = assign(suiteFiles(cwd), jobs);
+  return { cwd, declaration, jobs, domains: assign(suiteFiles(cwd), jobs) };
+}
+
+/** A NUL-separated list of changed paths, none when the file is missing. */
+function readPaths(file: string) {
+  return existsSync(file)
+    ? readFileSync(file, "utf8").split("\0").filter(Boolean)
+    : [];
+}
+
+/**
+ * ci-plan.sh's selection for a pull request: `domains=` and `product=` as
+ * integration-jobs.ts `select` prints them. A failure exits 1 and the plan
+ * falls back to that command.
+ */
+function select(pathsFile: string) {
+  const { cwd, declaration, domains } = readSuite();
+  const paths = readPaths(pathsFile);
+  const picked = selectByReach({
+    declaration,
+    domains,
+    list: changedList({ cwd, declaration, domains, changed: paths }),
+    paths,
+  });
+  console.error(`domains: ${picked.reason}`);
+  console.log(
+    `domains=${JSON.stringify(picked.domains)}\nproduct=${picked.product}`,
+  );
+}
+
+function observe(args: Record<string, string>) {
+  const { cwd, declaration, jobs, domains } = readSuite();
   const planned = JSON.parse(args.domains ?? "[]") as string[];
   const { paths = "", out = "" } = args;
   if (out === "") throw new Error("--out is required");
-  const changed = existsSync(paths)
-    ? readFileSync(paths, "utf8").split("\0").filter(Boolean)
-    : [];
+  const changed = readPaths(paths);
   const list = changedList({ cwd, declaration, domains, changed });
   const old = new Set(planned.flatMap((domain) => domains.get(domain) ?? []));
   const chosen = new Set(list.files);
@@ -521,8 +588,17 @@ function main(argv: string[]) {
     });
     return;
   }
+  if (command === "select" && rest.length === 1) {
+    try {
+      select(rest[0] ?? "");
+    } catch (error) {
+      console.error((error as Error).message);
+      process.exit(1);
+    }
+    return;
+  }
   console.error(
-    "usage: select-observe.ts observe --paths <file> --domains <json> --junit <dir> --e2e <dir> --out <json> | report [--days 3] [--repo owner/name]",
+    "usage: select-observe.ts select <paths file> | observe --paths <file> --domains <json> --junit <dir> --e2e <dir> --out <json> | report [--days 3] [--repo owner/name]",
   );
   process.exit(2);
 }

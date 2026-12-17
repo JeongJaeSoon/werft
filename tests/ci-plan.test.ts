@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, test } from "bun:test";
 import {
+  copyFileSync,
   existsSync,
   mkdirSync,
   mkdtempSync,
@@ -103,8 +104,9 @@ function plan(
   gh: Parameters<typeof fakeGh>[0] = "tagged",
   head = "",
   env: Record<string, string> = {},
+  planScript = script,
 ) {
-  const result = Bun.spawnSync(["bash", script], {
+  const result = Bun.spawnSync(["bash", planScript], {
     cwd: f.repo,
     env: {
       ...Bun.env,
@@ -614,8 +616,10 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
       env,
       "apps/worker/src/b.ts",
     ).result;
+    // The path is not in this checkout, so the declared rules give its
+    // domains and the files that list the tree (surface's) join them.
     expect(passed.selected).toBe(
-      '["api","storage","docker","egress","worker","policy"]',
+      '["api","surface","storage","docker","egress","worker","policy"]',
     );
   });
 
@@ -1251,12 +1255,45 @@ describe("a pull request runs the integration domains its changed paths reach", 
     "utf8",
   );
   // ci.yml's plan: PLAN_DOMAINS selects the domains of a pull request.
-  const selected = (paths: string[], event = "pull_request") =>
-    plan(fixture(undefined, paths), event, undefined, "main", "tagged", "", {
-      PLAN_DOMAINS: "true",
-    });
+  const selected = (
+    paths: string[],
+    event = "pull_request",
+    planScript = script,
+  ) =>
+    plan(
+      fixture(undefined, paths),
+      event,
+      undefined,
+      "main",
+      "tagged",
+      "",
+      { PLAN_DOMAINS: "true" },
+      planScript,
+    );
+  // The plan as it runs where select-observe.ts cannot (here, a checkout
+  // without it): the declared rules choose, and the plan warns. It also keeps
+  // these rows off the file graph, which takes seconds to read.
+  const declaredRules = (() => {
+    const scripts = join(mkdtempSync(join(root, "declared-")), ".github");
+    mkdirSync(join(scripts, "scripts"), { recursive: true });
+    for (const file of ["ci-plan.sh", "integration-jobs.ts", "test-files.ts"]) {
+      copyFileSync(
+        join(import.meta.dir, "../.github/scripts", file),
+        join(scripts, "scripts", file),
+      );
+    }
+    copyFileSync(
+      join(import.meta.dir, "../.github/integration-domains.yml"),
+      join(scripts, "integration-domains.yml"),
+    );
+    return join(scripts, "scripts/ci-plan.sh");
+  })();
+  const declared = (paths: string[]) =>
+    selected(paths, "pull_request", declaredRules);
   const ALL = JSON.stringify(allDomains);
 
+  // The declared rules: what the plan falls back to, and what the paths the
+  // checkout no longer has are given.
   // [changed paths, domains, e2e and the guides run, why everything runs]
   test.each([
     [
@@ -1393,8 +1430,9 @@ describe("a pull request runs the integration domains its changed paths reach", 
     [["tsconfig.base.json"], ALL, "true", ": a root file"],
     [["new-directory/a.ts"], ALL, "true", ": a directory no list sorts"],
   ] as const)("%j runs %s, e2e %s", (paths, domains, product, why) => {
-    const result = selected([...paths]);
+    const result = declared([...paths]);
     expect(result.exitCode).toBe(0);
+    expect(result.stderr).toContain("using the declared domain rules");
     expect(result.output).toMatchObject({
       tests: "true",
       domains,
@@ -1423,7 +1461,7 @@ describe("a pull request runs the integration domains its changed paths reach", 
     });
     // It only names what a pull request with its diff would run (ci-reuse.sh).
     expect(push.selected).toBe(
-      '["api","storage","docker","egress","worker","policy"]',
+      '["api","surface","storage","docker","egress","worker","policy"]',
     );
     expect(selected(["apps/worker/src/a.ts"]).selected).toBe("");
     // images.yml: no PLAN_DOMAINS, no bun needed.
@@ -1437,12 +1475,57 @@ describe("a pull request runs the integration domains its changed paths reach", 
 
   test("a guide changed next to a test file still runs the guides", () => {
     expect(
-      selected(["tests/architecture.test.ts", "docs/quickstart.md"]).output,
+      declared(["tests/architecture.test.ts", "docs/quickstart.md"]).output,
     ).toMatchObject({
       domains: '["worker","policy"]',
       product: "false",
       quickstart: "true",
     });
+  });
+
+  // A path this checkout has is followed through the file graph, which takes
+  // seconds to read; a path it no longer has is given the declared rules'
+  // domains, and the files that list the tree run with them.
+  test("a path the checkout no longer has runs the declared rules' domains and the domains of the files that list the tree", () => {
+    const [pr, push] = [
+      selected(["packages/client/src/gone.ts"]),
+      selected(["packages/client/src/gone.ts"], "push"),
+    ];
+    expect(pr.exitCode).toBe(0);
+    expect(pr.output).toMatchObject({
+      domains: '["api","surface","docker","worker","policy"]',
+      product: "true",
+    });
+    expect(pr.stderr).not.toContain("declared domain rules");
+    // The push names what the pull request with its diff runs.
+    expect(push.selected).toBe('["api","surface","docker","worker","policy"]');
+  });
+
+  test("a path the checkout has runs the domains owning a test file it reaches", () => {
+    // tests/architecture.test.ts is read by no test but its own, which the
+    // policy domain owns; the tree readers' domains run beside it.
+    const result = selected(["tests/architecture.test.ts"]);
+    expect(result.exitCode).toBe(0);
+    expect(result.output).toMatchObject({
+      domains: '["api","surface","docker","worker","policy"]',
+      product: "false",
+    });
+    expect(result.stderr).toContain("domains: what the changed paths reach");
+    expect(result.stderr).not.toContain("declared domain rules");
+  }, 120_000);
+
+  test("where selecting by what a path reaches fails, a pull request and a push both keep the declared rules' domains", () => {
+    const pr = declared(["packages/storage/src/a.ts"]);
+    expect(pr.exitCode).toBe(0);
+    expect(pr.stderr).toContain("using the declared domain rules");
+    expect(pr.output).toMatchObject({
+      domains: '["api","storage","docker","egress","worker","policy"]',
+    });
+    const push = selected(["packages/storage/src/a.ts"], "push", declaredRules);
+    expect(push.exitCode).toBe(0);
+    expect(push.selected).toBe(
+      '["api","storage","docker","egress","worker","policy"]',
+    );
   });
 
   /** What a domain's job loads: the bunfig preload, then its test files. */

@@ -295,12 +295,17 @@ if [ -n "$base" ]; then
       # A main push keeps every domain, and only names the ones a pull request
       # with this diff would run (`selected`): ci-reuse.sh holds the PR run's
       # recorded domains to that.
+      # The domains are those owning a test file the changed paths reach
+      # (select-observe.ts select, which needs the installed packages). Where
+      # that fails, the declared rules of integration-jobs.ts select choose.
       if [ "${PLAN_DOMAINS:-}" = true ]; then
-        # A push whose selection fails names none and keeps reuse as it was.
-        if ! selection=$(bun "$(dirname "${BASH_SOURCE[0]}")/integration-jobs.ts" select "$code_paths"); then
-          [ "$event" = push ] || exit 1
-          selection=
+        scripts=$(dirname "${BASH_SOURCE[0]}")
+        if ! selection=$(bun "$scripts/select-observe.ts" select "$code_paths"); then
+          echo "::warning::selecting by what the changed paths reach failed; using the declared domain rules" >&2
+          selection=$(bun "$scripts/integration-jobs.ts" select "$code_paths") || selection=
         fi
+        # A push whose selection fails names none and keeps reuse as it was.
+        [ -n "$selection" ] || [ "$event" = push ] || exit 1
         if [ "$event" = pull_request ]; then
           domains=$(sed -n 's/^domains=//p' <<<"$selection")
           product=$(sed -n 's/^product=//p' <<<"$selection")
