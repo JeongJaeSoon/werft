@@ -589,10 +589,26 @@ export function hasPathTraversal(rawPath: string): boolean {
   );
 }
 
+const METHOD_TOKEN = /^[!#$%&'*+.^_`|~0-9A-Za-z-]+$/;
+
+/**
+ * The path with each unreserved character's percent-encoding decoded (RFC
+ * 3986 §6.2.2.2), as an upstream reads it: `/%61dmin` is `/admin`.
+ */
+function normalizedPath(path: string): string {
+  return path.replace(/%([0-9A-Fa-f]{2})/g, (encoded, hex: string) => {
+    const char = String.fromCharCode(Number.parseInt(hex, 16));
+    return /^[A-Za-z0-9._~-]$/.test(char) ? char : encoded;
+  });
+}
+
 /**
  * The request judged by every rule for its address: a matching block refuses
  * it, then a matching allow lets it through, and nothing matching refuses
- * it. Every method it names must pass.
+ * it. Every method it names must pass, both as written and upper-cased: some
+ * servers upper-case a method before acting on it (Rack's and express's
+ * method override among them). The path is judged normalized; the upstream
+ * is still sent it as written.
  */
 export function judgeEntryRequest(
   rules: readonly EntryRule[],
@@ -605,9 +621,14 @@ export function judgeEntryRequest(
     return { pass: false, reason: "traversal" };
   }
   if (request.methods.length === 0) return { pass: false, reason: "method" };
+  const path = normalizedPath(request.path);
   for (const method of request.methods) {
-    const verdict = judgeMethod(rules, method, request.path);
-    if (!verdict.pass) return verdict;
+    // Before upper-casing: letters outside ASCII upper-case into it.
+    if (!METHOD_TOKEN.test(method)) return { pass: false, reason: "method" };
+    for (const form of new Set([method.toUpperCase(), method])) {
+      const verdict = judgeMethod(rules, form, path);
+      if (!verdict.pass) return verdict;
+    }
   }
   return { pass: true };
 }

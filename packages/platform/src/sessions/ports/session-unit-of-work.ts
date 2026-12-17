@@ -11,6 +11,7 @@ import type {
   InputOrigin,
   ListSessionsQuery,
   ListTurnsQuery,
+  NewSessionShareScope,
   PermissionWaitRequest,
   PostSessionMessageResponse,
   ReceiptRead,
@@ -137,6 +138,10 @@ export type AcceptSessionInput = {
   // A session started in a direct message is seen by its creator alone;
   // left out, by the whole workspace.
   shareScope?: "private" | "private_channel";
+  // What its creator, a person signed in to the console, chose: kept as
+  // their choice for the next session in this workspace, written with the
+  // session so a refused or replayed start leaves it as it was.
+  rememberShareScope?: NewSessionShareScope;
   // The conversation the session belongs to, kept with it; a task's open
   // tasks are counted per conversation. Left out, none (a standalone
   // session).
@@ -293,9 +298,12 @@ export type SessionDetailRecord = Omit<SessionDetail, "runtime"> & {
   // completed turn; null when none did. The service makes it `attention`
   // only below the session's own limit, which outranks it. `reserveCostUsd`:
   // only the call's reserve took the account over its line, at that cost.
+  // `timeZone`: the one its month lifts in; none for a refusal an older
+  // image kept, which lifts in UTC.
   budget_account_refused: {
     owner: BudgetOwnerKind;
     reserveCostUsd: number | null;
+    timeZone?: string | null;
   } | null;
   // Which of the session's own limits refused a call at its open since its
   // last completed turn; null when none did. Never exposed as is.

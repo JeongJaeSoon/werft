@@ -3,7 +3,7 @@ import {
   type QueueSourceKey,
   queueKeysOf,
 } from "@werft-ai/contracts/queue-keys";
-import { and, desc, eq, isNotNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNotNull, or, type SQL, sql } from "drizzle-orm";
 import { agentIdOfRelease } from "../agents/index.ts";
 import type { Database } from "../queries.ts";
 import { sessions, turns } from "../schema.ts";
@@ -90,6 +90,18 @@ export function turnPersonFlags(input: {
       input.handedOn && personTurn({ ...input, handedOn: false }),
   };
 }
+
+/**
+ * A turn a person waits on, of `turns` as the query names it: one they sent
+ * this session themselves, and one their own mention or DM handed on to it.
+ * Not a key's, a bot's, a routine's or the agent's own, nor a turn carried
+ * on after a yield or a stop: neither is stored for those. A turn back from
+ * a person's answer to a parked request is theirs to wait on.
+ */
+export const personWaitsOnTurn = or(
+  eq(turns.sentByPerson, true),
+  eq(turns.fromPersonMessage, true),
+) as SQL<boolean>;
 
 /**
  * turnPersonFlags of the turn the attempt runs now, and whose share of the

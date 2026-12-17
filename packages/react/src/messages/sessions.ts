@@ -225,12 +225,13 @@ export const sessionsKo = {
   "session.info.started": "시작 시각",
   "session.info.tokens": "토큰",
   "session.share.title": "공유 범위",
-  "session.share.private": "세션을 가진 사람만",
+  "session.share.private": "나만 보기",
+  "session.share.privateCreator": "만든 사람만 보기",
   "session.share.privateChannel": "비공개 채널의 지금 멤버",
   "session.share.people": "지정한 사람 {count}명",
   "session.share.team": "지정한 팀 {count}개",
-  "session.share.workspace": "워크스페이스",
-  "session.share.workspaceLimited": "워크스페이스(담당 팀 밖 사람은 보지 못함)",
+  "session.share.workspace": "팀이 보기(워크스페이스 모두)",
+  "session.share.workspaceLimited": "팀이 보기(이 에이전트의 팀 사람)",
   "session.share.failed": "공유 범위를 확인하지 못했습니다.",
   "session.share.retry": "다시 시도",
   "session.release.title": "이 세션이 쓰는 설정",
@@ -390,6 +391,10 @@ export const sessionsKo = {
     "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
   "session.event.error.budgetAccountTeam":
     "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+  "session.event.error.budgetAccountUserZoned":
+    "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일({zone})에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+  "session.event.error.budgetAccountTeamZoned":
+    "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일({zone})에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
   "session.event.error.budgetReserve":
     "이번 호출의 최대 예상 비용({cost})이 남은 예산 기준을 넘어 모델을 부르지 않았습니다.",
   "session.event.error.sessionSpend":
@@ -718,13 +723,13 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.info.started": "Started",
   "session.info.tokens": "Tokens",
   "session.share.title": "Shared with",
-  "session.share.private": "Only the session's owner",
+  "session.share.private": "Only me",
+  "session.share.privateCreator": "Only its creator",
   "session.share.privateChannel": "Current members of the private channel",
   "session.share.people": "Named people: {count}",
   "session.share.team": "Named teams: {count}",
-  "session.share.workspace": "Workspace",
-  "session.share.workspaceLimited":
-    "Workspace (people outside the responsible team cannot see it)",
+  "session.share.workspace": "Team (everyone in the workspace)",
+  "session.share.workspaceLimited": "Team (people on this agent's team)",
   "session.share.failed": "Could not read who this session is shared with.",
   "session.share.retry": "Try again",
   "session.release.title": "Settings this session uses",
@@ -884,6 +889,10 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit.",
   "session.event.error.budgetAccountTeam":
     "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit.",
+  "session.event.error.budgetAccountUserZoned":
+    "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month ({zone}), or sooner when a workspace admin raises the limit.",
+  "session.event.error.budgetAccountTeamZoned":
+    "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month ({zone}), or sooner when a workspace admin raises the limit.",
   "session.event.error.budgetReserve":
     "This call's highest expected cost ({cost}) goes past what is left of the budget, so the model was not called.",
   "session.event.error.sessionSpend":
@@ -1209,13 +1218,13 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.info.started": "開始時刻",
   "session.info.tokens": "トークン",
   "session.share.title": "共有範囲",
-  "session.share.private": "セッションの所有者のみ",
+  "session.share.private": "自分だけ",
+  "session.share.privateCreator": "作成者だけ",
   "session.share.privateChannel": "プライベートチャンネルの現在のメンバー",
   "session.share.people": "指定した人: {count} 人",
   "session.share.team": "指定したチーム: {count}",
-  "session.share.workspace": "ワークスペース",
-  "session.share.workspaceLimited":
-    "ワークスペース(担当チーム外の人は見られません)",
+  "session.share.workspace": "チーム（ワークスペースの全員）",
+  "session.share.workspaceLimited": "チーム（このエージェントのチームの人）",
   "session.share.failed": "共有範囲を確認できませんでした。",
   "session.share.retry": "再試行",
   "session.release.title": "このセッションが使う設定",
@@ -1369,6 +1378,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
   "session.event.error.budgetAccountTeam":
     "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
+  "session.event.error.budgetAccountUserZoned":
+    "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（{zone}）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
+  "session.event.error.budgetAccountTeamZoned":
+    "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（{zone}）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
   "session.event.error.budgetReserve":
     "この呼び出しの最大見込み費用（{cost}）が予算の残りの基準を超えるため、モデルを呼び出しませんでした。",
   "session.event.error.sessionSpend":

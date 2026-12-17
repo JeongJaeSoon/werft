@@ -101,75 +101,75 @@ const DEFAULT_MAX_IN_FLIGHT = 16;
  */
 const REASON_MEMORY_MS = 5_000;
 
-/**
- * Sends each refusal to the authorizer's denial path and forgets it. The
- * refusal is answered before and whatever happens here: a report that
- * fails, times out or finds too many ahead of it is logged and dropped.
- */
-export function createDenialReporter(options: {
+type ReporterOptions = {
   authorizerUrl: string;
   token: string;
   logger: ProxyLogger;
   timeoutMs?: number;
   maxInFlight?: number;
-  reasonMemoryMs?: number;
-  now?: () => number;
-}): (denial: EgressDenial) => void {
-  const url = new URL("/egress-denials", options.authorizerUrl);
+};
+
+/**
+ * Sends each report to `path` on the authorizer and forgets it. What it
+ * reports is answered before and whatever happens here: a report that
+ * fails, times out or finds too many ahead of it is logged and dropped.
+ * `older` is the report an authorizer from before a field can read, sent
+ * once when the authorizer refuses the shape with a 400.
+ */
+function createReporter<T>(
+  path: string,
+  name: string,
+  // What the log names a report by; never its token.
+  fieldsOf: (report: T) => Record<string, unknown>,
+  options: ReporterOptions,
+  older?: (report: T) => T | undefined,
+): (report: T) => void {
+  const url = new URL(path, options.authorizerUrl);
   const timeoutMs = options.timeoutMs ?? DEFAULT_TIMEOUT_MS;
   const maxInFlight = options.maxInFlight ?? DEFAULT_MAX_IN_FLIGHT;
-  const memoryMs = options.reasonMemoryMs ?? REASON_MEMORY_MS;
-  const now = options.now ?? (() => performance.now());
-  const told = new Map<string, number>();
   let inFlight = 0;
-  const post = (body: EgressDenial): Promise<Response> =>
+  const post = (report: T): Promise<Response> =>
     fetch(url, {
       method: "POST",
       headers: {
         authorization: `Bearer ${options.token}`,
         "content-type": "application/json",
       },
-      body: JSON.stringify(body),
+      body: JSON.stringify(report),
       redirect: "error",
       signal: AbortSignal.timeout(timeoutMs),
     });
-  return (denial) => {
-    const destination = { host: denial.host, port: denial.port };
-    if (denial.reason !== undefined) {
-      const at = now();
-      for (const [key, until] of told) if (until <= at) told.delete(key);
-      const key = JSON.stringify(denial);
-      if (told.has(key)) return;
-      told.set(key, at + memoryMs);
-    }
+  return (report) => {
+    const fields = fieldsOf(report);
     if (inFlight >= maxInFlight) {
-      options.logger.warn("Egress denial report dropped", {
-        ...destination,
+      options.logger.warn(`${name} report dropped`, {
+        ...fields,
         reason: "too many in flight",
       });
       return;
     }
     inFlight += 1;
-    void post(denial)
+    void post(report)
       .then(async (first) => {
         let response = first;
-        // An API from before the reason reads none of it: told the address.
-        if (response.status === 400 && denial.reason !== undefined) {
-          await response.body?.cancel();
-          const { token, host, port } = denial;
-          response = await post({ token, host, port });
+        if (response.status === 400) {
+          const retry = older?.(report);
+          if (retry !== undefined) {
+            await response.body?.cancel();
+            response = await post(retry);
+          }
         }
         await response.body?.cancel();
         if (!response.ok) {
-          options.logger.warn("Egress denial report refused", {
-            ...destination,
+          options.logger.warn(`${name} report refused`, {
+            ...fields,
             status: response.status,
           });
         }
       })
       .catch((error: unknown) => {
-        options.logger.warn("Egress denial report failed", {
-          ...destination,
+        options.logger.warn(`${name} report failed`, {
+          ...fields,
           error: messageOf(error),
         });
       })
@@ -177,4 +177,73 @@ export function createDenialReporter(options: {
         inFlight -= 1;
       });
   };
+}
+
+/**
+ * Each refusal goes to the authorizer's denial path. An authorizer from
+ * before the reason reads none of it: it is told the address alone.
+ */
+export function createDenialReporter(
+  options: ReporterOptions & {
+    reasonMemoryMs?: number;
+    now?: () => number;
+  },
+): (denial: EgressDenial) => void {
+  const send = createReporter<EgressDenial>(
+    "/egress-denials",
+    "Egress denial",
+    (denial) => ({ host: denial.host, port: denial.port }),
+    options,
+    ({ token, host, port, reason }) =>
+      reason === undefined ? undefined : { token, host, port },
+  );
+  const memoryMs = options.reasonMemoryMs ?? REASON_MEMORY_MS;
+  const now = options.now ?? (() => performance.now());
+  const told = new Map<string, number>();
+  return (denial) => {
+    if (denial.reason !== undefined) {
+      const at = now();
+      for (const [key, until] of told) if (until <= at) told.delete(key);
+      const key = JSON.stringify(denial);
+      if (told.has(key)) return;
+      told.set(key, at + memoryMs);
+    }
+    send(denial);
+  };
+}
+
+/**
+ * A workspace MCP server's own 401 or 403 to a call it was sent, with the
+ * egress token of the attempt that made it.
+ */
+export type McpServerRefusal = {
+  token: string;
+  server: string;
+  /** Null for a GET or DELETE, which carries no JSON-RPC message. */
+  method: string | null;
+  /** Null for any method but tools/call. */
+  tool: string | null;
+  status: 401 | 403;
+};
+
+export const MCP_SERVER_REFUSALS_PATH = "/mcp-server-refusals";
+
+/**
+ * Each refusal goes to the authorizer, which keeps it on the turn. An older
+ * one answers 404, and the report is dropped as any refused one.
+ */
+export function createMcpServerRefusalReporter(
+  options: ReporterOptions,
+): (refusal: McpServerRefusal) => void {
+  return createReporter<McpServerRefusal>(
+    MCP_SERVER_REFUSALS_PATH,
+    "MCP server refusal",
+    (refusal) => ({
+      server: refusal.server,
+      method: refusal.method,
+      tool: refusal.tool,
+      status: refusal.status,
+    }),
+    options,
+  );
 }

@@ -19,7 +19,7 @@ import {
   userIdSchema,
 } from "../shared/ids.ts";
 import { timestampSchema } from "../shared/index.ts";
-import { conversationTurnIdSchema } from "../worker-protocol/conversation-runtime.ts";
+import { conversationTurnIdSchema } from "../worker-protocol/conversation-turn.ts";
 import { taskProposalViewSchema } from "./task-proposals.ts";
 
 // An agent's conversation turns as its admins read them: when, for whom, how

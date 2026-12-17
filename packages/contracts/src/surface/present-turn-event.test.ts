@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   APPROVAL_CHECKPOINT_FAILURE_VALUES,
+  readStoredEvent,
   repositoryRestoreFailedEventDataSchema,
   SESSION_EVENT_NAMES,
   type SessionEventName,
@@ -410,6 +411,43 @@ describe("presentTurnEvent", () => {
     expect(
       presentTurnEvent({ event: "error", data: refused() }).summary,
     ).not.toContainEqual({ key: "session.event.error.budgetAccountUser" });
+  });
+
+  test("a budget account's refusal names the budget time zone it was cut in; UTC, or none an older image kept, keeps the UTC key", () => {
+    const refused = (
+      budget_owner: "user" | "team",
+      budget_time_zone?: string,
+    ) => ({
+      code: contracts.BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
+      message: "refused",
+      budget_owner,
+      ...(budget_time_zone === undefined ? {} : { budget_time_zone }),
+    });
+    expect(
+      presentTurnEvent({ event: "error", data: refused("user", "Asia/Seoul") })
+        .summary,
+    ).toEqual([
+      {
+        key: "session.event.error.budgetAccountUserZoned",
+        params: { zone: "Asia/Seoul" },
+      },
+    ]);
+    expect(
+      presentTurnEvent({
+        event: "error",
+        data: refused("team", "America/New_York"),
+      }).summary,
+    ).toEqual([
+      {
+        key: "session.event.error.budgetAccountTeamZoned",
+        params: { zone: "America/New_York" },
+      },
+    ]);
+    for (const data of [refused("team", "UTC"), refused("team")]) {
+      expect(presentTurnEvent({ event: "error", data }).summary).toEqual([
+        { key: "session.event.error.budgetAccountTeam" },
+      ]);
+    }
   });
 
   test("a budget account's refusal only the call's reserve made names its cost; one an older image wrote reads as the limit reached", () => {
@@ -837,6 +875,26 @@ describe("presentTurnEvent", () => {
       ],
     });
   });
+
+  // What a web that knows none of the wakeup notices does with them: the
+  // stored row reads, and it shows as a system line named by its subtype.
+  test.each([
+    ["wakeup_set", { at: "2027-01-15T08:00:00.000Z" }],
+    ["wakeup_dropped", { at: "2027-01-15T08:00:00.000Z", reason: "idle_exit" }],
+    ["wakeup_fired", { at: "2027-01-15T08:00:00.000Z" }],
+  ])(
+    "a %s notice reads and shows by its name to a reader that does not know it",
+    (subtype, fields) => {
+      const data = { type: "system", subtype, ...fields, after_turn: true };
+      const stored = readStoredEvent("system", data);
+
+      expect(stored.readable).toBe(true);
+      expect(presentTurnEvent(stored.payload)).toEqual({
+        label: { key: "session.event.kind.system" },
+        summary: [{ text: subtype }],
+      });
+    },
+  );
 
   test("background work stopped to give the slot to a waiting person says so, still naming only the checked commands", () => {
     const stopped = (reason: unknown) =>

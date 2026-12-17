@@ -18,7 +18,7 @@ import {
 import { appHarness } from "../test-support/render-app.tsx";
 import type { SessionsSearch } from "./sessions.tsx";
 
-const { renderAt, screen, waitFor, act, within, fireEvent } =
+const { cleanup, renderAt, screen, waitFor, act, within, fireEvent } =
   await appHarness();
 // After the harness: the screen's kit has to see the DOM when it loads.
 const { withSessionsFilter } = await import("./sessions.tsx");
@@ -2211,6 +2211,48 @@ describe("session detail", () => {
     ).toBeNull();
   });
 
+  test("a budget account's refusal names the budget time zone its month lifts in, in each language; UTC keeps the UTC words", async () => {
+    const refusedIn = (budget_time_zone: string) => ({
+      ...detail,
+      attention: {
+        code: "BUDGET_EXCEEDED",
+        reason: "The agent team's monthly budget account refused a model call",
+        budget_owner: "team",
+        budget_time_zone,
+      },
+    });
+    const routesIn = (zone: string) => ({
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () => json(200, refusedIn(zone)),
+      [`GET /v1/sessions/${SESSION_ID}/usage`]: () =>
+        json(200, { ...usage, budget_exceeded: false }),
+    });
+    for (const [locale, words] of [
+      [
+        "ko",
+        "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(Asia/Seoul)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+      ],
+      [
+        "en",
+        "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (Asia/Seoul), or sooner when a workspace admin raises the limit.",
+      ],
+      [
+        "ja",
+        "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（Asia/Seoul）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
+      ],
+    ] as const) {
+      renderAt(`/sessions/${SESSION_ID}`, routesIn("Asia/Seoul"), locale);
+      expect(await screen.findByText(words), locale).toBeTruthy();
+      cleanup();
+    }
+    renderAt(`/sessions/${SESSION_ID}`, routesIn("UTC"));
+    expect(
+      await screen.findByText(
+        "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
+      ),
+    ).toBeTruthy();
+  });
+
   test("a budget account's refusal only the call's reserve made names that cost, not the limit reached", async () => {
     const refused = {
       ...detail,
@@ -2903,7 +2945,7 @@ describe("session detail", () => {
     await waitFor(() => expect(stream.requests).toHaveLength(1));
     await act(async () => stream.open());
     await user.click(
-      within(screen.getByRole("navigation", { name: "메뉴 위치" })).getByRole(
+      within(await screen.findByRole("navigation", { name: "위치" })).getByRole(
         "link",
         { name: "세션" },
       ),
@@ -5355,15 +5397,21 @@ describe("세션 상세 레이아웃", () => {
     renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
     const heading = await screen.findByRole("heading", { level: 1 });
     const header = heading.closest("header") as HTMLElement;
-    // The way back is the top bar's trail; the head has no trail of its own.
-    expect(within(header).queryByRole("navigation")).toBeNull();
-    const trail = screen.getByRole("navigation", { name: "메뉴 위치" });
+    expect(header.dataset.slot).toBe("page-header");
+    // As on every detail page: the trail and the title make one column, and
+    // the commands stand beside it from its top, level with the trail.
+    const trail = within(header).getByRole("navigation", { name: "위치" });
+    expect(trail.nextElementSibling).toBe(heading);
+    expect(trail.className.split(" ")).toContain("mb-2");
     expect(
       within(trail).getByRole("link", { name: "세션" }).getAttribute("href"),
     ).toBe("/sessions");
     expect(heading.textContent).toContain("답변 대기");
     // The head holds only the commands and the id's copy button.
     const controls = within(header).getByRole("group", { name: "세션 조작" });
+    const column = trail.parentElement as HTMLElement;
+    expect(column.nextElementSibling?.contains(controls)).toBe(true);
+    expect(column.parentElement?.classList.contains("items-start")).toBe(true);
     expect(
       within(controls)
         .getAllByRole("button")
@@ -5390,6 +5438,42 @@ describe("세션 상세 레이아웃", () => {
     const progress = await sessionProgress();
     await waitFor(() => expect(progress.textContent).toContain("<$0.01"));
   });
+
+  test.each([
+    ["대화", "", true],
+    ["성과물", "?tab=outputs", false],
+  ] as const)(
+    "%s 탭: 대화 틀만 화면 높이를 쓰고, 768부터는 맨 위 줄 높이를 빼지 않으며 아래 64를 화면 밖에 둔다",
+    async (_, search, chat) => {
+      renderAt(`/sessions/${SESSION_ID}${search}`, detailRoutes);
+      const heading = await screen.findByRole("heading", { level: 1 });
+      const frame = heading.closest('[data-slot="page-frame"]') as HTMLElement;
+      const classes = frame.className.split(" ");
+      // Below md the menu line is still above the chat.
+      const narrow =
+        "h-[calc(100dvh-var(--werft-topbar-h)-var(--werft-shell-notice-h))]";
+      // From md the frame runs the page's bottom 64 past the screen, so the
+      // composer meets the screen's end until the page is scrolled down.
+      const wide =
+        "md:h-[calc(100dvh-var(--werft-shell-notice-h)+var(--werft-space-page-bottom))]";
+      expect(classes.includes(narrow)).toBe(chat);
+      expect(classes.includes(wide)).toBe(chat);
+      // Nothing under the composer on a phone.
+      expect(classes.includes("pb-0")).toBe(chat);
+      // Both tabs leave a page's 64px under their end.
+      expect(classes.includes("md:pb-[var(--werft-space-page-bottom)]")).toBe(
+        true,
+      );
+      expect(classes.some((name) => /^md:pb-\d/.test(name))).toBe(false);
+      const composer = screen.getByRole("textbox", {
+        name: "다음 지시",
+        hidden: true,
+      });
+      const held = composer.closest(".sticky");
+      expect(held?.classList.contains("bottom-0")).toBe(true);
+      expect(held?.classList.contains("pb-4")).toBe(true);
+    },
+  );
 
   // happy-dom lays nothing out, so this pins what keeps the boxes still; the
   // positions were measured in a browser at 390 to 1920px.
@@ -5441,9 +5525,11 @@ describe("세션 상세 레이아웃", () => {
         // row is top-aligned, so its height leaves the title where it was.
         expect(outcome.classList.contains("w-0")).toBe(true);
         expect(outcome.classList.contains("min-w-full")).toBe(true);
-        expect(heading.parentElement?.classList.contains("items-start")).toBe(
-          true,
-        );
+        expect(
+          heading.parentElement?.parentElement?.classList.contains(
+            "items-start",
+          ),
+        ).toBe(true);
         // A button tall, so a one-line title stays level with the buttons.
         expect(
           heading.classList.contains("min-h-[var(--werft-control-height-sm)]"),
@@ -6070,41 +6156,56 @@ describe("sessionSearch", () => {
 });
 
 describe("세션 상세 머리 경로", () => {
-  const trail = async () => {
-    const [header] = await screen.findAllByRole("banner");
-    return within(header as HTMLElement);
+  // The way up sits above the session's title: parents only, so the title
+  // is not said twice.
+  const trailAbove = async (title: string) => {
+    const heading = await screen.findByRole("heading", { level: 1 });
+    await waitFor(() => expect(heading.textContent).toContain(title));
+    const trail = await screen.findByRole("navigation", { name: "위치" });
+    expect(
+      trail.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
+    return trail;
   };
 
-  test("세션 목록으로 가는 링크 다음에 세션 제목이 온다", async () => {
+  test("세션 목록으로 가는 링크가 세션 제목 위에 온다", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
       ...detailRoutes,
       [`GET /v1/sessions/${SESSION_ID}`]: () =>
         json(200, { ...detail, title: "결제 오류 고치기" }),
     });
-    const bar = await trail();
-    expect(await bar.findByText("결제 오류 고치기")).toBeTruthy();
-    expect(bar.getByRole("link", { name: "세션" }).getAttribute("href")).toBe(
-      "/sessions",
-    );
+    const trail = await trailAbove("결제 오류 고치기");
+    expect(trail.textContent).toBe("세션");
+    expect(
+      within(trail).getByRole("link", { name: "세션" }).getAttribute("href"),
+    ).toBe("/sessions");
+    expect(trail.querySelector("[aria-current]")).toBeNull();
+    // One trail, in the page: no line across the top holds another.
+    expect(screen.getAllByRole("navigation", { name: "위치" })).toEqual([
+      trail,
+    ]);
+    expect(screen.getByRole("main").contains(trail)).toBe(true);
   });
 
-  test("주소 끝에 /가 붙어도 세션 제목을 보인다", async () => {
+  test("주소 끝에 /가 붙어도 경로를 보인다", async () => {
     renderAt(`/sessions/${SESSION_ID}/`, {
       ...detailRoutes,
       [`GET /v1/sessions/${SESSION_ID}`]: () =>
         json(200, { ...detail, title: "결제 오류 고치기" }),
     });
-    const bar = await trail();
-    expect(await bar.findByText("결제 오류 고치기")).toBeTruthy();
+    const trail = await trailAbove("결제 오류 고치기");
+    expect(within(trail).getByRole("link", { name: "세션" })).toBeTruthy();
   });
 
-  test("제목이 없으면 머리글처럼 짧은 id를 보인다", async () => {
+  test("제목이 없어 짧은 id가 제목이어도 경로는 세션 목록으로 간다", async () => {
     renderAt(`/sessions/${SESSION_ID}`, detailRoutes);
-    const bar = await trail();
-    expect(await bar.findByText(SESSION_ID.slice(0, 8))).toBeTruthy();
+    const trail = await trailAbove(SESSION_ID.slice(0, 8));
+    expect(
+      within(trail).getByRole("link", { name: "세션" }).getAttribute("href"),
+    ).toBe("/sessions");
   });
 
-  test("열어 둔 세션을 다시 불러오다 실패하면 예전 제목을 지운다", async () => {
+  test("열어 둔 세션을 다시 불러오다 실패하면 경로도 함께 지운다", async () => {
     let visible = true;
     const { services } = renderAt(`/sessions/${SESSION_ID}`, {
       ...detailRoutes,
@@ -6113,8 +6214,7 @@ describe("세션 상세 머리 경로", () => {
           ? json(200, { ...detail, title: "결제 오류 고치기" })
           : apiError(404, "NOT_FOUND", "Resource not found"),
     });
-    const bar = await trail();
-    expect(await bar.findByText("결제 오류 고치기")).toBeTruthy();
+    await trailAbove("결제 오류 고치기");
 
     visible = false;
     await act(() =>
@@ -6124,21 +6224,18 @@ describe("세션 상세 머리 경로", () => {
       }),
     );
     expect(await screen.findByText(/이 세션을 찾을 수 없습니다/)).toBeTruthy();
-    expect(bar.queryByText("결제 오류 고치기")).toBeNull();
-    expect(bar.queryByRole("link")).toBeNull();
+    expect(screen.queryByText("결제 오류 고치기")).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "위치" })).toBeNull();
   });
 
-  test("세션을 불러오지 못하면 빈 이름 앞에 구분선을 남기지 않고 항목 이름만 둔다", async () => {
+  test("세션을 불러오지 못하면 경로를 그리지 않는다", async () => {
     renderAt(`/sessions/${SESSION_ID}`, {
       ...detailRoutes,
       [`GET /v1/sessions/${SESSION_ID}`]: () =>
         apiError(404, "NOT_FOUND", "no such session"),
     });
     expect(await screen.findByText(/이 세션을 찾을 수 없습니다/)).toBeTruthy();
-    const bar = await trail();
-    expect(bar.queryByRole("link")).toBeNull();
-    expect(bar.getByText("세션")).toBeTruthy();
-    expect(bar.queryByText("/")).toBeNull();
+    expect(screen.queryByRole("navigation", { name: "위치" })).toBeNull();
   });
 });
 
@@ -6165,12 +6262,10 @@ describe("세션 공유 범위", () => {
   const FAILED = "공유 범위를 확인하지 못했습니다.";
 
   test.each([
-    [share(), "워크스페이스"],
-    [
-      share({ audience_limited: true }),
-      "워크스페이스(담당 팀 밖 사람은 보지 못함)",
-    ],
-    [share({ scope: "private" }), "세션을 가진 사람만"],
+    [share(), "팀이 보기(워크스페이스 모두)"],
+    [share({ audience_limited: true }), "팀이 보기(이 에이전트의 팀 사람)"],
+    // Someone else's session: its creator's alone, not the viewer's.
+    [share({ scope: "private" }), "만든 사람만 보기"],
     [share({ scope: "private_channel" }), "비공개 채널의 지금 멤버"],
     [
       share({ scope: "people", user_ids: [USER(1), USER(2), USER(3)] }),
@@ -6251,10 +6346,10 @@ describe("세션 공유 범위", () => {
         ?.textContent,
     ).toBe(FAILED);
     await user.click(retry);
-    const shown = await within(meta).findByText(/세션을 가진 사람만/);
+    const shown = await within(meta).findByText(/만든 사람만 보기/);
     // The pressed retry is gone; focus lands on what it brought.
     expect(document.activeElement === shown).toBe(true);
-    expect(shown.textContent).toBe("공유 범위: 세션을 가진 사람만");
+    expect(shown.textContent).toBe("공유 범위: 만든 사람만 보기");
     expect(shown.getAttribute("tabindex")).toBe("-1");
     expect(within(meta).queryByRole("alert") === null).toBe(true);
     expect(
@@ -6275,7 +6370,7 @@ describe("세션 공유 범위", () => {
     await within(meta).findByRole("alert");
     // The window coming back into view reads again; no one pressed retry.
     window.dispatchEvent(new Event("visibilitychange"));
-    const shown = await within(meta).findByText(/세션을 가진 사람만/);
+    const shown = await within(meta).findByText(/만든 사람만 보기/);
     expect(reads).toBe(2);
     expect(document.activeElement === shown).toBe(false);
   });
@@ -6333,7 +6428,7 @@ describe("세션 공유 범위", () => {
           : apiError(503, "BACKEND_UNAVAILABLE", "down"),
       ...otherRoutes(() => json(200, share({ session_id: OTHER_ID }))),
     });
-    await within(await sessionMeta()).findByText(/세션을 가진 사람만/);
+    await within(await sessionMeta()).findByText(/만든 사람만 보기/);
     // Coming back reads the share again; that read fails.
     act(() => history.push(`/sessions/${OTHER_ID}`));
     await screen.findByRole("heading", {
@@ -6346,7 +6441,7 @@ describe("세션 공유 범위", () => {
     const meta = await sessionMeta();
     expect((await within(meta).findByRole("alert")).textContent).toBe(FAILED);
     expect(reads).toBe(2);
-    expect((meta.textContent ?? "").includes("세션을 가진 사람만")).toBe(false);
+    expect((meta.textContent ?? "").includes("만든 사람만 보기")).toBe(false);
   });
 
   test("다른 세션으로 옮기면 앞 세션의 공유 범위가 보이지 않는다", async () => {
@@ -6383,7 +6478,7 @@ describe("세션 공유 범위", () => {
       },
       ...otherRoutes(() => json(200, share({ session_id: OTHER_ID }))),
     });
-    await within(await sessionMeta()).findByText(/세션을 가진 사람만/);
+    await within(await sessionMeta()).findByText(/만든 사람만 보기/);
     act(() => history.push(`/sessions/${OTHER_ID}`));
     await screen.findByRole("heading", {
       name: new RegExp(`^${OTHER_ID.slice(0, 8)}`),
@@ -6399,7 +6494,7 @@ describe("세션 공유 범위", () => {
     expect(reads).toBe(3);
     expect(document.activeElement === retry).toBe(true);
     act(() => answer(json(200, share({ scope: "private" }))));
-    expect(await within(meta).findByText(/세션을 가진 사람만/)).toBeTruthy();
+    expect(await within(meta).findByText(/만든 사람만 보기/)).toBeTruthy();
   });
 
   test("돌아와 다시 읽는 동안 다른 세션의 실패를 이 세션의 자리에 보이지 않는다", async () => {
@@ -6436,7 +6531,7 @@ describe("세션 공유 범위", () => {
     );
     act(() => answer(json(200, share({ scope: "private" }))));
     expect(
-      await within(await sessionMeta()).findByText(/세션을 가진 사람만/),
+      await within(await sessionMeta()).findByText(/만든 사람만 보기/),
     ).toBeTruthy();
   });
 
