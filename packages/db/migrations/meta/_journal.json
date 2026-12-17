@@ -3188,10 +3188,17 @@
       "breakpoints": true
     },
     {
-      "idx": 553,
+      "idx": 562,
       "version": "7",
-      "when": 1797519588058,
-      "tag": "0553_mcp_connection_subjects",
+      "when": 1797519631425,
+      "tag": "0562_thread_personal_sessions",
+      "breakpoints": true
+    },
+    {
+      "idx": 565,
+      "version": "7",
+      "when": 1797539127850,
+      "tag": "0565_mcp_connection_subjects",
       "breakpoints": true
     }
   ]

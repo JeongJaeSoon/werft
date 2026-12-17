@@ -8,7 +8,7 @@ import {
   workspaceMcpToolBlocker,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, notInArray, sql } from "drizzle-orm";
-import { lockAgentToChange } from "../../agents/agents.ts";
+import { lockAgentToChange } from "../../agents/index.ts";
 import type { Database } from "../../queries.ts";
 import {
   agentReleases,
