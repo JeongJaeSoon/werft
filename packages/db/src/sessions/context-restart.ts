@@ -18,7 +18,9 @@ import { RESTORE_FAILURES_CLEARED } from "./restore-failures.ts";
  * checkpoint row here, which is what collection keeps by: the transcript and
  * workspace of a context given up are not deleted with it. A session running
  * on a fallback base has its pointer damaged, and the base is the last state
- * of that context that verified, so the base is marked with it.
+ * of that context that verified, so the base is marked with it. What the
+ * session row named before is marked too: a context given up before rows were
+ * marked is kept by that column alone, and this retirement moves it.
  */
 export async function retireContext(
   tx: Database,
@@ -35,6 +37,7 @@ export async function retireContext(
   const retired = [
     session.checkpointRevision,
     session.checkpointFallbackRevision,
+    session.contextResetCheckpointRevision,
   ].filter((revision) => revision !== null);
   if (retired.length > 0) {
     await tx

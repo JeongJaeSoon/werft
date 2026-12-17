@@ -889,6 +889,46 @@ describe("what collection keeps of a context given up", () => {
     });
   });
 
+  test("a second give-up after one made before rows were marked keeps the first: the session row moves on, so the row it named is marked", async () => {
+    const worker = await claimedSession(db, gateway, {
+      ownerId: crypto.randomUUID(),
+    });
+    await ranFirstTurn(worker);
+    expect((await commit(worker, 1)).outcome).toBe("committed");
+    expect((await commit(worker, 2)).outcome).toBe("committed");
+    // Given up before checkpoint rows were marked: only the session row says.
+    await db
+      .update(sessions)
+      .set({ contextResetCheckpointRevision: 0 })
+      .where(eq(sessions.id, worker.sessionId));
+    expect(await retired(worker.sessionId)).toEqual([0]);
+    await gone(worker);
+    const held = await sessionRow(worker.sessionId);
+    expect(held.admissionState).toBe("recovery_required");
+
+    const decided = await createPostgresSessionControl(db).decideRecoveryAtomic(
+      {
+        principal: { ownerId: held.ownerId },
+        sessionId: held.id,
+        idempotencyKey: crypto.randomUUID(),
+        payloadHash: crypto.randomUUID(),
+        decision: {
+          decision: "start_fresh",
+          expected_revision: held.revision,
+          reason: "the context is given up a second time",
+        },
+        now: new Date(),
+      },
+    );
+
+    expect(decided.outcome).toBe("accepted");
+    // The row now names revision 2 only; revision 0 is kept by its own mark.
+    expect(await sessionRow(held.id)).toMatchObject({
+      contextResetCheckpointRevision: 2,
+    });
+    expect(await retired(held.id)).toEqual([0, 2]);
+  });
+
   test("names nothing of a session never given up, the one revision an older session's row names, and nothing whose objects are gone", async () => {
     const worker = await claimedSession(db, gateway, {
       ownerId: crypto.randomUUID(),
