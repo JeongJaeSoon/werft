@@ -566,6 +566,86 @@ test("required integration never treats an unplanned skip as success", () => {
   expect(verdict("integration", { ...docs, RESULT: "failure" })).not.toBe(0);
 });
 
+test("a pull request that plans no integration domain skips it by an explicit verdict, and nothing else may", () => {
+  const output = (job: string, env: Record<string, string>) => {
+    const command = workflow.jobs[job]?.steps.find(
+      (s) => s.id === "verdict",
+    )?.run;
+    const run = Bun.spawnSync(["bash", "-c", command ?? "exit 9"], {
+      env: { ...Bun.env, ...env },
+    });
+    return { exitCode: run.exitCode, stdout: run.stdout.toString() };
+  };
+  for (const job of ["check", "integration"]) {
+    expect(
+      workflow.jobs[job]?.steps.find((s) => s.id === "verdict")?.env?.DOMAINS,
+    ).toBe(`\${{ needs.changes.outputs.domains }}`);
+  }
+  const integration = {
+    PLAN: "success",
+    TESTS: "true",
+    DOCS_ONLY: "false",
+    RESULT: "skipped",
+    EVENT: "pull_request",
+    ONLY: "all",
+    E2E: "success",
+    CONFORMANCE_PLAN: "false",
+    CONFORMANCE: "skipped",
+    QUICKSTART: "success",
+    DOMAINS: "[]",
+  };
+  const check = {
+    PLAN: "success",
+    STATIC: "success",
+    BASELINE: "success",
+    EVENT: "pull_request",
+    DOCS: "skipped",
+    TESTS: "true",
+    DOCS_ONLY: "false",
+    RESULT: "skipped",
+    DOMAINS: "[]",
+  };
+  const skipped =
+    "skipped; no integration domain holds a test file the changed paths reach";
+  expect(output("integration", integration)).toEqual({
+    exitCode: 0,
+    stdout: `integration: ${skipped}\n`,
+  });
+  expect(output("check", check)).toEqual({
+    exitCode: 0,
+    stdout: `check: ${skipped}\n`,
+  });
+  for (const [job, env] of [
+    ["integration", integration],
+    ["check", check],
+  ] as const) {
+    // A skip with a planned domain, or anywhere but a pull request.
+    for (const domains of ['["db"]', "", "[ ]"])
+      expect(verdict(job, { ...env, DOMAINS: domains })).not.toBe(0);
+    for (const event of ["push", "workflow_dispatch"])
+      expect(verdict(job, { ...env, EVENT: event })).not.toBe(0);
+    // An empty plan whose jobs ran anyway, or failed.
+    for (const result of ["success", "failure", "cancelled", ""])
+      expect(verdict(job, { ...env, RESULT: result })).not.toBe(0);
+    expect(verdict(job, { ...env, REUSED: "run 1" })).not.toBe(0);
+    expect(verdict(job, { ...env, TESTS: "false" })).not.toBe(0);
+  }
+});
+
+test("each job behind integration-domain sets its own condition, so a skipped domain matrix skips none of them", () => {
+  const behind = Object.entries(workflow.jobs).filter(([, job]) =>
+    [job.needs ?? []].flat().includes("integration-domain"),
+  );
+  expect(behind.map(([name]) => name).sort()).toEqual([
+    "check",
+    "integration",
+    "select-observe",
+  ]);
+  for (const [, job] of behind) {
+    expect(job.if).toMatch(/^(always\(\)|!cancelled\(\))/);
+  }
+});
+
 test("integration refuses cancelled heavy jobs even after every domain passed", () => {
   // A pull request: the conformance suite is not planned and never runs.
   const passed = {
@@ -1559,22 +1639,33 @@ test("an integration domain no changed path reaches starts no job", () => {
   expect(changes?.outputs?.integration_matrix).toBe(
     "${{ steps.domains.outputs.matrix }}",
   );
-  // The bun the plan and the planners need, before the plan selects a pull
-  // request's domains, on every run.
-  const setup = changes?.steps.find(
+  // The bun and the dependencies the plan and the planners need, before the
+  // plan selects a pull request's domains, on every run. A failed install
+  // leaves the selection to the declared rules, so it fails no plan.
+  const steps = changes?.steps ?? [];
+  const setupAt = steps.findIndex(
     (s) => s.uses === "./.github/actions/bun-setup",
   );
-  expect(setup?.if).toBeUndefined();
-  expect(changes?.steps.indexOf(setup!)).toBe(
-    changes!.steps.findIndex((s) => s.id === "plan") - 1,
-  );
+  expect(steps[setupAt]?.if).toBeUndefined();
+  const planAt = steps.findIndex((s) => s.id === "plan");
+  expect(setupAt).toBe(planAt - 2);
+  const install = steps[planAt - 1] as Step & {
+    "continue-on-error"?: boolean;
+  };
+  expect(install?.run).toBe("scripts/bun-install.sh --frozen-lockfile");
+  expect(install?.if).toBeUndefined();
+  expect(install?.["continue-on-error"]).toBe(true);
   expect(changes?.steps.find((s) => s.id === "plan")?.env?.PLAN_DOMAINS).toBe(
     "true",
   );
   const step = changes?.steps.find((s) => s.id === "domains");
   // Made before reuse is judged: ci-reuse.sh holds a reused run to these job
-  // names. A reused run still starts no domain, as its tests flag is off.
-  expect(step?.if).toBe("steps.plan.outputs.tests == 'true'");
+  // names. A reused run still starts no domain, as its tests flag is off, and
+  // a pull request whose changed paths reach no domain's test file has none.
+  expect(step?.if).toBe(
+    "steps.plan.outputs.tests == 'true' && steps.plan.outputs.domains != '[]'",
+  );
+  expect(job?.if).toContain("needs.changes.outputs.domains != '[]'");
   const ids = changes?.steps.map((s) => s.id) ?? [];
   expect(ids.indexOf("domains")).toBeGreaterThan(-1);
   expect(ids.indexOf("domains")).toBeLessThan(ids.indexOf("reuse"));

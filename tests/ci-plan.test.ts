@@ -23,6 +23,7 @@ import {
   source,
   valueSpecs,
 } from "../.github/scripts/reach.ts";
+import { selectByReach } from "../.github/scripts/select-observe.ts";
 import { suiteFiles } from "../.github/scripts/test-files.ts";
 import {
   partOf,
@@ -76,6 +77,55 @@ function fixture(before: string[] = ["README.md"], after: string[] = []) {
   return { repo, base, temporary, output: join(temporary, "output") };
 }
 
+/**
+ * A `bun` that runs `selectObserve` (shell) for select-observe.ts and
+ * `integrationJobs` for integration-jobs.ts, and is the real bun otherwise.
+ */
+function fakeBun(selectObserve: string, integrationJobs = "") {
+  const directory = mkdtempSync(join(root, "bun-"));
+  writeFileSync(
+    join(directory, "bun"),
+    [
+      "#!/usr/bin/env bash",
+      'case "$1" in',
+      `  */select-observe.ts) ${selectObserve} ;;`,
+      ...(integrationJobs
+        ? [`  */integration-jobs.ts) ${integrationJobs} ;;`]
+        : []),
+      "esac",
+      `exec ${JSON.stringify(process.execPath)} "$@"`,
+      "",
+    ].join("\n"),
+    { mode: 0o755 },
+  );
+  return directory;
+}
+
+/** ci.yml's plan of a pull request (or `event`) with a `bun` from fakeBun. */
+function planWith(
+  bun: string,
+  paths: string[],
+  event = "pull_request",
+  env: Record<string, string> = {},
+) {
+  return plan(
+    fixture(undefined, paths),
+    event,
+    undefined,
+    "main",
+    "tagged",
+    "",
+    {
+      PLAN_DOMAINS: "true",
+      PATH: `${bun}:${Bun.env.PATH}`,
+      ...env,
+    },
+  );
+}
+
+/** A `bun` on which select-observe.ts select fails. */
+const SELECT_FAILS = "echo 'select-observe: no reach' >&2; exit 1";
+
 /** A `gh` that answers every tag lookup the same way, or runs `script`. */
 function fakeGh(answer: "tagged" | "untagged" | "down" | { script: string }) {
   const directory = mkdtempSync(join(root, "gh-"));
@@ -117,8 +167,8 @@ function plan(
       GITHUB_OUTPUT: f.output,
       GH_REPO: "owner/repo",
       HEAD_SHA: head,
-      PATH: `${fakeGh(gh)}:${Bun.env.PATH}`,
       ...env,
+      PATH: `${fakeGh(gh)}:${env.PATH ?? Bun.env.PATH}`,
     },
   });
   const written = existsSync(f.output) ? readFileSync(f.output, "utf8") : "";
@@ -602,8 +652,12 @@ describe("a main push after push runs ci.yml's main group cancelled", () => {
 
   test("a dropped code change names no pull request selection", () => {
     // The push carries what its PR run never saw: ci-reuse.sh must judge
-    // every domain.
-    const env = { ...dropping, PLAN_DOMAINS: "true" };
+    // every domain. The declared rules choose, which needs no reach.
+    const env = {
+      ...dropping,
+      PLAN_DOMAINS: "true",
+      PATH: `${fakeBun(SELECT_FAILS)}:${Bun.env.PATH}`,
+    };
     const code = [{ path: "apps/worker/src/a.ts", run: "completed cancelled" }];
     const dropped = burst(code, env, "apps/worker/src/b.ts").result;
     expect(dropped.exitCode).toBe(0);
@@ -1245,16 +1299,103 @@ test("a pull request of a path no conditional job builds from leaves them all ou
   });
 });
 
-describe("a pull request runs the integration domains its changed paths reach", () => {
+describe("a pull request runs the integration domains that hold a test file its changed paths reach", () => {
+  const ALL = JSON.stringify(allDomains);
+
+  test("a pull request plans what select-observe.ts select gives it, and a main push of the same diff names that as `selected` and runs every domain", () => {
+    const repo = join(import.meta.dir, "..");
+    const declaration = readFileSync(
+      join(repo, ".github/integration-domains.yml"),
+      "utf8",
+    );
+    // A path the tree has, so reach follows it.
+    const path = "packages/storage/src/index.ts";
+    expect(existsSync(join(repo, path))).toBe(true);
+    const expected = selectByReach({
+      cwd: repo,
+      declaration,
+      domains: assign(suiteFiles(repo), readJobs(declaration)),
+      changed: [path],
+    });
+    // Narrower than every domain, so the plan does not merely run them all.
+    expect(expected.domains.length).toBeGreaterThan(0);
+    expect(expected.domains.length).toBeLessThan(allDomains.length);
+    const real = process.execPath.replace(/\/[^/]+$/, "");
+    const pr = planWith(real, [path]);
+    expect(pr.exitCode).toBe(0);
+    expect(pr.stdout).not.toContain("::warning::");
+    expect(pr.stderr).toContain(`domains: ${expected.reason}`);
+    expect(pr.output).toMatchObject({
+      tests: "true",
+      domains: JSON.stringify(expected.domains),
+      product: String(expected.product),
+    });
+    expect(pr.selected).toBe("");
+    const push = planWith(real, [path], "push");
+    expect(push.exitCode).toBe(0);
+    expect(push.output).toMatchObject({ tests: "true", domains: ALL });
+    expect(push.selected).toBe(JSON.stringify(expected.domains));
+  }, 120_000);
+
+  test("no domain holding such a file plans none on a pull request; a main push still runs every domain and names none", () => {
+    const none = fakeBun("printf 'domains=[]\\nproduct=false\\n'; exit 0");
+    const pr = planWith(none, ["apps/worker/src/a.ts"]);
+    expect(pr.exitCode).toBe(0);
+    expect(pr.output).toMatchObject({
+      tests: "true",
+      docs_only: "false",
+      domains: "[]",
+      product: "false",
+      quickstart: "false",
+    });
+    const push = planWith(none, ["apps/worker/src/a.ts"], "push");
+    expect(push.exitCode).toBe(0);
+    expect(push.output).toMatchObject({ tests: "true", domains: ALL });
+    // ci-reuse.sh then judges every domain.
+    expect(push.selected).toBe("");
+  });
+
+  test("a failed selection falls back to the declared rules with a warning; both failing fails a pull request and names none on a push", () => {
+    const declaration = readFileSync(
+      join(import.meta.dir, "../.github/integration-domains.yml"),
+      "utf8",
+    );
+    const paths = ["apps/worker/src/a.ts"];
+    const fallback = planWith(fakeBun(SELECT_FAILS), paths);
+    expect(fallback.exitCode).toBe(0);
+    expect(fallback.stdout).toContain(
+      "::warning::select-observe.ts select failed",
+    );
+    expect(fallback.output.domains).toBe(
+      JSON.stringify(selectDomains(declaration, paths).domains),
+    );
+    const neither = fakeBun(SELECT_FAILS, "exit 1");
+    expect(planWith(neither, paths).exitCode).not.toBe(0);
+    const push = planWith(neither, paths, "push");
+    expect(push.exitCode).toBe(0);
+    expect(push.output.domains).toBe(ALL);
+    expect(push.selected).toBe("");
+    // Garbage from the selection is no plan either.
+    const garbage = fakeBun("echo 'domains=[\"db\"]'; exit 0");
+    expect(planWith(garbage, paths).exitCode).not.toBe(0);
+  });
+});
+
+describe("the declared rules choose a pull request's integration domains when the selection by reach fails", () => {
   const declaration = readFileSync(
     join(import.meta.dir, "../.github/integration-domains.yml"),
     "utf8",
   );
-  // ci.yml's plan: PLAN_DOMAINS selects the domains of a pull request.
-  const selected = (paths: string[], event = "pull_request") =>
-    plan(fixture(undefined, paths), event, undefined, "main", "tagged", "", {
-      PLAN_DOMAINS: "true",
-    });
+  // ci.yml's plan: PLAN_DOMAINS selects the domains of a pull request. Here
+  // select-observe.ts select fails, so integration-jobs.ts select chooses.
+  const selected = (paths: string[], event = "pull_request", asked = true) => {
+    const result = planWith(fakeBun(SELECT_FAILS), paths, event);
+    const warning =
+      "::warning::select-observe.ts select failed; the declared rules choose the integration domains (integration-jobs.ts select)";
+    if (asked) expect(result.stdout).toContain(warning);
+    else expect(result.stdout).not.toContain(warning);
+    return result;
+  };
   const ALL = JSON.stringify(allDomains);
 
   // [changed paths, domains, e2e and the guides run, why everything runs]
@@ -1407,11 +1548,15 @@ describe("a pull request runs the integration domains its changed paths reach", 
   });
 
   test("prose, the web console alone, a main push and images.yml keep their plans", () => {
-    expect(selected(["docs/guide.md"]).output).toMatchObject({
+    expect(
+      selected(["docs/guide.md"], "pull_request", false).output,
+    ).toMatchObject({
       domains: "[]",
       product: "false",
     });
-    expect(selected(["apps/web/src/a.tsx"]).output).toMatchObject({
+    expect(
+      selected(["apps/web/src/a.tsx"], "pull_request", false).output,
+    ).toMatchObject({
       domains: '["surface"]',
       product: "true",
     });

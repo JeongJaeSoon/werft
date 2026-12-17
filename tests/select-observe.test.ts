@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
@@ -10,12 +11,15 @@ import {
 import {
   changedList,
   countFailures,
+  domainsOf,
   failedFiles,
   jobRuns,
   newList,
+  notRunWarnings,
   type Observation,
   plannedJobs,
   reportedFiles,
+  selectByReach,
   summarize,
   summaryLine,
 } from "../.github/scripts/select-observe.ts";
@@ -128,6 +132,7 @@ describe("newList", () => {
       "packages/core/src/schemas/schemas.test.ts",
       "packages/platform/src/catalog/small-call.test.ts",
       "packages/platform/src/checkpoints/hold-release-paths.test.ts",
+      "packages/platform/src/extensions/builtin/parts/docs.test.ts",
       "packages/react/src/boundary.test.ts",
       "packages/ui/src/package.test.ts",
       "tests/ci-images.test.ts",
@@ -304,7 +309,7 @@ describe("unreported files", () => {
     expect(failedFiles(LOAD_FAILURES_LEFT_OUT)).toEqual(["a.test.ts"]);
   });
 
-  test("a planned file that failed to load counts as failed, and outside when the list lacks it", () => {
+  test("a planned file its job's report leaves out failed to load: failed, and outside when the list lacks it", () => {
     const result = countFailures(
       new Set(["a.test.ts", "d.test.ts"]),
       jobRuns(
@@ -312,14 +317,16 @@ describe("unreported files", () => {
         [{ job: "db-1", attempt: 1, xml: LOAD_FAILURES_LEFT_OUT }],
       ),
     );
-    expect(result.failed).toEqual(["a.test.ts"]);
-    expect(result.unreported).toEqual(["b.test.ts", "c.test.ts"]);
+    expect(result.failed).toEqual(["a.test.ts", "b.test.ts", "c.test.ts"]);
+    expect(result.unreported).toEqual([]);
     expect(result.outside).toEqual(["b.test.ts", "c.test.ts"]);
+    expect(result.notRun).toEqual([]);
   });
 
-  test("a planned job with no report counts every file it runs", () => {
+  test("a planned job with no report did not run: its files count apart from the failures and from outside, and it runs again whatever the list holds", () => {
     const result = countFailures(
-      new Set(),
+      // The list holds none of api-1's files: it would not have been chosen.
+      new Set(["a.test.ts", "d.test.ts"]),
       jobRuns(
         [
           { job: "db-1", files: shard },
@@ -328,19 +335,32 @@ describe("unreported files", () => {
         [{ job: "db-1", attempt: 1, xml: LOAD_FAILURES_LEFT_OUT }],
       ),
     );
-    expect(result.unreported).toEqual([
-      "b.test.ts",
-      "c.test.ts",
-      "x.test.ts",
-      "y.test.ts",
+    expect(result.unreported).toEqual(["x.test.ts", "y.test.ts"]);
+    expect(result.unreportedOutside).toEqual(["x.test.ts", "y.test.ts"]);
+    expect(result.failed).toEqual(["a.test.ts", "b.test.ts", "c.test.ts"]);
+    expect(result.outside).toEqual(["b.test.ts", "c.test.ts"]);
+    expect(result.notRun).toEqual(["api-1"]);
+  });
+
+  test("a job whose report came in a later attempt ran; one that lost it in the last did not", () => {
+    const passed = `<testsuite name="x.test.ts" file="x.test.ts"><testcase name="x" file="x.test.ts" /></testsuite>`;
+    const plan = [{ job: "api-1", files: ["x.test.ts"] }];
+    const later = countFailures(
+      new Set(),
+      jobRuns(plan, [{ job: "api-1", attempt: 2, xml: passed }]),
+    );
+    expect(later).toMatchObject({ unreported: [], notRun: [], outside: [] });
+    // The first attempt's report and no second: the last attempt decides.
+    const lost = countFailures(new Set(), [
+      ...jobRuns(plan, [{ job: "api-1", attempt: 1, xml: passed }]),
+      { job: "api-1", attempt: 2, failed: [], unreported: ["x.test.ts"] },
     ]);
-    expect(result.outside).toEqual([
-      "a.test.ts",
-      "b.test.ts",
-      "c.test.ts",
-      "x.test.ts",
-      "y.test.ts",
-    ]);
+    expect(lost).toMatchObject({
+      unreported: ["x.test.ts"],
+      notRun: ["api-1"],
+      outside: [],
+      flakyOutside: [],
+    });
   });
 
   test("a file left out of an earlier attempt and named in the last is a flake", () => {
@@ -399,16 +419,73 @@ describe("unreported files", () => {
   });
 });
 
+describe("notRunWarnings", () => {
+  const plan = [
+    { job: "db-1", files: ["a.test.ts"] },
+    { job: "api-1", files: ["x.test.ts"] },
+  ];
+
+  test("no warning when every planned job sent its report", () => {
+    expect(
+      notRunWarnings({
+        plan,
+        reports: [{ job: "db-1" }, { job: "api-1" }],
+        notRun: [],
+        integration: "success",
+      }),
+    ).toEqual([]);
+  });
+
+  test("a missing report is a warning; after failed integration jobs, the jobs that did not run are to run again", () => {
+    expect(
+      notRunWarnings({
+        plan,
+        reports: [{ job: "db-1" }],
+        notRun: ["api-1"],
+        integration: "failure",
+      }),
+    ).toEqual([
+      "no junit report was read for api-1: a lost upload or download, or a job that never ran",
+      "the tests of api-1 did not run, which is not a pass: run those jobs again, whatever the new rule selects",
+    ]);
+  });
+
+  test("after passed integration jobs, a missing report was lost on the way, not a test that did not run", () => {
+    const warnings = notRunWarnings({
+      plan,
+      reports: [{ job: "db-1" }],
+      notRun: ["api-1"],
+      integration: "success",
+    });
+    expect(warnings).toHaveLength(2);
+    expect(warnings[1]).toBe(
+      "every integration job passed, so api-1 ran all their files; the record lost their reports, and their files count as unreported",
+    );
+    for (const integration of ["", "failure", "cancelled", "skipped"]) {
+      expect(
+        notRunWarnings({
+          plan,
+          reports: [{ job: "db-1" }],
+          notRun: ["api-1"],
+          integration,
+        })[1],
+      ).toContain("run those jobs again");
+    }
+  });
+});
+
 describe("observe", () => {
   const write = async (root: string, path: string, text: string) => {
     await mkdir(dirname(join(root, path)), { recursive: true });
     await writeFile(join(root, path), text);
   };
 
-  test("reads the reports of a run and writes the record and the summary line", async () => {
-    const dbFiles =
-      assign(suiteFiles(repo), readJobs(declaration)).get("db")?.length ?? 0;
-    expect(dbFiles).toBeGreaterThan(3);
+  test("reads the reports of a run and writes the record, the summary line and the warnings", async () => {
+    const jobs = readJobs(declaration);
+    const plan = plannedJobs(assign(suiteFiles(repo), jobs), jobs, ["db"]);
+    expect(plan.map(({ job }) => job)).toEqual(["db-1", "db-2", "db-3"]);
+    const [db1, db2, db3] = plan.map(({ files }) => files);
+    expect(db1?.length).toBeGreaterThan(1);
     const root = await mkdtemp(join(tmpdir(), "select-observe-"));
     try {
       // A `.github` path runs every domain, so no reach is computed; the
@@ -427,7 +504,15 @@ describe("observe", () => {
         "junit/junit-db-1-1/junit.xml",
         failing("tests/not-a-suite.test.ts"),
       );
-      await write(root, "junit/junit-db-1-2/junit.xml", junit(""));
+      await write(
+        root,
+        "junit/junit-db-1-2/junit.xml",
+        junit(
+          (db1 ?? [])
+            .map((file) => `<testcase name="t" file="${file}" />`)
+            .join(""),
+        ),
+      );
       await write(
         root,
         "junit/junit-sessions-2-1/junit.xml",
@@ -458,6 +543,8 @@ describe("observe", () => {
           join(root, "e2e"),
           "--out",
           join(root, "out.json"),
+          "--integration",
+          "failure",
         ],
         {
           env: {
@@ -472,8 +559,15 @@ describe("observe", () => {
           stdout: "pipe",
         },
       );
-      const line = (await new Response(child.stdout).text()).trim();
+      const lines = (await new Response(child.stdout).text())
+        .trim()
+        .split("\n");
       expect(await child.exited).toBe(0);
+      expect(lines.slice(0, -1)).toEqual([
+        "::warning::select-observe: no junit report was read for db-2, db-3: a lost upload or download, or a job that never ran",
+        "::warning::select-observe: the tests of db-2, db-3 did not run, which is not a pass: run those jobs again, whatever the new rule selects",
+      ]);
+      const line = lines.at(-1);
 
       const record = JSON.parse(
         await readFile(join(root, "out.json"), "utf8"),
@@ -485,10 +579,11 @@ describe("observe", () => {
         sha: "abc",
         old_domains: ["db"],
         failed: 2,
-        // The last db-1 report names none of its files and db-2, db-3 sent
-        // none: every db file. The `.github` path runs them all, so none
-        // of them is outside.
-        unreported: dbFiles,
+        // db-2 and db-3 sent no report. The `.github` path runs every file,
+        // so none of theirs is outside the list.
+        unreported: (db2?.length ?? 0) + (db3?.length ?? 0),
+        unreported_outside: 0,
+        not_run: ["db-2", "db-3"],
         outside: 1,
         flaky_outside: 1,
         e2e_failed: 1,
@@ -560,27 +655,242 @@ describe("summarize", () => {
         run({ run_id: 3, pr: 2, flaky_outside: 4, e2e_failed: 1 }),
         run({ run_id: 4, pr: 3, unreported: 7 }),
         run({ run_id: 5, pr: 3, unreported: 0 }),
+        // Unreported files the list lacks are not among the outside ones.
+        run({ run_id: 6, pr: 4, unreported: 5, unreported_outside: 4 }),
       ],
       6,
       "2026-12-12",
     );
     expect(text).toContain("since 2026-12-12");
     expect(text).toContain(
-      "runs with a record: 5 (3 pull requests), without: 6",
+      "runs with a record: 6 (4 pull requests), without: 6",
     );
     expect(text).toContain(
       "failed and not in the new rule (flakes left out): 3 in 2 runs",
     );
     expect(text).toContain(
-      "of which in runs with deleted paths: 2 (1 runs); in the others: 1 (4 runs)",
+      "of which in runs with deleted paths: 2 (1 runs); in the others: 1 (5 runs)",
     );
-    // Runs 1 to 3 are records from before the count, without the field.
+    // Runs 1 to 3 are records from before the count, without the field, and
+    // run 4 from before the unreported files the list lacks were counted.
     expect(text).toContain(
-      "runs with planned files no report named (counted as failed): 1 runs, 7 files",
+      "runs with planned files no report named (not counted above): 2 runs, 12 files, of which not in the new rule: 4",
     );
     expect(text).toContain("flaked and not in the new rule: 4");
     expect(text).toContain("failed in e2e: 1");
     expect(text).toContain("run 2 pr 2 01234567: b.test.ts c.test.ts");
     expect(text).not.toContain("old.ts");
+  });
+});
+
+describe("select", () => {
+  const domains = new Map([
+    ["db", ["packages/db/a.test.ts"]],
+    ["surface", ["apps/web/c.test.ts"]],
+    ["policy", ["tests/policy.test.ts"]],
+  ]);
+  const list = (files: string[]) => ({ files, reason: "", deleted: [] });
+
+  test("the domains that hold a file of the list, in declaration order", () => {
+    expect(
+      domainsOf(
+        domains,
+        list(["tests/policy.test.ts", "packages/db/a.test.ts"]),
+      ),
+    ).toEqual(["db", "policy"]);
+    expect(domainsOf(domains, list(["tests/not-owned.test.ts"]))).toEqual([]);
+    expect(domainsOf(domains, list([]))).toEqual([]);
+  });
+
+  test("e2e and the guides follow the declared rules, which refuse an empty change", () => {
+    const owned = new Map([["policy", ["tests/policy.test.ts"]]]);
+    const select = (changed: string[]) =>
+      selectByReach({ cwd: repo, declaration, domains: owned, changed });
+    // Another suite's test file reaches neither the images nor the guides.
+    expect(select(["tests/architecture.test.ts"])).toMatchObject({
+      domains: ["policy"],
+      product: false,
+    });
+    expect(select([".github/workflows/ci.yml"])).toEqual({
+      domains: ["policy"],
+      product: true,
+      reason:
+        ".github/workflows/ci.yml: CI workflows, scripts and actions (1 of 1 files)",
+    });
+    expect(() => select([])).toThrow("no changed paths to select by");
+  });
+
+  test("prints the plan lines ci-plan.sh reads, and fails on a list it cannot read", async () => {
+    const root = await mkdtemp(join(tmpdir(), "select-observe-select-"));
+    try {
+      await writeFile(join(root, "paths"), ".github/workflows/ci.yml\0");
+      const run = (...args: string[]) =>
+        Bun.spawnSync(["bun", script, "select", ...args], {
+          stderr: "pipe",
+          stdout: "pipe",
+        });
+      const ok = run(join(root, "paths"));
+      expect(ok.exitCode).toBe(0);
+      const owned = assign(suiteFiles(repo), readJobs(declaration));
+      expect(ok.stdout.toString()).toBe(
+        `domains=${JSON.stringify([...owned.keys()])}\nproduct=true\n`,
+      );
+      expect(ok.stderr.toString()).toContain(
+        "domains: .github/workflows/ci.yml: CI workflows, scripts and actions",
+      );
+      for (const bad of [[join(root, "missing")], [], ["a", "b"]]) {
+        const failed = run(...bad);
+        expect(failed.exitCode).not.toBe(0);
+        expect(failed.stdout.toString()).toBe("");
+      }
+    } finally {
+      await rm(root, { force: true, recursive: true });
+    }
+  }, 30_000);
+});
+
+/**
+ * The calls by which a test file lists a directory tree rather than import
+ * what it reads: git ls-files, readdir with `recursive` or a walk of its own
+ * (a readdir and an isDirectory test), and a glob scan.
+ */
+function listsTree(text: string): string[] {
+  const code = text.replace(/^\s*\/\/.*$/gm, "");
+  const recursive = /\breaddir(?:Sync)?\([^)]*\brecursive\s*:\s*true/;
+  return [
+    /["'`]ls-files["'`]|\bgit\s+ls-files\b/.test(code) && "git ls-files",
+    recursive.test(code) && "readdir recursive",
+    !recursive.test(code) &&
+      /\breaddir(?:Sync)?\(/.test(code) &&
+      /\.isDirectory\(\)/.test(code) &&
+      "readdir walk",
+    /\bnew\s+(?:Bun\.)?Glob\(/.test(code) &&
+      /\.scan(?:Sync)?\(/.test(code) &&
+      "glob scan",
+    /(?<![\w"'`])globSync\(|\bfs\.glob\(/.test(code) && "globSync",
+  ].filter((kind): kind is string => typeof kind === "string");
+}
+
+/**
+ * The files that list the tree and that neither `reads_tree` names nor the
+ * policy domain owns, nor `notTheCheckout` exempts.
+ */
+function unlistedTreeReaders(input: {
+  domains: Map<string, string[]>;
+  text: (file: string) => string;
+  readers: string[];
+  notTheCheckout: Record<string, string>;
+}): string[] {
+  const { domains, text, readers, notTheCheckout } = input;
+  return [...domains]
+    .filter(([domain]) => domain !== "policy")
+    .flatMap(([, files]) => files)
+    .filter((file) => listsTree(text(file)).length > 0)
+    .filter((file) => !readers.some((prefix) => file.startsWith(prefix)))
+    .filter((file) => !(file in notTheCheckout))
+    .sort();
+}
+
+// Test files whose tree listing reads only a directory they make themselves
+// (a temporary repository, workspace or home), never the checkout: a changed
+// path cannot reach what they list, so `reads_tree` does not name them.
+const NOT_THE_CHECKOUT: Record<string, string> = {
+  "tests/select-observe.test.ts":
+    "holds the calls this guard looks for as text, and lists nothing",
+  "apps/control-host/src/api/push-executor.test.ts":
+    "reads the credential files a push left under its own temporary root",
+  "apps/worker/src/checkpoint-restore.test.ts":
+    "git ls-files in the repositories it restores into",
+  "apps/worker/src/conversation/topic-sessions.test.ts":
+    "readdir of its own topic root; isDirectory is about what the code made",
+  "apps/worker/src/extension-bundles.test.ts":
+    "lists the temporary workspace and home it installs bundles into",
+  "apps/worker/src/instruction-files.test.ts":
+    "git ls-files in the temporary repository it builds",
+  "apps/worker/src/session-checkpoints.test.ts":
+    "readdir of its own temporary workspace",
+  "apps/worker/src/workspace-capture.test.ts":
+    "git ls-files in the temporary repository it captures",
+  "packages/adapters/runtimes/claude/src/engine-memory.integration.test.ts":
+    "lists the transcript directory of its own temporary engine home",
+  "tests/checkpoint-pins.test.ts":
+    "lists the objects it wrote to its own temporary directory",
+  "tests/conversation-runtime-flow.test.ts":
+    "walks the temporary root its runtime writes under",
+  "tests/prepare-xfs.test.ts": "walks the temporary root it prepares",
+  "tests/regen-only-check.test.ts":
+    "git ls-files in the temporary repositories it commits to",
+};
+
+describe("reads_tree", () => {
+  const domains = new Map([
+    ["worker", ["tests/lists.test.ts", "tests/imports.test.ts"]],
+    ["policy", ["tests/policy.test.ts"]],
+  ]);
+  const listing = [
+    'Bun.spawnSync(["git", "ls-files", "-z"], { cwd: root });',
+    "await readdir(root, { recursive: true });",
+    "for (const e of readdirSync(dir)) if (e.isDirectory()) walk(e);",
+    'for (const f of new Bun.Glob("**/*.ts").scanSync(root)) read(f);',
+    'globSync("**/*.ts", { cwd: root });',
+  ];
+  const offenders = (
+    body: string,
+    readers: string[] = [],
+    notTheCheckout: Record<string, string> = {},
+  ) =>
+    unlistedTreeReaders({
+      domains,
+      text: (file) =>
+        file === "tests/imports.test.ts" ? 'import { x } from "./x";' : body,
+      readers,
+      notTheCheckout,
+    });
+
+  test("a test file that lists the tree, with no place in reads_tree, is named", () => {
+    for (const body of listing) {
+      expect(listsTree(body)).toHaveLength(1);
+      expect(offenders(body)).toEqual(["tests/lists.test.ts"]);
+    }
+  });
+
+  test("reads_tree, the policy domain or a listed own directory takes it; a glob match, a tool named Glob or a comment lists nothing", () => {
+    for (const body of listing) {
+      expect(offenders(body, ["tests/lists."])).toEqual([]);
+      expect(
+        offenders(body, [], { "tests/lists.test.ts": "its own directory" }),
+      ).toEqual([]);
+    }
+    for (const body of [
+      'expect(new Bun.Glob("v*").match("ui-v0.1.0")).toBe(false);',
+      'tools: ["Read", "Glob", "Grep"],',
+      "// lists every *.sh with git ls-files",
+      "readdirSync(dir).length;",
+    ]) {
+      expect(listsTree(body)).toEqual([]);
+    }
+  });
+
+  test("every suite file that lists the tree is in reads_tree or the policy domain, or lists only its own directory", () => {
+    const owned = assign(suiteFiles(repo), readJobs(declaration));
+    const text = (file: string) => readFileSync(join(repo, file), "utf8");
+    expect(
+      unlistedTreeReaders({
+        domains: owned,
+        text,
+        readers: treeReaders(declaration),
+        notTheCheckout: NOT_THE_CHECKOUT,
+      }),
+    ).toEqual([]);
+    // An entry that no longer lists anything, or moved into reads_tree or
+    // policy, goes: the list holds only what the rule would name.
+    const policy = owned.get("policy") ?? [];
+    const readers = treeReaders(declaration);
+    for (const file of Object.keys(NOT_THE_CHECKOUT)) {
+      expect([...owned.values()].flat()).toContain(file);
+      expect(listsTree(text(file)).length).toBeGreaterThan(0);
+      expect(policy).not.toContain(file);
+      expect(readers.some((prefix) => file.startsWith(prefix))).toBe(false);
+    }
   });
 });
