@@ -204,6 +204,31 @@ describe("the card of a call of the post tool", () => {
     ).toEqual(["permission.allow", "permission.deny"]);
   });
 
+  test("a text the guard changes only as a whole, or only once it is cut into pieces, gets no button either", () => {
+    const { guard } = slackOutboxGuard({
+      kind: "notice",
+      channelId: "C0ROOM",
+      conversationScope: null,
+    });
+    // A mention the cut between two pieces runs through: each piece reads
+    // as written, and the post, which goes whole, would lose the mention.
+    const across = `${"y".repeat(2995)}<!channel> tail`;
+    expect(guard(across)).not.toBe(across);
+    expect(guard(across.slice(0, 3000))).toBe(across.slice(0, 3000));
+    expect(guard(across.slice(3000))).toBe(across.slice(3000));
+    expect(
+      cardOf(asked({ text: across }), { ...options, guard }).actions,
+    ).toEqual(["prompt.open_web"]);
+    // Words that are a mention only at the head of a piece: the post keeps
+    // them, and the card would show the piece without them.
+    const cut = `${"y".repeat(3000)}@here now`;
+    expect(guard(cut)).toBe(cut);
+    expect(guard(cut.slice(3000))).not.toBe(cut.slice(3000));
+    expect(cardOf(asked({ text: cut }), { ...options, guard }).actions).toEqual(
+      ["prompt.open_web"],
+    );
+  });
+
   test("an input that is not one text gets no button", () => {
     for (const input of [
       {},
