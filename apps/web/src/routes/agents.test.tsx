@@ -616,6 +616,49 @@ describe("에이전트 목록", () => {
     );
   });
 
+  test("긴급 정지 줄의 상태도 다른 줄과 같은 점·글 간격(gap-1.5)이다", async () => {
+    const base = agentServer().detail().agent;
+    const row = (name: string, stopped: boolean) => ({
+      ...base,
+      id: crypto.randomUUID(),
+      slug: name,
+      name,
+      status: "active" as const,
+      activation: "active" as const,
+      emergency_stop: stopped
+        ? {
+            stopped_at: "2026-12-17T09:00:00.000Z",
+            stopped_by: null,
+            reason: "사고 대응",
+          }
+        : null,
+    });
+    renderAt("/agents", {
+      ...meOk,
+      "GET /v1/agents": () =>
+        json(200, {
+          items: [row("normal", false), row("stopped", true)],
+          next_cursor: null,
+        }),
+    });
+    await screen.findByRole("link", { name: "stopped" });
+    await waitFor(() =>
+      expect(
+        ["normal", "stopped"].map((name) => [
+          stateOf(screen.getByRole("link", { name }))?.getAttribute(
+            "data-state",
+          ),
+          stateOf(screen.getByRole("link", { name }))?.classList.contains(
+            "gap-1.5",
+          ),
+        ]),
+      ).toEqual([
+        ["active", true],
+        ["emergencyStopped", true],
+      ]),
+    );
+  });
+
   test("구성원은 전체 목록 대신 안내를 보고, 새 에이전트는 만들 수 있다", async () => {
     const { history } = renderAt("/agents", {
       "GET /v1/auth/me": () => json(200, memberMe()),
@@ -1364,6 +1407,8 @@ describe("찾을 수 없는 에이전트", () => {
       ).toBe("/agents");
       expect(document.body.textContent).not.toContain(message);
       expect(screen.queryByText("이 화면을 볼 권한이 없습니다")).toBeNull();
+      // The screen's own link is the way back; no trail doubles it.
+      expect(screen.queryByRole("navigation", { name: "위치" })).toBeNull();
     },
   );
 });
@@ -1568,7 +1613,7 @@ describe("새 에이전트", () => {
     await toJobStep(user);
     who = "mate";
     await services.queryClient.refetchQueries({ queryKey: ["me"] });
-    await screen.findByRole("button", { name: /^Mate mate@example\.com · / });
+    await screen.findByRole("button", { name: /^Mate · / });
     const name = (await screen.findByLabelText("이름")) as HTMLInputElement;
     expect(currentStep()).toBe("1이름");
     expect(name.value).toBe("");
@@ -4707,23 +4752,61 @@ describe("새 에이전트: 고른 연결", () => {
 });
 
 describe("에이전트 머리 경로", () => {
-  const trail = async () => {
-    const [header] = await screen.findAllByRole("banner");
-    return within(header as HTMLElement);
+  // The line above the title; the name itself is only in the title.
+  const trailAbove = async (title: string) => {
+    const heading = await screen.findByRole("heading", {
+      level: 1,
+      name: title,
+    });
+    const trail = await screen.findByRole("navigation", { name: "위치" });
+    // The title's line: the heading, with its state tag when it has one.
+    expect(trail.nextElementSibling?.contains(heading)).toBe(true);
+    return trail;
   };
 
-  test("상세는 에이전트 목록 링크 다음에 이름이 온다", async () => {
+  test("상세는 제목 위에 에이전트 목록으로 가는 링크 하나가 있다", async () => {
     renderAt(DETAIL, { ...meOk, ...agentServer().routes });
-    const bar = await trail();
-    expect(await bar.findByText("결제 담당")).toBeDefined();
+    const trail = await trailAbove("결제 담당");
+    expect(trail.textContent).toBe("에이전트");
     expect(
-      bar.getByRole("link", { name: "에이전트" }).getAttribute("href"),
+      within(trail)
+        .getByRole("link", { name: "에이전트" })
+        .getAttribute("href"),
     ).toBe("/agents");
   });
 
-  test("새 에이전트는 주소 끝에 /가 붙어도 화면 제목을 쓴다", async () => {
+  test("새 에이전트는 주소 끝에 /가 붙어도 목록으로 가는 링크를 보인다", async () => {
     renderAt("/agents/new/", { ...meOk, ...agentServer().routes });
-    const bar = await trail();
-    expect(await bar.findByText("새 에이전트")).toBeDefined();
+    const trail = await trailAbove("새 에이전트");
+    expect(
+      within(trail)
+        .getByRole("link", { name: "에이전트" })
+        .getAttribute("href"),
+    ).toBe("/agents");
+  });
+
+  test("열어 둔 에이전트를 다시 불러오다 실패하면 경로도 함께 지운다", async () => {
+    const server = agentServer();
+    let visible = true;
+    const { services } = renderAt(DETAIL, {
+      ...meOk,
+      ...server.routes,
+      [`GET /v1/agents/${AGENT_ID}`]: () =>
+        visible
+          ? json(200, server.detail())
+          : apiError(404, "NOT_FOUND", "Agent not found"),
+    });
+    await trailAbove("결제 담당");
+
+    visible = false;
+    await act(() =>
+      services.queryClient.refetchQueries({
+        queryKey: keys.agent(AGENT_ID),
+        exact: true,
+      }),
+    );
+    await screen.findByRole("heading", { name: "에이전트를 찾을 수 없습니다" });
+    // The not-found screen's own link is the way back.
+    expect(screen.queryByRole("navigation", { name: "위치" })).toBeNull();
   });
 });

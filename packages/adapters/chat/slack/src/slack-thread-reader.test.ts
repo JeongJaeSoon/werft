@@ -24,7 +24,10 @@ import {
   SlackRateLimitedError,
   type SlackThreadMessage,
 } from "./slack-config-api.ts";
-import { createSlackThreadReader } from "./slack-thread-reader.ts";
+import {
+  createSlackRoutineThreadFinder,
+  createSlackThreadReader,
+} from "./slack-thread-reader.ts";
 import { fakeSlackValue } from "./testing/slack-fakes.ts";
 
 const BOT = ["xoxb", "test", "thread", "reader"].join("-");
@@ -724,5 +727,118 @@ describe("a conversation turn's read_thread over the Slack API", () => {
         slack_error: "missing_scope",
       },
     ]);
+  });
+});
+
+describe("createSlackRoutineThreadFinder", () => {
+  const PARENT = "1765083600.000100";
+  const REPLY = "1765083601.000100";
+
+  function finderOver(token: string | null = fakeSlackValue("xoxb")) {
+    const slack = createFakeSlackWebApi({ teamId: "T0ACME" });
+    slack.apps.set("A0RT", {
+      appId: "A0RT",
+      clientId: "1.1",
+      clientSecret: fakeSlackValue("client"),
+      signingSecret: fakeSlackValue("signing"),
+      manifest: {},
+      botTokens: token === null ? [] : [token],
+    });
+    slack.threads.set(`C0OPS/${PARENT}`, [
+      { ts: PARENT, user: "U0ME", text: "the thread" },
+      { ts: REPLY, user: "U0ME", text: "a reply" },
+    ]);
+    const finder = createSlackRoutineThreadFinder({
+      slack: createSlackBotApi({
+        apiUrl: "http://slack.test/api",
+        fetch: (async (input: RequestInfo | URL, init?: RequestInit) =>
+          (await slack.handle(new Request(input, init))) ??
+          new Response("not found", { status: 404 })) as typeof fetch,
+      }),
+      botToken: async () => token,
+    });
+    const find = (channelId: string, threadTs: string) =>
+      finder.find({
+        workspaceId: "w-1",
+        agentId: "agent-1",
+        channelId,
+        threadTs,
+      });
+    return { slack, find };
+  }
+
+  test("a thread's first message of the channel is found; a ts Slack answers thread_not_found for, or one in another channel, is not", async () => {
+    const { find } = finderOver();
+    expect([
+      await find("C0OPS", PARENT),
+      await find("C0OPS", "1765083699.000100"),
+      await find("C0OTHER", PARENT),
+    ]).toEqual(["found", "not_found", "not_found"]);
+  });
+
+  test("a reply's ts is not a thread's: Slack gives the thread's first message for it", async () => {
+    const finder = createSlackRoutineThreadFinder({
+      slack: {
+        threadReplies: async () => ({
+          messages: [{ ts: PARENT, user: "U0ME", text: "the thread" }],
+          nextCursor: null,
+        }),
+      },
+      botToken: async () => BOT,
+    });
+    expect(
+      await finder.find({
+        workspaceId: "w-1",
+        agentId: "agent-1",
+        channelId: "C0OPS",
+        threadTs: REPLY,
+      }),
+    ).toBe("not_found");
+  });
+
+  test("no bot token, a 429 or another refusal is unavailable", async () => {
+    const limited = finderOver();
+    limited.slack.failures.set("conversations.replies", "ratelimited");
+    const refused = finderOver();
+    refused.slack.failures.set("conversations.replies", "missing_scope");
+    expect([
+      await finderOver(null).find("C0OPS", PARENT),
+      await limited.find("C0OPS", PARENT),
+      await refused.find("C0OPS", PARENT),
+    ]).toEqual(["unavailable", "unavailable", "unavailable"]);
+  });
+
+  test("a 429 that states its wait hands that wait on", async () => {
+    const finder = createSlackRoutineThreadFinder({
+      slack: {
+        threadReplies: async () => {
+          throw new SlackRateLimitedError("conversations.replies", 7);
+        },
+      },
+      botToken: async () => BOT,
+    });
+    expect(
+      await finder.find({
+        workspaceId: "w-1",
+        agentId: "agent-1",
+        channelId: "C0OPS",
+        threadTs: PARENT,
+      }),
+    ).toEqual({ retryAfterSeconds: 7 });
+  });
+
+  test("a bot token that cannot be read is unavailable, not a throw", async () => {
+    const finder = createSlackRoutineThreadFinder({
+      slack: { threadReplies: () => Promise.reject(new Error("not asked")) },
+      botToken: () => Promise.reject(new Error("secret store down")),
+    });
+    expect(
+      await finder.find({
+        workspaceId: "w-1",
+        agentId: "agent-1",
+        channelId: "C0OPS",
+        threadTs: PARENT,
+      }),
+    ).toBe("unavailable");
   });
 });

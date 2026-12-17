@@ -233,7 +233,8 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // tokens, so no further turn is
   // dispatched; input is still queued. With budget_owner, the session's own
   // limit was not reached: the monthly budget account its calls are charged
-  // to refused one (the requester's, `user`, or the agent team's, `team`).
+  // to refused one (the requester's, `user`, the agent team's, `team`, or
+  // the agent's own, `agent`).
   // With session_limit, what is stored is still under the session's limits:
   // a call's expected usage would have passed one (`spend`, its cost or
   // token limit), or the call named a model of unknown price, or an earlier
@@ -241,12 +242,18 @@ export const sessionAttentionSchema = z.discriminatedUnion("code", [
   // refused at its open. Either is told until a turn of the session
   // completes after it. With budget_reserve_cost_usd beside budget_owner,
   // what the account spent was under its line: only that call's reserved
-  // cost took it over.
+  // cost took it over. budget_time_zone, beside budget_owner, is the
+  // installation's budget time zone whose next 1st lifts the refusal;
+  // absent for a refusal kept before it was recorded, which lifts in UTC.
+  // budget_lifts_on is that 1st, as a date in budget_time_zone; absent for
+  // a refusal kept before it was recorded.
   z.object({
     code: z.literal("BUDGET_EXCEEDED"),
     reason: z.string().min(1),
     budget_owner: z.enum(BUDGET_OWNER_KIND_VALUES).optional(),
     budget_reserve_cost_usd: costUsdSchema.optional(),
+    budget_time_zone: z.string().min(1).optional(),
+    budget_lifts_on: z.iso.date().optional(),
     session_limit: z.enum(SESSION_REFUSED_LIMIT_VALUES).optional(),
   }),
   // A turn ran that no trusted checkpoint covers, so the next worker could

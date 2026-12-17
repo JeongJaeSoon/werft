@@ -34,6 +34,7 @@ export function UsageFilters({
       {scope === undefined ? null : (
         <SegmentedControl
           aria-label={messages.scope}
+          size="sm"
           value={scope}
           onValueChange={(value) => onScopeChange?.(value as UsageSummaryScope)}
         >
@@ -45,6 +46,7 @@ export function UsageFilters({
       )}
       <SegmentedControl
         aria-label={messages.period}
+        size="sm"
         value={String(days)}
         onValueChange={(value) => onDaysChange(Number(value) as UsagePeriod)}
         className="ml-auto"

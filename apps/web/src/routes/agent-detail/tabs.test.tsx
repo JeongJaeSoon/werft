@@ -115,6 +115,7 @@ describe("에이전트 상세 탭", () => {
     ).toEqual([
       "개요",
       "대화",
+      "정해진 시간 실행",
       "상세 설정",
       "변경 이력",
       "접근",
@@ -132,6 +133,9 @@ describe("에이전트 상세 탭", () => {
     await user.keyboard("{ArrowRight}");
     await waitFor(() => expect(selected()).toBe("대화"));
     expect(tabIn(history)).toBe("conversations");
+    await user.keyboard("{ArrowRight}");
+    await waitFor(() => expect(selected()).toBe("정해진 시간 실행"));
+    expect(tabIn(history)).toBe("routines");
     await user.keyboard("{ArrowRight}");
     await waitFor(() => expect(selected()).toBe("상세 설정"));
     expect(document.activeElement?.textContent).toBe("상세 설정");
@@ -158,15 +162,22 @@ describe("에이전트 상세 탭", () => {
     expect(document.activeElement === visiblePanel()).toBe(true);
   });
 
-  test("머리의 버튼 줄은 새 세션 뒤 맨 끝에 에이전트 목록으로 돌아가는 버튼을 두고, 제목 위 위치 줄은 없다", async () => {
+  test("머리의 버튼 줄은 새 세션 하나이고, 목록으로 돌아가는 길은 제목 위 위치 줄의 링크 하나다", async () => {
     renderAt(DETAIL, { ...meOk, ...agentServer().routes });
     const heading = await screen.findByRole("heading", { level: 1 });
     const header = heading.closest("header") as HTMLElement;
+    const trail = await within(header).findByRole("navigation", {
+      name: "위치",
+    });
     expect(
-      within(header).queryByRole("navigation", { name: "위치" }),
-    ).toBeNull();
-    const back = within(header).getByRole("link", { name: "에이전트 목록" });
-    expect(back.getAttribute("href")).toBe("/agents");
+      within(trail)
+        .getAllByRole("link")
+        .map((link) => [link.textContent, link.getAttribute("href")]),
+    ).toEqual([["에이전트", "/agents"]]);
+    // The trail's link is the head's only one: no button back to the list.
+    expect(within(header).getAllByRole("link")).toEqual(
+      within(trail).getAllByRole("link"),
+    );
     const create = within(header).getByRole("button", {
       name: /이 에이전트로 새 세션/,
     });
@@ -175,13 +186,10 @@ describe("에이전트 상세 탭", () => {
         .getAllByRole("button")
         .map((button) => button.textContent),
     ).toEqual(["이 에이전트로 새 세션"]);
-    // The keyboard reaches the title, the command, then the way back.
+    // The keyboard reaches the title, then the command.
     expect(
       heading.compareDocumentPosition(create) &
         Node.DOCUMENT_POSITION_FOLLOWING,
-    ).toBeTruthy();
-    expect(
-      create.compareDocumentPosition(back) & Node.DOCUMENT_POSITION_FOLLOWING,
     ).toBeTruthy();
   });
 
@@ -1089,6 +1097,7 @@ describe("에이전트 상세 탭", () => {
     ).toEqual([
       "Overview",
       "Conversations",
+      "Scheduled runs",
       "Settings",
       "Change history",
       "Access",

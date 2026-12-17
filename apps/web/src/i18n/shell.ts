@@ -1,5 +1,9 @@
 export const shellKo = {
-  "shell.group.work": "업무",
+  "shell.side": "업무·관리 전환",
+  "shell.side.work": "업무",
+  "shell.side.admin": "관리",
+  "shell.collapse": "사이드바 접기",
+  "shell.expand": "사이드바 펼치기",
   "shell.group.workspace": "워크스페이스",
   "shell.group.agentConnections": "에이전트 연결",
   "shell.openMenu": "메뉴 열기",
@@ -7,7 +11,6 @@ export const shellKo = {
   "shell.account": "사용자 메뉴",
   "shell.docs": "Werft 문서",
   "shell.docsNewTab": "(새 탭에서 열림)",
-  "shell.accountRole": "· {role}",
   "shell.theme": "테마",
   "shell.theme.system": "시스템 설정",
   "shell.theme.light": "밝게",
@@ -15,7 +18,6 @@ export const shellKo = {
   "shell.waiting": "답변 대기 {count}개",
   "shell.waitingMore": "답변 대기 {count}개 이상",
   "shell.breadcrumb": "위치",
-  "shell.menuTrail": "메뉴 위치",
   "shell.lostCheckpoints":
     "시험 설치: 다시 켜서 세션 {count}개의 맥락을 잃었습니다",
   "shell.lostCheckpoints.close": "닫기",
@@ -27,7 +29,11 @@ export const shellKo = {
 };
 
 export const shellEn: Record<keyof typeof shellKo, string> = {
-  "shell.group.work": "Work",
+  "shell.side": "Switch between work and admin",
+  "shell.side.work": "Work",
+  "shell.side.admin": "Admin",
+  "shell.collapse": "Collapse sidebar",
+  "shell.expand": "Expand sidebar",
   "shell.group.workspace": "Workspace",
   "shell.group.agentConnections": "Agent connections",
   "shell.openMenu": "Open menu",
@@ -35,7 +41,6 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.account": "User menu",
   "shell.docs": "Werft docs",
   "shell.docsNewTab": "(opens in a new tab)",
-  "shell.accountRole": "· {role}",
   "shell.theme": "Theme",
   "shell.theme.system": "System",
   "shell.theme.light": "Light",
@@ -43,7 +48,6 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
   "shell.waiting": "{count} waiting for an answer",
   "shell.waitingMore": "{count}+ waiting for an answer",
   "shell.breadcrumb": "Breadcrumb",
-  "shell.menuTrail": "Menu breadcrumb",
   "shell.lostCheckpoints":
     "Test installation: a restart lost the context of {count} sessions",
   "shell.lostCheckpoints.close": "Close",
@@ -55,7 +59,11 @@ export const shellEn: Record<keyof typeof shellKo, string> = {
 };
 
 export const shellJa: Record<keyof typeof shellKo, string> = {
-  "shell.group.work": "業務",
+  "shell.side": "業務・管理の切り替え",
+  "shell.side.work": "業務",
+  "shell.side.admin": "管理",
+  "shell.collapse": "サイドバーをたたむ",
+  "shell.expand": "サイドバーを開く",
   "shell.group.workspace": "ワークスペース",
   "shell.group.agentConnections": "エージェント接続",
   "shell.openMenu": "メニューを開く",
@@ -63,7 +71,6 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.account": "ユーザーメニュー",
   "shell.docs": "Werft ドキュメント",
   "shell.docsNewTab": "(新しいタブで開きます)",
-  "shell.accountRole": "· {role}",
   "shell.theme": "テーマ",
   "shell.theme.system": "システム設定",
   "shell.theme.light": "ライト",
@@ -71,7 +78,6 @@ export const shellJa: Record<keyof typeof shellKo, string> = {
   "shell.waiting": "回答待ち {count}件",
   "shell.waitingMore": "回答待ち {count}件以上",
   "shell.breadcrumb": "現在地",
-  "shell.menuTrail": "メニューの現在地",
   "shell.lostCheckpoints":
     "試験インストール: 再起動でセッション{count}件のコンテキストを失いました",
   "shell.lostCheckpoints.close": "閉じる",
