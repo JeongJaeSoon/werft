@@ -5,8 +5,8 @@ import {
   AUTO_REVIEWED_EVIDENCE_KIND_VALUES,
   BUILTIN_ACHIEVEMENT_PAYLOAD_SCHEMAS,
 } from "@werft-ai/contracts";
-import { startPolling } from "../../polling.ts";
-import type { SessionOutputSource } from "../output-service.ts";
+import { startPolling } from "../polling.ts";
+import type { SessionOutputSource } from "../sessions/index.ts";
 import {
   ACHIEVEMENT_JUDGMENT_RETRY_MS,
   type AchievementJudgmentStore,

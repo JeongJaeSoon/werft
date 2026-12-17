@@ -68,6 +68,7 @@ export {
   type WorkspaceMcpToolRules,
   workspaceMcpToolBlocker,
 } from "./mcp-tool-decision.ts";
+export { listProviderModels, ModelDiscoveryError } from "./model-discovery.ts";
 export {
   type ClaimCatalog,
   claimCatalogOf,

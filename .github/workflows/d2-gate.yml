@@ -55,6 +55,11 @@ on:
       - packages/adapters/execution/local-docker/src/**
       # The turn and its lease, on the server and in the worker:
       - packages/platform/src/sessions/**
+      # Moved out of sessions/ (94S-2716), kept as they were watched:
+      - packages/platform/src/achievements/**
+      - packages/platform/src/settings/**
+      - packages/platform/src/titles/**
+      - packages/platform/src/catalog/model-discovery.ts
       - packages/db/src/sessions/**
       - packages/platform/src/workers/**
       - apps/control-host/src/api/routes/workers/**
