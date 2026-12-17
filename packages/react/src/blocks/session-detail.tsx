@@ -20,6 +20,7 @@ import {
   TabsList,
   TabsTrigger,
   Text,
+  usePageBreadcrumb,
 } from "@werft-ai/ui";
 import {
   ArrowDown,
@@ -130,6 +131,21 @@ export interface SessionDetailProps extends SessionActionProps {
    * way to where the agent's admins are named, for a viewer who may.
    */
   readonly noApproverAction?: (session: SessionDetailData) => ReactNode;
+  /**
+   * Drawn after who sees the session, once that is read: the host's way
+   * for the session's owner to change it.
+   */
+  readonly shareAction?: (
+    session: SessionDetailData,
+    share: SessionShareView,
+  ) => ReactNode;
+  /**
+   * The person viewing, by user id. A private session reads as theirs alone
+   * only for the person who started it; anyone else who may see it (a key's
+   * admin, one who took it over), or a host that does not say, reads it as
+   * its creator's.
+   */
+  readonly viewerUserId?: string | undefined;
 }
 
 export type SessionDetailTab = "chat" | "outputs";
@@ -146,10 +162,15 @@ export interface SessionOutputsSummary {
 }
 
 // The chat keeps the composer on screen: the frame takes the screen under
-// the top bar and the shell's notice, and only the chat scrolls. min-content lets a screen too short
-// for that fall back to the page scroll. The outputs tab scrolls the page.
+// the shell's notice, and only the chat scrolls. Below md the shell's menu
+// line is above it too; from md there is no line across the top. min-content
+// lets a screen too short for that fall back to the page scroll. The outputs
+// tab scrolls the page. From md the frame keeps a page's 64px under the
+// composer and runs that much past the screen, so the composer meets the
+// screen's end and the 64px shows only once the page is scrolled to its end;
+// below md nothing is under it.
 const CHAT_FRAME =
-  "h-[calc(100dvh-var(--werft-topbar-h)-var(--werft-shell-notice-h))] min-h-min pb-4 [&>[data-slot=page-frame-body]]:min-h-0";
+  "h-[calc(100dvh-var(--werft-topbar-h)-var(--werft-shell-notice-h))] min-h-min pb-0 md:h-[calc(100dvh-var(--werft-shell-notice-h)+var(--werft-space-page-bottom))] [&>[data-slot=page-frame-body]]:min-h-0";
 
 /**
  * When the cleanup of unused sessions hid it: the API says so on the 404, and
@@ -177,10 +198,13 @@ export function SessionDetail({
   timelineExtra,
   notice,
   noApproverAction,
+  shareAction,
+  viewerUserId,
   unavailable,
   refusal,
 }: SessionDetailProps) {
   const { t, locale } = useBlockText();
+  const breadcrumb = usePageBreadcrumb();
   const session = useSession(id);
   const [draft, setDraft] = useState("");
   const [draftFor, setDraftFor] = useState(id);
@@ -430,13 +454,17 @@ export function SessionDetail({
       )}
       <BudgetExceeded usage={usage.data} attention={detail.attention} />
       <CheckpointHeld session={detail} />
-      <SessionComposer
-        session={detail}
-        unavailable={unavailable}
-        refusal={refusal}
-        draft={draft}
-        onDraftChange={setDraft}
-      />
+      {/* Held at the screen's end while the page scrolls under it, its box
+          16px above that end. */}
+      <div className="sticky bottom-0 bg-surface pb-4">
+        <SessionComposer
+          session={detail}
+          unavailable={unavailable}
+          refusal={refusal}
+          draft={draft}
+          onDraftChange={setDraft}
+        />
+      </div>
     </div>
   );
 
@@ -454,65 +482,70 @@ export function SessionDetail({
 
   return (
     <PageFrame className={current === "chat" ? CHAT_FRAME : undefined}>
-      <header className="flex min-w-0 flex-col gap-2">
+      <header data-slot="page-header" className="flex min-w-0 flex-col gap-2">
         {/* Top-aligned, so an outcome under the buttons does not move the
-            title down; the title is a button tall to stay level with them. */}
+            title down. As on every detail page the buttons stand beside the
+            way up and the title, level with the first line; the title is a
+            button tall to stay level with them where there is no way up. */}
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
-          <h1 className="m-0 flex min-h-[var(--werft-control-height-sm)] min-w-0 flex-wrap items-center gap-x-3 gap-y-1 font-medium text-title">
-            {/* A server from before titles sends none at all. */}
-            {detail.title ? (
-              <span className="[overflow-wrap:anywhere]">{detail.title}</span>
-            ) : detail.title_deleted_at ? (
-              <span className="text-muted-foreground">
-                {t("session.sourceDeleted")}
-              </span>
-            ) : (
-              <span className="font-mono">{shortSessionId(id)}</span>
-            )}
-            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-normal text-body">
-              <SessionStatusLabel
-                status={cutOff && !reopening ? "failed" : detail.status}
-                label={
-                  reopening
-                    ? t("session.status.reopening")
-                    : cutOff
-                      ? t("session.status.ownershipLost")
-                      : t(`sessions.status.${detail.status}`)
-                }
-                wait={detail}
-                waitLabel={(reason) => {
-                  const key = sessionWaitMessage(reason);
-                  return (
-                    key &&
-                    withWaitPlace(t(key), detail.wait_position, {
-                      at: (place) => t("sessions.waitPlace", { place }),
-                      past: (counted) =>
-                        t("sessions.waitPlacePast", { counted }),
-                    })
-                  );
-                }}
-                axisLabel={t("sessions.column.status")}
-                // A wait with its place in line runs wider than a 320px row:
-                // it wraps inside its pill rather than push the page wider.
-                className="min-w-0"
-              />
-              {/* A paused session otherwise reads the same as an idle one. */}
-              {detail.admission_state === "active" ? null : (
-                <StatusLabel
-                  axis="admission"
-                  state={detail.admission_state}
-                  label={t(`sessions.admission.${detail.admission_state}`)}
-                  axisLabel={t("sessions.column.admission")}
-                  className="shrink-0 whitespace-nowrap"
-                />
+          <div className="flex min-w-0 flex-col">
+            {breadcrumb}
+            <h1 className="m-0 flex min-h-[var(--werft-control-height-sm)] min-w-0 flex-wrap items-center gap-x-3 gap-y-1 font-medium text-title">
+              {/* A server from before titles sends none at all. */}
+              {detail.title ? (
+                <span className="[overflow-wrap:anywhere]">{detail.title}</span>
+              ) : detail.title_deleted_at ? (
+                <span className="text-muted-foreground">
+                  {t("session.sourceDeleted")}
+                </span>
+              ) : (
+                <span className="font-mono">{shortSessionId(id)}</span>
               )}
-              {detail.preview ? (
-                <Badge variant="violet" className="shrink-0">
-                  {t("session.preview")}
-                </Badge>
-              ) : null}
-            </span>
-          </h1>
+              <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-normal text-body">
+                <SessionStatusLabel
+                  status={cutOff && !reopening ? "failed" : detail.status}
+                  label={
+                    reopening
+                      ? t("session.status.reopening")
+                      : cutOff
+                        ? t("session.status.ownershipLost")
+                        : t(`sessions.status.${detail.status}`)
+                  }
+                  wait={detail}
+                  waitLabel={(reason) => {
+                    const key = sessionWaitMessage(reason);
+                    return (
+                      key &&
+                      withWaitPlace(t(key), detail.wait_position, {
+                        at: (place) => t("sessions.waitPlace", { place }),
+                        past: (counted) =>
+                          t("sessions.waitPlacePast", { counted }),
+                      })
+                    );
+                  }}
+                  axisLabel={t("sessions.column.status")}
+                  // A wait with its place in line runs wider than a 320px row:
+                  // it wraps inside its pill rather than push the page wider.
+                  className="min-w-0"
+                />
+                {/* A paused session otherwise reads the same as an idle one. */}
+                {detail.admission_state === "active" ? null : (
+                  <StatusLabel
+                    axis="admission"
+                    state={detail.admission_state}
+                    label={t(`sessions.admission.${detail.admission_state}`)}
+                    axisLabel={t("sessions.column.admission")}
+                    className="shrink-0 whitespace-nowrap"
+                  />
+                )}
+                {detail.preview ? (
+                  <Badge variant="violet" className="shrink-0">
+                    {t("session.preview")}
+                  </Badge>
+                ) : null}
+              </span>
+            </h1>
+          </div>
           <div className="flex min-h-[var(--werft-control-height-sm)] flex-wrap items-center gap-x-4 gap-y-2">
             <StreamRestMark rest={events.rest} onWake={events.wake} />
             <SessionControls
@@ -528,6 +561,8 @@ export function SessionDetail({
           shareFailure={shareFailure}
           // A second press joins the read already going, data or not.
           retryShare={() => void share.refetch({ cancelRefetch: false })}
+          shareAction={shareAction}
+          viewerUserId={viewerUserId}
         />
         <SessionProgress
           session={detail}
@@ -719,11 +754,15 @@ function SessionMeta({
   share,
   shareFailure,
   retryShare,
+  shareAction,
+  viewerUserId,
 }: {
   readonly session: SessionDetailData;
   readonly share: SessionShareView | undefined;
   readonly shareFailure: unknown;
   readonly retryShare: () => void;
+  readonly shareAction: SessionDetailProps["shareAction"];
+  readonly viewerUserId: string | undefined;
 }) {
   const { t, locale } = useBlockText();
   const [copied, setCopied] = useState(false);
@@ -802,18 +841,30 @@ function SessionMeta({
         share={share}
         failure={shareFailure}
         onRetry={retryShare}
+        mine={
+          viewerUserId !== undefined &&
+          session.created_by?.user_id === viewerUserId
+        }
       />
+      {share && !shareFailure && shareAction
+        ? shareAction(session, share)
+        : null}
     </p>
   );
 }
 
 /** Null for a scope this build does not know, which may reach fewer people than the workspace. */
-function shareText(t: BlockText, share: SessionShareView): string | null {
+function shareText(
+  t: BlockText,
+  share: SessionShareView,
+  mine: boolean,
+): string | null {
   if (share.scope === "people")
     return t("session.share.people", { count: share.user_ids.length });
   if (share.scope === "team")
     return t("session.share.team", { count: share.team_ids.length });
-  if (share.scope === "private") return t("session.share.private");
+  if (share.scope === "private")
+    return t(mine ? "session.share.private" : "session.share.privateCreator");
   if (share.scope === "private_channel")
     return t("session.share.privateChannel");
   if (share.scope !== "workspace") return null;
@@ -836,16 +887,19 @@ function SessionShare({
   share,
   failure,
   onRetry,
+  mine,
 }: {
   readonly share: SessionShareView | undefined;
   readonly failure: unknown;
   readonly onRetry: () => void;
+  /** The viewer started the session. */
+  readonly mine: boolean;
 }) {
   const { t } = useBlockText();
   const failedId = useId();
   const pressed = useRef(false);
   const shown = useRef<HTMLElement | null>(null);
-  const text = share ? shareText(t, share) : null;
+  const text = share ? shareText(t, share, mine) : null;
   // A pressed retry takes its button away; focus lands on what it brought.
   useLayoutEffect(() => {
     if (!pressed.current) return;

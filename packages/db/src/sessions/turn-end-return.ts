@@ -12,6 +12,7 @@ import {
   checkpointReasonHoldsWork,
   holdSecondsFor,
   returnsSlotAtTurnEnd,
+  SEAT_RULES,
   type SeatSettings,
   type SessionBudget,
   slotMayGoBack,
@@ -76,19 +77,51 @@ export function newTurnHeld(
   );
 }
 
-/**
- * A held slot on its way back, as a condition on `worker_launches`: its
- * worker was asked to go, or says it is going, and no turn is open on its
- * session. A scheduler pass and a turn's end both count these, so neither
- * frees a second slot for a session one is already coming back for.
- */
-export function slotOnItsWayBack(): SQL {
-  return sql`(
-    (${workerLaunches.drainRequestedAt} IS NOT NULL OR EXISTS (
+/** Over `worker_launches`: its worker was asked to go, or says it is going. */
+export function workerLeaving(): SQL {
+  return sql`(${workerLaunches.drainRequestedAt} IS NOT NULL OR EXISTS (
       SELECT 1 FROM ${attempts}
       WHERE ${attempts.id} = ${workerLaunches.claimedAttemptId}
         AND ${attempts.state} = 'draining'
-    ))
+    ))`;
+}
+
+/** Over `worker_launches`: a poll told its worker of the handover asked. */
+export function seatHandoverTold(): SQL {
+  return sql`(${workerLaunches.handoverToldAt} >= ${workerLaunches.handoverRequestedAt})`;
+}
+
+/**
+ * Over `worker_launches`: when the seat handover asked of it was last heard
+ * of. The time a poll told its worker, which is never before the ask; until
+ * then the ask's own, whatever an earlier ask left in the told time.
+ */
+export function seatHandoverHeardAt(): SQL {
+  return sql`GREATEST(${workerLaunches.handoverRequestedAt}, ${workerLaunches.handoverToldAt})`;
+}
+
+/**
+ * Over `worker_launches`: a seat handover asked of it still counts as its
+ * slot coming back, last heard of within `SEAT_RULES.handoverUntoldMs`. Past
+ * that a worker told is left to finish its capture, and is a handover under
+ * way no longer.
+ */
+export function seatHandoverComing(): SQL {
+  const counted = sql.raw(`${SEAT_RULES.handoverUntoldMs} * interval '1 ms'`);
+  return sql`(${workerLaunches.handoverRequestedAt} IS NOT NULL
+    AND ${seatHandoverHeardAt()} > clock_timestamp() - ${counted})`;
+}
+
+/**
+ * A held slot on its way back, as a condition on `worker_launches`: its
+ * worker was asked to go, says it is going, or was asked to hand its seat
+ * over (`seatHandoverComing`), and no turn is open on its session. A
+ * scheduler pass and a turn's end both count these, so neither frees a
+ * second slot for a session one is already coming back for.
+ */
+export function slotOnItsWayBack(): SQL {
+  return sql`(
+    (${workerLeaving()} OR ${seatHandoverComing()})
     AND NOT EXISTS (
       SELECT 1 FROM ${turns}
       WHERE ${turns.sessionId} = ${workerLaunches.sessionId}

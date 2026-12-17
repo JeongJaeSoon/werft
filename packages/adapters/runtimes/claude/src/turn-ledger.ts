@@ -43,7 +43,7 @@ import type { NativeSdkMessage } from "./driver.ts";
  * invisible here and can still write.
  */
 export class TurnLedger {
-  private backgroundTasks: string[] = [];
+  private backgroundTasks: LiveTask[] = [];
   private consumed = false;
   private lease: object | undefined;
   private mirrorError: string | undefined;
@@ -91,6 +91,7 @@ export class TurnLedger {
   #admissionGuard: ((toolUseId: string) => Promise<void>) | undefined;
   #startConfirmed: Promise<boolean> = Promise.resolve(true);
   readonly #resultListeners: (() => void)[] = [];
+  readonly #unpromptedListeners: (() => void)[] = [];
 
   constructor(resume?: string) {
     this.sessionId = resume;
@@ -134,7 +135,7 @@ export class TurnLedger {
       message.type === "system" &&
       message.subtype === "background_tasks_changed"
     ) {
-      this.backgroundTasks = liveTaskIds(message);
+      this.backgroundTasks = liveTasks(message);
     }
     if (message.type === "user") {
       const ids = toolResultIds(message);
@@ -160,8 +161,10 @@ export class TurnLedger {
             message.ambient !== true &&
             message.skip_transcript !== true))
       ) {
+        const began = !this.unprompted;
         this.unprompted = true;
         this.cutInto ??= this.lease;
+        if (began) for (const listener of this.#unpromptedListeners) listener();
       }
       return;
     }
@@ -258,6 +261,24 @@ export class TurnLedger {
   /** Called at every `result` the run observes: the turn it ends is over. */
   onResult(listener: () => void): void {
     this.#resultListeners.push(listener);
+  }
+
+  /**
+   * Called once at the first frame of each answer the engine begins with no
+   * input pending: a background task ended, a watched line came, or a
+   * wakeup it set came due.
+   */
+  onUnpromptedStart(listener: () => void): void {
+    this.#unpromptedListeners.push(listener);
+  }
+
+  /**
+   * What each live background task says it is doing, in the engine's words,
+   * for a notice that names it better than its process; empty for one that
+   * says nothing.
+   */
+  backgroundTaskDescriptions(): string[] {
+    return this.backgroundTasks.map((task) => task.description);
   }
 
   /** What PreToolUse awaits before it admits a call, while a host holds one. */
@@ -439,7 +460,7 @@ export class TurnLedger {
       return {
         status: "rejected",
         reason: "background_writer",
-        detail: `Background task(s) still running: ${this.backgroundTasks.join(", ")}`,
+        detail: `Background task(s) still running: ${this.backgroundTasks.map((task) => task.id).join(", ")}`,
       };
     }
     if (this.sessionId === undefined) {
@@ -502,11 +523,17 @@ function mirrorErrorDetail(message: NativeSdkMessage): string {
 }
 
 /** Replace semantics: the level signal names every live task after a change. */
-function liveTaskIds(message: NativeSdkMessage): string[] {
+type LiveTask = { id: string; description: string };
+
+function liveTasks(message: NativeSdkMessage): LiveTask[] {
   if (!Array.isArray(message.tasks)) return [];
   return message.tasks.flatMap((task: unknown) => {
-    const id = (task as { task_id?: unknown } | null)?.task_id;
-    return typeof id === "string" ? [id] : [];
+    const fields = task as { task_id?: unknown; description?: unknown } | null;
+    const id = fields?.task_id;
+    if (typeof id !== "string") return [];
+    const description =
+      typeof fields?.description === "string" ? fields.description : "";
+    return [{ id, description }];
   });
 }
 

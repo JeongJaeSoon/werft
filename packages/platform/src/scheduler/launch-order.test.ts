@@ -8,6 +8,7 @@ import {
   queueOwnerKeySchema,
   queueSourceKeySchema,
 } from "@werft-ai/contracts/queue-keys";
+import { assertProperty, fc } from "@werft-ai/testkit/property";
 import {
   entrustedSeats,
   type LaunchPlan,
@@ -53,6 +54,7 @@ function line() {
         carriesYield?: boolean;
         gaveSlotByYield?: boolean;
         returnedForRoom?: boolean;
+        awaitedByPerson?: boolean;
       } = {},
     ): WaitingSession => ({
       sessionId: id(name),
@@ -65,6 +67,7 @@ function line() {
       ...(extra.carriesYield ? { carriesYield: true } : {}),
       ...(extra.gaveSlotByYield ? { gaveSlotByYield: true } : {}),
       ...(extra.returnedForRoom ? { returnedForRoom: true } : {}),
+      ...(extra.awaitedByPerson ? { awaitedByPerson: true } : {}),
     }),
     name: (sessionId: string) => names.get(sessionId) ?? sessionId,
     names: (plan: LaunchPlan) =>
@@ -84,7 +87,7 @@ const facts = (
 });
 
 describe("planLaunches", () => {
-  test("the seat rules' defaults: a person's tie moves 120 s earlier, an owner runs many from 10% of the slots and never under one, a slot is held 120 s, long work is a last turn that ran 300 s within a day, a short session asks a yield after 10 s, a session that yielded stands behind for 30 min, and a yielded slot is kept for its short session 30 s", () => {
+  test("the seat rules' defaults: a person's tie moves 120 s earlier, an owner runs many from 10% of the slots and never under one, a slot is held 120 s, long work is a last turn that ran 300 s within a day, a short session asks a yield after 10 s, a session that yielded stands behind for 30 min, a yielded slot is kept for its short session 30 s, a seat handover nobody was told of counts as coming for 120 s, and a seat kept for a person opens to any session that waited 5 min", () => {
     expect(SEAT_RULES).toEqual({
       humanTieAdvanceMs: 120_000,
       ownerSharePercent: 10,
@@ -96,6 +99,8 @@ describe("planLaunches", () => {
       yieldAskAfterWaitMs: 10_000,
       yieldedRecentlyMs: 1_800_000,
       yieldEntrustMs: 30_000,
+      handoverUntoldMs: 120_000,
+      personSeatOpensAfterMs: 300_000,
     });
     expect(
       [0, 1, 10, 19, 20, 2_000].map((slots) => ownerThreshold(slots)),
@@ -378,6 +383,19 @@ describe("planLaunches", () => {
         expect(lineOrderOf({ long: true, carriesYield: false })).toBe(2);
       });
 
+      test("a session that gave its slot back for room is 3 while marked, short, long or carrying a turn on, and its own order once the mark is gone", () => {
+        for (const long of [true, false]) {
+          for (const carriesYield of [true, false]) {
+            expect(
+              lineOrderOf({ long, carriesYield, returnedForRoom: true }),
+            ).toBe(3);
+            expect(
+              lineOrderOf({ long, carriesYield, returnedForRoom: false }),
+            ).toBe(lineOrderOf({ long, carriesYield }));
+          }
+        }
+      });
+
       test("no one else is in line: it comes back into the free slot, however much long work runs", () => {
         const l = line();
         const plan = planLaunches({
@@ -523,7 +541,8 @@ describe("planLaunches", () => {
       const carried = { long: true, carriesYield: true };
       // `mine` yielded five seconds ago for `short`, which came a second
       // ago. `roomless` is short work that gave its slot back for room a
-      // minute ago: ahead of `short` in line, and it asked for no yield.
+      // minute ago: ahead of `short` in line, it asked for no yield, and
+      // while marked it stands behind the whole line.
       const scene = (
         l: ReturnType<typeof line>,
         over: { gaveSlotByYield?: boolean; short?: boolean } = {},
@@ -548,7 +567,7 @@ describe("planLaunches", () => {
         ],
       });
 
-      test("the short session takes it, not the one that gave its slot back for room and is ahead in line; the slots after go by the line: that one, then the two coming back, then new long work", () => {
+      test("the short session takes it, not the one that gave its slot back for room and is ahead in line; the slots after go by the line: the two coming back, new long work, then that one", () => {
         const l = line();
         const one = planLaunches({ ...scene(l), seats: 1, now: at(NOW_S) });
         expect(l.names(one)).toEqual(["short"]);
@@ -556,18 +575,18 @@ describe("planLaunches", () => {
         const all = planLaunches({ ...scene(l), seats: 5, now: at(NOW_S) });
         expect(l.names(all)).toEqual([
           "short",
-          "roomless",
           "back",
           "mine",
           "z",
+          "roomless",
         ]);
       });
 
-      test("past the entrust time the short sessions go in the line's order again; exactly the entrust time is still within it", () => {
+      test("past the entrust time the short session still goes ahead of the one that gave its slot back for room; exactly the entrust time is still within it", () => {
         const l = line();
         const now = at(YIELDED_S + ENTRUST_S + 1);
         const plan = planLaunches({ ...scene(l), seats: 1, now });
-        expect(l.names(plan)).toEqual(["roomless"]);
+        expect(l.names(plan)).toEqual(["short"]);
         const edge = planLaunches({
           ...scene(l),
           seats: 1,
@@ -576,7 +595,7 @@ describe("planLaunches", () => {
         expect(l.names(edge)).toEqual(["short"]);
       });
 
-      test("a slot given back some other way just now, as a restore that backed off, keeps nothing for a short session", () => {
+      test("a slot given back some other way just now, as a restore that backed off, keeps nothing for a short session; the line still puts the short session ahead", () => {
         const l = line();
         const { waiting } = scene(l, { gaveSlotByYield: false });
         expect(entrustedSeats(waiting, at(NOW_S))).toBe(0);
@@ -585,18 +604,135 @@ describe("planLaunches", () => {
           seats: 1,
           now: at(NOW_S),
         });
-        expect(l.names(plan)).toEqual(["roomless"]);
+        expect(l.names(plan)).toEqual(["short"]);
         expect(entrustedSeats(scene(line()).waiting, at(NOW_S))).toBe(1);
       });
 
-      test("with the short session gone, the slot goes to the short work left in line, and then to long work", () => {
+      test("with the short session gone, the slots go to the two coming back, and the one that gave its slot back for room waits behind them", () => {
         const l = line();
         const plan = planLaunches({
           ...scene(l, { short: false }),
           seats: 2,
           now: at(NOW_S),
         });
-        expect(l.names(plan)).toEqual(["roomless", "back"]);
+        expect(l.names(plan)).toEqual(["back", "mine"]);
+      });
+    });
+
+    describe("a session whose Pod found no node gave its slot back: while marked it stands behind the whole line, so it does not take that slot back from long work", () => {
+      const NOW_S = 10_000;
+      // X's Pod never places; it gave its slot back a second ago. L is
+      // another owner's long work, an hour in line.
+      const x = (
+        l: ReturnType<typeof line>,
+        extra: Parameters<ReturnType<typeof line>["waiting"]>[3] = {},
+      ) =>
+        l.waiting("x", "agent:x", NOW_S - 7_200, {
+          releasedS: NOW_S - 1,
+          ...extra,
+        });
+      const long = (
+        l: ReturnType<typeof line>,
+        extra: Parameters<ReturnType<typeof line>["waiting"]>[3] = {},
+      ) => l.waiting("l", "agent:l", NOW_S - 3_600, { long: true, ...extra });
+      const pick = (
+        l: ReturnType<typeof line>,
+        waiting: WaitingSession[],
+        seats = 1,
+        slotLimit = 1,
+        owners: OwnerFacts[] = [],
+      ) =>
+        l.names(
+          planLaunches({ seats, slotLimit, owners, waiting, now: at(NOW_S) }),
+        );
+
+      test("one slot, X short and marked: L takes it", () => {
+        const l = line();
+        expect(pick(l, [x(l, { returnedForRoom: true }), long(l)])).toEqual([
+          "l",
+        ]);
+      });
+
+      test("one slot, X long and marked: L takes it", () => {
+        const l = line();
+        expect(
+          pick(l, [x(l, { long: true, returnedForRoom: true }), long(l)]),
+        ).toEqual(["l"]);
+      });
+
+      test("one slot of three, X long and marked, L's owner already running one: L still takes it", () => {
+        const l = line();
+        expect(
+          pick(
+            l,
+            [x(l, { long: true, returnedForRoom: true }), long(l)],
+            1,
+            3,
+            [facts("agent:l", 1)],
+          ),
+        ).toEqual(["l"]);
+      });
+
+      test("one slot, X long and marked, L gave a slot back after X did: L still takes it", () => {
+        const l = line();
+        expect(
+          pick(l, [
+            x(l, { long: true, returnedForRoom: true, releasedS: NOW_S - 60 }),
+            long(l, { releasedS: NOW_S - 1 }),
+          ]),
+        ).toEqual(["l"]);
+      });
+
+      test("one slot, the mark gone, X short: X is ahead of L again", () => {
+        const l = line();
+        expect(pick(l, [x(l, { releasedS: NOW_S - 1_000 }), long(l)])).toEqual([
+          "x",
+        ]);
+      });
+
+      test("one slot, the mark gone, X carrying a yielded turn on: X is ahead of L again", () => {
+        const l = line();
+        expect(
+          pick(l, [
+            x(l, {
+              long: true,
+              carriesYield: true,
+              releasedS: NOW_S - 1_000,
+            }),
+            long(l),
+          ]),
+        ).toEqual(["x"]);
+      });
+
+      test("one slot, X marked and alone in line: it takes the free slot", () => {
+        const l = line();
+        expect(pick(l, [x(l, { returnedForRoom: true })])).toEqual(["x"]);
+      });
+
+      test("two slots, X short and marked, and L: both launch, L first", () => {
+        const l = line();
+        expect(
+          pick(l, [x(l, { returnedForRoom: true }), long(l)], 2, 2),
+        ).toEqual(["l", "x"]);
+      });
+
+      test("two slots, two short sessions marked, and L: L takes one, and one marked session the other", () => {
+        const l = line();
+        const plan = pick(
+          l,
+          [
+            x(l, { returnedForRoom: true }),
+            l.waiting("x2", "agent:x2", NOW_S - 7_200, {
+              releasedS: NOW_S - 1,
+              returnedForRoom: true,
+            }),
+            long(l),
+          ],
+          2,
+          2,
+        );
+        expect(plan).toHaveLength(2);
+        expect(plan[0]).toBe("l");
       });
     });
   });
@@ -747,5 +883,280 @@ describe("planLaunches", () => {
       });
       expect(l.names(plan)).toEqual(["mine"]);
     });
+  });
+});
+
+describe("the first seats go to sessions a person waits on", () => {
+  const marked = { awaitedByPerson: true };
+  // By the line alone the agent's key session goes first: its owner runs
+  // none, the person runs two.
+  const scene = (l: ReturnType<typeof line>) => ({
+    slotLimit: 10,
+    owners: [facts("agent:a", 0), facts("user:p1", 2)],
+    waiting: [
+      l.waiting("key", "agent:a", 0, { source: KEY }),
+      l.waiting("person", "user:p1", 50, marked),
+    ],
+  });
+
+  test("a person's session takes the first seat, though the line puts an agent's key session ahead; the seat after goes by the line", () => {
+    const l = line();
+    expect(l.names(planLaunches({ ...scene(l), seats: 2 }))).toEqual([
+      "key",
+      "person",
+    ]);
+    const plan = planLaunches({ ...scene(l), seats: 2, personFirst: 1 });
+    expect(l.names(plan)).toEqual(["person", "key"]);
+  });
+
+  test("with no person waiting the seats go by the line: none is kept empty", () => {
+    const l = line();
+    const waiting = [
+      l.waiting("key", "agent:a", 0, { source: KEY }),
+      l.waiting("routine", "agent:b", 10, { long: true }),
+    ];
+    const plan = planLaunches({
+      seats: 2,
+      slotLimit: 10,
+      owners: [],
+      waiting,
+      personFirst: 2,
+    });
+    expect(l.names(plan)).toEqual(["key", "routine"]);
+  });
+
+  test("among the sessions a person waits on, short work goes before long work, and one that gave its slot back for room just now is passed over", () => {
+    const l = line();
+    // Each person runs one and the agent none: the line puts the key first.
+    const owners = ["user:p1", "user:p2", "user:p3"].map((who) =>
+      facts(who, 1),
+    );
+    const plan = planLaunches({
+      seats: 1,
+      slotLimit: 10,
+      owners,
+      waiting: [
+        l.waiting("key", "agent:a", 0),
+        l.waiting("roomless", "user:p1", 5, {
+          ...marked,
+          returnedForRoom: true,
+        }),
+        l.waiting("long", "user:p2", 10, { ...marked, long: true }),
+        l.waiting("short", "user:p3", 20, marked),
+      ],
+      personFirst: 1,
+    });
+    expect(l.names(plan)).toEqual(["short"]);
+    const onlyRoomless = planLaunches({
+      seats: 1,
+      slotLimit: 10,
+      owners,
+      waiting: [
+        l.waiting("key", "agent:a", 0),
+        l.waiting("roomless", "user:p1", 5, {
+          ...marked,
+          returnedForRoom: true,
+        }),
+      ],
+      personFirst: 1,
+    });
+    expect(l.names(onlyRoomless)).toEqual(["key"]);
+  });
+
+  test("the seats a yield entrusted go first, the person's after them", () => {
+    const l = line();
+    const plan = planLaunches({
+      seats: 3,
+      slotLimit: 10,
+      owners: [],
+      waiting: [
+        l.waiting("long", "agent:a", 0, { long: true }),
+        l.waiting("person", "user:p1", 10, { ...marked, long: true }),
+        l.waiting("short", "agent:b", 20),
+      ],
+      entrusted: 1,
+      personFirst: 1,
+    });
+    expect(l.names(plan)).toEqual(["short", "person", "long"]);
+  });
+
+  test("a session nobody is marked as waiting on stands behind a marked one for the person's seat until it waited 5 min, and from then on takes it by the line", () => {
+    const l = line();
+    const plan = (waitedS: number) =>
+      l.names(
+        planLaunches({
+          seats: 1,
+          slotLimit: 10,
+          owners: [],
+          waiting: [
+            {
+              ...l.waiting("routine", "agent:r", 0),
+              waitedMs: waitedS * 1_000,
+            },
+            l.waiting("person", "user:p1", 290, marked),
+          ],
+          personFirst: 1,
+        }),
+      );
+    expect(plan(299)).toEqual(["person"]);
+    expect(plan(300)).toEqual(["routine"]);
+  });
+
+  test("a session that gave its slot back for room is given no person's seat for the 5 min it waited: with no one else to take it, the seat goes by the line", () => {
+    const l = line();
+    const plan = planLaunches({
+      seats: 1,
+      slotLimit: 10,
+      owners: [],
+      waiting: [
+        {
+          ...l.waiting("roomless", "agent:r", 0, { returnedForRoom: true }),
+          waitedMs: 600_000,
+        },
+        // Came later, and nobody is marked as waiting on it.
+        { ...l.waiting("key", "agent:k", 500), waitedMs: 100_000 },
+      ],
+      personFirst: 1,
+    });
+    expect(l.names(plan)).toEqual(["key"]);
+  });
+
+  test("with marked sessions arriving at every pass for one person's seat, a session nobody marked launches within 5 min of passes", () => {
+    const l = line();
+    const PASS_S = 10;
+    const routine = l.waiting("routine", "agent:routine", 0);
+    let inLine: WaitingSession[] = [];
+    const owners: OwnerFacts[] = [];
+    let launchedAt: number | null = null;
+    for (let pass = 0; pass < 100 && launchedAt === null; pass += 1) {
+      const nowS = pass * PASS_S;
+      // One or two people arrive each pass: more than the one seat takes.
+      for (let n = 0; n <= pass % 2; n += 1) {
+        inLine.push(
+          l.waiting(`p${pass}-${n}`, `user:p${pass}-${n}`, nowS, marked),
+        );
+      }
+      const waitedMs = (w: WaitingSession) =>
+        nowS * 1_000 - (w.since.getTime() - T0);
+      const { launches } = planLaunches({
+        seats: 1,
+        slotLimit: 10,
+        owners,
+        waiting: [routine, ...inLine].map((w) => ({
+          ...w,
+          waitedMs: waitedMs(w),
+        })),
+        now: at(nowS),
+        personFirst: 1,
+      });
+      const [launch] = launches;
+      if (launch === undefined) throw new Error("a seat went unused");
+      if (launch.sessionId === routine.sessionId) {
+        launchedAt = pass;
+      } else {
+        inLine = inLine.filter((w) => w.sessionId !== launch.sessionId);
+        owners.push(facts(launch.owner, 1));
+      }
+    }
+    // Written out, not read from SEAT_RULES (the defaults test pins it), so
+    // a rule turned off cannot move the bound with it.
+    expect(launchedAt).not.toBeNull();
+    expect(launchedAt ?? Number.POSITIVE_INFINITY).toBeLessThanOrEqual(
+      (5 * 60) / PASS_S + 1,
+    );
+  });
+
+  const ownerArb = fc.constantFrom("user:p1", "user:p2", "agent:a", "agent:b");
+  const sceneArb = fc.record({
+    waiting: fc.array(
+      fc.record({
+        owner: ownerArb,
+        key: fc.boolean(),
+        sinceS: fc.integer({ min: 0, max: 600 }),
+        releasedS: fc.option(fc.integer({ min: 0, max: 600 }), {
+          nil: undefined,
+        }),
+        long: fc.boolean(),
+        carriesYield: fc.boolean(),
+        returnedForRoom: fc.boolean(),
+        awaitedByPerson: fc.boolean(),
+      }),
+      { maxLength: 12 },
+    ),
+    running: fc.array(fc.tuple(ownerArb, fc.integer({ min: 0, max: 3 })), {
+      maxLength: 4,
+    }),
+    seats: fc.integer({ min: 0, max: 14 }),
+    entrusted: fc.integer({ min: 0, max: 3 }),
+    personFirst: fc.integer({ min: 0, max: 6 }),
+  });
+
+  test("any line: as many launches as seats and sessions allow, none twice; the person's seats take a person's session while one is left; with no person waiting, or no person's seat, the order is the line's", () => {
+    let personSeats = 0;
+    assertProperty(
+      fc.property(sceneArb, (s) => {
+        const l = line();
+        const waiting = s.waiting.map((w, index) =>
+          l.waiting(`s${index}`, w.owner, w.sinceS, {
+            ...(w.key ? { source: KEY } : {}),
+            ...(w.releasedS === undefined ? {} : { releasedS: w.releasedS }),
+            long: w.long,
+            carriesYield: w.carriesYield,
+            returnedForRoom: w.returnedForRoom,
+            awaitedByPerson: w.awaitedByPerson,
+          }),
+        );
+        const base = {
+          seats: s.seats,
+          slotLimit: 10,
+          owners: [...new Map(s.running).entries()].map(([who, n]) =>
+            facts(who, n),
+          ),
+          entrusted: s.entrusted,
+        };
+        const plan = planLaunches({
+          ...base,
+          waiting,
+          personFirst: s.personFirst,
+        });
+        const ids = plan.launches.map((p) => p.sessionId);
+
+        expect(ids.length).toBe(Math.min(s.seats, waiting.length));
+        expect(new Set(ids).size).toBe(ids.length);
+
+        const left = new Set(
+          waiting
+            .filter(
+              (w) => w.awaitedByPerson === true && w.returnedForRoom !== true,
+            )
+            .map((w) => w.sessionId),
+        );
+        for (const [seat, id] of ids.entries()) {
+          const personSeat =
+            seat >= s.entrusted && seat < s.entrusted + s.personFirst;
+          if (personSeat && left.size > 0) {
+            personSeats += 1;
+            expect(left.has(id)).toBe(true);
+          }
+          left.delete(id);
+        }
+
+        expect(planLaunches({ ...base, waiting, personFirst: 0 })).toEqual(
+          planLaunches({ ...base, waiting }),
+        );
+        const unmarked = waiting.map((w) => ({ ...w, awaitedByPerson: false }));
+        expect(
+          planLaunches({
+            ...base,
+            waiting: unmarked,
+            personFirst: s.personFirst,
+          }),
+        ).toEqual(planLaunches({ ...base, waiting: unmarked }));
+      }),
+      { runs: 500 },
+    );
+    // The values must reach seats a person's session takes, not only
+    // empty lines.
+    expect(personSeats).toBeGreaterThan(100);
   });
 });

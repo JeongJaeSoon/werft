@@ -258,7 +258,7 @@ describe("긴급 정지된 에이전트의 개요 활성화 단계와 설정 카
       name: "에이전트 카드",
     });
     await within(summary).findByText(
-      "지금 설정의 버전이지만 에이전트가 긴급 정지되어 새 세션은 쓰지 않습니다. 읽기 전용.",
+      "지금 설정이지만 에이전트가 긴급 정지되어 새 세션은 쓰지 않습니다. 읽기 전용.",
     );
     expect(summary.textContent).not.toContain("일시 정지");
   });

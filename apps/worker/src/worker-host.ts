@@ -550,8 +550,7 @@ export class WorkerHost {
         // Again: a stop can land while the files are being placed.
         if (plan !== undefined && this.stopping === undefined) {
           this.engineBudgeted = claim.remaining_budget_usd !== null;
-          const gitEnvironment = this.options.gitEnvironment?.(claim);
-          const egressTrust = await this.options.egressTrust?.(claim);
+          const environment = await this.startup.engineEnvironment(claim);
           const engineStartedAt = Date.now();
           run = launcher.start({
             ...plan,
@@ -560,8 +559,7 @@ export class WorkerHost {
                 ? plan.committedInstructions
                 : () => this.options.workspace.committedInstructions(),
             correlationId: `${claim.session_id}:${claim.attempt_id}`,
-            ...(gitEnvironment === undefined ? {} : { gitEnvironment }),
-            ...(egressTrust === undefined ? {} : { egressTrust }),
+            ...environment,
             ...(claim.egress_report === undefined
               ? {}
               : { egressReportToken: claim.egress_report.token }),

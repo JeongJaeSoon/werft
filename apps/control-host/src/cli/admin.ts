@@ -28,6 +28,7 @@ import {
   type LogRecord,
   type LogSink,
   type StructuredLogger,
+  withheldParams,
 } from "@werft-ai/observability";
 import { type IdentityStore, messageOf } from "@werft-ai/platform";
 import { issueSetupToken, setupLinkPath } from "../api/auth.ts";
@@ -302,6 +303,7 @@ export async function closeSession(
 async function runCloseSession(
   argv: string[],
   env: NodeJS.ProcessEnv,
+  withDatabase: typeof withJobDatabase,
 ): Promise<number> {
   let args: CloseSessionArgs;
   try {
@@ -319,7 +321,7 @@ async function runCloseSession(
     sinks: [{ write: (record) => console.error(JSON.stringify(record)) }],
   });
   try {
-    const result = await withJobDatabase(
+    const result = await withDatabase(
       "close-session",
       databaseUrl,
       poolLogger,
@@ -333,7 +335,7 @@ async function runCloseSession(
     (ok ? console.log : console.error)(line);
     return ok ? 0 : 1;
   } catch (error) {
-    console.error(messageOf(error));
+    console.error(withheldParams(messageOf(error)));
     return 1;
   }
 }
@@ -342,8 +344,11 @@ async function runCloseSession(
 export async function runAdmin(
   argv: string[],
   env: NodeJS.ProcessEnv = process.env,
+  withDatabase: typeof withJobDatabase = withJobDatabase,
 ): Promise<number> {
-  if (argv[0] === "close-session") return runCloseSession(argv, env);
+  if (argv[0] === "close-session") {
+    return runCloseSession(argv, env, withDatabase);
+  }
   let args: BootstrapOwnerArgs;
   let consoleOrigin: string | null;
   try {
@@ -364,7 +369,7 @@ export async function runAdmin(
     sinks: [{ write: (record) => console.error(JSON.stringify(record)) }],
   });
   try {
-    const result = await withJobDatabase(
+    const result = await withDatabase(
       "bootstrap-owner",
       databaseUrl,
       poolLogger,
@@ -385,7 +390,7 @@ export async function runAdmin(
     console.log(`expires_at: ${result.expiresAt.toISOString()}`);
     return 0;
   } catch (error) {
-    console.error(messageOf(error));
+    console.error(withheldParams(messageOf(error)));
     return 1;
   }
 }
