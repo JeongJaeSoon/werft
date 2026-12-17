@@ -24,11 +24,11 @@ import type {
   SurfaceMirrorEchoes,
 } from "@werft-ai/platform";
 import {
-  agentForSlackEvent,
   isStopRequest,
   type SurfaceBindingLookup,
   type SurfaceInstallStore,
 } from "@werft-ai/platform";
+import { agentForSlackEvent } from "./slack-decision.ts";
 import { unescapeSlackText } from "./slack-entities.ts";
 import {
   SLACK_PERSON_ACTIVITY_SUBTYPES,

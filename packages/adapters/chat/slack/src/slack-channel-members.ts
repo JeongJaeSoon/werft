@@ -1,14 +1,13 @@
 import { SLACK_MEMBER_CACHE_TTL_MS } from "@werft-ai/contracts";
-import {
-  type AgentIdentityStore,
-  type AnswerMembership,
-  agentForSlackEvent,
-  type ChannelMemberCheckable,
-  type ChannelMemberQuestion,
-  type ChannelMemberRead,
-  type ChannelMemberStore,
-  type ChannelMembership,
-  type SurfaceCardSettleStore,
+import type {
+  AgentIdentityStore,
+  AnswerMembership,
+  ChannelMemberCheckable,
+  ChannelMemberQuestion,
+  ChannelMemberRead,
+  ChannelMemberStore,
+  ChannelMembership,
+  SurfaceCardSettleStore,
 } from "@werft-ai/platform";
 import { z } from "zod";
 import { SLACK_CARD_SETTLE_TIMING } from "./slack-card-settle.ts";
@@ -18,6 +17,7 @@ import {
   type SlackChannelMemberApi,
   SlackRateLimitedError,
 } from "./slack-config-api.ts";
+import { agentForSlackEvent } from "./slack-decision.ts";
 import type { SlackInboundHandler, SlackInboxLogger } from "./slack-inbox.ts";
 
 /**
