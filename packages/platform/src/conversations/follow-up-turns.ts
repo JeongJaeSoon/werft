@@ -1,4 +1,5 @@
 import type {
+  BindingListen,
   ConversationJudgmentId,
   ConversationKind,
   ConversationTurnId,
@@ -33,6 +34,7 @@ export type FollowUpTurnIssue = (
       turnId: ConversationTurnId;
       expiresAt: Date;
       place: ConversationKind;
+      listen: BindingListen;
     }
   | Exclude<FollowUpWake, { outcome: "issued" }>
   // Its connection is gone or its model off the connection's list: not judged.
@@ -86,6 +88,7 @@ export function followUpTurnIssues(deps: {
                 outcome: "issued",
                 expiresAt: woke.expiresAt,
                 place: woke.place,
+                listen: woke.listen,
               }
             : { outcome: "duplicate" };
         },
@@ -119,6 +122,7 @@ export function followUpTurnIssues(deps: {
       turnId: woke.turnId,
       expiresAt: woke.expiresAt,
       place: woke.place,
+      listen: woke.listen,
     };
   };
 }

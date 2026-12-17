@@ -63,6 +63,8 @@ function wiring(
       ReturnType<Parameters<typeof createFollowUpWakes>[0]["issue"]>
     >;
     queued?: "queued" | "duplicate" | "ended" | Error;
+    /** The channel's listening, as the default issue read it. */
+    listen?: "free" | "mention" | "off";
   } = {},
 ) {
   const turnToken = ["turn", crypto.randomUUID()].join("-");
@@ -96,6 +98,7 @@ function wiring(
           turnId: input.turnId,
           expiresAt: new Date(NOW.getTime() + input.ttlMs),
           place: "channel",
+          listen: options.listen ?? "free",
         }
       );
     },
@@ -195,6 +198,17 @@ describe("how the Slack role's pass wakes a due follow-up", () => {
     expect([...tools].sort()).toEqual(["no_reply", "propose_task", "reply"]);
     expect(tools).not.toContain("spawn_task");
     expect(tools).not.toContain("route_to_task");
+  });
+
+  test("a woken turn in a channel that hears mentions alone may answer or stay quiet, not propose", async () => {
+    for (const listen of ["mention", "off"] as const) {
+      const { wake, asked } = wiring({ listen });
+      expect((await wake(dueFollowUp(), how())).outcome).toBe("queued");
+      expect(asked.enqueue[0]?.turn.decision_tools).toEqual([
+        "reply",
+        "no_reply",
+      ]);
+    }
   });
 
   test("a later try is queued under the same follow-up with its own input id", async () => {

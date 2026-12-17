@@ -1,6 +1,6 @@
 {
-  "id": "e32b8329-073c-4d16-9d31-1518894ae2ca",
-  "prevId": "132fd1ed-79c6-4d56-9da2-698479d69a29",
+  "id": "90c20318-a9cb-4e8c-8217-88dfff3a239c",
+  "prevId": "e32b8329-073c-4d16-9d31-1518894ae2ca",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8157,7 +8157,7 @@
         },
         "conversation_turns_task_check": {
           "name": "conversation_turns_task_check",
-          "value": "(\"conversation_turns\".\"task_draft\" IS NULL OR \"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'spawn_task' OR \"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'propose_task') AND (\"conversation_turns\".\"routed_session_id\" IS NULL OR \"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'route_to_task') AND (\"conversation_turns\".\"task_effect\" IS NULL OR (\"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'spawn_task' AND \"conversation_turns\".\"task_effect\" IN ('opened','refused','failed','voided')) OR (\"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'route_to_task' AND \"conversation_turns\".\"task_effect\" IN ('routed','refused','failed','voided') AND (\"conversation_turns\".\"task_effect\" <> 'routed' OR \"conversation_turns\".\"routed_session_id\" IS NOT NULL)) OR (\"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'propose_task' AND \"conversation_turns\".\"task_effect\" IN ('proposed','open_proposal','open_work','expired_without_new_signal','rollout_not_on','no_thread')))"
+          "value": "(\"conversation_turns\".\"task_draft\" IS NULL OR \"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'spawn_task' OR \"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'propose_task') AND (\"conversation_turns\".\"routed_session_id\" IS NULL OR \"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'route_to_task') AND (\"conversation_turns\".\"task_effect\" IS NULL OR (\"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'spawn_task' AND \"conversation_turns\".\"task_effect\" IN ('opened','refused','failed','voided')) OR (\"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'route_to_task' AND \"conversation_turns\".\"task_effect\" IN ('routed','refused','failed','voided') AND (\"conversation_turns\".\"task_effect\" <> 'routed' OR \"conversation_turns\".\"routed_session_id\" IS NOT NULL)) OR (\"conversation_turns\".\"decision\" IS NOT DISTINCT FROM 'propose_task' AND \"conversation_turns\".\"task_effect\" IN ('proposed','open_proposal','open_work','expired_without_new_signal','rollout_not_on','no_thread','channel_mention_only')))"
         },
         "conversation_turns_text_check": {
           "name": "conversation_turns_text_check",

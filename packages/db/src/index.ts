@@ -129,6 +129,7 @@ export { createPostgresFollowUpStore } from "./conversations/follow-ups.ts";
 export { createPostgresJudgmentBatchStore } from "./conversations/judgment-batches.ts";
 export {
   createPostgresJudgmentBufferStore,
+  holdBufferedInput,
   JUDGMENT_BUFFER_TTL_MS,
   type JudgmentBufferPurge,
   purgeJudgmentBuffer,

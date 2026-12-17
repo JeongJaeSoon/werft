@@ -891,13 +891,14 @@ export function createUnsolicitedConversationTurns(deps: {
             text: request.text,
           },
           fresh_input: { id: crypto.randomUUID(), text: request.text },
-          // Every tool the agent's own turn may use; the runtime that takes
-          // it is given those it said it knows.
+          // Every tool the agent's own turn may use in this channel; the
+          // runtime that takes it is given those it said it knows.
           decision_tools: [
             ...conversationDecisionTools(
               "agent",
               issued.place,
               CONVERSATION_TURN_DECISION_VALUES,
+              issued.listen,
             ),
           ],
           // The repository read tools of the agent's own turn in a channel;

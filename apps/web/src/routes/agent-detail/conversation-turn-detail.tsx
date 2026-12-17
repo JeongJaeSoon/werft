@@ -114,6 +114,8 @@ const PROPOSAL_EFFECT_LABEL = {
     "agent.conversations.proposal.effect.expired_without_new_signal",
   rollout_not_on: "agent.conversations.proposal.effect.rollout_not_on",
   no_thread: "agent.conversations.proposal.effect.no_thread",
+  channel_mention_only:
+    "agent.conversations.proposal.effect.channel_mention_only",
 } as const satisfies Record<ConversationProposalEffect, MessageKey>;
 
 /** A label table's key for a value a later server release may have added. */

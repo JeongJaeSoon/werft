@@ -1,4 +1,5 @@
 import type {
+  BindingListen,
   ConversationId,
   ConversationTopicId,
   ConversationTurnId,
@@ -108,6 +109,7 @@ type Seen = {
 
 type Binding = {
   installation_id: string;
+  listen: BindingListen;
   live: boolean;
   status: string;
   mode: string;
@@ -179,7 +181,8 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
     // waits: the live one, and one a stop still holds.
     const bindings = rowsOf<Binding>(
       await tx.execute(sql`
-        SELECT b.installation_id, b.revoked_at IS NULL AS live, b.status,
+        SELECT b.installation_id, b.listen, b.revoked_at IS NULL AS live,
+          b.status,
           b.mode, b.surface_kind, b.membership, b.external_shared,
           b.emergency_stopped_at IS NOT NULL AS stopped, i.status AS install
         FROM surface_bindings b
@@ -309,6 +312,7 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
         turnId,
         expiresAt: permit.expiresAt,
         place: "channel",
+        listen: live.listen,
       };
     }
     const scope = {
@@ -347,6 +351,7 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
       turnId: turn.turnId,
       expiresAt: issued.expiresAt,
       place: issued.place,
+      listen: live.listen,
     };
   });
 }

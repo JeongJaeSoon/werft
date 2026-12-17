@@ -1,4 +1,5 @@
 import { z } from "zod";
+import type { BindingListen } from "../agents/surfaces.ts";
 import {
   CONVERSATION_TURN_DECISION_VALUES,
   CONVERSATION_TURN_LIMIT_VALUES,
@@ -141,17 +142,25 @@ const DECISION_TOOLS_BY_REQUESTER: Record<
  * known gets the fewest. A DM's turn gets the same as a channel's: its task
  * is bound to the DM thread. `runtimeKnows` is what the runtime that takes
  * the turn said it knows (`known_decision_tools`): one that said nothing is
- * given none past the first four, which it would not parse.
+ * given none past the first four, which it would not parse. `listen` is the
+ * channel's, as the turn was issued: the agent proposes only where it hears
+ * every message, never where it was only called (or no longer listens).
  */
 export function conversationDecisionTools(
   kind: string,
   _place: ConversationKind = "channel",
   runtimeKnows: readonly string[] = [],
+  listen?: BindingListen,
 ): readonly ConversationTurnDecision[] {
   const tools = Object.hasOwn(DECISION_TOOLS_BY_REQUESTER, kind)
     ? (DECISION_TOOLS_BY_REQUESTER[kind] ?? ANSWER_ONLY)
     : ANSWER_ONLY;
-  return conversationDecisionToolsKnown(tools, runtimeKnows);
+  return conversationDecisionToolsKnown(
+    listen === undefined || listen === "free"
+      ? tools
+      : tools.filter((tool) => tool !== "propose_task"),
+    runtimeKnows,
+  );
 }
 
 /**

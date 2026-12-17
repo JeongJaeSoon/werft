@@ -65,6 +65,15 @@ beforeAll(async () => {
     "INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id) VALUES ($1, $2, $3, 'channel', $4, $5)",
     [CONVERSATION, WORKSPACE, AGENT, TEAM, ROOM],
   );
+  // The channel hears every message: an agent's own proposal is posted.
+  await client.query(
+    `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+       installation_id, external_surface_id, surface_kind, mode, listen,
+       ceiling_actions, ceiling_disclosure, status)
+     VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', 'on', 'free',
+       '{}', 'full', 'ready')`,
+    [crypto.randomUUID(), WORKSPACE, AGENT, INSTALL, ROOM],
+  );
 }, 60_000);
 
 afterAll(() => client.close());

@@ -1,18 +1,37 @@
-import { describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { randomBytes } from "node:crypto";
+import type { PGlite } from "@electric-sql/pglite";
 import {
+  CONVERSATION_TURN_DECISION_VALUES,
+  CONVERSATION_TURN_LEASE_MS,
+  conversationCallKeySchema,
+  conversationDecisionToolsKnown,
   conversationIdSchema,
   conversationInputIdSchema,
   conversationJudgmentIdSchema,
+  conversationRuntimeIdSchema,
   conversationTopicIdSchema,
   conversationTurnIdSchema,
+  TASK_PROPOSAL_OPEN_FOR_MS,
 } from "@werft-ai/contracts";
+import * as schema from "@werft-ai/db";
+import { fixtureAgent } from "@werft-ai/db/testing/fixture-agent";
 import {
   type ConversationCalls,
   type ConversationTurnQueue,
+  createConversationCalls,
+  createConversationReadTools,
+  createUnsolicitedTurnSpeaker,
+  inboundHandling,
+  type M1Judge,
   OVERHEARD_FRESH_MS,
   PERSON_TURN_TAKE_MS,
+  runReplyJudgments,
+  SecretKey,
   type UnsolicitedTurnRequest,
 } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
 import {
   createUnsolicitedConversationTurns,
   OPERATOR_TURN_MAX_TOKENS,
@@ -49,6 +68,7 @@ function harness(
             token: PERMIT,
             expiresAt: new Date(Date.now() + 180_000),
             place: "channel",
+            listen: "free",
           }
         );
       },
@@ -173,6 +193,22 @@ describe("an unasked turn's start (v1-b/U1)", () => {
     expect(h.ended).toEqual([]);
   });
 
+  test("the agent's own turn in a channel that hears mentions alone is queued to answer or stay quiet, not to propose", async () => {
+    for (const listen of ["mention", "off"] as const) {
+      const h = harness({
+        issue: {
+          outcome: "issued",
+          token: ["wec", listen].join("_"),
+          expiresAt: new Date(Date.now() + 180_000),
+          place: "channel",
+          listen,
+        },
+      });
+      expect((await h.turns.start(h.request)).outcome).toBe("queued");
+      expect(h.enqueued[0]?.[0].decision_tools).toEqual(["reply", "no_reply"]);
+    }
+  });
+
   test("the agent's own turn in a channel is queued with the repository read tools; one whose place is a DM with none", async () => {
     const h = harness();
     await h.turns.start(h.request);
@@ -189,6 +225,7 @@ describe("an unasked turn's start (v1-b/U1)", () => {
         token: ["wec", "dm"].join("_"),
         expiresAt: new Date(Date.now() + 180_000),
         place: "dm",
+        listen: "free",
       },
     });
     await dm.turns.start(dm.request);
@@ -337,4 +374,312 @@ describe("an unasked turn's start (v1-b/U1)", () => {
     ).toBe("too_long");
     for (const h of [unknown, noRelease, long]) expect(h.issued).toEqual([]);
   });
+});
+
+describe("an agent's own proposal by the channel's listening, through the real stores", () => {
+  const TEAM = "T0LISTEN";
+  const CHANNEL = "C0LISTEN";
+  const APP = "A0LISTEN";
+  const MODEL = "claude-haiku-4-5";
+  const THREAD = "100.000001";
+  const REPLY = "100.000002";
+  const WORDS = "The nightly build keeps failing. I can look into it.";
+  type Listen = "free" | "mention" | "off";
+
+  let client: PGlite;
+  let db: schema.Database;
+  const secretKey = SecretKey.fromHex(
+    randomBytes(32).toString("hex"),
+    "TEST_KEY",
+  );
+
+  beforeEach(async () => {
+    client = await migratedPGlite();
+    await client.exec("SET session_replication_role = replica");
+    db = drizzle(client, { schema }) as unknown as schema.Database;
+  }, 60_000);
+  afterEach(() => client.close());
+
+  /** An active agent, rollout on, bound to a channel as `listen` says. */
+  async function place(listen: Listen) {
+    const workspaceId = crypto.randomUUID();
+    const agentId = crypto.randomUUID();
+    const teamId = crypto.randomUUID();
+    const installationId = crypto.randomUUID();
+    const topicId = conversationTopicIdSchema.parse(crypto.randomUUID());
+    const conversationId = conversationIdSchema.parse(crypto.randomUUID());
+    await client.query(
+      "INSERT INTO member_teams (id, workspace_id, name) VALUES ($1, $2, 'team')",
+      [teamId, workspaceId],
+    );
+    await fixtureAgent(db, {
+      id: agentId,
+      workspaceId,
+      managingTeamId: teamId,
+      slug: "agent",
+      name: "agent",
+      status: "active",
+      conversationRollout: "on",
+    });
+    await schema.saveBudgetLimit(
+      db,
+      workspaceId,
+      { kind: "team", teamId },
+      { costUsd: null, tokens: 1_000_000_000 },
+    );
+    await client.query(
+      "INSERT INTO slack_installations (id, workspace_id, app_id, team_id) VALUES ($1, $2, $3, $4)",
+      [installationId, workspaceId, APP, TEAM],
+    );
+    await client.query(
+      "INSERT INTO slack_apps (id, workspace_id, kind, state, redirect_url, app_id, client_id, agent_id) VALUES ($1, $2, 'agent', 'created', 'https://console.example/slack', $3, 'client', $4)",
+      [crypto.randomUUID(), workspaceId, APP, agentId],
+    );
+    await client.query(
+      `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+         installation_id, external_surface_id, surface_kind, mode, listen,
+         ceiling_actions, ceiling_disclosure, status, m1_judgments_per_hour)
+       VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', 'on', $6, '{}',
+         'full', 'ready', 12)`,
+      [
+        crypto.randomUUID(),
+        workspaceId,
+        agentId,
+        installationId,
+        CHANNEL,
+        listen,
+      ],
+    );
+    await client.query(
+      "INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id) VALUES ($1, $2, $3, 'channel', $4, $5)",
+      [conversationId, workspaceId, agentId, TEAM, CHANNEL],
+    );
+    await client.query(
+      "INSERT INTO conversation_topics (id, workspace_id, agent_id, conversation_id, conversation_kind, slack_team_id, slack_channel_id, slack_thread_ts) VALUES ($1, $2, $3, $4, 'channel', $5, $6, $7)",
+      [topicId, workspaceId, agentId, conversationId, TEAM, CHANNEL, THREAD],
+    );
+    return { workspaceId, agentId, topicId };
+  }
+
+  /**
+   * A person's unmentioned reply in a thread the agent took part in, taken
+   * as the api and slack roles do: held, judged to speak, made a turn,
+   * queued, and leased by a runtime that knows every decision tool.
+   */
+  async function replied(listen: Listen) {
+    const at = await place(listen);
+    const handling = inboundHandling({
+      place: "channel",
+      work: "none",
+      engaged: true,
+      input: "reply",
+      rollout: "on",
+      mode: "on",
+      listen,
+      lifecycleStop: null,
+    });
+    await db.transaction((tx) =>
+      schema.holdBufferedInput(
+        tx,
+        { workspaceId: at.workspaceId, agentId: at.agentId, teamId: TEAM },
+        {
+          topicId: at.topicId,
+          channelId: CHANNEL,
+          ts: REPLY,
+          buffered: { body: "the nightly failed again", slackUserId: "U0P" },
+          judgment: "m1_engaged",
+        },
+      ),
+    );
+    const catalog = {
+      connections: {
+        anthropic: {
+          provider: {
+            kind: "anthropic",
+            endpoint: "https://api.anthropic.com",
+          },
+          models: [MODEL],
+        },
+      },
+    } as never;
+    const queue = schema.createPostgresConversationTurnQueue(db, secretKey);
+    const turns = createUnsolicitedConversationTurns({
+      calls: createConversationCalls({
+        store: schema.createPostgresConversationCalls(db),
+        catalog,
+      }),
+      queue,
+      statuses: schema.createPostgresMentionTurnStatuses(db),
+      agents: {
+        get: async () => ({
+          active_release: {
+            id: "release-1",
+            connection_id: "anthropic",
+            runtime_config_snapshot: { model: MODEL },
+          },
+        }),
+      } as never,
+      catalog,
+      runtimeKinds: ["claude_agent_sdk"],
+    });
+    const judge: Pick<M1Judge, "judge"> = {
+      judge: async (subject) => ({
+        record: {
+          verdict: {
+            outcome: "judged",
+            decision: "speak",
+            reason: "needs_agent",
+          },
+          refs: subject.posts.map((post) => post.ts),
+          sources: { keys: [], overflow: false },
+          releaseId: null,
+          callKey: conversationCallKeySchema.parse(`${subject.key}:m1`),
+          attempts: 1,
+          summary: null,
+          target: REPLY,
+        },
+        left: [],
+        modelCalled: true,
+      }),
+    };
+    await runReplyJudgments({
+      store: schema.createPostgresM1JudgmentStore(db),
+      judge,
+      speaker: createUnsolicitedTurnSpeaker({
+        start: (request) => turns.start(request),
+        answers: schema.createPostgresJudgmentAnswers(db),
+        logger: { info: () => {} },
+      }),
+      logger: { warn: () => {}, info: () => {} },
+      deadline: Number.POSITIVE_INFINITY,
+    });
+    const runtimeId = conversationRuntimeIdSchema.parse(crypto.randomUUID());
+    const leased = await queue.lease({
+      runtimeId,
+      now: new Date(),
+      leaseMs: CONVERSATION_TURN_LEASE_MS,
+    });
+    return { ...at, handling, runtimeId, leased };
+  }
+
+  const unused = new Proxy(
+    {},
+    {
+      get: () => () => {
+        throw new Error("not part of a proposal");
+      },
+    },
+  ) as never;
+
+  /** The turn ends on propose_task, then the slack role's pass runs its effect. */
+  async function proposes(scene: Awaited<ReturnType<typeof replied>>) {
+    if (scene.leased === null) throw new Error("no turn was handed out");
+    const { turn_id: turnId, lease_id: leaseId } = scene.leased;
+    const decided = await createConversationReadTools({
+      store: schema.createPostgresConversationReadToolStore(db),
+      threads: unused,
+      door: unused,
+      contexts: unused,
+      events: unused,
+    }).decide({
+      runtimeId: scene.runtimeId,
+      turnId,
+      leaseId,
+      decision: {
+        tool: "propose_task",
+        body: WORDS,
+        goal: "find why the nightly build fails",
+        done_when: "the cause is written up in the thread",
+        reason: "it failed again",
+      },
+    });
+    const posted = await schema
+      .createPostgresConversationReplies(
+        db,
+        schema.createPostgresSlackOutboxStore(db),
+        schema.createPostgresConversationProposals(db, {
+          openForMs: async () => TASK_PROPOSAL_OPEN_FOR_MS,
+        }),
+      )
+      .post(turnId);
+    const { rows } = await client.query(
+      `SELECT o.kind, o.thread_ts, o.body ->> 'text' AS text, t.task_effect
+       FROM conversation_turns t
+       LEFT JOIN slack_outbox o ON o.conversation_turn_id = t.id
+       WHERE t.id = $1`,
+      [turnId],
+    );
+    return { decided, posted, rows };
+  }
+
+  const leasedTools = (scene: Awaited<ReturnType<typeof replied>>) =>
+    conversationDecisionToolsKnown(
+      scene.leased?.decision_tools ?? [],
+      CONVERSATION_TURN_DECISION_VALUES,
+    );
+
+  test("listen 'mention', a thread the agent took part in: the turn may reply or stay quiet, and is not handed propose_task", async () => {
+    const scene = await replied("mention");
+    // The reply still passes the channel's listening, as before.
+    expect(scene.handling).toEqual({ kind: "table", handling: "m1" });
+    expect(leasedTools(scene)).toEqual(["reply", "no_reply"]);
+  }, 60_000);
+
+  test("listen 'mention': a propose_task decision posts nothing, and the turn says why", async () => {
+    const scene = await replied("mention");
+    expect(await proposes(scene)).toEqual({
+      decided: { outcome: "accepted" },
+      posted: "none",
+      rows: [
+        {
+          kind: null,
+          thread_ts: null,
+          text: null,
+          task_effect: "channel_mention_only",
+        },
+      ],
+    });
+  }, 60_000);
+
+  test("listen turned to 'mention' after the turn was handed out: the proposal reaches no outbox", async () => {
+    const scene = await replied("free");
+    expect(leasedTools(scene)).toEqual(["reply", "no_reply", "propose_task"]);
+    await client.query(
+      "UPDATE surface_bindings SET listen = 'mention' WHERE agent_id = $1",
+      [scene.agentId],
+    );
+    const done = await proposes(scene);
+    expect(done.posted).toBe("none");
+    expect(done.rows).toEqual([
+      {
+        kind: null,
+        thread_ts: null,
+        text: null,
+        task_effect: "channel_mention_only",
+      },
+    ]);
+  }, 60_000);
+
+  test("listen 'free': the turn is handed propose_task, and its proposal reaches the Slack outbox", async () => {
+    const scene = await replied("free");
+    expect(leasedTools(scene)).toEqual(["reply", "no_reply", "propose_task"]);
+    expect(await proposes(scene)).toEqual({
+      decided: { outcome: "accepted" },
+      posted: "enqueued",
+      rows: [
+        {
+          kind: "task_proposal",
+          thread_ts: THREAD,
+          text: WORDS,
+          task_effect: "proposed",
+        },
+      ],
+    });
+  }, 60_000);
+
+  test("listen 'off' hands out no turn of the same reply", async () => {
+    const scene = await replied("off");
+    expect(scene.handling).toEqual({ kind: "table", handling: "drop" });
+    expect(scene.leased).toBeNull();
+  }, 60_000);
 });

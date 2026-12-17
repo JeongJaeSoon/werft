@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import {
   agentStatusSchema,
+  type BindingListen,
   CONVERSATION_TURN_MODEL_CALL_LIMIT,
   CONVERSATION_TURN_TOOL_CALL_LIMIT,
   type ConversationCallRefusedBy,
@@ -864,9 +865,12 @@ export function createPostgresConversationCalls(
           // It still listens to what was judged: a batch's posts only while
           // it hears every post, a reply held for its own judgment (engaged,
           // or of work done) also while it hears mentions and their threads.
-          const [binding] = rowsOf<{ installation_id: string }>(
+          const [binding] = rowsOf<{
+            installation_id: string;
+            listen: BindingListen;
+          }>(
             await tx.execute(sql`
-              SELECT b.installation_id
+              SELECT b.installation_id, b.listen
               FROM surface_bindings b
               JOIN slack_installations i ON i.id = b.installation_id
               WHERE b.agent_id = ${input.agentId}::uuid AND b.surface = 'slack'
@@ -970,7 +974,10 @@ export function createPostgresConversationCalls(
               RETURNING id`),
           );
           if (taken.length === 0) throw judgmentTaken.abort();
-          return insertTurnPermitIn(tx, input, { kind: "none" });
+          const permit = await insertTurnPermitIn(tx, input, { kind: "none" });
+          return permit.outcome === "issued"
+            ? { ...permit, listen: binding.listen }
+            : permit;
         })
         .catch((error: unknown) => {
           if (judgmentTaken.caught(error)) {

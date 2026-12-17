@@ -69,6 +69,21 @@ describe("conversation decision tools by requester (G2)", () => {
     }
   });
 
+  test("the agent's own turn in a channel that hears mentions alone may reply or stay quiet, not propose", () => {
+    for (const listen of ["mention", "off"] as const) {
+      expect([
+        ...conversationDecisionTools("agent", "channel", KNOWN, listen),
+      ]).toEqual(["reply", "no_reply"]);
+    }
+    expect([
+      ...conversationDecisionTools("agent", "channel", KNOWN, "free"),
+    ]).toEqual(["reply", "no_reply", "propose_task"]);
+    // A person's turn is not narrowed by the channel's listening.
+    expect([
+      ...conversationDecisionTools("slack_user", "channel", KNOWN, "mention"),
+    ]).toEqual(["reply", "route_to_task", "spawn_task", "no_reply"]);
+  });
+
   test("another agent's message, and a kind not known, get reply and no_reply alone", () => {
     for (const kind of NOT_AGENT.slice(3)) {
       for (const place of ["channel", "dm"] as const) {

@@ -28,6 +28,7 @@ Mention the agent (or write directly in a DM) with a single `!` command to run i
 ## Replies and task reports
 
 - **👀 reaction**: One 👀 is added to messages the agent decides to answer (none when it stays quiet).
+- **Task proposals**: A task the agent proposes unasked (with a **Start** button) is posted only in channels whose **Listening** is **All messages**. In a **Mentions only** channel the agent answers replies in threads it took part in, or stays quiet, but never posts a proposal.
 - **Replies and wait notices**: Replies carry the footer `AI agent · Werft · Requested by <name>`. Queued mentions post wait notices at 10 seconds and 2 minutes; retries and refusals appear as `ℹ️ Werft notice · …`. Externally shared channels, guest requests, or unconfirmed channels add a line noting that workspace tools were not used.
 - **Progress message**: Tasks post one status message that updates through `Starting soon`, `Working`, `Waiting for confirmation` / `Waiting for next request`, and `Finished` (plus a temporary wait status on provider 429 limits).
 

@@ -1,6 +1,7 @@
 import { randomBytes } from "node:crypto";
 import {
   type AgentRelease,
+  type BindingListen,
   CONVERSATION_TURN_LIMIT_VALUES,
   type ConversationCallClass,
   type ConversationCallId,
@@ -140,7 +141,10 @@ export type ConversationWebInputTurnIssued =
   | Exclude<ConversationWebInputTurnIssue, ConversationTurnPermitIssue>;
 
 export type ConversationUnsolicitedTurnIssued =
-  | ConversationTurnPermitIssued
+  | (Extract<ConversationTurnPermitIssued, { outcome: "issued" }> & {
+      listen: BindingListen;
+    })
+  | Exclude<ConversationTurnPermitIssued, { outcome: "issued" }>
   | Exclude<ConversationUnsolicitedTurnIssue, ConversationTurnPermitIssue>;
 
 export type ConversationCallIssued =
@@ -515,6 +519,7 @@ export function createConversationCalls(deps: {
         token,
         expiresAt: issued.expiresAt,
         place: issued.place,
+        listen: issued.listen,
       };
     },
     /**

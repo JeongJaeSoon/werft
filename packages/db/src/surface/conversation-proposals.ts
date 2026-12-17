@@ -117,6 +117,21 @@ export function createPostgresConversationProposals(
         ) {
           return settle("no_thread");
         }
+        // Proposed only where the channel hears every message now, held as
+        // an admin's change of it waits: one turned to mentions since the
+        // turn was taken, or with no live binding, gets nothing posted.
+        const [binding] = rowsOf<{ listen: string }>(
+          await tx.execute(sql`
+            SELECT b.listen FROM surface_bindings b
+            WHERE b.agent_id = ${turn.agent_id}::uuid AND b.surface = 'slack'
+              AND b.installation_id = ${turn.installation_id}::uuid
+              AND b.external_surface_id = ${turn.channel_id}
+              AND b.revoked_at IS NULL
+            ORDER BY b.id
+            LIMIT 1
+            FOR SHARE OF b`),
+        );
+        if (binding?.listen !== "free") return settle("channel_mention_only");
         const thread = {
           channelId: turn.channel_id,
           threadTs: turn.thread_ts,

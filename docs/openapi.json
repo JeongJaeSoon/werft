@@ -53444,7 +53444,8 @@
                                 "open_work",
                                 "expired_without_new_signal",
                                 "rollout_not_on",
-                                "no_thread"
+                                "no_thread",
+                                "channel_mention_only"
                               ]
                             },
                             {
@@ -54572,7 +54573,8 @@
                           "open_work",
                           "expired_without_new_signal",
                           "rollout_not_on",
-                          "no_thread"
+                          "no_thread",
+                          "channel_mention_only"
                         ]
                       },
                       {

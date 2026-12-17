@@ -49,6 +49,23 @@ const rollout = (value: "off" | "shadow" | "on") =>
     AGENT,
   ]);
 
+/** The agent's live binding of `channelId`, hearing as `listen` says. */
+const bind = (channelId: string, listen: "free" | "mention" | "off") =>
+  client.query(
+    `INSERT INTO surface_bindings (id, workspace_id, agent_id, surface,
+       installation_id, external_surface_id, surface_kind, mode, listen,
+       ceiling_actions, ceiling_disclosure, status)
+     VALUES ($1, $2, $3, 'slack', $4, $5, 'public_channel', 'on', $6, '{}',
+       'full', 'ready')`,
+    [crypto.randomUUID(), WORKSPACE, AGENT, INSTALL, channelId, listen],
+  );
+
+const listen = (value: "free" | "mention" | "off") =>
+  client.query(
+    "UPDATE surface_bindings SET listen = $1 WHERE agent_id = $2 AND external_surface_id = $3",
+    [value, AGENT, ROOM],
+  );
+
 beforeAll(async () => {
   client = await migratedPGlite();
   db = drizzle(client, { schema }) as unknown as Database;
@@ -73,6 +90,9 @@ beforeAll(async () => {
     "INSERT INTO conversations (id, workspace_id, agent_id, kind, team_id, channel_id) VALUES ($1, $2, $3, 'channel', $4, $5)",
     [CONVERSATION, WORKSPACE, AGENT, TEAM, ROOM],
   );
+  // A proposal is posted only where the channel hears every message.
+  await bind(ROOM, "free");
+  await bind("U0PERSON", "free");
 }, 60_000);
 
 afterAll(() => client.close());
@@ -354,6 +374,47 @@ describe("an agent's own turn's propose_task decision", () => {
         task_effect: "rollout_not_on",
         task_draft: DRAFT,
       });
+    }
+  });
+
+  test("a channel turned to mentions alone since the turn was taken gets no proposal and no post", async () => {
+    for (const lowered of ["mention", "off"] as const) {
+      const topic = await topicOf(oldTs());
+      const turnId = await turnOf({ topic, sourceTs: oldTs() });
+      await listen(lowered);
+      try {
+        expect(await proposals().propose(turnId)).toBe("channel_mention_only");
+      } finally {
+        await listen("free");
+      }
+      // Every message heard again: the effect was written, nothing is said.
+      expect(await proposals().propose(turnId)).toBe("none");
+      expect(await proposalsOf(topic)).toEqual([]);
+      expect(await rowsOfTurn(turnId)).toEqual([]);
+      expect(await effectOf(turnId)).toEqual({
+        decision: "propose_task",
+        task_effect: "channel_mention_only",
+        task_draft: DRAFT,
+      });
+    }
+  });
+
+  test("a channel with no live binding of the agent's gets no proposal and no post", async () => {
+    await client.query(
+      "UPDATE surface_bindings SET status = 'revoked', revoked_at = now() WHERE agent_id = $1 AND external_surface_id = $2",
+      [AGENT, ROOM],
+    );
+    try {
+      const topic = await topicOf(oldTs());
+      const turnId = await turnOf({ topic, sourceTs: oldTs() });
+      expect(await proposals().propose(turnId)).toBe("channel_mention_only");
+      expect(await proposalsOf(topic)).toEqual([]);
+      expect(await rowsOfTurn(turnId)).toEqual([]);
+    } finally {
+      await client.query(
+        "UPDATE surface_bindings SET status = 'ready', revoked_at = NULL WHERE agent_id = $1 AND external_surface_id = $2",
+        [AGENT, ROOM],
+      );
     }
   });
 
