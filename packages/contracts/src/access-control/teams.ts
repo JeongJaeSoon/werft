@@ -12,7 +12,8 @@ import {
 } from "../shared/index.ts";
 
 // Teams: a group of people in a workspace. Naming a team an
-// agent's admin makes every member of it one. Only a workspace admin
+// agent's admin makes every member of it one. Every member of the workspace
+// reads which teams there are and who is in them; only a workspace admin
 // changes a team (`team.manage`), and a person added joins at once.
 
 /** How many agents GET /v1/administered-agents returns at most. */
@@ -62,6 +63,29 @@ export const teamMemberViewSchema = z
 export const teamDetailSchema = teamViewSchema
   .extend({ members: z.array(teamMemberViewSchema) })
   .strict();
+
+/**
+ * A team as the workspace's other members read it: the active people in it,
+ * by name and team role. Their email is the member list's, and that is for
+ * those who manage members.
+ */
+export const teamMemberPublicViewSchema = z
+  .object({
+    user_id: userIdSchema,
+    display_name: z.string().nullable(),
+    role: teamMemberRoleSchema,
+  })
+  .strict();
+
+export const teamPublicDetailSchema = teamViewSchema
+  .extend({ members: z.array(teamMemberPublicViewSchema) })
+  .strict();
+
+/** The whole team to an admin and to its own members; the public one to the rest. */
+export const getTeamResponseSchema = z.union([
+  teamDetailSchema,
+  teamPublicDetailSchema,
+]);
 
 export const createTeamRequestSchema = z
   .object({ name: teamNameSchema })
@@ -310,7 +334,7 @@ export const assignOwnerlessAgentAdminResponseSchema = z
 
 /**
  * The teams the caller belongs to now, with the caller's role in each. Names
- * only: who else is in a team is for the people who manage teams.
+ * only: who else is in a team is GET /v1/teams/{team_id}.
  */
 export const listMyTeamsQuerySchema = paginationQuerySchema;
 export const listMyTeamsResponseSchema = pageSchema(
@@ -325,6 +349,8 @@ export const listMyTeamsResponseSchema = pageSchema(
 
 export type TeamView = z.infer<typeof teamViewSchema>;
 export type TeamDetail = z.infer<typeof teamDetailSchema>;
+export type TeamPublicDetail = z.infer<typeof teamPublicDetailSchema>;
+export type GetTeamResponse = z.infer<typeof getTeamResponseSchema>;
 export type CreateTeamRequest = z.infer<typeof createTeamRequestSchema>;
 export type UpdateTeamRequest = z.infer<typeof updateTeamRequestSchema>;
 export type TeamChangeResponse = z.infer<typeof teamChangeResponseSchema>;
