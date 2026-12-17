@@ -92,7 +92,9 @@ export function TableTime({
           })}
         </time>
       </TooltipTrigger>
-      <TooltipContent>{formatRelativeTime(value, locale, at)}</TooltipContent>
+      <TooltipContent>
+        {formatRelativeTime(value, locale, at, { tableForm: true })}
+      </TooltipContent>
     </Tooltip>
   );
 }

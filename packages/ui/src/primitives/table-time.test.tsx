@@ -68,6 +68,17 @@ describe("TableTime", () => {
     );
   });
 
+  test("어제 행의 설명도 칸과 같은 12시간제다(en)", () => {
+    const yesterday = "2026-11-10T17:31:00+09:00";
+    const en = render(<TableTime value={yesterday} locale="en" now={NOW} />);
+    const time = en.container.querySelector("time");
+    expect(time?.textContent).toBe("Yesterday 5:31 PM");
+    expect(
+      document.getElementById(time?.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe("Yesterday 5:31 PM");
+  });
+
   test("열어 둔 화면은 서울 자정에 오늘을 어제로 바꾸고, 칸이 여럿이어도 timer는 하나다", async () => {
     // 2026-12-17 23:59:00 in Seoul.
     setSystemTime(new Date("2026-12-17T14:59:00.000Z"));
