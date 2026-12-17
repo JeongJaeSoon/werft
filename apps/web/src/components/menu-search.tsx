@@ -14,6 +14,7 @@ import {
   PERSONAL_SETTINGS_GROUP,
   useWorkspaceSettingsNavGroups,
 } from "./app-sidebar.tsx";
+import { MAIN_CONTENT_ID } from "./main.tsx";
 
 // The key the platform's own shortcuts use: ⌘ on Apple devices, Ctrl elsewhere.
 const APPLE = /Mac|iPhone|iPad/.test(globalThis.navigator?.platform ?? "");
@@ -37,6 +38,8 @@ export function MenuSearch({
 
   useEffect(() => {
     const openOnKey = (event: KeyboardEvent) => {
+      // Over another dialog it would lead away from what is typed there.
+      if (document.querySelector('[aria-modal="true"]')) return;
       if (
         (event.metaKey || event.ctrlKey) &&
         !event.altKey &&
@@ -94,6 +97,9 @@ export function MenuSearch({
           const row = rows.get(chosen.id);
           if (!row) return;
           onNavigate();
+          // Parked on the page, focus moves on to the next page's title, and
+          // stays on the page when the row is the page already shown.
+          document.getElementById(MAIN_CONTENT_ID)?.focus();
           void navigate({ to: row.to });
         }}
         label={t("shell.search")}

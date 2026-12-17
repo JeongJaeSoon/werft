@@ -162,9 +162,9 @@ describe("CommandSearch", () => {
     const { getByText } = render(<Harness onSelect={onSelect} />);
     const user = await openFrom(getByText);
     await user.keyboard("{ArrowDown}{ArrowDown}{Enter}");
-    expect(onSelect.mock.calls).toEqual([["general"]]);
     await waitFor(() => expect(input()).toBeNull());
-    await new Promise((resolve) => setTimeout(resolve, 10));
+    // Told once the dialog has let go of focus, so the caller can place it.
+    await waitFor(() => expect(onSelect.mock.calls).toEqual([["general"]]));
     expect(document.activeElement).not.toBe(getByText("검색"));
   });
 
@@ -173,8 +173,42 @@ describe("CommandSearch", () => {
     const { getByText } = render(<Harness onSelect={onSelect} />);
     const user = await openFrom(getByText);
     await user.click(getByText("MCP 서버"));
-    expect(onSelect.mock.calls).toEqual([["mcp"]]);
     await waitFor(() => expect(input()).toBeNull());
+    await waitFor(() => expect(onSelect.mock.calls).toEqual([["mcp"]]));
+  });
+
+  test("보조 글이 있는 줄의 이름은 두 낱말로 읽힌다", async () => {
+    const { getByText, getByRole } = render(<Harness />);
+    await openFrom(getByText);
+    expect(getByRole("option", { name: "일반 워크스페이스" }).id).toBe(
+      document.querySelectorAll('[role="option"]')[2]?.id as string,
+    );
+    expect(
+      getByRole("option", { name: "MCP 서버 에이전트 연결" }),
+    ).toBeTruthy();
+  });
+
+  test("가리킨 줄을 보이게 스크롤하고, 글을 바꿔 첫 줄로 가도 그렇다", async () => {
+    const scrolled: string[] = [];
+    const original = HTMLElement.prototype.scrollIntoView;
+    HTMLElement.prototype.scrollIntoView = function (this: HTMLElement) {
+      scrolled.push(this.querySelector("span")?.firstChild?.textContent ?? "");
+    };
+    try {
+      const { getByText } = render(<Harness />);
+      const user = await openFrom(getByText);
+      await user.keyboard("{End}");
+      expect(scrolled.at(-1)).toBe("Werft 문서");
+      await user.type(input() as HTMLInputElement, "e");
+      expect(labels()).toEqual(["Werft 문서"]);
+      await user.clear(input() as HTMLInputElement);
+      await user.keyboard("{End}");
+      await user.type(input() as HTMLInputElement, "에");
+      expect(activeLabel()).toBe("에이전트");
+      expect(scrolled.at(-1)).toBe("에이전트");
+    } finally {
+      HTMLElement.prototype.scrollIntoView = original;
+    }
   });
 
   test("IME 조합 중의 Enter는 고르지 않는다", async () => {

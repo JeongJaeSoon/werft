@@ -3,6 +3,7 @@ import {
   type JSX,
   type KeyboardEvent,
   type ReactNode,
+  useEffect,
   useId,
   useRef,
   useState,
@@ -36,9 +37,9 @@ export interface CommandSearchProps {
   readonly onOpenChange: (open: boolean) => void;
   readonly items: readonly CommandSearchItem[];
   /**
-   * The row chosen, with Enter or a press. The dialog closes and leaves focus
-   * where the caller puts it; closed any other way, focus goes back to where
-   * it was before the dialog opened.
+   * The row chosen, with Enter or a press, called once the dialog has closed
+   * and let go of focus: the caller puts focus where the choice leads. Closed
+   * any other way, focus goes back to where it was before the dialog opened.
    */
   readonly onSelect: (item: CommandSearchItem) => void;
   /** The dialog's name, e.g. "검색". */
@@ -82,7 +83,7 @@ export function CommandSearch({
   // The dialog opens without a trigger of Radix's own, so Radix has nowhere to
   // send focus back to: it is kept here, as it was when the dialog opened.
   const returnTo = useRef<HTMLElement | null>(null);
-  const chosen = useRef(false);
+  const chosen = useRef<CommandSearchItem | null>(null);
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent
@@ -92,7 +93,7 @@ export function CommandSearch({
         // put while its list grows and shrinks. Its shadow alone sets it off.
         className="top-[12vh] translate-y-0 gap-0 overflow-hidden border-0 p-0 sm:max-w-[var(--werft-layout-command-width)]"
         onOpenAutoFocus={() => {
-          chosen.current = false;
+          chosen.current = null;
           returnTo.current =
             document.activeElement instanceof HTMLElement &&
             document.activeElement !== document.body
@@ -101,9 +102,10 @@ export function CommandSearch({
         }}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
-          if (!chosen.current && returnTo.current?.isConnected) {
-            returnTo.current.focus();
-          }
+          const item = chosen.current;
+          chosen.current = null;
+          if (item) onSelect(item);
+          else if (returnTo.current?.isConnected) returnTo.current.focus();
           returnTo.current = null;
         }}
       >
@@ -115,9 +117,8 @@ export function CommandSearch({
           hint={hint}
           resultCountMessage={resultCountMessage}
           onSelect={(item) => {
-            chosen.current = true;
+            chosen.current = item;
             onOpenChange(false);
-            onSelect(item);
           }}
         />
       </DialogContent>
@@ -151,12 +152,14 @@ function CommandSearchBody({
   const visible = filterCommandItems(items, query);
   const at = Math.min(active, visible.length - 1);
 
-  function move(to: number) {
-    setActive(to);
-    document
-      .getElementById(optionId(to))
-      ?.scrollIntoView?.({ block: "nearest" });
-  }
+  // The row pointed at stays in view, also when typing moves it back to the
+  // top of a list scrolled down.
+  const activeId = at >= 0 ? optionId(at) : undefined;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: new words keep the first row's id but change the list under it.
+  useEffect(() => {
+    if (activeId === undefined) return;
+    document.getElementById(activeId)?.scrollIntoView?.({ block: "nearest" });
+  }, [activeId, query]);
 
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     // An IME's Enter or arrow belongs to the composition, not the list.
@@ -166,16 +169,16 @@ function CommandSearchBody({
     switch (event.key) {
       case "ArrowDown":
         event.preventDefault();
-        move(at >= last ? 0 : at + 1);
+        setActive(at >= last ? 0 : at + 1);
         return;
       case "ArrowUp":
         event.preventDefault();
-        move(at <= 0 ? last : at - 1);
+        setActive(at <= 0 ? last : at - 1);
         return;
       case "Home":
       case "End":
         event.preventDefault();
-        move(event.key === "Home" ? 0 : last);
+        setActive(event.key === "Home" ? 0 : last);
         return;
       case "Enter": {
         event.preventDefault();
@@ -214,7 +217,7 @@ function CommandSearchBody({
           aria-autocomplete="list"
           aria-expanded={true}
           aria-controls={listId}
-          aria-activedescendant={at >= 0 ? optionId(at) : undefined}
+          aria-activedescendant={activeId}
           aria-describedby={hintId}
           placeholder={placeholder}
           value={query}
@@ -277,10 +280,14 @@ function CommandSearchBody({
                 {item.icon}
                 <span className="min-w-0 flex-1 truncate">
                   {item.label}
+                  {/* A real space, so the option's name reads as two words. */}
                   {item.sub === undefined ? null : (
-                    <span className="ml-1 text-caption text-subtle-foreground">
-                      {item.sub}
-                    </span>
+                    <>
+                      {" "}
+                      <span className="ml-1 text-caption text-subtle-foreground">
+                        {item.sub}
+                      </span>
+                    </>
                   )}
                 </span>
               </div>

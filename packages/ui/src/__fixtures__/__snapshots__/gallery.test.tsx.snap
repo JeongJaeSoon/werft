@@ -2467,7 +2467,7 @@ exports[`컴포넌트 갤러리 열린 검색 창 1`] = `
           <circle cx="12" cy="12" r="3">
           </circle>
         </svg>
-        <span class="min-w-0 flex-1 truncate">일반<span class="ml-1 text-caption text-subtle-foreground">워크스페이스</span>
+        <span class="min-w-0 flex-1 truncate">일반 <span class="ml-1 text-caption text-subtle-foreground">워크스페이스</span>
         </span>
       </div>
       <div role="option" id="_id3_-option-6" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground">
@@ -2477,7 +2477,7 @@ exports[`컴포넌트 갤러리 열린 검색 창 1`] = `
           <circle cx="12" cy="12" r="3">
           </circle>
         </svg>
-        <span class="min-w-0 flex-1 truncate">MCP 서버<span class="ml-1 text-caption text-subtle-foreground">에이전트 연결</span>
+        <span class="min-w-0 flex-1 truncate">MCP 서버 <span class="ml-1 text-caption text-subtle-foreground">에이전트 연결</span>
         </span>
       </div>
       <div role="option" id="_id3_-option-7" aria-selected="false" data-slot="command-search-item" class="flex min-h-9 cursor-default items-center gap-2 rounded-control px-2 text-control text-foreground data-[active]:bg-hover [&amp;>svg]:size-4 [&amp;>svg]:shrink-0 [&amp;>svg]:stroke-[1.5] [&amp;>svg]:text-muted-foreground">
@@ -2489,7 +2489,7 @@ exports[`컴포넌트 갤러리 열린 검색 창 1`] = `
           <path d="M2 12h20">
           </path>
         </svg>
-        <span class="min-w-0 flex-1 truncate">언어·테마<span class="ml-1 text-caption text-subtle-foreground">개인 설정</span>
+        <span class="min-w-0 flex-1 truncate">언어·테마 <span class="ml-1 text-caption text-subtle-foreground">개인 설정</span>
         </span>
       </div>
     </div>

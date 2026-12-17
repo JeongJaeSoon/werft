@@ -196,4 +196,32 @@ describe("menu search", () => {
     const title = await screen.findByRole("heading", { level: 1 });
     await waitFor(() => expect(document.activeElement).toBe(title));
   });
+
+  test("choosing the page already shown leaves focus on the page, not lost", async () => {
+    const { history } = renderAt("/agents", signedIn);
+    await ready();
+    const user = await openByRow();
+    await user.type(input() as HTMLInputElement, "에이전트{Enter}");
+    await waitFor(() => expect(input()).toBeNull());
+    await waitFor(() => expect(document.activeElement?.id).toBe("main"));
+    expect(history.location.pathname).toBe("/agents");
+  });
+
+  test("⌘K does nothing while another dialog is open", async () => {
+    renderAt("/", signedIn);
+    await ready();
+    const other = document.createElement("div");
+    other.setAttribute("role", "dialog");
+    other.setAttribute("aria-modal", "true");
+    document.body.append(other);
+    try {
+      fireEvent.keyDown(document.body, { key: "k", metaKey: true });
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(input()).toBeNull();
+    } finally {
+      other.remove();
+    }
+    fireEvent.keyDown(document.body, { key: "k", metaKey: true });
+    await waitFor(() => expect(document.activeElement).toBe(input()));
+  });
 });
