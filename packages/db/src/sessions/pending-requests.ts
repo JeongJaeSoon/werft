@@ -1178,7 +1178,10 @@ export function createPostgresPendingRequests(
           .for("update");
         if (!pending) return { outcome: "not_found" };
         if (isRequestStopReason(pending.settledReason)) {
-          return { outcome: "emergency_stopped", reason: pending.settledReason };
+          return {
+            outcome: "emergency_stopped",
+            reason: pending.settledReason,
+          };
         }
         if (pending.answeredAt !== null) return { outcome: "expired" };
         // Only the draining turn's own question is still answered: a park

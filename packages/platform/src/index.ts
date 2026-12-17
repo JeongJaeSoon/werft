@@ -338,6 +338,7 @@ export * from "./github/egress/github-packages-egress.ts";
 export * from "./workers/package-registries.ts";
 export { publicUpstreamJudge } from "./workers/private-upstream.ts";
 export * from "./workers/worker-gateway.ts";
+export { restorePlanOnWire } from "./workers/restore-plan-wire.ts";
 export * from "./extensions/bundles/bundle-service.ts";
 export * from "./extensions/bundles/bundle-validator.ts";
 export * from "./extensions/bundles/resolve.ts";
