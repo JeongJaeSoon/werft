@@ -19,7 +19,10 @@ import {
   fakeRemote,
   memoryWorkspaceMcpStore,
 } from "../../testing/workspace-mcp-fakes.ts";
-import type { OutboundRequest } from "../ports/workspace-mcp-store.ts";
+import {
+  type OutboundRequest,
+  WORKSPACE_MCP_WORKSPACE,
+} from "../ports/workspace-mcp-store.ts";
 import type { WorkspaceMcpRemoteDeps } from "./remote.ts";
 import { createWorkspaceMcpService } from "./service.ts";
 import { orderSessionExtensions } from "./session-extension-order.ts";
@@ -510,7 +513,11 @@ describe("OAuth", () => {
     expect(result.server.connection.state).toBe("none");
     expect(context.remote.revoked).toEqual(["fake-refresh-1"]);
     expect(
-      await context.service.credentialFor(WORKSPACE, created.id),
+      await context.service.credentialFor(
+        WORKSPACE,
+        created.id,
+        WORKSPACE_MCP_WORKSPACE,
+      ),
     ).toBeNull();
     expect(
       await refusal(context.service.refreshTools(admin, created.id)),
@@ -595,13 +602,21 @@ describe("refresh", () => {
     const context = setup();
     const { created } = await connected(context);
     expect(
-      await context.service.credentialFor(WORKSPACE, created.id),
+      await context.service.credentialFor(
+        WORKSPACE,
+        created.id,
+        WORKSPACE_MCP_WORKSPACE,
+      ),
     ).toMatchObject({
       accessToken: "fake-access-1",
     });
     context.advance(3600 * 1000 - 30_000);
     expect(
-      await context.service.credentialFor(WORKSPACE, created.id),
+      await context.service.credentialFor(
+        WORKSPACE,
+        created.id,
+        WORKSPACE_MCP_WORKSPACE,
+      ),
     ).toMatchObject({
       accessToken: "fake-access-2",
     });
@@ -640,7 +655,11 @@ describe("refresh", () => {
     context.advance(3600 * 1000 - 30_000);
     answer = { status: 400, json: { error: "temporarily_unavailable" } };
     expect(
-      await context.service.credentialFor(WORKSPACE, created.id),
+      await context.service.credentialFor(
+        WORKSPACE,
+        created.id,
+        WORKSPACE_MCP_WORKSPACE,
+      ),
     ).toMatchObject({
       accessToken: "fake-access-1",
     });
@@ -650,7 +669,11 @@ describe("refresh", () => {
     answer = { status: 400, json: { error: "invalid_grant" } };
     context.advance(31_000);
     expect(
-      await context.service.credentialFor(WORKSPACE, created.id),
+      await context.service.credentialFor(
+        WORKSPACE,
+        created.id,
+        WORKSPACE_MCP_WORKSPACE,
+      ),
     ).toBeNull();
     expect(
       (await context.service.list(admin)).items[0]?.connection,
@@ -687,13 +710,25 @@ describe("refresh", () => {
         r.body?.includes("grant_type=refresh_token"),
       ).length;
     context.advance(3600 * 1000 - 40_000);
-    await context.service.credentialFor(WORKSPACE, created.id);
+    await context.service.credentialFor(
+      WORKSPACE,
+      created.id,
+      WORKSPACE_MCP_WORKSPACE,
+    );
     expect(refreshes()).toBe(1);
     context.advance(20_000);
-    await context.service.credentialFor(WORKSPACE, created.id);
+    await context.service.credentialFor(
+      WORKSPACE,
+      created.id,
+      WORKSPACE_MCP_WORKSPACE,
+    );
     expect(refreshes()).toBe(1);
     context.advance(10_000);
-    await context.service.credentialFor(WORKSPACE, created.id);
+    await context.service.credentialFor(
+      WORKSPACE,
+      created.id,
+      WORKSPACE_MCP_WORKSPACE,
+    );
     expect(refreshes()).toBe(2);
   });
 
@@ -729,14 +764,22 @@ describe("refresh", () => {
     const connection = async () =>
       (await context.service.list(admin)).items[0]?.connection;
     context.advance(3600 * 1000 - 30_000);
-    await context.service.credentialFor(WORKSPACE, created.id);
+    await context.service.credentialFor(
+      WORKSPACE,
+      created.id,
+      WORKSPACE_MCP_WORKSPACE,
+    );
     expect(await connection()).toMatchObject({
       state: "active",
       reauth_reason: null,
     });
     context.advance(31_000);
     expect(
-      await context.service.credentialFor(WORKSPACE, created.id),
+      await context.service.credentialFor(
+        WORKSPACE,
+        created.id,
+        WORKSPACE_MCP_WORKSPACE,
+      ),
     ).toBeNull();
     expect(await connection()).toMatchObject({
       state: "needs_reauth",
@@ -1136,7 +1179,11 @@ describe("the address check before a server is stored", () => {
     ).toEqual({ code: "BAD_REQUEST", reason: "not_oauth" });
     // Nothing to send its calls with: the grant is refused, not filled.
     expect(
-      await context.service.credentialFor(WORKSPACE, created.id),
+      await context.service.credentialFor(
+        WORKSPACE,
+        created.id,
+        WORKSPACE_MCP_WORKSPACE,
+      ),
     ).toBeNull();
     // Left as it is: a later release connects it, not this one.
     const before = structuredClone(stored.record.connection);
@@ -1173,7 +1220,13 @@ describe("the address check before a server is stored", () => {
       sent.map(() => null),
     );
     expect(context.memory.stored(created.id)?.bearer).toBeNull();
-    expect(await context.service.credentialFor(WORKSPACE, created.id)).toEqual({
+    expect(
+      await context.service.credentialFor(
+        WORKSPACE,
+        created.id,
+        WORKSPACE_MCP_WORKSPACE,
+      ),
+    ).toEqual({
       kind: "none",
     });
     const asks = [
@@ -1350,10 +1403,22 @@ describe("the address check before a server is stored", () => {
     };
     const none = await leftover("deepwiki", "none");
     const unknown = await leftover("later", "mtls");
-    expect(await context.service.credentialFor(WORKSPACE, none)).toEqual({
+    expect(
+      await context.service.credentialFor(
+        WORKSPACE,
+        none,
+        WORKSPACE_MCP_WORKSPACE,
+      ),
+    ).toEqual({
       kind: "none",
     });
-    expect(await context.service.credentialFor(WORKSPACE, unknown)).toBeNull();
+    expect(
+      await context.service.credentialFor(
+        WORKSPACE,
+        unknown,
+        WORKSPACE_MCP_WORKSPACE,
+      ),
+    ).toBeNull();
     const before = context.remote.requests.length;
     const refreshed = await context.service.refreshTools(admin, none);
     expect(refreshed.tools.length).toBeGreaterThan(0);
@@ -1371,7 +1436,13 @@ describe("the address check before a server is stored", () => {
       state: "active",
       connected_by: { user_id: ADMIN },
     });
-    expect(await context.service.credentialFor(WORKSPACE, created.id)).toEqual({
+    expect(
+      await context.service.credentialFor(
+        WORKSPACE,
+        created.id,
+        WORKSPACE_MCP_WORKSPACE,
+      ),
+    ).toEqual({
       kind: "bearer",
       token: FAKE_TOKEN,
     });
