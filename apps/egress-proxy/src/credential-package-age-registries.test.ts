@@ -61,7 +61,8 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
         list: hotfix("v2.0.0+incompatible"),
         mod: latestRetracts,
       },
-      // Past go's own 16 MiB bound on a go.mod, and compressed: unread.
+      // Past go's own 16 MiB bound on a go.mod, or labelled with a coding the
+      // proxy asked not to get (here over readable bytes): unread.
       huge: {
         list: young,
         mod: () =>
@@ -70,7 +71,7 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
       gzipped: {
         list: young,
         mod: () =>
-          new Response(Bun.gzipSync(retracting), {
+          new Response(retracting, {
             headers: { "content-encoding": "gzip" },
           }),
       },
@@ -360,7 +361,7 @@ describe("the packages route's wait on new releases: RubyGems and Go", () => {
     );
   });
 
-  test("a Go list whose held-back go.mod fails, is garbled, stalls, is past 16 MiB or compressed is answered with only the young versions out, and a warning", async () => {
+  test("a Go list whose held-back go.mod fails, is garbled, stalls, is past 16 MiB or says it is compressed is answered with only the young versions out, and a warning", async () => {
     const go = registry();
     const { get, logged } = proxy(go.port, 200);
     for (const name of ["failing", "garbled", "stalled", "huge", "gzipped"]) {
