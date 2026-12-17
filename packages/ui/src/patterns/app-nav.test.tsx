@@ -4,7 +4,7 @@ import { type ComponentProps, type JSX, useState } from "react";
 
 import { setupDom, setupUser } from "../test-support/dom.ts";
 
-const { render } = await setupDom();
+const { act, render } = await setupDom();
 const {
   AppNav,
   AppNavFoot,
@@ -112,9 +112,11 @@ function slots(container: HTMLElement, name: string): HTMLElement[] {
 function Lists({
   agents,
   sessions,
+  collapsed = false,
 }: {
   readonly agents: number;
   readonly sessions: number;
+  readonly collapsed?: boolean;
 }): JSX.Element {
   const { ref, shown } = useAppNavRows([agents, sessions]);
   const group = (label: string, to: string, total: number) => (
@@ -137,7 +139,7 @@ function Lists({
     </AppNavGroup>
   );
   return (
-    <AppNav>
+    <AppNav collapsed={collapsed}>
       <AppNavList aria-label="주 메뉴" ref={ref}>
         {group("에이전트", "/agents", agents)}
         {group("세션", "/sessions", sessions)}
@@ -154,8 +156,14 @@ function linksOf(group: HTMLElement): string[] {
 /*
  * happy-dom lays nothing out, so the list gets a stand-in: it is `rows` rows
  * high and each row in it takes one. Rows are 32 high with 2 between them.
+ * The sidebar, whose height is the window's, changes with it; `run` may
+ * change it.
  */
-function inRoom(rows: number, run: () => void): void {
+function inRoom(
+  start: number,
+  run: (resize: (rows: number) => void) => void,
+): void {
+  let rows = start;
   const proto = HTMLElement.prototype;
   const kept = ["clientHeight", "scrollHeight"].map(
     (name) => [name, Object.getOwnPropertyDescriptor(proto, name)] as const,
@@ -165,7 +173,9 @@ function inRoom(rows: number, run: () => void): void {
   Object.defineProperty(proto, "clientHeight", {
     configurable: true,
     get(this: HTMLElement) {
-      return list(this) ? rows * 34 : 0;
+      return list(this) || this.getAttribute("data-slot") === "app-sidebar"
+        ? rows * 34
+        : 0;
     },
   });
   Object.defineProperty(proto, "scrollHeight", {
@@ -177,7 +187,9 @@ function inRoom(rows: number, run: () => void): void {
     },
   });
   try {
-    run();
+    run((next) => {
+      rows = next;
+    });
   } finally {
     for (const [name, descriptor] of kept) {
       if (descriptor === undefined) Reflect.deleteProperty(proto, name);
@@ -459,6 +471,101 @@ describe("AppNav", () => {
       ["에이전트 1", "에이전트 2", "에이전트 3", "에이전트 4"],
       ["세션 1", "세션 2", "세션 3", "세션 4", "4개 더 보기"],
     ]);
+  });
+
+  test("창이 다시 높아지거나 목록이 짧아지면 보이는 줄이 다시 늘고, 접힌 동안은 줄이지 않는다", () => {
+    const watchers: (() => void)[] = [];
+    const real = globalThis.ResizeObserver;
+    globalThis.ResizeObserver = class {
+      constructor(callback: () => void) {
+        watchers.push(callback);
+      }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    } as unknown as typeof ResizeObserver;
+    const drawn = (group: HTMLElement) => linksOf(group).slice(1);
+    try {
+      inRoom(10, (resize) => {
+        const { getByRole, rerender, unmount } = render(
+          <Lists agents={30} sessions={128} />,
+        );
+        const sessions = () => drawn(getByRole("group", { name: "세션" }));
+        expect(sessions()).toEqual([
+          "세션 1",
+          "세션 2",
+          "세션 3",
+          "세션 4",
+          "124개 더 보기",
+        ]);
+        // The window grows by four rows: six again in each list.
+        resize(14);
+        act(() => {
+          for (const watcher of watchers) watcher();
+        });
+        expect(sessions()).toEqual([
+          "세션 1",
+          "세션 2",
+          "세션 3",
+          "세션 4",
+          "세션 5",
+          "세션 6",
+          "122개 더 보기",
+        ]);
+        resize(10);
+        act(() => {
+          for (const watcher of watchers) watcher();
+        });
+        expect(sessions()).toHaveLength(5);
+        // Fewer agents leave room for more sessions.
+        rerender(<Lists agents={2} sessions={128} />);
+        expect(sessions()).toEqual([
+          "세션 1",
+          "세션 2",
+          "세션 3",
+          "세션 4",
+          "세션 5",
+          "세션 6",
+          "122개 더 보기",
+        ]);
+        unmount();
+      });
+      // Folded, the rows are closed up and are not counted against the room.
+      inRoom(4, () => {
+        const { getByRole } = render(
+          <Lists agents={30} sessions={128} collapsed />,
+        );
+        expect(drawn(getByRole("group", { name: "세션" }))).toHaveLength(7);
+      });
+    } finally {
+      globalThis.ResizeObserver = real;
+    }
+  });
+
+  test("라우터 링크가 지금 쪽으로 표시해도 '더 보기' 줄은 흐린 보통 굵기 그대로다", () => {
+    const { getByRole } = render(
+      <AppNav>
+        <AppNavMore total={8} shown={6}>
+          {(more) => (
+            <RouterLink to="/sessions" aria-current="page">
+              {`${more}개 더 보기`}
+            </RouterLink>
+          )}
+        </AppNavMore>
+      </AppNav>,
+    );
+    const classes = getByRole("link", { name: "2개 더 보기" }).className.split(
+      " ",
+    );
+    for (const name of [
+      "aria-[current=page]:bg-transparent",
+      "aria-[current=page]:font-normal",
+      "aria-[current=page]:text-muted-foreground",
+    ]) {
+      expect(classes).toContain(name);
+    }
+    expect(classes).not.toContain("aria-[current=page]:font-medium");
+    expect(classes).not.toContain("aria-[current=page]:bg-sidebar-selected");
   });
 
   test("접기 단추는 이름과 aria-expanded가 바뀌고, 누르면 알림이 한 번 온다", async () => {

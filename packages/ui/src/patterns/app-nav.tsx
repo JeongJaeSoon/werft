@@ -8,7 +8,6 @@ import {
   type JSX,
   type ReactElement,
   type ReactNode,
-  type RefObject,
   useContext,
   useEffect,
   useId,
@@ -258,8 +257,9 @@ const VARIANT = {
   search:
     "bg-sidebar-accent text-muted-foreground hover:bg-sidebar-accent hover:shadow-[inset_0_0_0_1px_var(--werft-color-border-strong)]",
   back: "text-muted-foreground",
-  // A list's "N more" row: quiet words, as the way back is.
-  more: "text-muted-foreground tabular-nums",
+  // A list's "N more" row: quiet words, as the way back is, also when a
+  // router link marks it current (one under the whole list's address).
+  more: "text-muted-foreground tabular-nums aria-[current=page]:bg-transparent aria-[current=page]:font-normal aria-[current=page]:text-muted-foreground",
 } as const;
 
 export type AppNavItemVariant = keyof typeof VARIANT;
@@ -581,10 +581,15 @@ export function AppNavMore({
 export function useAppNavRows(
   totals: readonly number[],
   most = 6,
-): { readonly ref: RefObject<HTMLElement | null>; readonly shown: number } {
-  const ref = useRef<HTMLElement | null>(null);
-  // An object, so that starting over re-renders and measures again even when
-  // `shown` is `most` already.
+): {
+  readonly ref: (list: HTMLElement | null) => void;
+  readonly shown: number;
+} {
+  // State, not a ref object, so a list drawn later or swapped for another is
+  // the one measured and watched.
+  const [list, setList] = useState<HTMLElement | null>(null);
+  const sidebar = list?.closest<HTMLElement>(SIDEBAR) ?? null;
+  // A new object asks for a render, so the effect below measures again.
   const [fit, setFit] = useState({ shown: most });
   const lists = `${most}:${totals.join(" ")}`;
   const [measured, setMeasured] = useState(lists);
@@ -592,42 +597,61 @@ export function useAppNavRows(
     setMeasured(lists);
     setFit({ shown: most });
   }
-  // A row less in every list while the list scrolls. Each step re-renders
-  // before the browser paints, so no step in between is seen.
+  // The sidebar is as tall as the window, folded or open; the list is not
+  // (the head is taller folded), so the sidebar's height is the room.
+  const room = useRef<number | null>(null);
+  // Start over at the most rows when the room has changed, then take a row from
+  // every list while the list scrolls. Each step re-renders before the
+  // browser paints, so no step in between is seen.
   useLayoutEffect(() => {
-    const list = ref.current;
     // Folded, the rows are closed up and say nothing about the room.
-    if (list === null || list.closest("[data-collapsed=true]") !== null) {
-      return;
+    if (list === null || sidebar === null || folded(sidebar)) return;
+    if (sidebar.clientHeight !== room.current) {
+      room.current = sidebar.clientHeight;
+      if (fit.shown !== most) {
+        setFit({ shown: most });
+        return;
+      }
     }
     if (fit.shown > 1 && list.scrollHeight > list.clientHeight) {
       setFit({ shown: fit.shown - 1 });
     }
   });
-  // Start over when the room changes, and once the sidebar has opened: while
-  // it opens the rows are still growing, so the room cannot be read then.
   useEffect(() => {
-    const list = ref.current;
-    if (list === null || typeof ResizeObserver === "undefined") return;
-    const again = () => setFit({ shown: most });
-    const sidebar = list.closest("[data-slot=app-sidebar]");
+    if (sidebar === null || typeof ResizeObserver === "undefined") return;
+    // Its width changes every frame while it folds or opens; only a new
+    // height is a new room.
+    let height = sidebar.clientHeight;
+    const watch = new ResizeObserver(() => {
+      if (sidebar.clientHeight === height) return;
+      height = sidebar.clientHeight;
+      setFit((now) => ({ shown: now.shown }));
+    });
+    watch.observe(sidebar);
+    return () => watch.disconnect();
+  }, [sidebar]);
+  // While the sidebar opens the rows are still growing, so the list is
+  // measured again once it has opened.
+  useEffect(() => {
+    if (sidebar === null) return;
     const opened = (event: Event) => {
       if (
         event.target === sidebar &&
         (event as TransitionEvent).propertyName === "width"
       ) {
-        again();
+        setFit((now) => ({ shown: now.shown }));
       }
     };
-    const watch = new ResizeObserver(again);
-    watch.observe(list);
-    sidebar?.addEventListener("transitionend", opened);
-    return () => {
-      watch.disconnect();
-      sidebar?.removeEventListener("transitionend", opened);
-    };
-  }, [most]);
-  return { ref, shown: fit.shown };
+    sidebar.addEventListener("transitionend", opened);
+    return () => sidebar.removeEventListener("transitionend", opened);
+  }, [sidebar]);
+  return { ref: setList, shown: fit.shown };
+}
+
+const SIDEBAR = "[data-slot=app-sidebar]";
+
+function folded(sidebar: HTMLElement): boolean {
+  return sidebar.getAttribute("data-collapsed") === "true";
 }
 
 /** What the list is, when the rows are a page's own list (the settings). */
