@@ -1,9 +1,4 @@
-import {
-  createHash,
-  randomBytes,
-  randomUUID,
-  X509Certificate,
-} from "node:crypto";
+import { createHash, randomBytes, randomUUID } from "node:crypto";
 import type {
   AdditionalWorkspaceRepository,
   AllowCheckRequest,
@@ -21,7 +16,6 @@ import type {
   ClaimGit,
   ClaimGitAuthor,
   ClaimTelemetry,
-  EgressTrust,
   FinalizeRequest,
   FinalizeResponse,
   GitHubPackagesRegistry,
@@ -191,6 +185,14 @@ import {
   workspaceOnlyPlan,
   workspaceRestoreOnWire,
 } from "./context-restart.ts";
+import {
+  generateEgressReportToken,
+  generateEgressToken,
+} from "./egress-tokens.ts";
+import {
+  type EgressTrustSource,
+  egressTrustForClaim,
+} from "./egress-trust-wire.ts";
 import { finalizeAnswer } from "./finalize-answer.ts";
 import { earlierGitHubServers } from "./github-tool-additions.ts";
 import {
@@ -229,7 +231,6 @@ import {
   pollPendingControl,
   quietAnswer,
 } from "./pending-control-wire.ts";
-import type { EgressCaRecord } from "./ports/egress-ca.ts";
 import type { McpEgressStore } from "./ports/mcp-egress.ts";
 import type {
   ClaimInput as ClaimInputOf,
@@ -416,26 +417,6 @@ export function generateLaunchNonce(): string {
 
 function generateSessionToken(): string {
   return `wsc_${randomBytes(32).toString("base64url")}`;
-}
-
-// Prefixes say which route a token is for when one turns up in a log or an
-// event; the gateway never trusts them, the stored purpose decides.
-const EGRESS_TOKEN_PREFIXES: Record<EgressPurpose, string> = {
-  provider: "wep",
-  repository: "wer",
-  object_store: "weo",
-  mcp: "wem",
-  packages: "wek",
-};
-
-function generateEgressToken(purpose: EgressPurpose): string {
-  return `${EGRESS_TOKEN_PREFIXES[purpose]}_${randomBytes(32).toString("base64url")}`;
-}
-
-// Not an EgressPurpose: the token is a lookup key the proxy reports a
-// refusal with, and no route authorizes it.
-function generateEgressReportToken(): string {
-  return `wed_${randomBytes(32).toString("base64url")}`;
 }
 
 /** What the egress proxy is told to do with one authorized request. */
@@ -819,14 +800,7 @@ export function createWorkerGateway(deps: {
   // Absent, a claim carries no `telemetry` and a nextInput no `content_mode`:
   // the worker reads both as tracing off.
   telemetry?: ClaimTelemetrySource;
-  // What a session starting now trusts for inspected HTTPS, handed to a
-  // worker that announced `egress_trust`. Absent, a claim hands none.
-  egressTrust?: {
-    trusted(): Promise<readonly EgressCaRecord[]>;
-    // The read failed and the claim went on handing none: the attempt's
-    // tools then fail at an inspected address, never pass it unchecked.
-    onUnread(failure: { attemptId: string; reason: string }): void;
-  };
+  egressTrust?: EgressTrustSource;
   options: WorkerGatewayOptions;
 }) {
   const { work, catalog, checkpoints, pending, neutralize } = deps;
@@ -1154,30 +1128,6 @@ export function createWorkerGateway(deps: {
       );
     } catch (error) {
       throw unreadable("What one checkpoint may hold of the workspace", error);
-    }
-  };
-  // Read before the claim, so the attempt keeps the fingerprints of exactly
-  // what its worker is handed. The reason is the error's name alone.
-  const egressTrustNow = async (
-    request: BootstrapClaimRequest,
-  ): Promise<{ wire?: EgressTrust; unread?: string }> => {
-    const source = deps.egressTrust;
-    if (source === undefined || request.capabilities?.egress_trust !== true) {
-      return {};
-    }
-    try {
-      const records = await source.trusted();
-      if (records.length === 0) return {};
-      return {
-        wire: {
-          certificates: records.map((record) => ({
-            fingerprint: record.fingerprint,
-            pem: new X509Certificate(record.certificate).toString(),
-          })),
-        },
-      };
-    } catch (error) {
-      return { unread: error instanceof Error ? error.name : "unknown" };
     }
   };
   const turnSettings = turnSettingsOf(deps.options, unreadable);
@@ -1952,16 +1902,10 @@ export function createWorkerGateway(deps: {
       const workspaceEnforce = await workspaceEnforceNow();
       const checkpointWorkspaceLimit = await checkpointWorkspaceLimitNow();
       const claimable = claimCatalog();
-      const egressTrust = await egressTrustNow(request);
+      const egressTrust = await egressTrustForClaim(deps.egressTrust, request);
       const result = await work.claimAtomic({
         ...claimable,
-        ...(egressTrust.wire === undefined
-          ? {}
-          : {
-              egressCaFingerprints: egressTrust.wire.certificates.map(
-                (certificate) => certificate.fingerprint,
-              ),
-            }),
+        ...egressTrust.input,
         budget,
         nonceHash: hashWorkerToken(request.credential.nonce),
         executionId: request.execution_id,
@@ -2061,12 +2005,7 @@ export function createWorkerGateway(deps: {
           );
         default: {
           const binding = result.binding;
-          if (egressTrust.unread !== undefined) {
-            deps.egressTrust?.onUnread({
-              attemptId: binding.attemptId,
-              reason: egressTrust.unread,
-            });
-          }
+          egressTrust.reportUnread(binding.attemptId);
           const trust = request.capabilities?.platform_tool_trust === true;
           const worker = {
             trust,
@@ -2203,9 +2142,7 @@ export function createWorkerGateway(deps: {
             },
             principal: { owner_scope: binding.ownerScope },
             egress_report: { kind: "egress_token", token: reportToken },
-            ...(egressTrust.wire === undefined
-              ? {}
-              : { egress_trust: egressTrust.wire }),
+            ...egressTrust.response,
             ...(await imagePackages.wanted(request)),
             restore: binding.restore,
             ...workspaceRestoreOnWire(binding),
