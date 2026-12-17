@@ -427,8 +427,12 @@ describe("누가 시작했나 카드", () => {
       ["사람 없는 key", "$0.15", "1%"],
       ["에이전트 스스로 (루틴, 타이머)", "$4.50", "25%"],
     ]);
-    const alice = view.getByText("Alice");
-    expect(alice.className).toContain("ps-4");
+    const alice = view.getByText("Alice").closest('[role="cell"]');
+    expect(alice?.className).toContain("ps-4");
+    // One line a row: a label too long for its cell ends in "…".
+    expect(
+      view.getByText("에이전트 스스로 (루틴, 타이머)").className,
+    ).toContain("truncate");
     // No task-session part, so nothing links to the session list.
     expect(view.queryByRole("link")).toBeNull();
     view.unmount();
