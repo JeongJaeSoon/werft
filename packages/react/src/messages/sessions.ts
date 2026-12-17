@@ -63,7 +63,6 @@ export const sessionsKo = {
   "session.cleanedUp": "이 세션은 {at}에 정리되었습니다.",
   "session.queuedTurns": "대기 중인 작업",
 
-  "session.usage": "사용량",
   "session.usage.unmetered": "과금 없음",
   "session.usage.unknownPrice": "금액 미상 (단가 미상 {count}건)",
   "session.usage.knownAndUnknownPrice": "{amount} + 단가 미상 {count}건",
@@ -519,7 +518,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.cleanedUp": "This session was cleaned up on {at}.",
   "session.queuedTurns": "Queued turns",
 
-  "session.usage": "Usage",
   "session.usage.unmetered": "Not billed",
   "session.usage.unknownPrice":
     "Cost unknown (calls of unknown price: {count})",
@@ -989,7 +987,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.cleanedUp": "このセッションは{at}に整理されました。",
   "session.queuedTurns": "待機中の作業",
 
-  "session.usage": "使用量",
   "session.usage.unmetered": "課金なし",
   "session.usage.unknownPrice": "金額不明（単価不明 {count}件）",
   "session.usage.knownAndUnknownPrice": "{amount} + 単価不明 {count}件",

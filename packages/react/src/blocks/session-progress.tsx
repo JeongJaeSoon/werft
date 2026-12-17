@@ -392,7 +392,7 @@ function StepRow({
     <li
       aria-current={current ? "step" : undefined}
       data-state={state}
-      className="flex min-w-0 flex-col border-b py-2.5 last:border-b-0"
+      className="flex min-h-[var(--werft-row-min-height)] min-w-0 flex-col justify-center border-b py-2.5 last:border-b-0"
     >
       <div className="flex min-h-6 min-w-0 items-center gap-3 text-control">
         <span className="sr-only">

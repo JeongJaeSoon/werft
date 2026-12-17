@@ -2666,8 +2666,11 @@ describe("session detail", () => {
       await screen.findByText("한도에 도달해 새 턴을 시작하지 않습니다."),
     ).toBeTruthy();
     const progress = await sessionProgress();
-    await waitFor(() => expect(progress.textContent).toContain("<$0.01"));
-    expect(progress.textContent).toContain("토큰 1,234");
+    // The amount alone, named for a screen reader; the tokens are the
+    // details tab's.
+    await waitFor(() => expect(progress.textContent).toContain("비용: <$0.01"));
+    expect(progress.textContent).not.toContain("토큰");
+    expect((await sessionInfo()).textContent).toContain("<$0.01 · 토큰 1,234");
     expect(
       await screen.findByRole("article", { name: "권한 요청: Bash" }),
     ).toBeTruthy();
@@ -3321,7 +3324,7 @@ describe("session detail", () => {
     expect(progress.textContent).not.toContain(UNKNOWN_PRICE_NOTE);
     const info = await sessionInfo();
     expect(info.textContent).toContain(
-      `$1.50 + 단가 미상 3건${UNKNOWN_PRICE_NOTE}`,
+      `$1.50 + 단가 미상 3건 · 토큰 1,234${UNKNOWN_PRICE_NOTE}`,
     );
   });
 

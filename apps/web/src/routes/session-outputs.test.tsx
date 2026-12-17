@@ -484,9 +484,13 @@ describe("the session's GitHub pull requests", () => {
       within(area).getByRole("button", { name: "변경 사항 접기" }),
     );
     expect(within(area).queryByRole("listitem")).toBeNull();
-    // The session's tokens and cost are in the head's progress line.
+    // The progress line holds the cost alone; the details tab adds its tokens.
     const progress = document.querySelector("[data-slot='session-progress']");
-    expect(progress?.textContent).toContain("$0.25 · 토큰 12,345");
+    expect(progress?.textContent).toContain("$0.25");
+    expect(progress?.textContent).not.toContain("토큰");
+    expect(
+      document.querySelector("[data-slot='session-info']")?.textContent,
+    ).toContain("$0.25 · 토큰 12,345");
   });
 
   test("a session with only attached repositories still lists its pull requests", async () => {

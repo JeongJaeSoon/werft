@@ -30,7 +30,7 @@ import {
   Text,
   usePageBreadcrumb,
 } from "@werft-ai/ui";
-import { ArrowDown, Ban, Gauge, Lock, PanelRight } from "lucide-react";
+import { ArrowDown, Ban, Lock, PanelRight } from "lucide-react";
 import {
   Fragment,
   type ReactNode,
@@ -648,7 +648,8 @@ export function SessionDetail({
                   }}
                   axisLabel={t("sessions.column.status")}
                   appearance="dot"
-                  className="min-w-0 text-control"
+                  // The kit's dot and words sit as close as StatusText's.
+                  className="min-w-0 gap-1.5 text-control"
                 />
                 {/* A paused session otherwise reads the same as an idle one. */}
                 {detail.admission_state === "active" ? null : (
@@ -658,7 +659,7 @@ export function SessionDetail({
                     label={t(`sessions.admission.${detail.admission_state}`)}
                     axisLabel={t("sessions.column.admission")}
                     appearance="dot"
-                    className="shrink-0 text-control"
+                    className="shrink-0 gap-1.5 text-control"
                   />
                 )}
                 {detail.preview ? (
@@ -803,21 +804,13 @@ function ClosedRequests({
   );
 }
 
-/** The progress line's last part: what the session cost and its tokens. */
+/** The progress line's last part: what the session cost, its amount alone. */
 function UsageFigures({ usage }: { readonly usage: SessionUsageResponse }) {
-  const { t, locale } = useBlockText();
+  const { t } = useBlockText();
   return (
-    <span className="inline-flex items-center gap-[var(--werft-space-1)] tabular-nums">
-      <Gauge
-        className="size-[var(--werft-leading-caption)] shrink-0"
-        strokeWidth={1.5}
-        aria-hidden="true"
-      />
-      <span className="sr-only">{t("session.usage")}: </span>
+    <span className="inline-flex items-center">
+      <span className="sr-only">{t("session.info.cost")}: </span>
       <Cost usage={usage} brief />
-      {" · "}
-      {t("session.info.tokens")}{" "}
-      {new Intl.NumberFormat(locale).format(usage.token_count)}
     </span>
   );
 }
@@ -875,8 +868,9 @@ function CostPerOutcome({
 }
 
 /**
- * The cost so far, and why it may still grow when it is not final. Brief on
- * the progress line: the details tab's cost says the why.
+ * The cost so far with its tokens, and why it may still grow when it is not
+ * final. Brief on the progress line, the amount alone: the details tab's cost
+ * says the rest.
  */
 function Cost({
   usage,
@@ -914,7 +908,14 @@ function Cost({
   if (brief) return amount;
   return (
     <span className="flex min-w-0 flex-col">
-      {amount}
+      <span>
+        {amount}
+        {" · "}
+        {t("session.info.tokens")}{" "}
+        <span className="tabular-nums">
+          {new Intl.NumberFormat(locale).format(usage.token_count)}
+        </span>
+      </span>
       {unknownCalls > 0 ? (
         <span className="text-caption text-muted-foreground">
           {t("session.usage.unknownPriceNote")}
