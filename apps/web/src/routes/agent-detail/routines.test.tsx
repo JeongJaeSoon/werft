@@ -247,7 +247,9 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
           runs_within_day:
             body.schedule.kind === "every_hours"
               ? 24 / (body.schedule.hours ?? 1)
-              : 60,
+              : body.schedule.kind === "daily"
+                ? 1
+                : 60,
         });
       },
       [`POST ${LIST}`]: () => {
@@ -280,6 +282,12 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
     expect(
       await form.findByText(
         "이 에이전트에 켜진 정해진 시간 실행 41개, 하루 예상 60번",
+      ),
+    ).toBeDefined();
+    await user.selectOptions(form.getByLabelText("반복"), "daily");
+    expect(
+      await form.findByText(
+        "이 에이전트에 켜진 정해진 시간 실행 41개, 하루 예상 1번",
       ),
     ).toBeDefined();
     await user.selectOptions(form.getByLabelText("반복"), "every_hours");
