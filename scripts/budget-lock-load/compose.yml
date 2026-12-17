@@ -1,0 +1,52 @@
+# The lock load of budget accounts (run.ts): a throwaway postgres that takes
+# no password on a network with no way out, and the script beside it over the
+# checkout (a host `bun install` first). Run it under an e2e- project name:
+#
+#   docker compose -p e2e-<id> -f scripts/budget-lock-load/compose.yml up -d --wait postgres
+#   docker compose -p e2e-<id> -f scripts/budget-lock-load/compose.yml run --rm load [--n 8,32,64] [--duration 10]
+#   docker compose -p e2e-<id> -f scripts/budget-lock-load/compose.yml down --volumes
+#
+# The data sits on a volume, not tmpfs: a reserve holds the account row
+# through its commit's WAL flush, so the disk is part of what is measured.
+services:
+  postgres:
+    image: postgres:16@sha256:a3b7f434b2dc57ce85a67e171163eb8ab1a1ebcb39d27484661f26b1dfbe30d6
+    command:
+      - postgres
+      - -c
+      - log_lock_waits=on
+      - -c
+      - log_min_duration_statement=500ms
+    environment:
+      POSTGRES_HOST_AUTH_METHOD: trust
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    networks: [bench]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+  load:
+    image: oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18
+    profiles: [load]
+    user: bun
+    working_dir: /repo
+    environment:
+      HOME: /tmp
+      BENCH_ADMIN_URL: postgresql://postgres@postgres:5432/postgres
+    volumes:
+      - ../..:/repo:ro
+    networks: [bench]
+    depends_on:
+      postgres:
+        condition: service_healthy
+    entrypoint: ["bun", "run", "scripts/budget-lock-load/run.ts"]
+
+networks:
+  bench:
+    internal: true
+
+volumes:
+  pgdata:
