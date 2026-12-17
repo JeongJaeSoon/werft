@@ -24,7 +24,7 @@ Every example uses the three variables below. Set them once.
 
 ```sh
 API=https://werft.example.com
-KEY=<API 키>
+KEY=<api-key>
 H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
 ```
 
@@ -45,7 +45,7 @@ APPROVE=(-H "Authorization: Bearer $APPROVER_KEY" -H 'Content-Type: application/
 # A key cannot answer a permission request or a question; the demo owner answers with a web login cookie.
 OWNER_COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" -H 'Content-Type: application/json' \
   -H 'X-Requested-With: werft-web' -d '{"email":"demo-owner@example.test","password":"demo-local-only"}' |
-  grep -m1 -o '__Host-werft_session=[^;]*')
+  sed -n 's#^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*#\1#p')
 test -n "$OWNER_COOKIE"
 WEB=(-H "Cookie: $OWNER_COOKIE" -H 'X-Requested-With: werft-web' -H 'Content-Type: application/json')
 DOCS_STATUS=$(curl -sS -o /tmp/werft-api-docs.html -w '%{http_code}' "$API/docs")
@@ -123,7 +123,7 @@ Create the session with the id you got. A session always runs the agent's curren
 
 ```sh
 curl -sS "$API/v1/sessions" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
-  -d '{"agent_release_id":"<받은 id>","message":"회의 메모를 세 줄로 요약해 줘."}'
+  -d '{"agent_release_id":"<agent-release-id>","message":"Summarize the meeting notes in three lines."}'
 ```
 
 {/*
@@ -154,7 +154,7 @@ Common errors:
 Without a title, one is made from the first message. To change it later, send a `PATCH`.
 
 ```bash
-curl -sS -X PATCH "$API/v1/sessions/$SID" "${H[@]}" -d '{"title":"주간 회의 요약"}'
+curl -sS -X PATCH "$API/v1/sessions/$SID" "${H[@]}" -d '{"title":"Weekly meeting summary"}'
 ```
 
 - A title is up to 80 characters. An empty or longer one gets `400`.
@@ -183,7 +183,7 @@ An API key cannot send the answer: it gets `403 FORBIDDEN`. Answer in the consol
 - Answer a question with `answers`: `selected_option_ids` or `free_text` for each question.
 
 ```sh
-WEB=(-H "Cookie: <로그인 쿠키>" -H 'X-Requested-With: werft-web' -H 'Content-Type: application/json')
+WEB=(-H "Cookie: <login-cookie>" -H 'X-Requested-With: werft-web' -H 'Content-Type: application/json')
 curl -sS "$API/v1/sessions/$SID/answers" "${WEB[@]}" -H "Idempotency-Key: $(uuidgen)" \
   -d '{"request_id":"<request_id>","kind":"permission","action":"allow"}'
 ```
@@ -230,7 +230,7 @@ To give the session more work, send a message. Each message becomes one turn.
 
 ```sh
 curl -sS "$API/v1/sessions/$SID/messages" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
-  -d '{"message":"요약을 표로 바꿔 줘."}'
+  -d '{"message":"Turn the summary into a table."}'
 ```
 
 {/*
@@ -469,7 +469,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/limits" "${AUTH[@]}" | grep -
 */}
 
 - Session: `cost.amount_usd`, `token_count`, and whether it went over its budget (`budget_exceeded`).
-- Period: `scope` is `me`, `agent` (with `agent_id`) or `installation`. It returns `cost_usd` and `run_seconds`.
+- Period: `scope` is `me`, `agent` (with `agent_id`) or `installation`. An API key can read only `me`; `agent` and `installation` get `403`. It returns `cost_usd` and `run_seconds`.
 - A model connection with no billing reports `cost.kind: "unmetered"` ([Model connections](/run-server/self-hosting/model-connections)).
 
 ## 9. Retry safely with an Idempotency-Key
@@ -481,7 +481,7 @@ When a response is lost, this keeps the same work from happening twice. Send the
 ```sh
 RETRY_KEY=$(uuidgen)
 curl -sS "$API/v1/sessions/$SID/messages" "${H[@]}" -H "Idempotency-Key: $RETRY_KEY" \
-  -d '{"message":"요약을 표로 바꿔 줘."}'
+  -d '{"message":"Turn the summary into a table."}'
 ```
 
 {/*

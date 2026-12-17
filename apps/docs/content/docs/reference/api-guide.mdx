@@ -24,7 +24,7 @@ byte-identical in the en and ja pages, and no comment may hold a star-slash.*/}
 
 ```sh
 API=https://werft.example.com
-KEY=<API 키>
+KEY=<api-key>
 H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
 ```
 
@@ -45,7 +45,7 @@ APPROVE=(-H "Authorization: Bearer $APPROVER_KEY" -H 'Content-Type: application/
 # A key cannot answer a permission request or a question; the demo owner answers with a web login cookie.
 OWNER_COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" -H 'Content-Type: application/json' \
   -H 'X-Requested-With: werft-web' -d '{"email":"demo-owner@example.test","password":"demo-local-only"}' |
-  grep -m1 -o '__Host-werft_session=[^;]*')
+  sed -n 's#^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*#\1#p')
 test -n "$OWNER_COOKIE"
 WEB=(-H "Cookie: $OWNER_COOKIE" -H 'X-Requested-With: werft-web' -H 'Content-Type: application/json')
 DOCS_STATUS=$(curl -sS -o /tmp/werft-api-docs.html -w '%{http_code}' "$API/docs")
@@ -123,7 +123,7 @@ curl -sS "$API/v1/usable-agents" "${H[@]}" | jq '.items[] | {slug, active_releas
 
 ```sh
 curl -sS "$API/v1/sessions" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
-  -d '{"agent_release_id":"<받은 id>","message":"회의 메모를 세 줄로 요약해 줘."}'
+  -d '{"agent_release_id":"<agent-release-id>","message":"Summarize the meeting notes in three lines."}'
 ```
 
 {/*
@@ -154,7 +154,7 @@ SID=$(echo "$created" | jq -r .session_id)
 제목을 주지 않으면 첫 메시지로 만든다. 나중에 바꾸려면 `PATCH`를 보낸다.
 
 ```bash
-curl -sS -X PATCH "$API/v1/sessions/$SID" "${H[@]}" -d '{"title":"주간 회의 요약"}'
+curl -sS -X PATCH "$API/v1/sessions/$SID" "${H[@]}" -d '{"title":"Weekly meeting summary"}'
 ```
 
 - 제목은 80자까지다. 비거나 더 길면 `400`이다.
@@ -183,7 +183,7 @@ curl -sS "$API/v1/sessions/$SID/pending-requests" "${H[@]}"
 - 질문에는 `answers`에 질문마다 `selected_option_ids`나 `free_text`를 넣는다.
 
 ```sh
-WEB=(-H "Cookie: <로그인 쿠키>" -H 'X-Requested-With: werft-web' -H 'Content-Type: application/json')
+WEB=(-H "Cookie: <login-cookie>" -H 'X-Requested-With: werft-web' -H 'Content-Type: application/json')
 curl -sS "$API/v1/sessions/$SID/answers" "${WEB[@]}" -H "Idempotency-Key: $(uuidgen)" \
   -d '{"request_id":"<request_id>","kind":"permission","action":"allow"}'
 ```
@@ -230,7 +230,7 @@ OpenAPI: [`appendSessionMessage`](/reference/http-api/messages-and-turns/appendS
 
 ```sh
 curl -sS "$API/v1/sessions/$SID/messages" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
-  -d '{"message":"요약을 표로 바꿔 줘."}'
+  -d '{"message":"Turn the summary into a table."}'
 ```
 
 {/*
@@ -469,7 +469,7 @@ curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/limits" "${AUTH[@]}" | grep -
 */}
 
 - 세션: `cost.amount_usd`, `token_count`, 예산을 넘었는지(`budget_exceeded`)가 온다.
-- 기간 합계: `scope`는 `me`, `agent`(`agent_id` 함께), `installation` 중 하나다. `cost_usd`와 `run_seconds`가 온다.
+- 기간 합계: `scope`는 `me`, `agent`(`agent_id` 함께), `installation` 중 하나다. API key로는 `me`만 되고 `agent`와 `installation`은 `403`이다. `cost_usd`와 `run_seconds`가 온다.
 - 과금하지 않는 모델 연결은 `cost.kind: "unmetered"`다([모델 연결](/run-server/self-hosting/model-connections)).
 
 ## 9. Idempotency-Key로 안전하게 재시도하기
@@ -481,7 +481,7 @@ OpenAPI: [`appendSessionMessage`](/reference/http-api/messages-and-turns/appendS
 ```sh
 RETRY_KEY=$(uuidgen)
 curl -sS "$API/v1/sessions/$SID/messages" "${H[@]}" -H "Idempotency-Key: $RETRY_KEY" \
-  -d '{"message":"요약을 표로 바꿔 줘."}'
+  -d '{"message":"Turn the summary into a table."}'
 ```
 
 {/*
