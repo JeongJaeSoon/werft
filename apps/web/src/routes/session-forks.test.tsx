@@ -411,7 +411,9 @@ describe("세션 화면: 이름 바꾸기", () => {
 
   test("이름을 고치던 중 다른 세션으로 가면 그 세션에는 고치던 칸이 없다", async () => {
     const user = await setupUser();
-    const { api } = renderAt(`/sessions/${SESSION_ID}`, {
+    // Opened from the fork first, so the fork is already read when the rename
+    // leads back to it: nothing unmounts in between.
+    const { api } = renderAt(`/sessions/${FORK_ID}`, {
       ...routes(() =>
         json(
           200,
@@ -440,6 +442,15 @@ describe("세션 화면: 이름 바꾸기", () => {
         json(200, { answerable: true, items: [] }),
       [`GET /v1/sessions/${FORK_ID}/events`]: quietStream,
     });
+    await user.click(
+      within(
+        (await waitFor(() => {
+          const line = forkLine();
+          if (!line) throw new Error("no fork line yet");
+          return line;
+        })) as HTMLElement,
+      ).getByRole("link", { name: "웹훅 재시도 고치기" }),
+    );
     await heading();
     await user.click(
       await screen.findByRole("button", { name: "이름 바꾸기" }),
