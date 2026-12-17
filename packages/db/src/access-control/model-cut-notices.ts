@@ -10,6 +10,8 @@ import {
   checkpointFallbackNoticeText,
   checkpointStorageLimitDedupeKey,
   checkpointStorageLimitNoticeText,
+  checkpointTranscriptFullDedupeKey,
+  checkpointTranscriptFullNoticeText,
   checkpointUnrestoredDedupeKey,
   checkpointUnrestoredNoticeText,
   modelCutDedupeKey,
@@ -22,6 +24,7 @@ import {
   workerImageReplacedDedupeKey,
   workerImageReplacedNoticeText,
 } from "@werft-ai/platform";
+import type { CheckpointSizeRefusal } from "@werft-ai/runtime-core";
 import { eq } from "drizzle-orm";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
@@ -184,11 +187,16 @@ export function enqueueCheckpointFallbackNotices(
  */
 export function enqueueCheckpointStorageLimitNotices(
   tx: Database,
-  input: { sessionId: string; pointerRevision: number; limitBytes: number },
+  input: {
+    sessionId: string;
+    pointerRevision: number;
+    limitBytes: number;
+    refusal?: CheckpointSizeRefusal;
+  },
 ): Promise<number> {
   return enqueueThreadNotice(tx, input.sessionId, {
     text: (locale) =>
-      checkpointStorageLimitNoticeText(locale, input.limitBytes),
+      checkpointStorageLimitNoticeText(locale, input.limitBytes, input.refusal),
     dedupeKey: (workspaceId, linkId) =>
       checkpointStorageLimitDedupeKey(
         workspaceId,
@@ -196,6 +204,21 @@ export function enqueueCheckpointStorageLimitNotices(
         input.pointerRevision,
         linkId,
       ),
+  });
+}
+
+/**
+ * The thread hears that the transcript outgrew what a checkpoint holds and
+ * how to carry on; once per session, since the transcript only grows.
+ */
+export function enqueueCheckpointTranscriptFullNotices(
+  tx: Database,
+  input: { sessionId: string; refusal?: CheckpointSizeRefusal },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    text: (locale) => checkpointTranscriptFullNoticeText(locale, input.refusal),
+    dedupeKey: (workspaceId, linkId) =>
+      checkpointTranscriptFullDedupeKey(workspaceId, input.sessionId, linkId),
   });
 }
 

@@ -2457,6 +2457,34 @@ describe("WorkerGateway", () => {
       pendingReason: "workspace_too_large",
       workspaceLimitBytes: 10 * 1024 ** 3,
     });
+    // A detail that does not read as a size is told without its numbers.
+    expect(stateCalls[3]).not.toHaveProperty("sizeRefusal");
+    // One that does carries what went over to the thread.
+    for (const [reason, detail] of [
+      [
+        "workspace_too_large",
+        "12000 untracked files, over the 10000 a checkpoint carries",
+      ],
+      [
+        "transcript_too_large",
+        "the transcript is 600 bytes, over the 512-byte limit",
+      ],
+    ] as const) {
+      await instance.requestCheckpoint(principal, {
+        ...scope,
+        preparation: { status: "rejected", reason, detail },
+      });
+    }
+    expect(stateCalls.slice(4)).toMatchObject([
+      {
+        pendingReason: "workspace_too_large",
+        sizeRefusal: { kind: "untracked_files", value: 12000, allowed: 10000 },
+      },
+      {
+        pendingReason: "transcript_too_large",
+        sizeRefusal: { kind: "transcript", value: 600, allowed: 512 },
+      },
+    ]);
     // The protocol was consulted for the ready request only: a refusal is
     // answered without reading the pointer.
     expect(protocolCalls).toHaveLength(1);

@@ -4,7 +4,10 @@ import {
   intentNoticeDedupeKey,
 } from "./action-notice.ts";
 import { checkpointFallbackDedupeKey } from "./checkpoint-fallback-notice.ts";
-import { checkpointStorageLimitDedupeKey } from "./checkpoint-storage-limit-notice.ts";
+import {
+  checkpointStorageLimitDedupeKey,
+  checkpointTranscriptFullDedupeKey,
+} from "./checkpoint-storage-limit-notice.ts";
 import { checkpointUnrestoredDedupeKey } from "./checkpoint-unrestored-notice.ts";
 import { modelCutDedupeKey } from "./model-cut-notice.ts";
 import { releaseUnappliedDedupeKey } from "./release-unapplied-notice.ts";
@@ -24,6 +27,7 @@ test("every notice keeps the dedupe key its outbox rows were written with", () =
     workerImageReplacedDedupeKey("w-1", "s-1", 2, "l-1"),
     checkpointFallbackDedupeKey("w-1", "s-1", 3, 1, "l-1"),
     checkpointStorageLimitDedupeKey("w-1", "s-1", 3, "l-1"),
+    checkpointTranscriptFullDedupeKey("w-1", "s-1", "l-1"),
     checkpointUnrestoredDedupeKey("w-1", "s-1", 3, "l-1"),
     releaseUnappliedDedupeKey("w-1", "s-1", "r-1", "l-1"),
   ]).toEqual([
@@ -36,6 +40,7 @@ test("every notice keeps the dedupe key its outbox rows were written with", () =
     "worker-image-replaced:w-1:s-1:2:l-1",
     "checkpoint-fallback:w-1:s-1:3:1:l-1",
     "checkpoint-storage-limit:w-1:s-1:3:l-1",
+    "checkpoint-transcript-full:w-1:s-1:l-1",
     "checkpoint-unrestored:w-1:s-1:3:l-1",
     "release-unapplied:w-1:s-1:r-1:l-1",
   ]);

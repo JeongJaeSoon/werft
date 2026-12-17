@@ -18,6 +18,7 @@ import { join } from "node:path";
 import {
   CHECKPOINT_SOURCE_PREFIX,
   MAX_CHECKPOINT_SOURCES,
+  readCheckpointSizeRefusal,
   readGitBundleHeader,
 } from "@werft-ai/runtime-core";
 import { isolatedGit } from "@werft-ai/testkit/git";
@@ -828,6 +829,54 @@ exec "$REAL_GIT" "$@"`);
         overLimit: true,
       });
     });
+
+    // The thread is told what went over by reading these reasons back; one
+    // that no longer reads is told without its numbers.
+    test.each([
+      [
+        "untracked files",
+        async () => {
+          await commitFiles({ "a.txt": "a\n" });
+          for (const name of ["x", "y", "z"]) {
+            await writeFile(join(root, name), name);
+          }
+          return capture({ limits: { maxUntrackedFiles: 2 } });
+        },
+        { kind: "untracked_files", value: 3, allowed: 2 },
+      ],
+      [
+        "a bundle",
+        async () => {
+          await commitFiles({ "a.txt": "a\n" });
+          return capture({ limits: { maxBundleBytes: 10 } });
+        },
+        { kind: "bundle", allowed: 10 },
+      ],
+      [
+        "a tracked file",
+        async () => {
+          await commitFiles({ "a.txt": "a\n", "big.bin": "y".repeat(100) });
+          return capture({ limits: { maxFileBytes: 50 } });
+        },
+        { kind: "file", value: 100, allowed: 50 },
+      ],
+      [
+        "tracked changes",
+        async () => {
+          await commitFiles({ "a.txt": "a\n" });
+          await writeFile(join(root, "a.txt"), "x".repeat(100));
+          return capture({ limits: { maxStagedBytes: 50 } });
+        },
+        { kind: "tracked_changes", allowed: 50 },
+      ],
+    ] as const)(
+      "%s over the limit reads back as what went over",
+      async (_, refuse, read) => {
+        const result = await refuse();
+        if (result.status !== "refused") throw new Error("expected a refusal");
+        expect(readCheckpointSizeRefusal(result.reason)).toEqual(read);
+      },
+    );
 
     // Linux keeps a name's bytes as they are; macOS refuses a name that is
     // not UTF-8 before git ever sees it.

@@ -106,6 +106,7 @@ import { builtinToolsDenyOf } from "../access-control/agent-caller-limits.ts";
 import {
   enqueueCheckpointFallbackNotices,
   enqueueCheckpointStorageLimitNotices,
+  enqueueCheckpointTranscriptFullNotices,
   enqueueCheckpointUnrestoredNotices,
   writeModelCut,
 } from "../access-control/model-cut-notices.ts";
@@ -3533,6 +3534,10 @@ export function createPostgresWorkerUnitOfWork(
               attemptId: fence.attemptId,
               now: input.now,
             });
+            await enqueueCheckpointTranscriptFullNotices(tx, {
+              sessionId: fence.sessionId,
+              ...(input.sizeRefusal && { refusal: input.sizeRefusal }),
+            });
           }
           if (
             pendingReason !== input.pendingReason &&
@@ -3543,6 +3548,7 @@ export function createPostgresWorkerUnitOfWork(
               sessionId: fence.sessionId,
               pointerRevision: fenced.session.checkpointRevision ?? -1,
               limitBytes: input.workspaceLimitBytes,
+              ...(input.sizeRefusal && { refusal: input.sizeRefusal }),
             });
           }
           expectFenced(

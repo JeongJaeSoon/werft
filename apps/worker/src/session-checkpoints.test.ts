@@ -34,6 +34,7 @@ import {
   ObjectIntegrityError,
   type ObjectRef,
   type RuntimeFingerprint,
+  readCheckpointSizeRefusal,
   readGitBundleHeader,
   type TranscriptMirror,
   type TranscriptRevision,
@@ -1878,6 +1879,15 @@ describe("a publish that fails for a reason other than the mirror", () => {
         detail: expect.stringMatching(/pin 22 bytes .* over the 20 /),
       },
     ]);
+    // What the thread is told the workspace came to.
+    const [report] = h.gateway.checkpointRequests
+      .map((request) => request.preparation)
+      .filter((preparation) => preparation.status === "rejected");
+    expect(
+      readCheckpointSizeRefusal(
+        report?.status === "rejected" ? report.detail : "",
+      ),
+    ).toEqual({ kind: "workspace", value: 22, allowed: 20 });
     expect(refusals).toEqual([
       { reason: "workspace_too_large", infrastructure: false },
     ]);

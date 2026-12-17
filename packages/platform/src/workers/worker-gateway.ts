@@ -71,7 +71,10 @@ import {
   repositoryInstructionsOn,
   sanitizeToolDecision,
 } from "@werft-ai/contracts";
-import type { RuntimeFingerprint } from "@werft-ai/runtime-core";
+import {
+  type RuntimeFingerprint,
+  readCheckpointSizeRefusal,
+} from "@werft-ai/runtime-core";
 import {
   type AuthorizationPolicy,
   AuthorizationUndecidedError,
@@ -3429,6 +3432,13 @@ export function createWorkerGateway(deps: {
         request.preparation.status === "rejected"
           ? checkpointPendingReason(request.preparation)
           : null;
+      const sizeRefusal =
+        request.preparation.status === "rejected" &&
+        (durable === "workspace_too_large" ||
+          durable === "transcript_too_large" ||
+          durable === "transcript_part_too_large")
+          ? readCheckpointSizeRefusal(request.preparation.detail)
+          : undefined;
       const state = await work.checkpointStateAtomic({
         fence,
         now: now(),
@@ -3436,6 +3446,7 @@ export function createWorkerGateway(deps: {
         ...(durable === "workspace_too_large"
           ? { workspaceLimitBytes: await checkpointWorkspaceLimitNow() }
           : {}),
+        ...(sizeRefusal === undefined ? {} : { sizeRefusal }),
       });
       if (state.outcome !== "ok") rejected(state);
       if (request.preparation.status === "rejected") {
