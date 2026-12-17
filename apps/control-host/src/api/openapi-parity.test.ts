@@ -70,6 +70,7 @@ import type {
   TeamService,
   TimelineService,
   UsageService,
+  WorkspaceEmergencyStopService,
   WorkspaceMcpService,
 } from "@werft-ai/platform";
 import type { AccountLinkCookies } from "./account-link-cookie.ts";
@@ -104,6 +105,7 @@ import { registerLoginSettingsRoutes } from "./routes/access-control/login-setti
 import { registerMemberRoutes } from "./routes/access-control/members.ts";
 import { registerSessionShareRoutes } from "./routes/access-control/session-shares.ts";
 import { registerTeamRoutes } from "./routes/access-control/teams.ts";
+import { registerWorkspaceEmergencyStopRoutes } from "./routes/access-control/workspace-emergency-stop.ts";
 import {
   registerWorkspaceRoutes,
   type WorkspaceRouteDeps,
@@ -270,6 +272,9 @@ function apiApp() {
       registerRoutineRoutes(router, {} as RoutineService);
       registerAgentEmergencyStopRoutes(router, {
         service: {} as AgentEmergencyStopService,
+      });
+      registerWorkspaceEmergencyStopRoutes(router, {
+        service: {} as WorkspaceEmergencyStopService,
       });
       registerSlackInstructionsHeadRoutes(
         router,

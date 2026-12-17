@@ -80,6 +80,7 @@ export {
   writeStartShare,
 } from "./session-shares.ts";
 export { userDisplayName } from "./user-names.ts";
+export { lockManager } from "./workspace-settings.ts";
 export {
   recordEgressStopRefusal,
   recordWorkspaceStopRefusal,

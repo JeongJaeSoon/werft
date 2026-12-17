@@ -104,16 +104,16 @@ import {
 } from "drizzle-orm";
 import { builtinToolsDenyOf } from "../access-control/agent-caller-limits.ts";
 import {
+  recordEgressStopRefusal,
+  workspaceStopHolds,
+  workspaceStoppedOf,
+} from "../access-control/index.ts";
+import {
   enqueueCheckpointFallbackNotices,
   enqueueCheckpointStorageLimitNotices,
   enqueueCheckpointUnrestoredNotices,
   writeModelCut,
 } from "../access-control/model-cut-notices.ts";
-import {
-  recordEgressStopRefusal,
-  workspaceStopHolds,
-  workspaceStoppedOf,
-} from "../access-control/workspace-stop.ts";
 import { queuePushFollowUps } from "../action/push-follow-ups.ts";
 import { settleTurnPushIntents } from "../action/push-intents.ts";
 import {
@@ -2577,15 +2577,14 @@ export function createPostgresWorkerUnitOfWork(
         return authorizeEgressLocked(db, input);
       }
       if (rejected) return rejected;
-      // Before the claim replay is closed: a refused call writes nothing of
-      // the attempt.
+      // The first accepted call closes the claim replay, a write: that one
+      // takes the row lock and judges again under it, the turn and the
+      // workspace's stop too.
+      if (attempt.state === "allocated")
+        return authorizeEgressLocked(db, input);
       if (row.workspaceStopped) {
         return workspaceStoppedRefusal(db, input.purpose, row);
       }
-      // The first accepted call closes the claim replay, a write: that one
-      // takes the row lock and judges again under it, the turn too.
-      if (attempt.state === "allocated")
-        return authorizeEgressLocked(db, input);
       return (
         turnStoppedRefusal(input.purpose, row.lastTurn, row) ??
         egressGrant(row.binding, session, attempt)

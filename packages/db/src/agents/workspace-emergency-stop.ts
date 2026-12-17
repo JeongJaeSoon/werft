@@ -4,8 +4,7 @@ import type {
   WorkspaceEmergencyStopStore,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
-import { workspaceStopped } from "../access-control/index.ts";
-import { lockManager } from "../access-control/workspace-settings.ts";
+import { lockManager, workspaceStopped } from "../access-control/index.ts";
 import { transactionWithBindingRetry } from "../control-shared.ts";
 import { stopWorkspaceConversationTurns } from "../conversations/index.ts";
 import { dbNow } from "../db-clock.ts";
@@ -13,7 +12,10 @@ import type { Database } from "../queries.ts";
 import { cancelWaitingRequests } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
-import { cancelWorkspacePosts, stopWorkspaceSessions } from "../surface/index.ts";
+import {
+  cancelWorkspacePosts,
+  stopWorkspaceSessions,
+} from "../surface/index.ts";
 
 type StopInput = Parameters<WorkspaceEmergencyStopStore["stop"]>[0];
 

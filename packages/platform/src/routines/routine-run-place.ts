@@ -83,7 +83,11 @@ export function routineRunPlaces(deps: {
       channelId,
     });
     const lifecycleStop = lifecycleStopOf(place, live);
-    if (lifecycleStop === "agent_inactive" || live.emergencyStop != null) {
+    if (
+      lifecycleStop === "agent_inactive" ||
+      lifecycleStop === "workspace_stopped" ||
+      live.emergencyStop != null
+    ) {
       return { block: "agent_stopped" };
     }
     const handling = inboundHandling({

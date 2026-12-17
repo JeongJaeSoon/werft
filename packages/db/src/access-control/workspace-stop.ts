@@ -83,7 +83,11 @@ export async function recordWorkspaceStopRefusal(
             resource: { kind: "workspace", id: input.target.workspaceId },
             workspace_id: input.target.workspaceId,
           }
-        : { session_id: input.target.sessionId, turn_id: null, request_id: null },
+        : {
+            session_id: input.target.sessionId,
+            turn_id: null,
+            request_id: null,
+          },
     status: "failed",
     result: { reason_code: WORKSPACE_STOPPED_REASON },
     error: { code: input.code, message: WORKSPACE_STOPPED_MESSAGE },

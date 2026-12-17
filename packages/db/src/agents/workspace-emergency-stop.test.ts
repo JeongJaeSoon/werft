@@ -23,6 +23,7 @@ import { createPostgresConversationCalls } from "../conversations/conversation-c
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
 import {
   createPostgresEgressForwardRead,
+  createPostgresJudgmentBufferStore,
   createPostgresSessionControl,
   createPostgresSessionReader,
   createPostgresSessionUnitOfWork,
@@ -33,16 +34,17 @@ import * as schema from "../schema.ts";
 import {
   agentReleases,
   agents,
-  attempts,
   conversationTurns,
   receipts,
   sessions,
+  sessionTitleRequests,
   turns,
   unassignedSessions,
   workerCredentials,
   workspaces,
 } from "../schema.ts";
 import { resumeAtomic as resumeWith } from "../sessions/recovery-control.ts";
+import { createPostgresSessionTitleStore } from "../sessions/session-titles.ts";
 import { slackSessionInputParticipation } from "../surface/session-input-participation.ts";
 import { commitCheckpoint } from "../testing/checkpoints.ts";
 import { joinFixtureTeam } from "../testing/fixture-team.ts";
@@ -550,8 +552,28 @@ describe("while the stop holds", () => {
     ).toMatchObject({ emergency_stopped: true, start_fresh_available: false });
   });
 
+  test("an attempt whose calls already went out is refused the next one, on one refuse_egress receipt", async () => {
+    const w = await workspace();
+    const calling = await claimedWithToken(w);
+    // Its first accepted call takes it out of `allocated`: from here the
+    // authorizer answers from one read, with no lock.
+    expect((await calling.check()).outcome).toBe("ok");
+    await switchOn(w.workspaceId);
+    for (let asked = 0; asked < 2; asked += 1) {
+      expect(await calling.check()).toEqual({
+        outcome: "workspace_stopped",
+        sessionId: calling.sessionId,
+        attemptId: calling.attemptId,
+      });
+    }
+    expect(await receiptsOf("refuse_egress", "failed")).toMatchObject([
+      { result: { attempt_id: calling.attemptId, purpose: "provider" } },
+    ]);
+  });
+
   test("an attempt that still holds its session gets no answer from the egress authorizer, with one refuse_egress receipt however often it asks", async () => {
     const w = await workspace();
+    // Its first call: judged under the session's lock.
     const calling = await claimedWithToken(w);
     await switchOn(w.workspaceId);
     for (let asked = 0; asked < 3; asked += 1) {
@@ -578,13 +600,6 @@ describe("while the stop holds", () => {
         actor: null,
       },
     ]);
-    // A refused call is not the attempt's first accepted one: it stays as
-    // its claim left it.
-    const [attempt] = await db
-      .select({ state: attempts.state })
-      .from(attempts)
-      .where(eq(attempts.id, calling.attemptId));
-    expect(attempt?.state).toBe("allocated");
   });
 
   test("the proxy's question about a destination is answered as for an attempt fenced out, on the same one receipt", async () => {
@@ -606,7 +621,30 @@ describe("while the stop holds", () => {
     ]);
   });
 
-  test("a conversation turn is refused as in a stopped channel and none is written; on again it is issued", async () => {
+  test("a session's title call is not granted, and is again once the workspace is on", async () => {
+    const w = await workspace();
+    const calling = await claimedWithToken(w);
+    const [session] = await db
+      .select({ authRevision: sessions.authRevision })
+      .from(sessions)
+      .where(eq(sessions.id, calling.sessionId));
+    const tokenHash = randomBytes(32);
+    await db.insert(sessionTitleRequests).values({
+      sessionId: calling.sessionId,
+      attemptId: calling.attemptId,
+      tokenHash,
+      authRevision: session?.authRevision ?? 0,
+      expiresAt: new Date(Date.now() + 600_000),
+    });
+    const titles = createPostgresSessionTitleStore(db);
+    expect(await titles.peekAuthorize({ tokenHash })).not.toBeNull();
+    await switchOn(w.workspaceId);
+    expect(await titles.peekAuthorize({ tokenHash })).toBeNull();
+    expect((await reenable(w, w.admin)).outcome).toBe("reenabled");
+    expect(await titles.peekAuthorize({ tokenHash })).not.toBeNull();
+  });
+
+  test("a conversation turn is refused as in a stopped channel and none is written, and the channel's place reads the stop; on again it is issued", async () => {
     const w = await workspace();
     const conversationId = conversationIdSchema.parse(randomUUID());
     const topicId = conversationTopicIdSchema.parse(randomUUID());
@@ -627,13 +665,14 @@ describe("while the stop holds", () => {
       [topicId, w.workspaceId, w.agentId, conversationId],
     );
     await client.exec("SET session_replication_role = DEFAULT");
-    const operatorTurn = async () => {
+    const permit = hashConversationCallToken(randomUUID());
+    const operatorTurn = async (tokenHash = permit) => {
       const turnId = conversationTurnIdSchema.parse(randomUUID());
       const issued = await createPostgresConversationCalls(
         db,
       ).issueTurnPermitAtomic({
         turnId,
-        tokenHash: hashConversationCallToken(randomUUID()),
+        tokenHash,
         workspaceId: w.workspaceId,
         agentId: w.agentId,
         conversationId,
@@ -656,12 +695,37 @@ describe("while the stop holds", () => {
         .select({ id: conversationTurns.id })
         .from(conversationTurns)
         .where(eq(conversationTurns.agentId, w.agentId));
+    const place = () =>
+      createPostgresJudgmentBufferStore(db).place({
+        kind: "channel",
+        workspaceId: w.workspaceId,
+        agentId: w.agentId,
+        teamId: "T0WORKSPACESTOP",
+        channelId: "C0WORKSPACESTOP",
+      });
     expect((await stop(w, w.admin)).outcome).toBe("stopped");
     expect(await operatorTurn()).toBe("channel_stopped");
     expect(await written()).toEqual([]);
+    expect(await place()).toEqual({
+      rollout: "on",
+      agentActive: true,
+      channelState: "active",
+      workspaceStopped: true,
+    });
     expect((await reenable(w, w.admin)).outcome).toBe("reenabled");
+    expect(await place()).toEqual({
+      rollout: "on",
+      agentActive: true,
+      channelState: "active",
+    });
     expect(await operatorTurn()).toBe("issued");
     expect(await written()).toHaveLength(1);
+    // A turn written before the switch went on: its permit's calls are not
+    // granted while it is on, the turn still running or not.
+    const calls = createPostgresConversationCalls(db);
+    expect(await calls.peekTurnCall({ tokenHash: permit })).not.toBeNull();
+    await switchOn(w.workspaceId);
+    expect(await calls.peekTurnCall({ tokenHash: permit })).toBeNull();
   });
 });
 

@@ -3650,6 +3650,52 @@ describe("authorizeEgress", () => {
     );
   });
 
+  test("a call of an emergency-stopped workspace is refused as workspace_stopped on every route, and an attempt fenced out keeps its own refusal", async () => {
+    const answers = (outcome: "workspace_stopped" | "stale_epoch") =>
+      createWorkerGateway({
+        work: work({
+          authorizeEgressAtomic: async () =>
+            outcome === "stale_epoch"
+              ? { outcome }
+              : { outcome, sessionId: scope.session_id, attemptId: "att_1" },
+        }),
+        catalog: testCatalog({ repositories: { app: repository } }),
+        checkpoints: acceptAllCheckpoints,
+        options: {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          leaseTtlMs: 30_000,
+        },
+      });
+    const token = crypto.randomUUID();
+    const refusal = {
+      status: 403,
+      code: "FORBIDDEN",
+      message:
+        "An admin emergency-stopped this workspace; it starts no session, takes no input and makes no call out until it is turned on again",
+      retryable: false,
+      reasonCode: "workspace_stopped",
+    };
+    const stopped = answers("workspace_stopped");
+    await expect(
+      stopped.authorizeEgress({ token, purpose: "provider" }),
+    ).rejects.toMatchObject(refusal);
+    await expect(
+      stopped.authorizeEgress({ token, purpose: "repository" }),
+    ).rejects.toMatchObject(refusal);
+    await expect(
+      stopped.authorizePackagesEgress({ token, registry: "npm" }),
+    ).rejects.toMatchObject(refusal);
+    const fencedOut = await answers("stale_epoch")
+      .authorizeEgress({ token, purpose: "provider" })
+      .catch((error: unknown) => error);
+    expect(fencedOut).toMatchObject({
+      status: 403,
+      code: "FORBIDDEN",
+      message: "The attempt this token belongs to no longer owns its session",
+    });
+    expect((fencedOut as { reasonCode?: string }).reasonCode).toBeUndefined();
+  });
+
   test("a provider token is answered with the connection's endpoint and the key to inject", async () => {
     const { asked, instance } = authorizer(granted(SPEC));
     const grant = await instance.authorizeEgress({

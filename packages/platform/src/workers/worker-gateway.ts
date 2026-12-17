@@ -1720,21 +1720,17 @@ export function createWorkerGateway(deps: {
         EGRESS_TURN_STOPPED_REASON,
       );
     }
-    if (result.outcome === "workspace_stopped") {
+    if (result.outcome !== "ok") {
+      const stopped = result.outcome === "workspace_stopped";
       throw new WorkerGatewayError(
         403,
         "FORBIDDEN",
-        WORKSPACE_STOPPED_MESSAGE,
+        stopped
+          ? WORKSPACE_STOPPED_MESSAGE
+          : "The attempt this token belongs to no longer owns its session",
         false,
         undefined,
-        WORKSPACE_STOPPED_REASON,
-      );
-    }
-    if (result.outcome !== "ok") {
-      throw new WorkerGatewayError(
-        403,
-        "FORBIDDEN",
-        "The attempt this token belongs to no longer owns its session",
+        stopped ? WORKSPACE_STOPPED_REASON : undefined,
       );
     }
     return result;

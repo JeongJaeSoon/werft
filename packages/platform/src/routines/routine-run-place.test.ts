@@ -71,7 +71,12 @@ type World = {
     | { status: "dropped"; reason: string };
   binding: Partial<SurfaceBindingRecord> | null;
   app: { id: string } | null;
-  place: { rollout: string; agentActive: boolean; channelState: string };
+  place: {
+    rollout: string;
+    agentActive: boolean;
+    channelState: string;
+    workspaceStopped?: boolean;
+  };
   /** Who made the routine, and what Slack says of them in the channel. */
   maker: string | null;
   member: Awaited<ReturnType<Deps["members"]["answerMembership"]>>;
@@ -214,6 +219,18 @@ describe("routineRunPlaces", () => {
     [
       "an agent the channel's conversation reads as not active",
       { place: { rollout: "on", agentActive: false, channelState: "active" } },
+      "agent_stopped",
+    ],
+    [
+      "an agent whose whole workspace is stopped in an emergency",
+      {
+        place: {
+          rollout: "on",
+          agentActive: true,
+          channelState: "active",
+          workspaceStopped: true,
+        },
+      },
       "agent_stopped",
     ],
     [

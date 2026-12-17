@@ -567,7 +567,10 @@ export function createPostgresSessionUnitOfWork(
         // The workspace's row, shared: an emergency stop of the workspace
         // writes it, so one that commits later waits for this start and
         // stops the session it made, and one before it is read here.
-        if (workspaceId && (await workspaceStopHolds(tx, workspaceId, "share"))) {
+        if (
+          workspaceId &&
+          (await workspaceStopHolds(tx, workspaceId, "share"))
+        ) {
           await recordWorkspaceStopRefusal(tx, {
             ownerId: scope.principal,
             actor: scope.actor,

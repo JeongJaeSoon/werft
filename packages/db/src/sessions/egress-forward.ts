@@ -24,7 +24,7 @@ import { alias } from "drizzle-orm/pg-core";
 import {
   recordEgressStopRefusal,
   workspaceStoppedOf,
-} from "../access-control/workspace-stop.ts";
+} from "../access-control/index.ts";
 import { agentIdOfRelease } from "../agents/index.ts";
 import { DB_NOW, type fromDbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";

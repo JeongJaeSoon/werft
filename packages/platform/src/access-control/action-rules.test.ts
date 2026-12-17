@@ -39,6 +39,7 @@ describe("the tables read off the action rules", () => {
   test("MANAGEMENT_ROLES keeps its roles and its order", () => {
     expect(Object.entries(MANAGEMENT_ROLES)).toEqual([
       ["workspace.manage", ["admin"]],
+      ["workspace.emergency_stop", ["admin"]],
       ["audit_retention.manage", ["admin"]],
       ["audit_log.read", ["admin"]],
       ["member.manage", ["admin"]],
@@ -167,6 +168,7 @@ describe("the tables read off the action rules", () => {
       "usage.people_read",
       "variable.agent.manage",
       "variable.workspace.manage",
+      "workspace.emergency_stop",
       "workspace.manage",
     ]);
   });

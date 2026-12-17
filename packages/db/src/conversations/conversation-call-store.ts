@@ -29,7 +29,10 @@ import {
   webInputTurnRefusal,
 } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
-import { workspaceStopHolds } from "../access-control/index.ts";
+import {
+  workspaceStopHolds,
+  workspaceStoppedOf,
+} from "../access-control/index.ts";
 import { releaseSnapshotOf } from "../agents/index.ts";
 import { DB_NOW, dbNow, fromDbNow } from "../db-clock.ts";
 import {
@@ -1002,7 +1005,15 @@ export function createPostgresConversationCalls(
       const [row] = await db
         .select({ connectionId: conversationTurnPermits.connectionId })
         .from(conversationTurnPermits)
-        .where(eq(conversationTurnPermits.tokenHash, input.tokenHash))
+        .where(
+          and(
+            eq(conversationTurnPermits.tokenHash, input.tokenHash),
+            // No call goes out for a turn of an emergency-stopped workspace.
+            sql`NOT EXISTS (SELECT 1 FROM conversation_turns ct
+              WHERE ct.id = ${conversationTurnPermits.turnId}
+                AND ${workspaceStoppedOf(sql`ct.workspace_id`)})`,
+          ),
+        )
         .limit(1);
       return row ?? null;
     },
