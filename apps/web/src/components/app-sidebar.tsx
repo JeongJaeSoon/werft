@@ -4,7 +4,6 @@ import { waitingSessionsQuery } from "@werft-ai/core";
 import { useWerft } from "@werft-ai/react";
 import { Avatar, cn, MenuItem, Text, Link as TextLink } from "@werft-ai/ui";
 import {
-  Bell,
   BookOpen,
   Bot,
   Check,
@@ -479,8 +478,6 @@ function NavSection({
 }) {
   const { t } = useI18n();
   const headingId = useId();
-  const itemsId = useId();
-  const [open, setOpen] = useState(true);
   const pathname = useRouterState({
     select: (state) => state.location.pathname,
   });
@@ -494,25 +491,14 @@ function NavSection({
           {t(group.label)}
         </p>
       ) : (
-        <button
+        <p
           id={headingId}
-          type="button"
-          aria-expanded={open}
-          aria-controls={itemsId}
-          onClick={() => setOpen((value) => !value)}
-          className="mt-2 mb-0.5 flex h-6 w-fit items-center gap-1 rounded-control px-2 text-caption text-subtle-foreground hover:text-foreground"
+          className="m-0 mt-2 mb-0.5 flex h-6 items-center px-2 text-caption text-subtle-foreground"
         >
           {t(group.label)}
-          <ChevronDown
-            aria-hidden="true"
-            className={cn(
-              "size-3.5 shrink-0 transition-transform duration-[var(--werft-motion-fast)] motion-reduce:transition-none",
-              !open && "-rotate-90",
-            )}
-          />
-        </button>
+        </p>
       )}
-      <div id={itemsId} hidden={!open} className={open ? "flex flex-col" : ""}>
+      <div className="flex flex-col">
         {group.items.map((item) => (
           <Link
             key={item.to}
@@ -593,7 +579,7 @@ function moveFocus(items: readonly HTMLElement[], key: string) {
 
 const ARROWS = ["ArrowDown", "ArrowUp", "Home", "End"];
 
-/** The account pill and, beside it, the bell for sessions waiting on me. */
+/** The account pill. The sessions item's badge counts what waits on me. */
 function UserBar({
   logout,
   onNavigate,
@@ -604,37 +590,9 @@ function UserBar({
   return (
     // Below md the account menu takes this bar's width, the screen's less the
     // gutters; from md it sits on the pill at the sidebar's width.
-    <div className="relative flex shrink-0 items-center justify-between gap-2 border-t pt-2">
+    <div className="relative flex shrink-0 items-center border-t pt-2">
       <UserMenu logout={logout} onNavigate={onNavigate} />
-      <WaitingBell onNavigate={onNavigate} />
     </div>
-  );
-}
-
-function WaitingBell({ onNavigate }: { readonly onNavigate: () => void }) {
-  const { t } = useI18n();
-  const waiting = useWaitingSessions().data;
-  const count = waiting?.count ?? 0;
-  const label =
-    count === 0
-      ? t("shell.waitingNone")
-      : t(waiting?.more ? "shell.waitingMore" : "shell.waiting", { count });
-  return (
-    <Link
-      to="/sessions"
-      aria-label={label}
-      title={label}
-      onClick={onNavigate}
-      className="relative grid size-8 shrink-0 place-items-center rounded-control text-muted-foreground hover:bg-sidebar-hover hover:text-foreground"
-    >
-      <Bell aria-hidden="true" strokeWidth={RAIL_STROKE} className={ICON} />
-      {count > 0 ? (
-        <span
-          aria-hidden="true"
-          className="absolute top-1 right-1 size-2 rounded-full bg-(--werft-tone-attention-fg)"
-        />
-      ) : null}
-    </Link>
   );
 }
 
