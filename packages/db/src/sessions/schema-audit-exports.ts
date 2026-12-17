@@ -103,7 +103,9 @@ export const auditExportBundles = pgTable(
  * How far the marking of an audited table's rows from before the export
  * started has come: rows written up to `through_at` are read in id order,
  * `after_id` is the last one read, and `done_at` is set once none is left.
- * audit_export_start writes the row; no row, no marking.
+ * audit_export_start writes the row; no row, no marking. Only
+ * audit_export_backlog moves it on: a row moved past by hand would never be
+ * exported.
  */
 export const auditExportBackfills = pgTable("audit_export_backfills", {
   tableName: text("table_name").primaryKey(),

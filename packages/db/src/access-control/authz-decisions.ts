@@ -201,15 +201,11 @@ export function expireAuthzDecisions(
 }
 
 /**
- * authz_decisions as the audit export reads it: the table, the column that
- * dates a row, and the workspace of row `t`.
+ * authz_decisions as the audit export reads it: the table and the column
+ * that dates a row.
  */
 export function authzDecisionsAuditSource() {
-  return {
-    table: authzDecisions,
-    at: "at",
-    workspace: sql`t.workspace_id`,
-  } as const;
+  return { table: authzDecisions, at: "at" } as const;
 }
 
 /**

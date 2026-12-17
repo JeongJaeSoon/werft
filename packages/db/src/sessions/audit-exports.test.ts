@@ -951,7 +951,7 @@ describe("confirming a bundle", () => {
       {
         name: "audit_export_start",
         definer: true,
-        config: ["search_path=pg_catalog, pg_temp", "lock_timeout=1s"],
+        config: ["search_path=pg_catalog, pg_temp", "lock_timeout=200ms"],
       },
     ]);
     // Look-alikes a caller could put ahead: empty tables of the same names.
@@ -1090,5 +1090,21 @@ describe("rows from before the start", () => {
     expect((await marked("authz_decisions")).map(([id]) => id)).toEqual(
       [...ids].sort(),
     );
+  });
+
+  test("a row dated at the very microsecond the table started is marked, and one a microsecond later is not", async () => {
+    const { ids } = await unmarked("receipts", 2);
+    const [at, after] = ids;
+    await client.query(
+      "UPDATE receipts SET created_at = (SELECT through_at FROM audit_export_backfills WHERE table_name = 'receipts') WHERE id = $1",
+      [at],
+    );
+    await client.query(
+      "UPDATE receipts SET created_at = (SELECT through_at + interval '1 microsecond' FROM audit_export_backfills WHERE table_name = 'receipts') WHERE id = $1",
+      [after],
+    );
+    await client.query("DELETE FROM audit_export_marks");
+    expect(await backlog("receipts", 10)).toEqual({ marked: 1, done: true });
+    expect((await marked("receipts")).map(([id]) => id)).toEqual([at]);
   });
 });

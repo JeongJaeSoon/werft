@@ -79,12 +79,14 @@ const SCRAM_ITERATIONS = 4096;
 const LOCK_KEY = "db:app-role";
 /**
  * The audit tables, each with the function that deletes its rows past
- * retention. A receipt is never deleted.
+ * retention. A receipt is never deleted, nor is an egress access: each call
+ * out stays as it was asked for.
  */
 const AUDIT_TABLES: readonly { table: string; expire: string | null }[] = [
   { table: "receipts", expire: null },
   { table: "authz_decisions", expire: "authz_decisions_expire(integer)" },
   { table: "tool_call_audits", expire: "tool_call_audits_expire(integer)" },
+  { table: "egress_accesses", expire: null },
 ];
 /**
  * What settling a receipt writes: what became of the operation and when.
@@ -99,7 +101,9 @@ const RECEIPT_SETTLE_COLUMNS = ["status", "result", "error", "updated_at"];
  * Both run by their owner's right. So the role reads the two tables and adds
  * marks (for the rows from before the triggers), and the sequence only
  * counts on for it. The start, without which the triggers mark nothing, is
- * written by audit_export_start alone: the role reads it.
+ * written by audit_export_start alone, and how far the rows from before are
+ * marked by audit_export_start and audit_export_backlog alone: the role reads
+ * both.
  */
 const AUDIT_EXPORT_REVOKES: readonly {
   kind: "TABLE" | "SEQUENCE";
@@ -115,6 +119,11 @@ const AUDIT_EXPORT_REVOKES: readonly {
   {
     kind: "TABLE",
     name: "audit_export_start",
+    rights: "INSERT, UPDATE, DELETE",
+  },
+  {
+    kind: "TABLE",
+    name: "audit_export_backfills",
     rights: "INSERT, UPDATE, DELETE",
   },
   { kind: "SEQUENCE", name: "audit_export_version_seq", rights: "UPDATE" },
@@ -413,15 +422,16 @@ export async function ensureAppRole(
     const noDelete: string[] = [];
     for (const { table, expire } of AUDIT_TABLES) {
       // The release before deletes expired rows itself, and until its
-      // successor's migration has made the function the right stays: this
-      // file runs under that release's image too.
-      if (expire !== null) {
-        const made = await db.query(
-          "SELECT to_regprocedure($1) IS NOT NULL AS made",
-          [`public.${expire}`],
-        );
-        if (!(made.rows[0] as { made: boolean }).made) continue;
-      }
+      // successor's migration has made the function the right stays; it may
+      // not have the table yet either: this file runs under that release's
+      // image too.
+      const made = await db.query(
+        expire === null
+          ? "SELECT to_regclass($1) IS NOT NULL AS made"
+          : "SELECT to_regprocedure($1) IS NOT NULL AS made",
+        [`public.${expire ?? table}`],
+      );
+      if (!(made.rows[0] as { made: boolean }).made) continue;
       await db.query(`REVOKE DELETE ON public.${table} FROM ${role}`);
       noDelete.push(table);
     }

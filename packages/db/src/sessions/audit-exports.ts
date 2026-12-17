@@ -1,15 +1,13 @@
-import { type SQL, sql } from "drizzle-orm";
+import { sql } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import { authzDecisionsAuditSource } from "../access-control/index.ts";
 import { findPgError } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import {
-  auditExportBackfills,
   auditExportMarks,
   egressAccesses,
   egressDenials,
   receipts,
-  sessions,
   toolCallAudits,
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
@@ -44,43 +42,22 @@ type AuditSource = {
   readonly table: PgTable;
   /** The column that dates a row. */
   readonly at: string;
-  /** The workspace of row `t`, as the table's trigger reads it. */
-  readonly workspace: SQL;
 };
-
-const UUID_TEXT =
-  "^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$";
 
 // Read when called: access-control's index may still be loading when this
 // module is.
 function sourceOf(table: AuditExportTable): AuditSource {
   switch (table) {
     case "receipts":
-      return {
-        table: receipts,
-        at: "created_at",
-        workspace: sql`CASE WHEN t.owner_id ~ ${UUID_TEXT} THEN t.owner_id::uuid END`,
-      };
+      return { table: receipts, at: "created_at" };
     case "authz_decisions":
       return authzDecisionsAuditSource();
     case "tool_call_audits":
-      return {
-        table: toolCallAudits,
-        at: "at",
-        workspace: sql`t.workspace_id`,
-      };
+      return { table: toolCallAudits, at: "at" };
     case "egress_denials":
-      return {
-        table: egressDenials,
-        at: "created_at",
-        workspace: sql`(SELECT s.workspace_id FROM ${sessions} s WHERE s.id = t.session_id)`,
-      };
+      return { table: egressDenials, at: "created_at" };
     case "egress_accesses":
-      return {
-        table: egressAccesses,
-        at: "first_allowed_at",
-        workspace: sql`t.workspace_id`,
-      };
+      return { table: egressAccesses, at: "first_allowed_at" };
   }
 }
 
@@ -234,54 +211,19 @@ export async function confirmAuditExportBundle(
  * where the last call stopped: the rows dated up to the table's start, in id
  * order. A row already marked keeps its mark. `done` once none is left; a
  * call that finds another one at work, or the table not started, marks
- * nothing.
+ * nothing. One statement of audit_export_backlog, the only way the progress
+ * moves on.
  */
-export function markAuditExportBacklog(
+export async function markAuditExportBacklog(
   db: Database,
   input: { table: AuditExportTable; maxRows: number },
 ): Promise<{ marked: number; done: boolean }> {
-  const { table } = input;
-  const source = sourceOf(table);
-  return db.transaction(async (tx) => {
-    const [progress] = rowsOf<{ done: boolean }>(
-      await tx.execute(sql`
-        SELECT done_at IS NOT NULL AS done FROM ${auditExportBackfills}
-        WHERE table_name = ${table} FOR UPDATE SKIP LOCKED`),
-    );
-    if (progress === undefined) return { marked: 0, done: false };
-    if (progress.done) return { marked: 0, done: true };
-    const [page] = rowsOf<{
-      read: number;
-      marked: number;
-      last: string | null;
-    }>(
-      await tx.execute(sql`
-        WITH page AS (
-          SELECT t.id, ${source.workspace} AS workspace_id
-          FROM ${source.table} t, ${auditExportBackfills} b
-          WHERE b.table_name = ${table}
-            AND t.${sql.identifier(source.at)} <= b.through_at
-            AND (b.after_id IS NULL OR t.id > b.after_id)
-          ORDER BY t.id LIMIT ${input.maxRows}
-        ), marked AS (
-          INSERT INTO ${auditExportMarks} (table_name, row_id, workspace_id, version)
-          SELECT ${table}, page.id, page.workspace_id,
-            nextval('public.audit_export_version_seq')
-          FROM page
-          ON CONFLICT (table_name, row_id) DO NOTHING
-          RETURNING 1
-        )
-        SELECT (SELECT count(*)::int FROM page) AS read,
-          (SELECT count(*)::int FROM marked) AS marked,
-          (SELECT id::text FROM page ORDER BY id DESC LIMIT 1) AS last`),
-    );
-    const read = page?.read ?? 0;
-    const done = read < input.maxRows;
-    await tx.execute(sql`
-      UPDATE ${auditExportBackfills}
-      SET after_id = coalesce(${page?.last ?? null}::uuid, after_id),
-        done_at = CASE WHEN ${done} THEN statement_timestamp() END
-      WHERE table_name = ${table}`);
-    return { marked: page?.marked ?? 0, done };
-  });
+  const [page] = rowsOf<{ marked: number; done: boolean }>(
+    await db.execute(sql`
+      SELECT marked, done
+      FROM audit_export_backlog(${input.table}, ${input.maxRows}::int)`),
+  );
+  if (page === undefined)
+    throw new Error("audit_export_backlog returned no row");
+  return { marked: page.marked, done: page.done };
 }

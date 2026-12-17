@@ -193,12 +193,12 @@ describe("the role the apps connect as", () => {
       [ROLE],
     );
     expect(Number(tables.total)).toBeGreaterThan(50);
-    // All but the three audit tables, which are not its to delete, and the
-    // audit export's marks, bundles and start, not its to change or delete
-    // (app-role-audit.test.ts).
+    // All but the four audit tables, which are not its to delete, and the
+    // audit export's marks, bundles, start and progress, not its to change or
+    // delete (app-role-audit.test.ts).
     expect(tables).toEqual({
       total: tables.total,
-      rows: Number(tables.total) - 6,
+      rows: Number(tables.total) - 8,
       more: 0,
     });
     expect(

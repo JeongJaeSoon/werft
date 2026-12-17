@@ -99,12 +99,15 @@ REVOKE EXECUTE ON FUNCTION "audit_export_mark"() FROM PUBLIC;--> statement-break
 -- row written after is marked. The caller starts all five tables in one
 -- transaction, in one fixed order, so a start cut off part way leaves none
 -- started. Writers queue behind the lock, so its wait is short; one that runs
--- out, or a deadlock with writes that take the tables in another order,
--- rolls the whole start back, and it is made again from the first table. A
--- table already started is left as it is. SECURITY
+-- out rolls the whole start back, and it is made again from the first table.
+-- Live writes take these tables in other orders too. The wait is kept well
+-- under deadlock_timeout (1s by default), so in a cycle with such a write the
+-- start gives up before the write's own deadlock check runs, whichever of the
+-- two began waiting first, and the write goes on. A table already started is
+-- left as it is. SECURITY
 -- DEFINER: the role the apps connect as may not lock an audit table, nor
 -- write the start.
-CREATE OR REPLACE FUNCTION "audit_export_start"("p_table_name" text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '1s' AS $$
+CREATE OR REPLACE FUNCTION "audit_export_start"("p_table_name" text) RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp SET lock_timeout = '200ms' AS $$
 BEGIN
   IF p_table_name IS NULL OR p_table_name NOT IN ('receipts', 'authz_decisions', 'tool_call_audits', 'egress_denials', 'egress_accesses') THEN
     RAISE EXCEPTION 'audit_export_start: % is no audited table', p_table_name;
@@ -123,6 +126,72 @@ BEGIN
 END
 $$;--> statement-breakpoint
 REVOKE EXECUTE ON FUNCTION "audit_export_start"(text) FROM PUBLIC;--> statement-breakpoint
+-- Marks the next rows of a table from before its start, in id order from
+-- where the last call stopped, with the workspace its trigger gives, and
+-- moves the table's progress on. The rows of a call that finds another at
+-- work, or the table not started, are left. SECURITY DEFINER: the role the
+-- apps connect as may not write the progress, as a row moved past by hand
+-- would never be exported.
+CREATE OR REPLACE FUNCTION "audit_export_backlog"("p_table_name" text, "p_max_rows" integer) RETURNS TABLE("marked" integer, "done" boolean) LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
+DECLARE
+  progress record;
+  dated text;
+  workspace text;
+  page_read integer;
+  page_marked integer;
+  page_last uuid;
+BEGIN
+  IF p_table_name IS NULL OR p_table_name NOT IN ('receipts', 'authz_decisions', 'tool_call_audits', 'egress_denials', 'egress_accesses') THEN
+    RAISE EXCEPTION 'audit_export_backlog: % is no audited table', p_table_name;
+  END IF;
+  IF p_max_rows IS NULL OR p_max_rows < 1 THEN
+    RAISE EXCEPTION 'audit_export_backlog: % rows is no page', p_max_rows;
+  END IF;
+  SELECT b."through_at", b."after_id", b."done_at" INTO progress
+    FROM "public"."audit_export_backfills" b
+    WHERE b."table_name" = p_table_name
+    FOR UPDATE SKIP LOCKED;
+  IF NOT FOUND THEN
+    RETURN QUERY SELECT 0, false;
+    RETURN;
+  END IF;
+  IF progress."done_at" IS NOT NULL THEN
+    RETURN QUERY SELECT 0, true;
+    RETURN;
+  END IF;
+  dated := CASE p_table_name
+    WHEN 'authz_decisions' THEN 'at'
+    WHEN 'tool_call_audits' THEN 'at'
+    WHEN 'egress_accesses' THEN 'first_allowed_at'
+    ELSE 'created_at' END;
+  workspace := CASE p_table_name
+    WHEN 'receipts' THEN 'CASE WHEN t."owner_id" ~ ''^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$'' THEN t."owner_id"::uuid END'
+    WHEN 'egress_denials' THEN '(SELECT s."workspace_id" FROM "public"."sessions" s WHERE s."id" = t."session_id")'
+    ELSE 't."workspace_id"' END;
+  EXECUTE format(
+    'WITH page AS (
+       SELECT t."id", %2$s AS "workspace_id" FROM "public".%1$I t
+       WHERE t.%3$I <= $1 AND ($2 IS NULL OR t."id" > $2)
+       ORDER BY t."id" LIMIT $3
+     ), added AS (
+       INSERT INTO "public"."audit_export_marks" ("table_name", "row_id", "workspace_id", "version")
+       SELECT $4, page."id", page."workspace_id", nextval(''public.audit_export_version_seq'') FROM page
+       ON CONFLICT ("table_name", "row_id") DO NOTHING
+       RETURNING 1
+     )
+     SELECT (SELECT count(*)::int FROM page), (SELECT count(*)::int FROM added),
+       (SELECT page."id" FROM page ORDER BY page."id" DESC LIMIT 1)',
+    p_table_name, workspace, dated)
+    INTO page_read, page_marked, page_last
+    USING progress."through_at", progress."after_id", p_max_rows, p_table_name;
+  UPDATE "public"."audit_export_backfills"
+    SET "after_id" = coalesce(page_last, "after_id"),
+      "done_at" = CASE WHEN page_read < p_max_rows THEN statement_timestamp() END
+    WHERE "table_name" = p_table_name;
+  RETURN QUERY SELECT page_marked, page_read < p_max_rows;
+END
+$$;--> statement-breakpoint
+REVOKE EXECUTE ON FUNCTION "audit_export_backlog"(text, integer) FROM PUBLIC;--> statement-breakpoint
 -- The one way a mark comes down while its row stays: with the row of
 -- audit_export_bundles that names the object holding it. Both are written by
 -- one statement, so no mark goes without that record, and only the marks
