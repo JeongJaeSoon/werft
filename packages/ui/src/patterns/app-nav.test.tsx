@@ -196,6 +196,38 @@ describe("AppNav", () => {
     );
   });
 
+  // The centre x of each icon is measured in a browser; here, that each icon
+  // carries the rule and that the rule is a fixed length, not a share of the
+  // row, so nothing slides across while the width moves.
+  test("접으면 줄의 아이콘과 머리의 표지·접기 단추가 사이드바 칸 가운데로 간다", () => {
+    const centre = (start: string) =>
+      `translate-x-[calc((var(--werft-layout-sidebar-rail-width)_-_1px)/2_-_var(--werft-space-${start})_-_50%)]`;
+    const { getByRole, container } = render(
+      <Sidebar collapsed onCollapsedChange={() => {}} />,
+    );
+    for (const name of [
+      "홈",
+      "세션 모두 보기 8",
+      "수신함 답변 대기 1,000건 이상",
+    ]) {
+      expect(getByRole("link", { name }).className.split(" ")).toContain(
+        `group-data-[collapsed=true]/app-nav:[&>:first-child]:${centre("4")}`,
+      );
+    }
+    // A row without an icon has nothing to move.
+    expect(getByRole("button", { name: "새 대화" }).className).not.toContain(
+      "translate",
+    );
+    const head = slots(container, "app-nav-head")[0];
+    const tile = head?.querySelector("span[aria-hidden=true]");
+    const fold = getByRole("button", { name: "사이드바 펼치기" });
+    for (const element of [tile, fold]) {
+      expect(element?.className.split(" ")).toContain(
+        `group-data-[collapsed=true]/app-nav:${centre("3")}`,
+      );
+    }
+  });
+
   // What the rules do in a browser (height 0, no focus) is measured there;
   // here, that each such row carries them.
   test("한 상태에만 있는 줄은 다른 상태에서 닫는 규칙(숨김, 높이 0, 줄 사이 되돌림)을 갖는다", () => {

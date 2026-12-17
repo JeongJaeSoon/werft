@@ -27,9 +27,9 @@ import {
  * which rows there are, where they lead and whether it is folded are the
  * caller's.
  *
- * Folded, it is the same layout cut narrower: every icon stays where it is,
- * words fade without wrapping, and the rows that only make sense with words
- * close up. Nothing is taken out of the tree for it, so width, fade and the
+ * Folded, it is the same layout cut narrower: every icon steps onto the
+ * rail's centre line, words fade without wrapping, and the rows that only
+ * make sense with words close up. Nothing is taken out of the tree for it, so width, fade and the
  * rows' shift share one duration, and a folded row keeps its name for a
  * screen reader.
  */
@@ -39,6 +39,15 @@ import {
 const MOVE = "duration-[var(--werft-motion-normal)]";
 const FADE =
   "transition-opacity duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:opacity-0";
+// Folded, every icon and avatar, whatever its size, stands on the centre of
+// the rail's column: half the rail less its 1px border, less where the
+// thing's box starts (the rail's padding and the row's or the head's),
+// less half its own width. A fixed length rather than a share of the row,
+// so nothing slides across while the width moves.
+const CENTRE_ROW_ICON =
+  "[&>:first-child]:transition-[translate] [&>:first-child]:duration-[var(--werft-motion-normal)] group-data-[collapsed=true]/app-nav:[&>:first-child]:translate-x-[calc((var(--werft-layout-sidebar-rail-width)_-_1px)/2_-_var(--werft-space-4)_-_50%)]";
+const CENTRE_HEAD =
+  "group-data-[collapsed=true]/app-nav:translate-x-[calc((var(--werft-layout-sidebar-rail-width)_-_1px)/2_-_var(--werft-space-3)_-_50%)]";
 
 interface AppNavContextValue {
   readonly collapsed: boolean;
@@ -121,7 +130,11 @@ export function AppNavHead({
       >
         <span
           aria-hidden="true"
-          className="grid size-6 flex-none place-items-center rounded-[var(--werft-radius-sm)] bg-primary text-caption text-primary-foreground"
+          className={cn(
+            "grid size-6 flex-none place-items-center rounded-[var(--werft-radius-sm)] bg-primary text-caption text-primary-foreground transition-[translate]",
+            MOVE,
+            CENTRE_HEAD,
+          )}
         >
           {mark}
         </span>
@@ -135,7 +148,8 @@ export function AppNavHead({
           aria-expanded={!collapsed}
           aria-label={label}
           title={label}
-          className="group-data-[collapsed=true]/app-nav:-ml-0.5"
+          // Folded, it wraps under the tile, to the head's start.
+          className={CENTRE_HEAD}
           onClick={() => onCollapsedChange(!collapsed)}
         >
           <PanelLeft aria-hidden="true" strokeWidth={1.5} />
@@ -345,6 +359,7 @@ export function AppNavItem({
       ITEM,
       VARIANT[variant],
       only && ONLY[only],
+      icon === undefined || icon === null ? null : CENTRE_ROW_ICON,
       className,
       child?.props.className,
     ),
@@ -522,7 +537,11 @@ export function AppNavTitle({
   );
 }
 
-/** The rows pinned under the list: the way back, the person. */
+/**
+ * The rows pinned under the list: the way back, the person. Folded, the
+ * person is the avatar alone; what waits for an answer is the inbox row's
+ * count, not a bell here.
+ */
 export function AppNavFoot({
   className,
   ...props
