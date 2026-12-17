@@ -18,10 +18,12 @@ import {
 import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
-import { createPostgresSchedulerStore } from "./index.ts";
+import {
+  createPostgresSchedulerStore,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+} from "./index.ts";
 import * as schema from "./schema.ts";
 import { receipts, sessions, workerLaunches } from "./schema.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { fixtureRelease, TEST_MODEL } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;

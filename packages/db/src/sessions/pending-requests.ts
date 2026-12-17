@@ -74,6 +74,7 @@ import {
   earliestUnknownTurn,
 } from "./control-locks.ts";
 import {
+  type ContinuationSources,
   closeParkedGroup,
   continuationMessage,
   parkExpiryOutcome,
@@ -853,7 +854,8 @@ function classifierOf(
 type PendingRequestSources = Pick<
   SessionSourceParticipation,
   "servedTitle" | "directSourceDeletedAt" | "continuedSources"
->;
+> &
+  Pick<ContinuationSources, "notices">;
 
 /**
  * The pending requests, with the surface's part in sources: a request lists

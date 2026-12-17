@@ -446,12 +446,13 @@ export async function lockedNotRunnable(
  * The acceptance of a session's input. `participation` is the part the
  * surface an input came from has in it; left out, no surface takes part and
  * an input that brings anything from one is not accepted (withoutSurface).
- * `continued` stores a parked turn a person's input carries on.
+ * `continued` stores a parked turn a person's input carries on, and tells
+ * the thread what carrying it on ended.
  */
 export function createPostgresSessionUnitOfWork(
   db: Database,
   participation: SessionInputParticipation = withoutSurface,
-  continued: ContinuationSources = { continuedSources: async () => null },
+  continued: ContinuationSources,
 ): SessionUnitOfWork {
   return {
     acceptInputAtomic(input: AcceptSessionInput): Promise<AcceptSessionResult> {
@@ -931,7 +932,12 @@ export function createPostgresSessionUnitOfWork(
         const followUpLimited =
           platform === undefined
             ? null
-            : await pushFollowUpRefusal(tx, sessionId, platform.pushRequestId);
+            : await pushFollowUpRefusal(
+                tx,
+                continued.notices,
+                sessionId,
+                platform.pushRequestId,
+              );
         if (followUpLimited !== null) {
           return { outcome: "caller_limited", dimension: followUpLimited };
         }

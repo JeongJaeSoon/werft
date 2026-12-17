@@ -21,6 +21,7 @@ import { drizzle as drizzlePostgres } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/pglite";
 import { Pool } from "pg";
 import { conversationSessionSourceParticipation } from "../conversations/index.ts";
+import { createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork } from "../index.ts";
 import { createPostgresMemoryAccessStore } from "../memory/access-settings.ts";
 import { createPostgresMemoryStore } from "../memory/memory-store.ts";
 import type { Database } from "../queries.ts";
@@ -48,7 +49,6 @@ import { confirmExecutionGone, launchSession } from "../testing/launches.ts";
 import { claimedSession, sessionClaim } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
 import { closeAtomic } from "./close-control.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { closeSessionRow } from "./recovery-control.ts";
 import { createPostgresWorkerUnitOfWork } from "./worker-unit-of-work.ts";
 

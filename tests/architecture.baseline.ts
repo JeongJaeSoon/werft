@@ -82,12 +82,10 @@ export const baseline: Baseline = {
     // Files that sat directly under packages/db/src, which A2 does not read,
     // until they moved into the domain that owns them, and the domain files
     // that imported them there.
-    "packages/db/src/access-control/action-notices.ts -> surface/link-posting.ts",
     "packages/db/src/access-control/agent-admins.ts -> agents/agents.ts",
     "packages/db/src/access-control/login-providers.ts -> sessions/installation-settings.ts",
     "packages/db/src/access-control/login-settings.ts -> sessions/installation-settings.ts",
     "packages/db/src/access-control/member-teams.ts -> limits/budget-accounts.ts",
-    "packages/db/src/action/push-requests.ts -> access-control/action-notices.ts",
     "packages/db/src/action/push-requests.ts -> github/github-settings.ts",
     "packages/db/src/agents/agent-summaries.ts -> access-control/administers.ts",
     "packages/db/src/agents/agent-summaries.ts -> access-control/session-shares.ts",
@@ -135,7 +133,6 @@ export const baseline: Baseline = {
   kielToWacheImports: [
     // What the code held when L1 came in, after the db root move: each pair
     // is a Wache file a Kiel file loads, or one that declares a name it uses.
-    "packages/db/src/action/pull-request-drain.ts -> packages/platform/src/surface/action-notice.ts",
     "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/index.ts",
     "packages/db/src/action/push-follow-ups.ts -> packages/db/src/conversations/turn-sources.ts",
     // A foreign key declaration, kept on purpose: the database guards it.

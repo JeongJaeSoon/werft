@@ -42,6 +42,7 @@ import {
   recordStatus,
 } from "./session-events.ts";
 import { CLOSING_ADMISSION_STATES } from "./status-sets.ts";
+import type { SessionThreadNotices } from "./thread-notices.ts";
 import { settleTurnInterrupts } from "./turn-interrupts.ts";
 
 export const EMERGENCY_STOPPED = TURN_EMERGENCY_STOPPED_REASON;
@@ -59,6 +60,8 @@ export type SessionStopParticipation = {
   turnsCut(tx: Database, sessionId: string): Promise<void>;
   /** Once a stop the requester asked for has cancelled the session's queued input. */
   queuedInputCancelled(tx: Database, sessionId: string): Promise<void>;
+  /** The thread that hears of the push intents the cut ended. */
+  notices: SessionThreadNotices;
 };
 
 const NEEDS_SURFACE = "a stop of a session needs its surface's part";
@@ -416,7 +419,7 @@ async function cutRunningTurns(
       at: now,
     });
     // The turn left no state to push.
-    await settleTurnPushIntents(tx, {
+    await settleTurnPushIntents(tx, participation.notices, {
       turnRowId: turn.id,
       completedRevision: null,
     });

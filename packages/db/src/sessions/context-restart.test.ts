@@ -7,6 +7,7 @@ import { drizzle } from "drizzle-orm/pglite";
 import {
   createPostgresSessionControl,
   createPostgresSessionStops,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -30,7 +31,6 @@ import {
   holdForLostCheckpoints,
 } from "./lost-checkpoints.ts";
 import { hasRestorePoint } from "./pause-policy.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 
 // A restart of a session's context: the mark a person's request writes, what
 // the next claim retires on it, and the checkpoint kept for its workspace

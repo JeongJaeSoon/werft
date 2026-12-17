@@ -40,7 +40,6 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { enqueueActionNotice } from "../access-control/action-notices.ts";
 import {
   findIdempotent,
   type IdempotencyScope,
@@ -68,6 +67,7 @@ import {
   insertPrincipalReceipt,
   insertSystemReceipt,
   principalReceipt,
+  type SessionThreadNotices,
 } from "../sessions/index.ts";
 
 type Row = typeof pushRequests.$inferSelect;
@@ -337,6 +337,7 @@ async function sessionPushPolicy(
  */
 async function closeUnpushed(
   tx: Database,
+  notices: SessionThreadNotices,
   row: Row,
   refusal: "push_approval_removed" | "repository_not_allowed",
   policy: SessionPushPolicy,
@@ -373,7 +374,7 @@ async function closeUnpushed(
     })
     .where(eq(pushRequests.id, row.id));
   if (row.flow === "actions") {
-    await enqueueActionNotice(tx, {
+    await notices.enqueueActionNotice(tx, {
       sessionId: row.sessionId,
       pushRequestId: row.id,
       notice: {
@@ -459,6 +460,7 @@ async function replayCreate(
 
 export function createPostgresPushRequests(
   db: Database,
+  notices: SessionThreadNotices,
 ): PushRequestStore & PushRequestDisplayReader {
   return {
     async findSession(ownerId, sessionId) {
@@ -921,7 +923,7 @@ export function createPostgresPushRequests(
               skipped.push(candidate.id);
               continue;
             }
-            await closeUnpushed(tx, candidate, refusal, policy);
+            await closeUnpushed(tx, notices, candidate, refusal, policy);
             continue;
           }
           const [row] = await tx
@@ -1055,7 +1057,7 @@ export function createPostgresPushRequests(
           })
           .where(eq(pushRequests.id, row.id));
         if (row.flow === "actions") {
-          await enqueueActionNotice(tx, {
+          await notices.enqueueActionNotice(tx, {
             sessionId: row.sessionId,
             pushRequestId: row.id,
             notice: {

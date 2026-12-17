@@ -32,6 +32,8 @@ import { drizzle as drizzlePglite } from "drizzle-orm/pglite";
 import { Pool, type PoolClient } from "pg";
 import {
   createPostgresSchedulerStore,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+  createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
 import type { Database } from "../queries.ts";
@@ -48,8 +50,6 @@ import { testWorkerGateway } from "../testing/gateway.ts";
 import { TEST_QUEUE } from "../testing/launches.ts";
 import { claimedSession, newPartitionedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
-import { createPostgresWorkerPendingStore } from "./pending-control.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { parkDueRequests } from "./timed-park.ts";
 import { TURN_END_RETURN_LOCK } from "./turn-end-return.ts";
 

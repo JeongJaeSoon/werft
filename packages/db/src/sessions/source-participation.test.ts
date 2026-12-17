@@ -5,6 +5,7 @@ import type { Database } from "../queries.ts";
 import { createPostgresSchedulerStore } from "../scheduler/scheduler-store.ts";
 import { createPostgresSessionControl } from "./control-unit-of-work.ts";
 import { createPostgresTurnInterrupts } from "./interrupt-control.ts";
+import type { ContinuationSources } from "./parked-group.ts";
 import { createPostgresPendingRequests } from "./pending-requests.ts";
 import { createPostgresSessionReader } from "./postgres-unit-of-work.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
@@ -20,11 +21,12 @@ const untouched = new Proxy({} as Database, {
   },
 });
 const NEEDS = "the session runtime needs its surface's part in sources";
-const none = undefined as unknown as SessionSourceParticipation;
+type Part = SessionSourceParticipation & ContinuationSources;
+const none = undefined as unknown as Part;
 // A part missing one function stands for one put together by hand.
 const { directSourceDeletedAt: _d, ...withoutDeletedAt } =
   conversationSessionSourceParticipation;
-const partial = withoutDeletedAt as unknown as SessionSourceParticipation;
+const partial = withoutDeletedAt as unknown as Part;
 
 describe("a session factory without the surface's part in sources", () => {
   test("the reads, the pending requests, the interrupts, the worker's side and the scheduler refuse before any statement", () => {

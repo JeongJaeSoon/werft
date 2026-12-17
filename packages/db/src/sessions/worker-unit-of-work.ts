@@ -3363,7 +3363,7 @@ export function createPostgresWorkerUnitOfWork(
         // A parked turn keeps them: the answer starts a turn that takes
         // them over (continueParkedTurn).
         if (terminal !== undefined && parked.length === 0) {
-          await settleTurnPushIntents(tx, {
+          await settleTurnPushIntents(tx, sources.notices, {
             turnRowId: terminal.id,
             completedRevision:
               input.terminal.status === "completed" ? checkpointRevision : null,
@@ -3372,7 +3372,9 @@ export function createPostgresWorkerUnitOfWork(
         // A parked turn resumes later and may still open the pull request;
         // an unknown outcome puts the session in recovery, which keeps holds.
         if (terminal !== undefined && parked.length === 0 && !unknownOutcome) {
-          await queuePushFollowUps(tx, { session: fenced.session });
+          await queuePushFollowUps(tx, sources.notices, {
+            session: fenced.session,
+          });
         }
         // The Nth turn's end is when an every_n_turns judgment is due.
         await queueAchievementJudgment(tx, fence.sessionId, {
@@ -3928,7 +3930,10 @@ export function confirmExecutionGone(
         requesters: sources,
         controlResults,
         settlePushIntents: (turnRowId) =>
-          settleTurnPushIntents(tx, { turnRowId, completedRevision: null }),
+          settleTurnPushIntents(tx, sources.notices, {
+            turnRowId,
+            completedRevision: null,
+          }),
       });
       passedOver = { sessionId: session.id, turns: lost.passedOver };
       const unresolved = await markUnresolvedTurns(tx, {

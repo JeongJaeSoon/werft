@@ -52,6 +52,7 @@ import {
   workspaces,
 } from "../schema.ts";
 import { resumeAtomic as resumeWith } from "../sessions/recovery-control.ts";
+import { slackSessionThreadNotices } from "../surface/model-cut-notices.ts";
 import { slackSessionInputParticipation } from "../surface/session-input-participation.ts";
 import { createPostgresSessionLinkStore } from "../surface/session-links.ts";
 import {
@@ -306,6 +307,7 @@ const resume = async (sessionId: string) =>
     {
       sessionHeld: slackSessionInputParticipation.sessionHeld,
       continuedSources: conversationSessionSourceParticipation.continuedSources,
+      notices: slackSessionThreadNotices,
     },
   );
 

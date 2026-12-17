@@ -18,6 +18,7 @@ import { Pool, type PoolClient } from "pg";
 import {
   createPostgresSchedulerStore,
   createPostgresSessionControl,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
@@ -41,7 +42,6 @@ import {
   restoreExecutionAtomic,
   revokeExecutionAtomic,
 } from "./sessions/execution-revocation.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import {
   confirmExecutionGone,
   launchSession,

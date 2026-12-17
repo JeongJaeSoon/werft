@@ -27,13 +27,15 @@ import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { createPostgresDecisionLog } from "./access-control/authz-decisions.ts";
-import { createPostgresPushIntents } from "./action/push-intents.ts";
-import { createPostgresPushRequests } from "./action/push-requests.ts";
 import {
   createPostgresPendingRequests,
+  createPostgresPushIntents,
+  createPostgresPushRequests,
   createPostgresSessionControl,
   createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresTurnInterrupts,
+  createPostgresWorkerPendingStore,
   createPostgresWorkerUnitOfWork,
 } from "./index.ts";
 import * as schema from "./schema.ts";
@@ -49,8 +51,6 @@ import {
   unassignedSessions,
 } from "./schema.ts";
 import { reconcileExpiredLeases } from "./sessions/lease-reconcile.ts";
-import { createPostgresWorkerPendingStore } from "./sessions/pending-control.ts";
-import { createPostgresSessionUnitOfWork } from "./sessions/postgres-unit-of-work.ts";
 import { announceLapsedInputWaits } from "./sessions/session-events.ts";
 import { confirmExecutionGone, launchSession } from "./testing/launches.ts";
 import {

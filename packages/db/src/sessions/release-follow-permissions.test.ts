@@ -12,7 +12,10 @@ import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { and, asc, eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { agentGitHubSettingsOf } from "../github/index.ts";
-import { createPostgresWorkspaceMcpEgressStore } from "../index.ts";
+import {
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+  createPostgresWorkspaceMcpEgressStore,
+} from "../index.ts";
 import * as schema from "../schema.ts";
 import {
   type TestWorker,
@@ -26,7 +29,6 @@ import {
   TEST_MODEL,
   testSessionCatalog,
 } from "../testing/spec-pins.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 
 /**
  * A session takes again, at each turn boundary, what a session started then

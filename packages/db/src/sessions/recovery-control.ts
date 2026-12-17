@@ -322,12 +322,13 @@ function settledResultJson(
  * outcome_unknown turn and leave the session `stopped`, where queued input
  * waits for an explicit resume and the decision receipt says whether one is
  * possible; close ends it. start_fresh and retry_restore put the session
- * back to work and dispatch its queued input.
+ * back to work and dispatch its queued input. `hold.notices` tells a
+ * requester a caller limit keeps from a turn start_fresh runs again.
  */
 export function decideRecoveryAtomic(
   db: Database,
   input: RecoveryDecisionInput,
-  hold: SessionHoldParticipation,
+  hold: SessionHoldParticipation & Pick<ContinuationSources, "notices">,
 ): Promise<RecoveryDecisionResult> {
   const sessionId = input.sessionId.toLowerCase();
   const scope: IdempotencyScope = {
@@ -377,6 +378,7 @@ export function decideRecoveryAtomic(
     if (decision.decision === "start_fresh") {
       const started = await startFresh(
         tx,
+        hold.notices,
         session,
         decision.target_turn_id ?? null,
         decision.reason,
@@ -701,6 +703,7 @@ export const startFreshOffered = sql<boolean>`COALESCE(${turns.status} = 'outcom
  */
 async function rerunUnknownTurn(
   tx: Database,
+  notices: ContinuationSources["notices"],
   sessionId: string,
   sequence: number,
   reason: string,
@@ -714,7 +717,7 @@ async function rerunUnknownTurn(
   if (!old) throw new Error(`Turn ${sequence} of ${sessionId} vanished`);
   // The input runs again for its requester, whom a caller limit set since
   // may refuse as it would refuse that input now: it is then not run again.
-  const limited = await carriedTurnRefusal(tx, sessionId, old.id, "");
+  const limited = await carriedTurnRefusal(tx, notices, sessionId, old.id, "");
   const [last] = await tx
     .select({ sequence: sql<number>`max(${turns.sequence})` })
     .from(turns)
@@ -790,6 +793,7 @@ async function rerunUnknownTurn(
 
 async function startFresh(
   tx: Database,
+  notices: ContinuationSources["notices"],
   session: SessionRow,
   targetTurnId: string | null,
   reason: string,
@@ -804,7 +808,14 @@ async function startFresh(
   const { lastRanTurn } = await contextCoverage(tx, session);
   let refused: CallerLimitDimension | undefined;
   for (const sequence of plan.rerun) {
-    const rerun = await rerunUnknownTurn(tx, session.id, sequence, reason, now);
+    const rerun = await rerunUnknownTurn(
+      tx,
+      notices,
+      session.id,
+      sequence,
+      reason,
+      now,
+    );
     if (typeof rerun !== "number") refused ??= rerun.refused;
   }
   const gaveUp = Math.max(

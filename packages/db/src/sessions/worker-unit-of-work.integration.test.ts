@@ -37,6 +37,7 @@ import { createPostgresGitHubGateStore } from "../github/github-settings.ts";
 import {
   createPostgresSchedulerStore,
   createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
   createPostgresWorkerUnitOfWork,
 } from "../index.ts";
 import {
@@ -96,7 +97,6 @@ import { heartbeatBatch } from "./heartbeat.ts";
 import { launchRefusal } from "./launch-gate.ts";
 import { reconcileExpiredLeases } from "./lease-reconcile.ts";
 import { pauseBlocker } from "./pause-control.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 import { CHECKPOINT_RESTORE_FALLBACK } from "./worker-unit-of-work.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;

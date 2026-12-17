@@ -18,7 +18,10 @@ import { testCaller } from "@werft-ai/testkit/callers";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { asc, eq, sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
-import { createPostgresSessionReader } from "../index.ts";
+import {
+  createPostgresSessionReader,
+  createSessionUnitOfWorkWithoutSurface as createPostgresSessionUnitOfWork,
+} from "../index.ts";
 import * as schema from "../schema.ts";
 import { fixtureTeam, joinFixtureTeam } from "../testing/fixture-team.ts";
 import {
@@ -36,7 +39,6 @@ import {
   TEST_RUNTIME_VERSION,
   testSessionCatalog,
 } from "../testing/spec-pins.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 
 /**
  * A session runs its agent's settings as they are when each turn starts: the
