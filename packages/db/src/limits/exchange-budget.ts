@@ -2,6 +2,7 @@ import {
   BUDGET_ACCOUNT_NOTICE,
   BUDGET_ACCOUNT_REFUSED_EVENT_CODE,
   BUDGET_OWNER_KIND_VALUES,
+  type BudgetAccountKind,
   type BudgetOwnerKind,
   costUsdSchema,
   INSTALLATION_HOSTS_PENDING_EVENT_CODE,
@@ -13,6 +14,7 @@ import {
 } from "@werft-ai/contracts";
 import {
   type BudgetChoice,
+  type BudgetOwner,
   type BudgetRoot,
   budgetRootOfTurn,
   chooseBudgetAccount,
@@ -78,7 +80,7 @@ export async function budgetChoiceOfCall(
       storedRootKind: sql<BudgetChoice["rootKind"] | null>`(
         SELECT ${budgetReservations.rootKind} FROM ${budgetReservations}
         WHERE ${budgetReservations.callId} = ${id})`,
-      storedOwnerKind: sql<"user" | "team" | null>`(
+      storedOwnerKind: sql<BudgetAccountKind | null>`(
         SELECT ${budgetAccounts.ownerKind} FROM ${budgetReservations}
         JOIN ${budgetAccounts} ON ${budgetAccounts.id} = ${budgetReservations.accountId}
         WHERE ${budgetReservations.callId} = ${id})`,
@@ -121,13 +123,7 @@ export async function budgetChoiceOfCall(
   const turnId =
     running.length === 1 && turn !== undefined ? String(turn.sequence) : null;
   if (first.storedRootKind !== null) {
-    const ownerId = first.storedOwnerId;
-    const owner =
-      ownerId === null
-        ? null
-        : first.storedOwnerKind === "user"
-          ? { kind: "user" as const, userId: ownerId }
-          : { kind: "team" as const, teamId: ownerId };
+    const owner = storedOwner(first.storedOwnerKind, first.storedOwnerId);
     return { choice: { rootKind: first.storedRootKind, owner }, turnId };
   }
   // Opened on the session's limit alone: so its replays are too.
@@ -163,6 +159,25 @@ export async function budgetChoiceOfCall(
     return { choice: undefined, turnId: null };
   }
   return { choice: ofRoot(budgetRootOfTurn(turn)), turnId };
+}
+
+// The account a reservation already made is held on, whichever kind it was
+// made on: a replay compares it, and nothing new is held there. A kind this
+// image does not know is refused, never read as another owner's account.
+function storedOwner(
+  kind: BudgetAccountKind | null,
+  id: string | null,
+): BudgetOwner | null {
+  if (kind === null || id === null) return null;
+  switch (kind) {
+    case "user":
+      return { kind, userId: id };
+    case "team":
+      return { kind, teamId: id };
+    case "agent":
+      return { kind, agentId: id };
+  }
+  throw new Error(`budget account of unknown owner kind: ${String(kind)}`);
 }
 
 // The requester of the session's first turn: who created it.
