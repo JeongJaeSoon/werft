@@ -211,7 +211,7 @@
 | `slack_settings` | `surface` | Wache |
 | `slack_thread_bot_turns` | `surface` | Wache |
 | `slack_thread_status` | `surface` | Wache |
-| `surface_bindings` | `surface` | Wache. Architect A4: access-control/surface-bindings.ts가 남의 표를 쓴다 |
+| `surface_bindings` | `surface` | Wache |
 | `task_thread_mirrors` | `surface` | Wache |
 | `agent_usage_targets` | `usage` | 걸침 |
 | `conversation_repository_read_tallies` | `usage` | 걸침. 에이전트가 스스로 도는 대화 턴의 저장소 읽기를 도구와 결과(읽음, 거절 까닭)별로 센다. 에이전트 칸이 없고 지우지 않는다. 대화 읽기 도구가 쓰고(`conversations/turn-repository-reads.ts`) metrics 역할이 scrape 때 읽는다 |
