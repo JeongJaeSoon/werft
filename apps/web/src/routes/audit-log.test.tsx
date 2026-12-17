@@ -544,6 +544,86 @@ describe("설정 › 감사 기록", () => {
     ).toEqual([AGENT_ID]);
   });
 
+  test("링크가 실은 에이전트·동작·기간으로 열면 목록과 내보내기가 그 거르기로 읽고, 칩이 셋을 말하며, API가 거절할 값은 버린다", async () => {
+    const { api } = renderAt(
+      `${PAGE}?agent_id=${AGENT_ID}&action=call_mcp&period=week&kind=nope&actor_user_id=not-an-id`,
+      routes((request?: Request) =>
+        request?.headers.get("accept") === CONTRACT_MEDIA_TYPE
+          ? new Response(`{"kind":"end","rows":0}\n`, {
+              headers: { "content-type": CONTRACT_MEDIA_TYPE },
+            })
+          : page([row({})]),
+      ),
+    );
+    await table();
+    const reads = () =>
+      api.calls
+        .filter((call) => call.path === "/v1/audit/events")
+        .map((call) => ({
+          accept: call.headers.get("accept"),
+          query: new URLSearchParams(call.search),
+        }));
+    const first = reads()[0]?.query;
+    expect([...(first?.keys() ?? [])].sort()).toEqual([
+      "action",
+      "agent_id",
+      "from",
+      "limit",
+    ]);
+    expect(first?.get("agent_id")).toBe(AGENT_ID);
+    expect(first?.get("action")).toBe("call_mcp");
+    const back = Date.now() - Date.parse(first?.get("from") ?? "");
+    expect(Math.abs(back - 7 * 86_400_000)).toBeLessThan(60_000);
+
+    const chips = await screen.findByRole("group", { name: "적용한 필터" });
+    await waitFor(() =>
+      expect(
+        within(chips)
+          .getAllByRole("listitem")
+          .map((chip) => chip.textContent),
+      ).toEqual(["기간 지난 7일", "에이전트 배포 지기", "동작 call_mcp"]),
+    );
+
+    const user = await setupUser();
+    await user.click(screen.getByRole("button", { name: "내보내기" }));
+    expect(await screen.findByText("0행을 내보냈습니다.")).toBeTruthy();
+    const exported = reads().filter(
+      (call) => call.accept === CONTRACT_MEDIA_TYPE,
+    );
+    expect(
+      exported.map((call) => [
+        call.query.get("agent_id"),
+        call.query.get("action"),
+      ]),
+    ).toEqual([[AGENT_ID, "call_mcp"]]);
+
+    const actionChip = within(chips)
+      .getAllByRole("listitem")
+      .find((chip) => chip.textContent === "동작 call_mcp") as HTMLElement;
+    await user.click(within(actionChip).getByRole("button"));
+    await waitFor(() =>
+      expect(reads().at(-1)?.query.has("action")).toBe(false),
+    );
+    expect(reads().at(-1)?.query.get("agent_id")).toBe(AGENT_ID);
+  });
+
+  test("목록에 없는 에이전트를 실은 링크도 그 id로 거르고 칩에 그 id를 보인다", async () => {
+    const gone = crypto.randomUUID();
+    const { api } = renderAt(
+      `${PAGE}?agent_id=${gone}`,
+      routes(() => page([row({})])),
+    );
+    await table();
+    const chips = await screen.findByRole("group", { name: "적용한 필터" });
+    expect(
+      within(chips)
+        .getAllByRole("listitem")
+        .map((chip) => chip.textContent),
+    ).toEqual([`에이전트 ${gone}`]);
+    const read = api.calls.find((call) => call.path === "/v1/audit/events");
+    expect(new URLSearchParams(read?.search).get("agent_id")).toBe(gone);
+  });
+
   test("MCP 호출 줄은 서버와 도구를 제 열에 보이고, 다른 줄의 두 칸은 비어 있다", async () => {
     renderAt(
       PAGE,
@@ -885,6 +965,7 @@ describe("exportEnd", () => {
         kind: undefined,
         actor: undefined,
         agent: undefined,
+        action: undefined,
       }),
     ).toEqual({});
     expect(
@@ -894,12 +975,14 @@ describe("exportEnd", () => {
         kind: "decision",
         actor: MEMBER_ID,
         agent: AGENT_ID,
+        action: "call_mcp",
       }),
     ).toEqual({
       from: "2026-11-13T00:00:00.000Z",
       kind: "decision",
       actor_user_id: MEMBER_ID,
       agent_id: AGENT_ID,
+      action: "call_mcp",
     });
   });
 

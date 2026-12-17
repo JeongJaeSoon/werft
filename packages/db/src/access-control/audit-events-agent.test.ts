@@ -85,9 +85,16 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
     },
   });
 
+  // Another session receipt whose result names the session's agent.
+  const sessionReceipt = (operation: string, agentId: string) => ({
+    operation,
+    targetRef: { session_id: randomUUID(), turn_id: "1", request_id: null },
+    result: { agent_id: agentId, release_id: randomUUID() },
+  });
+
   const reader = () => createPostgresAuditLogReader(db);
 
-  test("agent_id keeps that agent's decisions, receipts and actorless MCP calls, and nothing of another agent", async () => {
+  test("agent_id keeps that agent's decisions, receipts and actorless session receipts, and nothing of another agent", async () => {
     const ownerId = await workspace();
     const mine = randomUUID();
     const other = randomUUID();
@@ -95,11 +102,16 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
       await decision(ownerId, mine),
       await receipt(ownerId, { actor: byAgent(mine) }),
       await receipt(ownerId, mcpCall(mine, "create_issue")),
+      await receipt(ownerId, sessionReceipt("fetch_github_package", mine)),
+      await receipt(ownerId, sessionReceipt("mint_github_token", mine)),
     ].sort();
     await decision(ownerId, other);
     await decision(ownerId, null);
     await receipt(ownerId, { actor: byAgent(other) });
     await receipt(ownerId, mcpCall(other, "create_issue"));
+    await receipt(ownerId, sessionReceipt("fetch_package", other));
+    // A result naming the agent speaks for it only on an MCP call.
+    await receipt(ownerId, { result: { agent_id: mine } });
     // Another workspace's call naming the same agent.
     await receipt(await workspace(), mcpCall(mine, "create_issue"));
 
@@ -115,10 +127,12 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
         mine,
         mine,
         mine,
+        mine,
+        mine,
       ]);
       expect(await reader().count(ownerId, { agent_id: agentId }, 50)).toEqual({
         decision: 1,
-        receipt: 2,
+        receipt: 4,
       });
     }
   });

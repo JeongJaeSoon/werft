@@ -3,9 +3,10 @@ import {
   AUDIT_RETENTION_MIN_DAYS,
   type AuditEvent,
   GITHUB_MCP_SERVER,
+  type ReceiptOperation,
 } from "@werft-ai/contracts";
 import type { AuditLogFilter, AuditLogReader } from "@werft-ai/platform";
-import { and, desc, eq, type SQL, sql } from "drizzle-orm";
+import { and, desc, eq, inArray, type SQL, sql } from "drizzle-orm";
 import type { PgColumn } from "drizzle-orm/pg-core";
 import {
   type AuditCursor,
@@ -110,12 +111,25 @@ const notPairedGitHubStart = sql`NOT (
   )
 )`;
 
-// A receipt's agent: its actor's, else the one an MCP call's result names,
-// since the egress proxy records a call of a session nobody created with no
-// actor at all.
+// What a session's agent did, whose result names that agent as `agent_id`
+// (receipt-agent-refs.ts). On a session nobody created they carry no actor
+// at all. Elsewhere `agent_id` is the agent a command was about.
+const SESSION_AGENT_OPERATIONS = [
+  "call_mcp",
+  "fetch_github_package",
+  "fetch_package",
+  "mint_github_token",
+  "dispatch_workflow",
+  "rerun_workflow",
+  "review_pull_request",
+  "merge_pull_request",
+  "attach_repository",
+] as const satisfies readonly ReceiptOperation[];
+
+// A receipt's agent: its actor's, else the session's agent its result names.
 const receiptAgentId = sql<string | null>`coalesce(
   ${receipts.actor} ->> 'agent_id',
-  CASE WHEN ${receipts.operation} = 'call_mcp'
+  CASE WHEN ${inArray(receipts.operation, [...SESSION_AGENT_OPERATIONS])}
     THEN ${receipts.result} ->> 'agent_id' END
 )`;
 

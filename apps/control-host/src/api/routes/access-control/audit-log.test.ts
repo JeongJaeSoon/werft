@@ -129,6 +129,8 @@ type Hooks = {
   rowsPerKind?: { decision: number; receipt: number };
   /** Given to every row. */
   mcp?: AuditEvent["mcp"];
+  /** Every row's actor agent. */
+  agentId?: string;
 };
 
 // Pages over `rows` rows; the cursor is the next row's index.
@@ -137,10 +139,14 @@ function readerWith(hooks: Hooks): AuditLogReader & {
   counted: { filter: unknown; stopAt: number }[];
   paged: unknown[];
 } {
-  const all = Array.from({ length: hooks.rows ?? 3 }, (_, i) => ({
-    ...row(i),
-    mcp: hooks.mcp ?? null,
-  }));
+  const all = Array.from({ length: hooks.rows ?? 3 }, (_, i) => {
+    const one = row(i);
+    return {
+      ...one,
+      actor: { ...one.actor, agent_id: hooks.agentId ?? null },
+      mcp: hooks.mcp ?? null,
+    };
+  });
   const reader = {
     calls: 0,
     counted: [] as { filter: unknown; stopAt: number }[],
@@ -748,15 +754,21 @@ test("agent_id reaches the reader for a page, an export and a count; one that is
   }
 });
 
-test("an MCP call's server and tool reach an admin, and nobody else: a member or an API key is refused before any row is read", async () => {
+test("an MCP call's server, tool and agent reach an admin, and nobody else: a member or an API key is refused before any row is read", async () => {
   const server = `server-${crypto.randomUUID()}`;
   const tool = `tool-${crypto.randomUUID()}`;
-  const { app, reader } = appWith({ rows: 1, mcp: { server, tool } });
+  const agentId = crypto.randomUUID();
+  const { app, reader } = appWith({
+    rows: 1,
+    mcp: { server, tool },
+    agentId,
+  });
 
   const page = listAuditEventsResponseSchema.parse(
     await (await get(app, signIn("admin"))).json(),
   );
   expect(page.items.map((item) => item.mcp)).toEqual([{ server, tool }]);
+  expect(page.items.map((item) => item.actor.agent_id)).toEqual([agentId]);
   const exported = await lines(
     await get(app, signIn("admin"), "", AUDIT_EXPORT_MEDIA_TYPE),
   );
@@ -770,6 +782,7 @@ test("an MCP call's server and tool reach an admin, and nobody else: a member or
       const body = await response.text();
       expect(body).not.toContain(server);
       expect(body).not.toContain(tool);
+      expect(body).not.toContain(agentId);
     }
   }
   expect(reader.calls).toBe(calls);

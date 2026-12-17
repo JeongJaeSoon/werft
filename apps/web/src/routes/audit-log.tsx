@@ -4,6 +4,7 @@ import {
   useQuery,
   useQueryClient,
 } from "@tanstack/react-query";
+import { useSearch } from "@tanstack/react-router";
 import { type ApiClient, isApiError, unwrap } from "@werft-ai/client";
 import type {
   AuditEvent,
@@ -53,6 +54,7 @@ import {
   type Translate,
   useI18n,
 } from "../i18n/i18n.tsx";
+import { UUID } from "./operations-search.ts";
 
 /** Rows on one page of the list. */
 export const AUDIT_PAGE_SIZE = 50;
@@ -76,6 +78,8 @@ export type Filter = {
   readonly kind: AuditEventKind | undefined;
   readonly actor: string | undefined;
   readonly agent: string | undefined;
+  /** Only from a link: there is no list of actions to pick one from. */
+  readonly action: string | undefined;
 };
 
 const ALL: Filter = {
@@ -84,6 +88,7 @@ const ALL: Filter = {
   kind: undefined,
   actor: undefined,
   agent: undefined,
+  action: undefined,
 };
 
 /** The filters the screen sends; the rest of the query is the server's. */
@@ -92,6 +97,7 @@ type AuditQuery = {
   kind?: AuditEventKind;
   actor_user_id?: string;
   agent_id?: string;
+  action?: string;
 };
 
 export function queryOf(filter: Filter): AuditQuery {
@@ -100,7 +106,66 @@ export function queryOf(filter: Filter): AuditQuery {
     ...(filter.kind ? { kind: filter.kind } : {}),
     ...(filter.actor ? { actor_user_id: filter.actor } : {}),
     ...(filter.agent ? { agent_id: filter.agent } : {}),
+    ...(filter.action ? { action: filter.action } : {}),
   };
+}
+
+const AUDIT_KINDS: readonly AuditEventKind[] = ["decision", "receipt"];
+
+/** The filters a link opens the screen with, named as the API's. */
+export type AuditLogSearch = {
+  readonly period?: Period;
+  readonly kind?: AuditEventKind;
+  readonly actor_user_id?: string;
+  readonly agent_id?: string;
+  readonly action?: string;
+};
+
+/** A value the API would refuse is dropped, so a stale link still opens the list. */
+export function auditLogSearch(
+  search: Record<string, unknown>,
+): AuditLogSearch {
+  const period = SHORTEST_FIRST.find((name) => name === search.period);
+  const kind = AUDIT_KINDS.find((name) => name === search.kind);
+  const id = (value: unknown) =>
+    typeof value === "string" && UUID.test(value) ? value : undefined;
+  const actor = id(search.actor_user_id);
+  const agent = id(search.agent_id);
+  const action =
+    typeof search.action === "string" &&
+    search.action.length > 0 &&
+    search.action.length <= 128
+      ? search.action
+      : undefined;
+  return {
+    ...(period ? { period } : {}),
+    ...(kind ? { kind } : {}),
+    ...(actor ? { actor_user_id: actor } : {}),
+    ...(agent ? { agent_id: agent } : {}),
+    ...(action ? { action } : {}),
+  };
+}
+
+export function filterOf(search: AuditLogSearch, now: number): Filter {
+  const period = search.period ?? "all";
+  return {
+    period,
+    from: periodFrom(period, now),
+    kind: search.kind,
+    actor: search.actor_user_id,
+    agent: search.agent_id,
+    action: search.action,
+  };
+}
+
+/** The choices, and the picked one a link named when they lack it. */
+function withPicked(
+  choices: ListFilterChoice[],
+  picked: string | undefined,
+): ListFilterChoice[] {
+  return picked === undefined || choices.some((one) => one.value === picked)
+    ? choices
+    : [...choices, { value: picked, label: picked }];
 }
 
 /** Where a period's window starts, counted back from `now`. */
@@ -202,20 +267,24 @@ function auditActorsQuery(client: ApiClient) {
 /** Settings > Workspace > Audit log: the admins' alone, menu and address. */
 export function AuditLogScreen() {
   const { t } = useI18n();
+  const search = auditLogSearch(useSearch({ strict: false }));
   if (!useHasPermission("audit_log.read")) {
     return <StatusScreen kind="not-found" />;
   }
   return (
     <Page title={t("auditLog.title")} description={t("auditLog.description")}>
-      <AuditLog />
+      {/* Another link opens the list afresh with its own filters. */}
+      <AuditLog key={JSON.stringify(search)} search={search} />
     </Page>
   );
 }
 
-function AuditLog() {
+function AuditLog({ search }: { search: AuditLogSearch }) {
   const { t, locale } = useI18n();
   const { client } = useWerft();
-  const [filter, setFilter] = useState<Filter>(ALL);
+  const [filter, setFilter] = useState<Filter>(() =>
+    filterOf(search, Date.now()),
+  );
   const [page, setPage] = useState(1);
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const pages = useInfiniteQuery(auditPagesQuery(client, filter));
@@ -312,27 +381,46 @@ function AuditLog() {
       id: "actor",
       label: t("auditLog.actor.label"),
       value: filter.actor ?? "all",
-      choices: [
-        { value: "all", label: t("auditLog.actor.all") },
-        ...(people.data ?? []).map((member) => ({
-          value: member.user_id,
-          label: member.display_name,
-        })),
-      ],
+      choices: withPicked(
+        [
+          { value: "all", label: t("auditLog.actor.all") },
+          ...(people.data ?? []).map((member) => ({
+            value: member.user_id,
+            label: member.display_name,
+          })),
+        ],
+        filter.actor,
+      ),
     },
     {
       // No count per agent, as per person.
       id: "agent",
       label: t("auditLog.agent.label"),
       value: filter.agent ?? "all",
-      choices: [
-        { value: "all", label: t("auditLog.agent.all") },
-        ...(agents.data?.items ?? []).map((agent) => ({
-          value: agent.id,
-          label: agent.name,
-        })),
-      ],
+      choices: withPicked(
+        [
+          { value: "all", label: t("auditLog.agent.all") },
+          ...(agents.data?.items ?? []).map((agent) => ({
+            value: agent.id,
+            label: agent.name,
+          })),
+        ],
+        filter.agent,
+      ),
     },
+    ...(filter.action
+      ? [
+          {
+            id: "action",
+            label: t("auditLog.action.label"),
+            value: filter.action,
+            choices: [
+              { value: "all", label: t("auditLog.action.all") },
+              { value: filter.action, label: filter.action },
+            ],
+          },
+        ]
+      : []),
   ];
   const pickFacet = (facet: string, value: string) => {
     if (facet === "period") {
@@ -344,6 +432,8 @@ function AuditLog() {
       });
     } else if (facet === "agent") {
       pick({ agent: value === "all" ? undefined : value });
+    } else if (facet === "action") {
+      pick({ action: value === "all" ? undefined : value });
     } else {
       pick({ actor: value === "all" ? undefined : value });
     }
@@ -570,7 +660,6 @@ function AuditTable({
                 value={row.at}
                 locale={locale}
                 className="block min-w-0 truncate"
-                title={formatTableDateTime(row.at, locale)}
               />
             </GridTableCell>
             <GridTableCell cardLabel={column.actor} className="min-w-0">
