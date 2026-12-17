@@ -1,6 +1,6 @@
 {
-  "id": "d87f5ae2-25c2-4c4d-aaec-8e1ebbf470ee",
-  "prevId": "a3c29e71-6a44-4eea-9db3-e07ea0dc0c1d",
+  "id": "8c7a43e1-1716-441d-853a-b0e5beb6e5a6",
+  "prevId": "d87f5ae2-25c2-4c4d-aaec-8e1ebbf470ee",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -18432,6 +18432,22 @@
           ],
           "isUnique": false,
           "where": "\"sessions\".\"admission_state\" = 'paused' AND \"sessions\".\"pause_reason\" = 'awaiting_input'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sessions_forked_from_idx": {
+          "name": "sessions_forked_from_idx",
+          "columns": [
+            {
+              "expression": "forked_from_session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"sessions\".\"forked_from_session_id\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
