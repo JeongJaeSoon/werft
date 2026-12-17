@@ -276,6 +276,7 @@ describe("database schema", () => {
       "task_proposal_sources",
       "task_proposals",
       "task_thread_mirrors",
+      "thread_personal_sessions",
       "tool_call_audits",
       "tool_call_days",
       "tool_call_outcomes",
