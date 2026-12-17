@@ -819,6 +819,10 @@ export const sessionDetailSchema = sessionSummarySchema.extend({
       description: `The sessions forked from this one that the caller may read, newest first, at most ${SESSION_FORKS_SHOWN}; one the caller may not read is neither listed nor counted. \`revision\` is the checkpoint of this session each started from. Absent from a server older than the field.`,
     }),
   private_channels_pending: privateChannelsPendingSchema,
+  renamable: z.boolean().optional().meta({
+    description:
+      "Whether `PATCH /v1/sessions/{id}` would rename the session for the caller now, as its policy judges it: in a workspace, with `sessions:write`, the person who started it or an admin of the workspace or of its agent. Absent from a server older than the field.",
+  }),
 });
 
 export const MESSAGE_MAX_BYTES = 32 * 1024;

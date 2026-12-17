@@ -16,6 +16,7 @@ import {
   callerFor,
   createAuthorizationPolicy,
   noAgentAuthority,
+  workspaceWideSessions,
 } from "../access-control/policy.ts";
 import type { CallerLimitGate } from "../access-control/ports/agent-caller-limits-store.ts";
 import type { AgentContact } from "../access-control/ports/credential-binding-store.ts";
@@ -118,6 +119,8 @@ function setup(
     surface?: "web" | "api";
     /** The private channels the policy finds the caller a member of. */
     privateChannels?: { conversationIds: string[]; pending: boolean };
+    /** Who started the session, which then names AGENT's; absent, unread. */
+    origin?: string;
   } = {},
 ) {
   const viewers: (SessionViewer | undefined)[] = [];
@@ -131,10 +134,25 @@ function setup(
     // The caller is on the agent's managing team.
     agents: {
       ...noAgentAuthority,
+      ...(options.origin !== undefined && {
+        agentOf: async (workspaceId, resource) =>
+          resource.kind === "session"
+            ? AGENT
+            : noAgentAuthority.agentOf(workspaceId, resource),
+      }),
       isInside: async () => true,
       isAdmin: async () => options.agentAdmin ?? false,
     },
     credentials: { unboundRefs: async () => options.unbound ?? [] },
+    ...(options.origin !== undefined && {
+      sessions: {
+        ...workspaceWideSessions,
+        originOf: async () => ({
+          creatorUserId: options.origin ?? null,
+          creatorApiKeyId: null,
+        }),
+      },
+    }),
   });
   const service = createSessionService({
     place: { observe: async () => {} },
@@ -407,7 +425,23 @@ describe("a session pinned to an agent release", () => {
       (await admin.service.getSession(admin.caller, SESSION))
         .egress_denials_readable,
     ).toBe(true);
-    expect(admin.unrecorded).toEqual(["egress_denial.read"]);
+    expect(admin.unrecorded).toEqual(["egress_denial.read", "session.rename"]);
+  });
+
+  test("a detail says whether its reader may rename the session, by the rule the rename is judged by, without a record", async () => {
+    const renamable = async (
+      options: Parameters<typeof setup>[0],
+    ): Promise<boolean | undefined> => {
+      const s = setup({ session: sessionOn(), ...options });
+      return (await s.service.getSession(s.caller, SESSION)).renamable;
+    };
+    const someoneElse = "019a0000-0000-7000-8000-0000000000a2";
+
+    expect(await renamable({ origin: someoneElse })).toBe(false);
+    expect(await renamable({ origin: someoneElse, agentAdmin: true })).toBe(
+      true,
+    );
+    expect(await renamable({ origin: MEMBER })).toBe(true);
   });
 
   test("limits that cannot be read still answer a replay of an input already taken", async () => {

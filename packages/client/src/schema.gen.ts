@@ -8738,6 +8738,8 @@ export interface components {
              * @constant
              */
             private_channels_pending?: true;
+            /** @description Whether `PATCH /v1/sessions/{id}` would rename the session for the caller now, as its policy judges it: in a workspace, with `sessions:write`, the person who started it or an admin of the workspace or of its agent. Absent from a server older than the field. */
+            renamable?: boolean;
         };
         SessionDurability: {
             last_transcript_persisted_at: string | null;

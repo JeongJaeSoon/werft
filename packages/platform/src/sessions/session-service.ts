@@ -712,6 +712,11 @@ export function createSessionService(deps: {
       ...detail,
       ...pendingField(pending),
       ...(await egressDenialsAccess(authorization, actor, detail)),
+      // Asked without a record, as the screen asks with every read.
+      renamable: await wouldAllow(authorization, actor, "session.rename", {
+        kind: "session",
+        id: sessionId,
+      }),
       ...(attached === undefined ? {} : { attached_repositories: attached }),
       attention:
         detail.attention ??
