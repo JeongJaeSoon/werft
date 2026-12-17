@@ -1,5 +1,5 @@
 import { useQueries, useQuery } from "@tanstack/react-query";
-import { Link as RouterLink } from "@tanstack/react-router";
+import { Link as RouterLink, useSearch } from "@tanstack/react-router";
 import type {
   AgentListItem,
   GetTeamResponse,
@@ -8,15 +8,36 @@ import type {
   TeamView,
 } from "@werft-ai/contracts";
 import { useWerft } from "@werft-ai/react";
-import { Link, Page, Text } from "@werft-ai/ui";
+import {
+  Avatar,
+  avatarInitials,
+  avatarTone,
+  Badge,
+  DetailLayout,
+  DetailPanel,
+  DetailPanelRoot,
+  Link,
+  Page,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableHeader,
+  TableRow,
+  Text,
+} from "@werft-ai/ui";
 import { ChevronRight } from "lucide-react";
+import { useState } from "react";
 import {
   agentsQuery,
   myTeamsQuery,
   teamQuery,
   teamsQuery,
 } from "../api/queries.ts";
-import { useHasPermission } from "../auth/guard.tsx";
+import { useHasPermission, useMe } from "../auth/guard.tsx";
+import { AgentStateText } from "../components/agent-state.tsx";
+import { LoadFailure } from "../components/load-failure.tsx";
 import { useI18n } from "../i18n/i18n.tsx";
 
 type MyTeam = ListMyTeamsResponse["items"][number];
@@ -44,7 +65,11 @@ export function teamDirectorySearch(
  */
 export function TeamDirectoryScreen() {
   const { t } = useI18n();
-  const managesTeams = useHasPermission("team.manage");
+  const { teams, agents, managesTeams, rows } = useTeamDirectory();
+  const search = useSearch({ from: "/authed/teams" });
+  const [open, setOpen] = useState(false);
+  // Unpicked, the panel shows the first row: my first team when I have one.
+  const picked = rows.find((row) => row.id === search.team) ?? rows[0];
   return (
     <Page
       title={t("teams.directory.title")}
@@ -60,10 +85,259 @@ export function TeamDirectoryScreen() {
         ) : undefined
       }
     >
+      {teams.isError ? (
+        <LoadFailure error={teams.error} onRetry={() => teams.refetch()} />
+      ) : (
+        <DetailPanelRoot open={open} onOpenChange={setOpen}>
+          <DetailLayout>
+            <TeamTable
+              rows={rows}
+              pickedId={picked?.id}
+              onPick={() => setOpen(true)}
+            />
+            <DetailPanel
+              label={t("teams.directory.detailLabel")}
+              closeLabel={t("teams.directory.close")}
+            >
+              {picked ? (
+                <TeamDetail row={picked} agentsRead={agents} />
+              ) : (
+                <Text as="p" variant="meta">
+                  {teams.isPending ? null : t("teams.directory.pick")}
+                </Text>
+              )}
+            </DetailPanel>
+          </DetailLayout>
+        </DetailPanelRoot>
+      )}
       <Text as="p" variant="meta">
         {t("teams.directory.adminNote")}
       </Text>
     </Page>
+  );
+}
+
+type Row = ReturnType<typeof useTeamDirectory>["rows"][number];
+
+function TeamTable({
+  rows,
+  pickedId,
+  onPick,
+}: {
+  readonly rows: readonly Row[];
+  readonly pickedId: string | undefined;
+  readonly onPick: () => void;
+}) {
+  const { t } = useI18n();
+  const leadNames = (row: Row) =>
+    row.leads
+      ?.map((lead) => lead.display_name ?? t("teams.directory.noName"))
+      .join(", ");
+  return (
+    <TableContainer label={t("teams.directory.listLabel")}>
+      <Table stackOnPhone>
+        <TableHeader>
+          <TableRow>
+            <TableHead scope="col" ratio={2}>
+              {t("teams.column.team")}
+            </TableHead>
+            <TableHead scope="col" ratio={1.2}>
+              {t("teams.directory.column.lead")}
+            </TableHead>
+            <TableHead scope="col" variant="numeric" ratio={0.8}>
+              {t("teams.column.members")}
+            </TableHead>
+            <TableHead scope="col" variant="numeric" ratio={1}>
+              {t("teams.directory.column.agents")}
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {rows.map((row) => {
+            const leads = leadNames(row);
+            return (
+              <TableRow
+                key={row.id}
+                aria-current={row.id === pickedId ? "true" : undefined}
+                className="aria-[current]:[&>td]:bg-active"
+              >
+                <TableCell
+                  summary={[
+                    leads
+                      ? `${t("teams.directory.column.lead")} ${leads}`
+                      : null,
+                    t("teams.memberCount", { count: row.memberCount }),
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
+                >
+                  <span className="inline-flex max-w-full items-center gap-2">
+                    <RouterLink
+                      to="/teams"
+                      search={{ team: row.id }}
+                      onClick={onPick}
+                      className="truncate font-medium text-foreground"
+                    >
+                      {row.name}
+                    </RouterLink>
+                    {row.myRole ? (
+                      <Badge>{t("teams.directory.mine")}</Badge>
+                    ) : null}
+                  </span>
+                </TableCell>
+                <TableCell>
+                  {leads === "" ? (
+                    <span className="text-subtle-foreground">
+                      {t("teams.directory.noLead")}
+                    </span>
+                  ) : (
+                    leads
+                  )}
+                </TableCell>
+                <TableCell variant="numeric">{row.memberCount}</TableCell>
+                <TableCell variant="numeric">
+                  {row.agents === undefined ? null : row.agents ? (
+                    row.agents.length
+                  ) : (
+                    <span
+                      className="text-subtle-foreground"
+                      title={t("teams.directory.agentsHidden")}
+                    >
+                      <span aria-hidden="true">—</span>
+                      <span className="sr-only">
+                        {t("teams.directory.agentsHidden")}
+                      </span>
+                    </span>
+                  )}
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </TableContainer>
+  );
+}
+
+function TeamDetail({
+  row,
+  agentsRead,
+}: {
+  readonly row: Row;
+  readonly agentsRead: ReturnType<typeof useTeamDirectory>["agents"];
+}) {
+  const { t } = useI18n();
+  const principal = useMe()?.principal;
+  const meId = principal?.kind === "user" ? principal.id : undefined;
+  const people = row.detail?.members ?? [];
+  const facts = [
+    row.myRole
+      ? t("teams.directory.myRole", {
+          role: t(`teams.directory.role.${row.myRole}`),
+        })
+      : null,
+    t("teams.memberCount", { count: row.memberCount }),
+    row.agents
+      ? t("teams.directory.agentCount", { count: row.agents.length })
+      : null,
+  ].filter((fact) => fact !== null);
+  return (
+    <div className="grid gap-4">
+      <div className="grid gap-1">
+        <div className="flex items-center gap-2">
+          <h2 className="m-0 min-w-0 font-medium text-body [overflow-wrap:anywhere]">
+            {row.name}
+          </h2>
+          {row.myRole ? <Badge>{t("teams.directory.mine")}</Badge> : null}
+        </div>
+        <Text as="p" variant="meta">
+          {facts.join(" · ")}
+        </Text>
+      </div>
+      <section className="grid gap-1">
+        <h3 className="m-0 font-medium text-control">
+          {t("teams.column.members")}{" "}
+          <span className="text-subtle-foreground tabular-nums">
+            {people.length}
+          </span>
+        </h3>
+        <ul className="m-0 grid list-none gap-0.5 p-0">
+          {people.map((person) => {
+            const name = person.display_name ?? t("teams.directory.noName");
+            return (
+              <li
+                key={person.user_id}
+                className="flex min-h-8 items-center gap-2"
+              >
+                <Avatar
+                  initials={avatarInitials(name)}
+                  tone={avatarTone(person.user_id)}
+                />
+                <span className="min-w-0 flex-1 truncate">
+                  {name}
+                  {person.user_id === meId ? (
+                    <span className="text-subtle-foreground">
+                      {" "}
+                      {t("teams.directory.me")}
+                    </span>
+                  ) : null}
+                </span>
+                {person.role === "lead" ? (
+                  <Badge>{t("teams.directory.role.lead")}</Badge>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      </section>
+      <section className="grid gap-1">
+        <h3 className="m-0 font-medium text-control">
+          {t("teams.directory.column.agents")}
+          {row.agents ? (
+            <span className="text-subtle-foreground tabular-nums">
+              {" "}
+              {row.agents.length}
+            </span>
+          ) : null}
+        </h3>
+        {row.agents === null ? (
+          <Text as="p" variant="meta">
+            {t("teams.directory.agentsHidden")}
+          </Text>
+        ) : row.agents === undefined ? (
+          agentsRead.isError ? (
+            <LoadFailure
+              error={agentsRead.error}
+              onRetry={() => agentsRead.refetch()}
+            />
+          ) : null
+        ) : row.agents.length === 0 ? (
+          <Text as="p" variant="meta">
+            {t("teams.directory.agentsNone")}
+          </Text>
+        ) : (
+          <ul className="m-0 grid list-none gap-0.5 p-0">
+            {row.agents.map((agent) => (
+              <li key={agent.id} className="flex min-h-8 items-center gap-2">
+                <Avatar
+                  shape="square"
+                  initials={avatarInitials(agent.name)}
+                  tone={avatarTone(agent.id)}
+                />
+                <RouterLink
+                  to="/agents/$id"
+                  params={{ id: agent.id }}
+                  className="min-w-0 flex-1 truncate text-foreground"
+                >
+                  {agent.name}
+                </RouterLink>
+                <AgentStateText agent={agent} />
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+    </div>
   );
 }
 
@@ -139,17 +413,20 @@ export function useTeamDirectory() {
   const details = useQueries({
     queries: rows.map((row) => teamQuery(client, row.id)),
   });
-  const agentItems = agents.data?.items ?? [];
+  const agentItems = agents.data?.items;
   return {
     teams,
-    mine,
+    agents,
     managesTeams,
     rows: rows.map((row, index) => {
       const detail = details[index]?.data as GetTeamResponse | undefined;
+      const shown = teamAgents(row, agentItems ?? [], managesTeams);
       return {
         ...row,
+        detail,
         leads: detail ? teamLeads(detail) : undefined,
-        agents: teamAgents(row, agentItems, managesTeams),
+        // undefined while the agent list is not read: not the same as none.
+        agents: shown && !agentItems ? undefined : shown,
       };
     }),
   };

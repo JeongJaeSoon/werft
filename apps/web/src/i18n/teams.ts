@@ -102,6 +102,8 @@ export const teamsKo = {
   "teams.directory.manage": "관리에서 바꾸기",
   "teams.directory.pick": "팀을 고르면 팀원과 맡은 에이전트가 보입니다.",
   "teams.directory.detailLabel": "팀 정보",
+  "teams.directory.agentCount": "맡은 에이전트 {count}",
+  "teams.directory.close": "닫기",
   "teams.menu.mine": "내 팀",
   "teams.menu.none": "아직 속한 팀이 없습니다",
   "teams.menu.more": "내 팀 {count}개 더",
@@ -212,6 +214,8 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
   "teams.directory.pick":
     "Pick a team to see its people and the agents it manages.",
   "teams.directory.detailLabel": "Team details",
+  "teams.directory.agentCount": "Agents managed: {count}",
+  "teams.directory.close": "Close",
   "teams.menu.mine": "My teams",
   "teams.menu.none": "You are not in a team yet",
   "teams.menu.more": "{count} more of my teams",
@@ -324,6 +328,8 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.directory.pick":
     "チームを選ぶと、メンバーと担当エージェントが表示されます。",
   "teams.directory.detailLabel": "チーム情報",
+  "teams.directory.agentCount": "担当エージェント {count}",
+  "teams.directory.close": "閉じる",
   "teams.menu.mine": "自分のチーム",
   "teams.menu.none": "まだ所属しているチームはありません",
   "teams.menu.more": "自分のチームをあと {count} 件",

@@ -1,6 +1,13 @@
 import { describe, expect, test } from "bun:test";
 import type { TeamView } from "@werft-ai/contracts";
-import { json, me, memberMe } from "../test-support/fake-api.ts";
+import { agentServer } from "../test-support/fake-agents.ts";
+import {
+  apiError,
+  json,
+  me,
+  memberMe,
+  USER_ID,
+} from "../test-support/fake-api.ts";
 import { appHarness } from "../test-support/render-app.tsx";
 import {
   directoryTeams,
@@ -11,7 +18,7 @@ import {
   teamLeads,
 } from "./team-directory.tsx";
 
-const { renderAt, screen } = await appHarness();
+const { renderAt, screen, within } = await appHarness();
 
 const WORKSPACE = crypto.randomUUID();
 const ME = crypto.randomUUID();
@@ -169,5 +176,185 @@ describe("the team page's head", () => {
     renderAt("/teams", { "GET /v1/auth/me": () => json(200, me()) });
     const link = await screen.findByRole("link", { name: "관리에서 바꾸기" });
     expect(link.getAttribute("href")).toBe("/members/teams");
+  });
+});
+
+describe("the team page", () => {
+  const LEAD = crypto.randomUUID();
+  const OTHER = crypto.randomUUID();
+  const base = agentServer().detail().agent;
+  const agent = (name: string, teamId: string) => ({
+    ...base,
+    id: crypto.randomUUID(),
+    name,
+    managing_team_id: teamId,
+    summary: {
+      version: {
+        version_no: 1,
+        role: null,
+        instructions: null,
+        mcp_servers: [],
+        credential_refs: [],
+      },
+      connection_id: null,
+      release_label: null,
+      release_model: null,
+      bound_credential_refs: [],
+      admins: [],
+      needs_input_count: 0,
+      parked_wait_count: 0,
+      slack_action: null,
+      pending_channel_count: 0,
+      running_count: 0,
+      engine: "claude_agent_sdk" as const,
+      channels: [],
+    },
+  });
+  const full = (userId: string, name: string, role: "lead" | "member") => ({
+    user_id: userId,
+    email: `${name}@example.com`,
+    display_name: name,
+    role,
+    added_by: null,
+    added_at: "2026-12-01T00:00:00.000Z",
+    disabled_at: null,
+  });
+  const DETAILS: Record<string, unknown> = {
+    [platform.id]: {
+      ...platform,
+      members: [
+        full(LEAD, "박하린", "lead"),
+        full(USER_ID, "김도현", "lead"),
+        full(OTHER, "이서준", "member"),
+        full(crypto.randomUUID(), "최유나", "member"),
+      ],
+    },
+    [support.id]: {
+      ...support,
+      members: [
+        full(USER_ID, "김도현", "member"),
+        full(OTHER, "이서준", "member"),
+        full(crypto.randomUUID(), "한지우", "member"),
+      ],
+    },
+    // Not my team: the public view, names and roles only.
+    [docs.id]: {
+      ...docs,
+      members: [{ user_id: OTHER, display_name: "이서준", role: "member" }],
+    },
+  };
+  // The list may hold another team's agent the viewer administers on its own.
+  const AGENTS = [
+    agent("리뷰 도우미", platform.id),
+    agent("정산 도우미", docs.id),
+    agent("문서 지기", docs.id),
+  ];
+
+  function open(path: string, who = memberMe()) {
+    const routes: Record<string, (request: Request) => Response> = {
+      "GET /v1/auth/me": () => json(200, who),
+      "GET /v1/teams": () => json(200, { items: ALL, next_cursor: null }),
+      "GET /v1/my-teams": () => json(200, { items: MINE, next_cursor: null }),
+      "GET /v1/agents": () => json(200, { items: AGENTS, next_cursor: null }),
+    };
+    for (const [id, detail] of Object.entries(DETAILS))
+      routes[`GET /v1/teams/${id}`] = () => json(200, detail);
+    return renderAt(path, routes);
+  }
+
+  const rowOf = async (name: string) =>
+    (await screen.findByRole("link", { name })).closest("tr") as HTMLElement;
+  const cells = (row: HTMLElement) =>
+    [...row.querySelectorAll("td")].map((cell) => cell.textContent);
+  // An avatar's initials are decoration beside the name.
+  const said = (element: Element) => {
+    const copy = element.cloneNode(true) as Element;
+    for (const avatar of copy.querySelectorAll("[data-slot=avatar]"))
+      avatar.remove();
+    return copy.textContent;
+  };
+
+  test("my teams come first, then the rest, with lead, people and agents", async () => {
+    open("/teams");
+    const table = await screen.findByRole("table");
+    await within(table).findByText("박하린, 김도현");
+    const rows = [...table.querySelectorAll("tbody tr")].map(
+      (row) => row.querySelector("a")?.textContent,
+    );
+    expect(rows).toEqual(["고객지원 팀", "플랫폼 팀", "문서 팀"]);
+    expect(cells(await rowOf("플랫폼 팀")).slice(1)).toEqual([
+      "박하린, 김도현",
+      "4",
+      "1",
+    ]);
+    expect(cells(await rowOf("고객지원 팀")).slice(1)).toEqual([
+      "없음",
+      "3",
+      "0",
+    ]);
+  });
+
+  test("a member sees neither the names nor the count of another team's agents", async () => {
+    open(`/teams?team=${docs.id}`);
+    const row = await rowOf("문서 팀");
+    await screen.findByText("이서준");
+    expect(cells(row).slice(1)).toEqual([
+      "없음",
+      "1",
+      "—이 팀이 맡은 에이전트는 그 팀 사람과 관리자에게만 보입니다.",
+    ]);
+    const panel = screen.getByRole("complementary", { name: "팀 정보" });
+    expect(said(panel)).toBe(
+      "문서 팀구성원 1명구성원 1이서준맡은 에이전트이 팀이 맡은 에이전트는 그 팀 사람과 관리자에게만 보입니다.",
+    );
+    const page = document.body.textContent ?? "";
+    expect(page).not.toContain("정산 도우미");
+    expect(page).not.toContain("문서 지기");
+    expect(page).not.toContain("맡은 에이전트 2");
+  });
+
+  test("my team's detail names its people, the leads, me, and its agents with their state", async () => {
+    open(`/teams?team=${platform.id}`);
+    const panel = await screen.findByRole("complementary", { name: "팀 정보" });
+    await within(panel).findByText("박하린");
+    const people = [...panel.querySelectorAll("ul")][0] as HTMLElement;
+    expect([...people.querySelectorAll("li")].map(said)).toEqual([
+      "박하린리드",
+      "김도현 (나)리드",
+      "이서준",
+      "최유나",
+    ]);
+    expect(
+      within(panel).getByText("나는 리드 · 구성원 4명 · 맡은 에이전트 1"),
+    ).toBeDefined();
+    const agentLink = within(panel).getByRole("link", { name: "리뷰 도우미" });
+    expect(agentLink.getAttribute("href")).toBe(
+      `/agents/${AGENTS[0]?.id ?? ""}`,
+    );
+    expect(said(agentLink.closest("li") as Element)).toBe("리뷰 도우미미게시");
+  });
+
+  test("an agent list that fails to load is not read as no agents", async () => {
+    renderAt(`/teams?team=${platform.id}`, {
+      "GET /v1/auth/me": () => json(200, memberMe()),
+      "GET /v1/teams": () => json(200, { items: ALL, next_cursor: null }),
+      "GET /v1/my-teams": () => json(200, { items: MINE, next_cursor: null }),
+      "GET /v1/agents": () => apiError(500, "INTERNAL", "down"),
+      [`GET /v1/teams/${platform.id}`]: () => json(200, DETAILS[platform.id]),
+    });
+    const panel = await screen.findByRole("complementary", { name: "팀 정보" });
+    await within(panel).findByRole("button", { name: "다시 시도" });
+    expect(cells(await rowOf("플랫폼 팀"))[3]).toBe("");
+    expect(within(panel).queryByText("맡은 에이전트가 없습니다.")).toBeNull();
+  });
+
+  test("whoever manages teams sees another team's agents", async () => {
+    open(`/teams?team=${docs.id}`, me());
+    const panel = await screen.findByRole("complementary", { name: "팀 정보" });
+    await within(panel).findByRole("link", { name: "정산 도우미" });
+    expect(
+      within(panel).getByRole("link", { name: "문서 지기" }),
+    ).toBeDefined();
+    expect(cells(await rowOf("문서 팀"))[3]).toBe("2");
   });
 });
