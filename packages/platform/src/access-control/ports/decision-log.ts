@@ -8,9 +8,18 @@ import type { Principal } from "../policy.ts";
 export type DecisionEntry = {
   request: AuthorizationRequest;
   decision: AuthorizationDecision;
+  /**
+   * An allow nothing but the record asks to keep (a read, a session write):
+   * the audit list leaves it out unless it is asked for.
+   */
+  ordinary?: boolean;
 };
 
 export interface DecisionLog {
+  /**
+   * Settles once the row is committed: what an allow grants waits for it, so
+   * nothing is done under an allow that is on no record.
+   */
   record(entry: DecisionEntry): Promise<void>;
 }
 

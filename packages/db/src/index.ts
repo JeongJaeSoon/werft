@@ -214,7 +214,6 @@ export { createPostgresEgressAllowRequestStore } from "./sessions/egress-allow-r
 export { createPostgresEgressCaStore } from "./sessions/egress-ca.ts";
 export {
   createPostgresEgressDenialRead,
-  EGRESS_DENIALS_PER_ATTEMPT,
   type EgressDenialOutcome,
   type EgressDenialReport,
   expireEgressDenials,

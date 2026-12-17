@@ -1,6 +1,6 @@
 {
-  "id": "132fd1ed-79c6-4d56-9da2-698479d69a29",
-  "prevId": "8c7a43e1-1716-441d-853a-b0e5beb6e5a6",
+  "id": "92e89695-c3c2-4f92-8d98-67df05de7dc2",
+  "prevId": "132fd1ed-79c6-4d56-9da2-698479d69a29",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -1107,6 +1107,13 @@
           "type": "jsonb",
           "primaryKey": false,
           "notNull": false
+        },
+        "ordinary_allow": {
+          "name": "ordinary_allow",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -1157,6 +1164,28 @@
             }
           ],
           "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "authz_decisions_listed_idx": {
+          "name": "authz_decisions_listed_idx",
+          "columns": [
+            {
+              "expression": "owner_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "NOT \"authz_decisions\".\"ordinary_allow\"",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -22982,6 +23011,25 @@
           "primaryKey": false,
           "notNull": false
         },
+        "count": {
+          "name": "count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "first_at": {
+          "name": "first_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "last_at": {
+          "name": "last_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "host_truncated": {
           "name": "host_truncated",
           "type": "boolean",
@@ -23059,10 +23107,17 @@
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {
-        "egress_denials_turn_host_key": {
-          "name": "egress_denials_turn_host_key",
+        "egress_denials_repeat_key": {
+          "name": "egress_denials_repeat_key",
           "nullsNotDistinct": true,
-          "columns": ["attempt_id", "turn_id", "host", "port"]
+          "columns": [
+            "attempt_id",
+            "turn_id",
+            "host",
+            "port",
+            "method",
+            "reason"
+          ]
         }
       },
       "policies": {},

@@ -1528,7 +1528,7 @@ const EXAMPLE_EGRESS_ALLOW_REQUEST = {
 const EGRESS_ALLOW_REQUEST_PAGE =
   "The latest asked first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400.";
 const EGRESS_RECORDED_DENIED_TURNS =
-  "Each ask carries the agent's refusals of the address as recorded when it asked: `first_denied_at`, `last_denied_at` and `recorded_denied_turns`, the recorded turns it was refused in, not connection attempts. The same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, and an attempt records at most 50 refused destinations, so `recorded_denied_turns` can be below the turns that were refused. `denied_methods` names the methods those refusals were refused for, where the proxy read the request; it is left out when none was read and on an ask from before it was kept.";
+  "Each ask carries the agent's refusals of the address as recorded when it asked: `first_denied_at`, `last_denied_at` and `recorded_denied_turns`, the recorded turns it was refused in, not connection attempts. The same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `recorded_denied_turns` can be below the turns that were refused. `denied_methods` names the methods those refusals were refused for, where the proxy read the request; it is left out when none was read and on an ask from before it was kept.";
 const EXAMPLE_SKILL_REPOSITORY_ID = "5b8d2f60-9c1e-4a37-b2d4-6e0f1a3c5d79";
 const EXAMPLE_SKILL_REPOSITORY = {
   id: EXAMPLE_SKILL_REPOSITORY_ID,

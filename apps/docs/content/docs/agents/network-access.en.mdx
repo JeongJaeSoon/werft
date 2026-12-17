@@ -108,7 +108,7 @@ Each row's `reasons`, `methods`, and `hints` carry each value from the refusals 
 
 A `git_fetch` in `hints` means a POST whose path ends in `/git-upload-pack`, that is a git clone or fetch, was refused. Only this kind of hint is kept, not the path. The console shows "A git fetch was refused. Switch to all methods, or use the fetch-only example in the docs." with a link to [Open git fetch only](#git-fetch-only).
 
-Repeated refusals of the same address within one turn count once. If the same attempt hits the same address again within 5 seconds of a refusal, the egress proxy answers from its refusal cache and records it once. Each attempt records at most 50 refusals, so the turn count and last refused time may be lower or earlier than actual attempts.
+Repeated refusals of the same address within one turn count once. If the same attempt hits the same address again within 5 seconds of a refusal, the egress proxy answers from its refusal cache and does not report it again, so the turn count and last refused time may be lower or earlier than actual attempts.
 
 Rows are ordered newest-refused first, 50 per page (up to 100 via `limit`, paginated with `next_cursor`), and expire once their last refusal passes the workspace's audit retention period.
 

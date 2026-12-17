@@ -3673,7 +3673,7 @@ export interface paths {
         put?: never;
         /**
          * Network access: ask to allow an address the agent was refused
-         * @description Asks the workspace's owners and admins to allow a host:port the egress proxy refused this agent's sessions. Only an address the agent has a recorded refusal of (as GET /v1/agents/{id}/egress-denials lists it) may be asked for; else 400 `not_denied`. An address an allowed address of the whole workspace or of this agent already covers is 409 `already_allowed`. One request is open per host:port in the workspace: an ask for an address another agent asked for joins it (200, `outcome` `joined`), and the agent asking again changes nothing (200, `already_requested`). `note` is one line for the admins. Each ask carries the agent's refusals of the address as recorded when it asked: `first_denied_at`, `last_denied_at` and `recorded_denied_turns`, the recorded turns it was refused in, not connection attempts. The same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, and an attempt records at most 50 refused destinations, so `recorded_denied_turns` can be below the turns that were refused. `denied_methods` names the methods those refusals were refused for, where the proxy read the request; it is left out when none was read and on an ask from before it was kept. Owners, admins and the agent's admins (`egress_request.create`) signed in to the console as a person; anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Writes a `request_egress_destination` receipt when it adds the agent's ask.
+         * @description Asks the workspace's owners and admins to allow a host:port the egress proxy refused this agent's sessions. Only an address the agent has a recorded refusal of (as GET /v1/agents/{id}/egress-denials lists it) may be asked for; else 400 `not_denied`. An address an allowed address of the whole workspace or of this agent already covers is 409 `already_allowed`. One request is open per host:port in the workspace: an ask for an address another agent asked for joins it (200, `outcome` `joined`), and the agent asking again changes nothing (200, `already_requested`). `note` is one line for the admins. Each ask carries the agent's refusals of the address as recorded when it asked: `first_denied_at`, `last_denied_at` and `recorded_denied_turns`, the recorded turns it was refused in, not connection attempts. The same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `recorded_denied_turns` can be below the turns that were refused. `denied_methods` names the methods those refusals were refused for, where the proxy read the request; it is left out when none was read and on an ask from before it was kept. Owners, admins and the agent's admins (`egress_request.create`) signed in to the console as a person; anyone else, and any API key, is 403. An id that is no agent of this workspace, or a deleted one, is 404. Writes a `request_egress_destination` receipt when it adds the agent's ask.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -3693,7 +3693,7 @@ export interface paths {
         };
         /**
          * Network access: the requests to allow an address
-         * @description Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. The workspace's open requests (`state` `open`, the default) or its allowed and returned ones (`closed`), with every agent's ask and `last_returned`, the latest earlier request for the same host:port that was returned. `open_count` is how many are open, whatever the page. Each ask carries the agent's refusals of the address as recorded when it asked: `first_denied_at`, `last_denied_at` and `recorded_denied_turns`, the recorded turns it was refused in, not connection attempts. The same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, and an attempt records at most 50 refused destinations, so `recorded_denied_turns` can be below the turns that were refused. `denied_methods` names the methods those refusals were refused for, where the proxy read the request; it is left out when none was read and on an ask from before it was kept. The latest asked first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. Reading changes nothing.
+         * @description Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403. The workspace's open requests (`state` `open`, the default) or its allowed and returned ones (`closed`), with every agent's ask and `last_returned`, the latest earlier request for the same host:port that was returned. `open_count` is how many are open, whatever the page. Each ask carries the agent's refusals of the address as recorded when it asked: `first_denied_at`, `last_denied_at` and `recorded_denied_turns`, the recorded turns it was refused in, not connection attempts. The same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `recorded_denied_turns` can be below the turns that were refused. `denied_methods` names the methods those refusals were refused for, where the proxy read the request; it is left out when none was read and on an ask from before it was kept. The latest asked first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. Reading changes nothing.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -7737,6 +7737,11 @@ export interface components {
             action?: string;
             /** @description Keeps one outcome: a decision's (`allow`, `deny`, `redact`, `require_approval`) or a receipt's status. */
             outcome?: string;
+            /**
+             * @description Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.
+             * @constant
+             */
+            include_ordinary_allows?: "true";
             cursor?: string;
             /** @default 50 */
             limit: number;
@@ -7771,6 +7776,11 @@ export interface components {
             action?: string;
             /** @description Keeps one outcome: a decision's (`allow`, `deny`, `redact`, `require_approval`) or a receipt's status. */
             outcome?: string;
+            /**
+             * @description Also keeps the ordinary allows: an allowed read of a workspace, an agent or a session, and an allowed session write (submit, control, recover, rename) with no reason given. Without it the decisions listed are the refusals and the allows of management, approval and Slack input.
+             * @constant
+             */
+            include_ordinary_allows?: "true";
         };
         SlackGuestRequest: {
             slack_guest_enabled: boolean;
@@ -20662,6 +20672,7 @@ export interface operations {
                 agent_id?: string;
                 action?: string;
                 outcome?: string;
+                include_ordinary_allows?: "true";
                 /** @description The `next_cursor` of the page before; omit it for the first page. */
                 cursor?: string;
                 /** @description How many items a page holds at most. */
@@ -20787,6 +20798,7 @@ export interface operations {
                 agent_id?: string;
                 action?: string;
                 outcome?: string;
+                include_ordinary_allows?: "true";
             };
             header?: never;
             path?: never;

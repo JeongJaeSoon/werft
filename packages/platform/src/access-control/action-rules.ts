@@ -50,8 +50,8 @@ const ACTION_RULES: Record<AuthorizationAction, ActionRule> = {
   "api_key.manage_own": { roles: EVERY_ROLE },
   "account.link": { roles: EVERY_ROLE },
   "agent.create": { roles: EVERY_ROLE },
-  // Judged by who is inside the agent rather than by role, and not recorded
-  // when allowed: they change nothing.
+  // Judged by who is inside the agent rather than by role, and an ordinary
+  // allow when allowed: they change nothing.
   "agent.read": { judged: "agent_read" },
   "agent.settings_read": { judged: "agent_read" },
   "agent.manage": { roles: MANAGERS, agentAdmin: true },

@@ -178,6 +178,11 @@ function matching(ownerId: string, filter: AuditLogFilter, start: string) {
             filter.outcome
               ? eq(authzDecisions.outcome, filter.outcome)
               : undefined,
+            // As the partial index spells it, so the default list reads
+            // past the ordinary allows without visiting them.
+            filter.include_ordinary_allows === "true"
+              ? undefined
+              : sql`NOT ${authzDecisions.ordinaryAllow}`,
           ),
     receipts:
       filter.kind === "decision"

@@ -722,12 +722,21 @@ export const authzDecisions = pgTable(
     ruleId: uuid("rule_id"),
     rulePosition: integer("rule_position"),
     teamSnapshot: jsonb("team_snapshot"),
+    // An allow nothing but the record itself asks to keep (a read, a
+    // session write): on record like every decision, and left out of the
+    // audit list unless it is asked for. False on rows from before it.
+    ordinaryAllow: boolean("ordinary_allow").notNull().default(false),
   },
   (table) => [
     index("authz_decisions_request_idx").on(table.requestId),
     index("authz_decisions_at_idx").on(table.at),
     // The owner's audit list reads one workspace's rows newest first.
     index("authz_decisions_owner_at_idx").on(table.ownerId, table.at),
+    // The list as it reads by default, past the ordinary allows that
+    // outnumber its rows.
+    index("authz_decisions_listed_idx")
+      .on(table.ownerId, table.at)
+      .where(sql`NOT ${table.ordinaryAllow}`),
     check(
       "authz_decisions_outcome_check",
       sql`${table.outcome} IN (${sqlLiterals(AUTHORIZATION_OUTCOME_VALUES)})`,

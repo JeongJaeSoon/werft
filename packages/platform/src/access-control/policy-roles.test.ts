@@ -651,16 +651,16 @@ describe("reading an agent: who is inside it (agent-rbac (b))", () => {
     expect(await decide(TEAM_MEMBER, AGENT_A)).toBe("role");
   });
 
-  test("an allowed read is not recorded; a refused one is", async () => {
-    const recorded: string[] = [];
+  test("an allowed read is recorded as an ordinary allow; a refused one as a refusal", async () => {
+    const recorded: [string, boolean | undefined][] = [];
     const policy = createAuthorizationPolicy({
       identity: {
         reread: async (s) => ({ status: "ok", principal: s.principal }),
       },
       agents: inside,
       decisions: {
-        record: async ({ decision }) => {
-          recorded.push(decision.reason_code);
+        record: async ({ decision, ordinary }) => {
+          recorded.push([decision.reason_code, ordinary]);
         },
       },
     });
@@ -673,7 +673,10 @@ describe("reading an agent: who is inside it (agent-rbac (b))", () => {
         request_id: "r",
       });
     }
-    expect(recorded).toEqual(["not_found"]);
+    expect(recorded).toEqual([
+      ["ok", true],
+      ["not_found", false],
+    ]);
   });
 });
 

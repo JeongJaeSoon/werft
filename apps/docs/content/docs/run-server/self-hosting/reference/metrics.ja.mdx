@@ -62,7 +62,7 @@ scrape ごとに DB を読んで集計します。scrape 間隔を短くする�
 | `werft_seat_handover_late_total` | counter | なし | スロットを手放した上記 worker のうち、伝えられてから 120 秒を過ぎてスロットが戻った数。scheduler は 120 秒を過ぎるとそのスロットを戻ってくるものとして数えず、同じ人のために次の worker に求めます |
 | `werft_held_replies_unanswered` | gauge | なし | 作業の判断を待っていた Slack の返信のうち、M1 が割り込むと判断したのに、10 分たっても依頼されていないターンもセッションのターンも答えていない投稿の数。0 でなければ slack ロールのログの `Slack reply M1 spoke to is left unanswered` を見ます。リンクが先に閉じて閉じたスレッドの道に進んだ投稿はログになく、この値にだけあります |
 | `werft_input_queue_oldest_age_seconds` | gauge | なし | worker が未取得の入力のうち最も古いものの経過時間。空なら 0 |
-| `werft_egress_denials_last_10m` | gauge | なし | 直近 10 分に記録されたブロック先の数。すべてのセッションの合計です。egress proxy がセッションのエンジンに対してブロックした宛先を turn・host・port ごとに一度記録し、実行の試行一つにつき 50 件まで記録します |
+| `werft_egress_denials_last_10m` | gauge | なし | 直近 10 分に初めて記録された拒否の数。すべてのセッションの合計です。egress proxy がセッションのエンジンに対して拒否したリクエストを turn・host・port・メソッド・理由ごとに 1 行で記録し、同じ拒否が繰り返されても行は増えず、その行の回数だけが増えます |
 | `werft_egress_denials_top_session_last_10m` | gauge | なし | 上の数のうち、一つのセッションが記録した最大の数。どのセッションかはメトリクスにはなく、ブロック先の記録から探します（下の「ブロックされた接続と拒否」） |
 | `werft_tool_denials_last_10m` | gauge | `basis` | 直近 10 分に拒否されたツール呼び出しの数を、ツール監査記録の根拠別に数えます。`not_permitted`（エージェントのツールポリシー）、`hook_deny`（hook が拒否）、`approval_denied`（人が拒否）、`approval_expired`（応答なしで期限切れ）、`approval_cancelled`（リクエスト取り消し）。五つの値が常に出て、なければ 0 です |
 | `werft_conversation_turns_waiting` | gauge | `class` | 会話 runtime がまだ受け取っていない会話ターンの数を優先順位の等級別に。`called`（人がエージェントを呼んだ投稿: メンション、DM、Web の入力）、`engaged`（エージェントが加わったスレッドへの返信）、`overheard`（誰も呼んでいないチャンネルの投稿）、`scheduled`（routine の回。サーバーが自ら実行し、待つ人はいない）。四つの等級が常に出ます |

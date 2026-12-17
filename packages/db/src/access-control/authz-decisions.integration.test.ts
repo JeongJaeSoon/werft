@@ -1,7 +1,11 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { randomUUID } from "node:crypto";
 import type { AuthorizationRequest, Principal } from "@werft-ai/contracts";
-import { callerFor, createAuthorizationPolicy } from "@werft-ai/platform";
+import {
+  AuthorizationUndecidedError,
+  callerFor,
+  createAuthorizationPolicy,
+} from "@werft-ai/platform";
 import {
   createTempDatabase,
   type TempDatabase,
@@ -10,6 +14,7 @@ import {
 import { and, eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { findPgError } from "../control-shared.ts";
 import * as schema from "../schema.ts";
 import {
   authzDecisions,
@@ -121,7 +126,7 @@ integration("authz_decisions on PostgreSQL", () => {
     });
   });
 
-  test("an allow that need not be kept leaves no row", async () => {
+  test("an allow nothing else asks to keep leaves one row, marked an ordinary allow", async () => {
     const workspaceId = await workspace();
     const policy = createAuthorizationPolicy({
       decisions: createPostgresDecisionLog(db),
@@ -138,7 +143,186 @@ integration("authz_decisions on PostgreSQL", () => {
       request_id: caller.requestId,
     });
     expect(decision.outcome).toBe("allow");
-    expect(await rowsFor(caller.requestId)).toEqual([]);
+    expect(await rowsFor(caller.requestId)).toMatchObject([
+      {
+        id: decision.decision_id,
+        action: "session.read",
+        outcome: "allow",
+        ordinaryAllow: true,
+      },
+    ]);
+  });
+
+  /** A member's allowed read, as the policy hands it to the log. */
+  function readEntry(requestId: string) {
+    const caller = callerFor(member(randomUUID()), { kind: "api" }, requestId);
+    return {
+      request: {
+        subject: caller.subject,
+        action: "session.read",
+        resource: { kind: "session", id: null, owner_scope: caller.ownerId },
+        request_id: caller.requestId,
+      } satisfies AuthorizationRequest,
+      decision: {
+        outcome: "allow" as const,
+        reason_code: "ok" as const,
+        effective_scopes: ["sessions:read" as const],
+        policy_version: "m17",
+        decision_id: randomUUID(),
+      },
+      ordinary: true,
+    };
+  }
+
+  /** The statements of this database now waiting on a lock, by their start. */
+  async function lockWaiters() {
+    const { rows } = await pool.query<{ started: string }>(
+      "SELECT query_start::text AS started FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+    );
+    return rows.map((row) => row.started);
+  }
+
+  async function waitForLockWaiters(count: number) {
+    for (let tries = 0; tries < 500; tries++) {
+      if ((await lockWaiters()).length >= count) return;
+      await Bun.sleep(10);
+    }
+    throw new Error(`fewer than ${count} lock waiters`);
+  }
+
+  /** A transaction that keeps every insert into the table waiting until `end`. */
+  async function blockWrites() {
+    const client = await pool.connect();
+    await client.query("BEGIN");
+    await client.query(
+      "LOCK TABLE authz_decisions IN SHARE ROW EXCLUSIVE MODE",
+    );
+    return {
+      async end() {
+        try {
+          await client.query("COMMIT");
+        } finally {
+          client.release();
+        }
+      },
+    };
+  }
+
+  test("decisions made while a write waits are written by one statement after it, in one transaction, and none is granted before its row is committed", async () => {
+    const log = createPostgresDecisionLog(db);
+    const requestId = randomUUID();
+    const granted: number[] = [];
+    const blocked = await blockWrites();
+    let all: Promise<number>[];
+    try {
+      all = Array.from({ length: 20 }, (_, index) =>
+        log.record(readEntry(requestId)).then(() => granted.push(index)),
+      );
+      await waitForLockWaiters(1);
+      await Bun.sleep(100);
+      // One statement waits on the lock; the other 19 decisions wait for it
+      // in memory, each on its own request.
+      expect(await lockWaiters()).toHaveLength(1);
+      expect(granted).toEqual([]);
+    } finally {
+      await blocked.end();
+    }
+    await Promise.all(all);
+    expect(granted).toHaveLength(20);
+    const { rows } = await pool.query<{ transactions: number; n: number }>(
+      "SELECT count(DISTINCT xmin::text)::int AS transactions, count(*)::int AS n FROM authz_decisions WHERE request_id = $1",
+      [requestId],
+    );
+    // The first alone, then the 19 that waited: two statements, two commits.
+    expect(rows[0]).toEqual({ transactions: 2, n: 20 });
+  }, 30_000);
+
+  describe("a write that times out on a lock", () => {
+    let timed: Pool;
+    let timedDb: NodePgDatabase<typeof schema>;
+
+    beforeAll(() => {
+      // As a lock_timeout the installation sets would end the wait.
+      timed = new Pool({
+        connectionString: database.url,
+        max: 2,
+        options: "-c lock_timeout=1000",
+      });
+      timedDb = drizzle(timed, { schema });
+    });
+
+    afterAll(async () => {
+      await timed?.end();
+    });
+
+    test("is sent once more, and kept in one row when the second try gets through", async () => {
+      const requestId = randomUUID();
+      const blocked = await blockWrites();
+      let kept: Promise<void>;
+      try {
+        kept = createPostgresDecisionLog(timedDb).record(readEntry(requestId));
+        kept.catch(() => {});
+        await waitForLockWaiters(1);
+        const [first] = await lockWaiters();
+        // The first try times out; the lock is given up once the second waits.
+        for (let tries = 0; tries < 500; tries++) {
+          const [now] = await lockWaiters();
+          if (now !== undefined && now !== first) break;
+          await Bun.sleep(10);
+        }
+        const [second] = await lockWaiters();
+        expect(second).toBeDefined();
+        expect(second).not.toBe(first);
+      } finally {
+        await blocked.end();
+      }
+      await kept;
+      expect(await rowsFor(requestId)).toHaveLength(1);
+    }, 30_000);
+
+    test("twice is not sent a third time: the request is undecided, not allowed, and no row is left", async () => {
+      let sent = 0;
+      const counted = new Proxy(timedDb, {
+        get(target, property, receiver) {
+          if (property === "insert") sent += 1;
+          return Reflect.get(target, property, receiver);
+        },
+      });
+      const policy = createAuthorizationPolicy({
+        decisions: createPostgresDecisionLog(counted),
+        storageUnavailable: (error) =>
+          findPgError(error, "55P03") !== undefined,
+      });
+      const caller = callerFor(
+        member(randomUUID()),
+        { kind: "api" },
+        randomUUID(),
+      );
+      const blocked = await blockWrites();
+      let undecided: unknown;
+      try {
+        undecided = await policy
+          .authorize({
+            subject: caller.subject,
+            action: "session.read",
+            resource: {
+              kind: "session",
+              id: null,
+              owner_scope: caller.ownerId,
+            },
+            request_id: caller.requestId,
+          })
+          .then(
+            () => null,
+            (error: unknown) => error,
+          );
+      } finally {
+        await blocked.end();
+      }
+      expect(undecided).toBeInstanceOf(AuthorizationUndecidedError);
+      expect(sent).toBe(2);
+      expect(await rowsFor(caller.requestId)).toEqual([]);
+    }, 30_000);
   });
 
   test("a row cannot be rewritten", async () => {

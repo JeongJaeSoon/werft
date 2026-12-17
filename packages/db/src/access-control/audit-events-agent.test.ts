@@ -217,4 +217,98 @@ describe("audit log reader: one agent's rows and MCP calls", () => {
       [decided]: null,
     });
   });
+
+  test("an ordinary allow is left out of the list and the count, whatever else is filtered, unless include_ordinary_allows asks for it", async () => {
+    const ownerId = await workspace();
+    const listed = await decision(ownerId, null);
+    const ordinary = randomUUID();
+    await db.insert(authzDecisions).values({
+      id: ordinary,
+      ownerId,
+      principalKind: "user",
+      principalId: randomUUID(),
+      surface: { kind: "api" },
+      action: "session.read",
+      resourceKind: "session",
+      resourceId: randomUUID(),
+      outcome: "allow",
+      reasonCode: "ok",
+      policyVersion: "m17",
+      requestId: `req-${ordinary}`,
+      ordinaryAllow: true,
+    });
+    const ids = async (
+      filter: Parameters<ReturnType<typeof reader>["page"]>[1],
+    ) =>
+      (await reader().page(ownerId, filter, undefined, 50)).items
+        .map((row) => row.id)
+        .sort();
+    const both = { include_ordinary_allows: "true" } as const;
+
+    expect(await ids({})).toEqual([listed]);
+    expect(await ids({ kind: "decision", outcome: "allow" })).toEqual([listed]);
+    expect(await ids({ action: "session.read" })).toEqual([]);
+    expect(await reader().count(ownerId, {}, 50)).toEqual({
+      decision: 1,
+      receipt: 0,
+    });
+
+    expect(await ids(both)).toEqual([listed, ordinary].sort());
+    expect(await ids({ ...both, action: "session.read" })).toEqual([ordinary]);
+    expect(await reader().count(ownerId, both, 50)).toEqual({
+      decision: 2,
+      receipt: 0,
+    });
+  });
+
+  test("the default list and its count are read off the index of listed rows, which a read that asks for the ordinary allows cannot use", async () => {
+    const ownerId = await workspace();
+    await decision(ownerId, null);
+    const sent: Array<{ query: string; params: unknown[] }> = [];
+    const logged = createPostgresAuditLogReader(
+      drizzle(client, {
+        schema,
+        logger: { logQuery: (query, params) => sent.push({ query, params }) },
+      }) as unknown as Database,
+    );
+    const asked = async (filter: Parameters<typeof logged.page>[1]) => {
+      sent.length = 0;
+      await logged.page(ownerId, filter, undefined, 50);
+      await logged.count(ownerId, filter, 50);
+      return sent.filter(({ query }) => query.includes('"authz_decisions"'));
+    };
+    const byDefault = await asked({});
+    const withOrdinary = await asked({ include_ordinary_allows: "true" });
+    // The page and the count, each.
+    expect([byDefault.length, withOrdinary.length]).toEqual([2, 2]);
+    // A table this small is scanned whole unless that is ruled out, and the
+    // table's other indexes would serve as well as any. Without them, the
+    // index of listed rows is taken only when the question's own conditions
+    // imply its predicate. Rolled back: the other tests keep their indexes.
+    const plansOf = async (questions: typeof byDefault) => {
+      const plans: string[] = [];
+      await client.exec("BEGIN");
+      try {
+        await client.exec(
+          "DROP INDEX authz_decisions_owner_at_idx; DROP INDEX authz_decisions_at_idx; SET LOCAL enable_seqscan = off",
+        );
+        for (const { query, params } of questions) {
+          const plan = await client.query<{ "QUERY PLAN": string }>(
+            `EXPLAIN ${query}`,
+            params,
+          );
+          plans.push(plan.rows.map((line) => line["QUERY PLAN"]).join("\n"));
+        }
+      } finally {
+        await client.exec("ROLLBACK");
+      }
+      return plans;
+    };
+    for (const plan of await plansOf(byDefault)) {
+      expect(plan).toContain("authz_decisions_listed_idx");
+    }
+    for (const plan of await plansOf(withOrdinary)) {
+      expect(plan).not.toContain("authz_decisions_listed_idx");
+    }
+  });
 });
