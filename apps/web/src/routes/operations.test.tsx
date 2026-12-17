@@ -2013,6 +2013,30 @@ describe("사용량·한도", () => {
     ).toBe(true);
   });
 
+  test("사용량 탭: 에이전트별·모델별·성과당 비용 표는 시안의 table·table-head·table-row 표식을 단다", async () => {
+    setSystemTime(NOW);
+    renderAt("/operations/usage", {
+      "GET /v1/auth/me": () => json(200, me()),
+      "GET /v1/limits": () => json(200, LIMITS),
+      ...usageRoutes,
+    });
+    const tables = await waitFor(() => {
+      const found = [...document.querySelectorAll("[data-slot=table]")];
+      expect(found).toHaveLength(3);
+      return found;
+    });
+    await waitFor(() => {
+      for (const table of tables) {
+        expect(
+          table.querySelectorAll("[data-slot=table-head]").length,
+        ).toBeGreaterThan(0);
+        expect(
+          table.querySelectorAll("[data-slot=table-row]").length,
+        ).toBeGreaterThan(0);
+      }
+    });
+  });
+
   test("사용량 탭: 새 기간·범위를 읽는 동안 남은 수치에는 그 수치의 기준 줄이 붙는다", async () => {
     setSystemTime(NOW);
     let release = () => {};
