@@ -233,6 +233,8 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 
 `GET /v1/sessions/counts`（HTTP API 専用）は状態別件数・`total`・`idle` のうち最終ターンが lease 喪失で中断した `cut_off` 件数を返す。各項目には `agent`（エージェント・リリース情報）、`created_by`（引き継ぎ後も不変）、`channel`（`web`・`api`・`slack`）、Slack 起点時の `slack_permalink` が含まれる。`repository` は作成時点の `id`・`full_name`・clone した `branch` のスナップショットであり、リポジトリ URL 自体は返さない。
 
+別のセッションのチェックポイントから分岐したセッションでは、詳細の `forked_from` が分岐元のセッションとそのチェックポイントの `revision` を、`forks` がここから分岐したセッションを新しい順に最大 20 件返す（呼び出し元が閲覧できないセッションは名前とリンクを隠すか、一覧から除く）。Web コンソールでは、タイトル下の行（「… から分岐 · チェックポイント #n · ここから分岐したセッション n件」）と **詳細** タブの **分岐元**・**ここから分岐したセッション** のまとまりで相互に行き来できる。
+
 ## 共有範囲 [#공유-범위]
 
 セッションを閲覧できる呼び出し元（`sessions:read`）は共有範囲を取得できる。共有範囲の変更（`POST /v1/sessions/{id}/share`）は Web ログイン専用である（[`setSessionShare`](/reference/http-api/sessions/setSessionShare)）。
@@ -290,7 +292,7 @@ Web コンソールでは、人が始めたセッションの作成者にだけ�
 
 `title` を指定すると連続する空白や改行を単一スペースにまとめて前後をトリムする。結果が空になるか 80 文字（絵文字・結合文字を 1 文字として計算）を超えると `400` になる。省略時は最初の `message` から同じ規則で自動生成する（80 文字超は先頭 79 文字 + `…`）。
 
-タイトル変更は作成者・エージェント管理者・admin が HTTP API（`PATCH /v1/sessions/{id}`、`Idempotency-Key` 不要）で行う。変更されると更新後の `title` を載せた `status` SSE イベントが届く。
+タイトル変更は作成者・エージェント管理者・admin が、Web コンソールではセッションタイトル下の **名前を変更** ボタンで、API では `PATCH /v1/sessions/{id}`（`Idempotency-Key` 不要）で行う。セッション詳細の `renamable` は、呼び出し元がいま変更できるかを示す。変更されると更新後の `title` を載せた `status` SSE イベントが届く。
 
 ```bash
 curl -sS -X PATCH "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" \

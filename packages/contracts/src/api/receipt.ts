@@ -363,6 +363,15 @@ export const RECEIPT_OPERATION_VALUES = [
   // end the stop it ended.
   "emergency_stop_agent",
   "reenable_agent",
+  // An emergency stop of the whole workspace by one of its admins, and its
+  // end: the reason, how many sessions, turns and posts it stopped, and on
+  // the end the receipt of the stop it ended.
+  "emergency_stop_workspace",
+  "reenable_workspace",
+  // An attempt's call out refused by the egress authorizer while its
+  // workspace is emergency-stopped, with no actor: the attempt and the route,
+  // once per attempt.
+  "refuse_egress",
   // A person's action on one file of an agent's memory folder: a file put
   // back to an earlier revision, deleted for good, or a held revision let
   // in. The file's id, revisions and body hashes, never its text or path.
