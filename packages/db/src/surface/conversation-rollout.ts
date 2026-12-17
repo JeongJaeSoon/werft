@@ -1,8 +1,7 @@
-import { randomUUID } from "node:crypto";
 import {
   type ConversationRollout,
-  defaultReportMode,
   isWorkspaceManager,
+  type ReceiptActor,
   SETTABLE_CONVERSATION_ROLLOUT_VALUES,
   SLACK_NOTICE_MESSAGES,
 } from "@werft-ai/contracts";
@@ -13,7 +12,11 @@ import {
 } from "@werft-ai/platform";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import { lockedRole } from "../access-control/index.ts";
-import { rolloutOf } from "../agents/index.ts";
+import {
+  keepReportModes,
+  rolloutOf,
+  writeRolloutReceipt,
+} from "../agents/index.ts";
 import {
   dropUnlistenedBuffer,
   endUnstartedAgentTurns,
@@ -21,7 +24,6 @@ import {
 } from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { agents, memberships, users } from "../schema.ts";
-import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationTurnLocale } from "./notice-locale.ts";
@@ -53,7 +55,7 @@ async function lockAdminAndAgent(
     : null;
 }
 
-const actorOf = (userId: string) => ({
+const actorOf = (userId: string): ReceiptActor => ({
   principal: { kind: "user", id: userId },
   actor_user_id: userId,
   agent_id: null,
@@ -164,28 +166,25 @@ export async function setConversationRollout(
         ? await dropUnlistenedBuffer(tx, { agentId: input.agentId })
         : 0;
     const person = typeof input.by === "string" ? null : input.by.userId;
-    await insertPrincipalReceipt(tx, input, {
-      id: randomUUID(),
-      ownerId: input.workspaceId,
-      operation: "set_conversation_rollout",
-      targetRef: {
-        resource: { kind: "agent", id: input.agentId },
-        workspace_id: input.workspaceId,
-      },
-      status: "succeeded",
-      result: {
-        agent_id: input.agentId,
+    await writeRolloutReceipt(
+      tx,
+      {
+        workspaceId: input.workspaceId,
+        agentId: input.agentId,
         before,
         after: input.rollout,
-        by: person === null ? input.by : "web",
         reason: lowersFromOn(before, input.rollout) ? ROLLOUT_LOWERED : null,
-        buffered_dropped: bufferedDropped,
-        cancelled_turns: cancelledTurns,
-        report_modes_kept: reportModesKept,
-        untold_threads: untoldThreads,
+        bufferedDropped,
+        cancelledTurns,
+        reportModesKept,
+        untoldThreads,
       },
-      ...(person === null ? {} : { actor: actorOf(person) }),
-    });
+      {
+        by: person === null ? "operator_cli" : "web",
+        actor: person === null ? null : actorOf(person),
+        request: input,
+      },
+    );
     return {
       outcome: "changed",
       before,
@@ -274,34 +273,3 @@ const lowersFromOn = (
   before: ConversationRollout,
   after: ConversationRollout,
 ) => before === "on" && after !== "on";
-
-/**
- * An open link whose thread takes its report mode from the rollout's default
- * (`reportModeOf`: no mode of its own, and a DM or a channel that picks none)
- * would change mode mid-thread as the rollout crosses `on`. Each is given the
- * mode it had, so the thread ends as it began: a progress message posted
- * under `on` gets its last edit after a lowering. A link the start pass has
- * not moved from `summary` keeps its NULL. Nothing moves between `off` and
- * `shadow`, whose default is the same.
- */
-async function keepReportModes(
-  tx: Database,
-  agentId: string,
-  before: ConversationRollout,
-  after: ConversationRollout,
-): Promise<number> {
-  const kept = defaultReportMode(before);
-  if (kept === defaultReportMode(after)) return 0;
-  return rowsOf<{ id: string }>(
-    await tx.execute(sql`
-      UPDATE session_links l SET report_mode = ${kept}
-      FROM surface_bindings b
-      WHERE b.id = l.surface_binding_id
-        AND l.agent_id = ${agentId}::uuid
-        AND l.closed_at IS NULL
-        AND l.report_mode IS NULL
-        AND l.visibility <> 'summary'
-        AND (b.surface_kind = 'dm' OR b.report_mode IS NULL)
-      RETURNING l.id::text AS id`),
-  ).length;
-}

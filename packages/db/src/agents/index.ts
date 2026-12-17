@@ -13,6 +13,11 @@ export {
 } from "./conversation-gate.ts";
 export { writeDmEnabled } from "./dm-enabled.ts";
 export { dmModeOf } from "./dm-mode.ts";
+export {
+  keepReportModes,
+  raiseOnFirstPublish,
+  writeRolloutReceipt,
+} from "./first-publish-rollout.ts";
 export { agentNamesOf, agentsManagedBy } from "./managing-team-agents.ts";
 export {
   agentMemoryAccessIn,

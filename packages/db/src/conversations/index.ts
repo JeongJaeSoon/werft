@@ -30,6 +30,7 @@ export {
   createPostgresConversationStore,
 } from "./conversation-store.ts";
 export {
+  conversationRuntimeReport,
   countedTries,
   dropUnansweredInputsOf,
   forgetUnansweredInputs,

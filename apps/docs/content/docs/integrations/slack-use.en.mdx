@@ -98,6 +98,7 @@ curl -sS -X POST "$API/v1/routines/$RID/resume" "${WEB[@]}" | jq '{state: .routi
 How admins control where an agent responds in Slack:
 
 - **Conversation mode (workspace admin)**: Under the agent's **Slack > Conversation switch**, pick **Off**, **Listen quietly**, or **Answer when called** (move to **Listen quietly** first before enabling **Answer when called**). Lowering it cancels queued chat turns.
+- **First publish**: On a server where a conversation runtime has connected at least once, publishing a new agent for the first time turns its conversation switch from **Off** to **Answer when called**. A server no conversation runtime has connected to, an agent already published, and an agent left at **Listen quietly** stay as they are.
 - **Disable one channel**: Turn off **Use** or set **Listening** to **Off** under **Connected channels**.
 - **Emergency stop**: Click **Emergency stop** under **Connected channels** to stop running work immediately and disable the channel. Current members of a private channel can also lift an emergency stop with a reason.
 - **Disable DMs**: Turn off **One-to-one conversations** at the top of the agent's **Conversations** tab (workspace admin or agent admin only). Applies to both web console DMs and Slack DMs.

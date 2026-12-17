@@ -79,6 +79,7 @@ import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { destroyAgentSlackAppSecrets } from "../surface/index.ts";
 import { agentSummaries } from "./agent-summaries.ts";
+import { raiseOnFirstPublish } from "./first-publish-rollout.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 
 type AgentRow = typeof agents.$inferSelect;
@@ -1348,6 +1349,11 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           actor: receiptActorOf(input.principal),
           receiptId,
         });
+        // The first publish: no release was active before, and none is ever
+        // taken away once one is.
+        if (agent.activeReleaseId === null) {
+          await raiseOnFirstPublish(tx, input, input.principal);
+        }
         return {
           outcome: "activated",
           revision: swapped.revision,
