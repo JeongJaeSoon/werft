@@ -120,6 +120,12 @@ slack.apps.set(APP_ID, {
   manifest: {},
   botTokens: [BOT_CREDENTIAL],
 });
+// The thread the routines here are made in: Slack has its first message, as
+// a run asks before each scheduled time.
+const MADE_IN = "1792700000.000900";
+slack.threads.set(`${CHANNEL}/${MADE_IN}`, [
+  { ts: MADE_IN, user: PERSON, text: "every morning, here" },
+]);
 const logger = createLogger({ level: "error" });
 const key = SecretKey.fromHex(randomBytes(32).toString("hex"), "TEST_KEY");
 const SETTINGS = settingsDocument(
@@ -1893,6 +1899,40 @@ describe.each(ENGINES)("a routine's runs (%s)", (engine) => {
       db.execute(sql`
         INSERT INTO turns (session_id, sequence, message, status)
         VALUES (${sessionId}::uuid, 2, 'and the summary', ${status})`);
+
+    test("a thread whose first message Slack no longer has: each time is skipped as place_unreachable with no line, and the third pauses the routine with one line at the top of its channel", async () => {
+      const fixture = await agentInSlack();
+      const routine = await inThread(fixture, {
+        threadTs: "1792700000.000500",
+      });
+      for (const time of [1, 2, 3]) {
+        if (time > 1) await dueAgain(routine.id);
+        expect(await pass()).toEqual({ ...NOTHING, skipped: 1 });
+      }
+      expect(
+        (await runsOf(routine.id)).map((run) => [run.state, run.reason]),
+      ).toEqual([
+        ["skipped", "place_unreachable"],
+        ["skipped", "place_unreachable"],
+        ["skipped", "place_unreachable"],
+      ]);
+      expect(await noticesOf(routine.id)).toEqual([]);
+      expect(await sessionsOf(fixture)).toEqual([]);
+      expect(
+        await createPostgresRoutineStore(db).find(
+          fixture.workspaceId,
+          routine.id,
+        ),
+      ).toMatchObject({
+        state: "paused",
+        pausedReason: "misses",
+        consecutiveMisses: 3,
+      });
+      await sendOutbox();
+      expect(
+        slack.messages.map((message) => [message.channelId, message.threadTs]),
+      ).toEqual([[CHANNEL, null]]);
+    });
 
     test("with no work in the thread: the run's line goes in the thread and not at the top of the channel, and a session opens under the thread's link, as the run's first turn", async () => {
       const fixture = await agentInSlack();

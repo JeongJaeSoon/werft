@@ -242,6 +242,23 @@ function wireSlackRoutineThreads(deps: {
   });
 }
 
+/**
+ * The same ask for a routine's runs, before each scheduled time opens one;
+ * its own bot API, as no stage needs to come first.
+ */
+export function wireSlackRoutineThreadFinder(deps: {
+  apiUrl: string;
+  fetch?: typeof fetch;
+  appStore: SurfaceAppStore;
+  secrets: SecretStoreSource;
+}): RoutineThreadFinder {
+  return wireSlackRoutineThreads({
+    api: createSlackBotApi(slackApiOptions(deps)),
+    appStore: deps.appStore,
+    secrets: deps.secrets,
+  });
+}
+
 export interface SlackChannelsStageDeps {
   api: SlackBotStage["api"];
   appStore: SlackBotStageDeps["appStore"];

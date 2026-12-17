@@ -126,12 +126,15 @@ describe("a routine's pause line", () => {
     expect(await routinePauseMentions(db, routine)).toEqual(["U0ADMIN"]);
   });
 
-  const pausedRun = (routine: RoutineRecord): RoutineRunRecord => ({
+  const pausedRun = (
+    routine: RoutineRecord,
+    reason: RoutineRunRecord["reason"] = "budget_refused",
+  ): RoutineRunRecord => ({
     id: randomUUID(),
     routineId: routine.id,
     scheduledAt: Date.now(),
     state: "skipped",
-    reason: "budget_refused",
+    reason,
     missedCount: 0,
     noticeTs: null,
     sessionId: null,
@@ -209,5 +212,18 @@ describe("a routine's pause line", () => {
         mentionUserIds: [],
       }),
     );
+  });
+
+  test("goes to the top of the channel for a routine made in a thread when the run that paused it could not reach its thread", async () => {
+    const made = await createPostgresRoutineStore(db).create(
+      routineInput(world, { threadTs: "100.000100" }),
+    );
+    const routine = { ...made, consecutiveMisses: 3 };
+    await createPostgresRoutinePausedLines(
+      db,
+      createPostgresSlackOutboxStore(db),
+    )(routine, pausedRun(routine, "place_unreachable"));
+    const [line] = await lines();
+    expect(line).toMatchObject({ channel_id: "C1", thread_ts: "" });
   });
 });
