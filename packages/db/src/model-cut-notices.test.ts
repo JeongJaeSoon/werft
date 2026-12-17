@@ -32,7 +32,10 @@ import {
   workspaces,
 } from "./schema.ts";
 import { holdIncompatibleBeforeLaunch } from "./sessions/restore-failures.ts";
-import { CHECKPOINT_RESTORE_FALLBACK } from "./sessions/worker-unit-of-work.ts";
+import {
+  CHECKPOINT_RESTORE_FALLBACK,
+  warnNearTranscriptLimit,
+} from "./sessions/worker-unit-of-work.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { TEST_QUEUE } from "./testing/launches.ts";
 import {
@@ -975,6 +978,111 @@ describe("a transcript over what a checkpoint holds", () => {
       (await db.select().from(sessions).where(eq(sessions.id, w.sessionId)))[0]
         ?.checkpointPendingReason,
     ).toBe("transcript_too_large");
+  });
+});
+
+describe("a transcript past 80% of what a checkpoint holds", () => {
+  const MIB = 1024 ** 2;
+  // Written out rather than read from transcriptWarnBytes, so moving the
+  // threshold there shows here.
+  const WARN = Math.floor(512 * MIB * 0.8);
+
+  test("tells its thread once for the session, crossed again after start_fresh or not", async () => {
+    const w = await world();
+    const creator = await w.person("creator", { locale: "ko" });
+    await w.startSession(creator);
+    await w.thread(creator);
+    const fence = await bind(w.sessionId, "att-1");
+    const committed = async (revision: number, bytes: number) => {
+      await db.insert(checkpoints).values({
+        sessionId: w.sessionId,
+        revision,
+        manifestRef: `sessions/${w.sessionId}/checkpoints/${revision}/manifest.json`,
+        manifestSha256: "a".repeat(64),
+        turnId: null,
+        transcriptBytes: bytes,
+      });
+      const [session] = await db
+        .select()
+        .from(sessions)
+        .where(eq(sessions.id, w.sessionId));
+      if (!session) throw new Error("session missing");
+      await warnNearTranscriptLimit(
+        db,
+        {
+          fence,
+          session,
+          checkpoint: {
+            revision,
+            manifest_ref: `sessions/${w.sessionId}/checkpoints/${revision}/manifest.json`,
+            manifest_sha256: "a".repeat(64),
+          },
+          turnRowId: null,
+          now: NOW,
+        },
+        bytes,
+      );
+    };
+    const warnings = async () =>
+      (await db.select().from(events).where(eq(events.sessionId, w.sessionId)))
+        .map((row) => row.payload as { subtype?: string })
+        .filter((payload) => payload.subtype === "transcript_near_limit");
+
+    await committed(1, WARN - 1);
+    expect(await w.outbox()).toEqual([]);
+
+    await committed(2, WARN);
+    expect((await w.outbox()).map((row) => row.body.text)).toEqual([
+      "대화 기록이 409.6MB로, 담을 수 있는 512MB의 80%를 넘었어요. 다 차면 이 세션은 더 이어갈 수 없어요. 지금 일을 마무리하고 새 세션으로 옮기거나, 웹 세션 화면의 '새 문맥으로 계속'으로 이어 가 주세요.",
+    ]);
+
+    // start_fresh retires the warning event, so a new transcript past it is
+    // on the timeline again; the thread is not told twice.
+    await db
+      .update(sessions)
+      .set({ contextResetCheckpointRevision: 2 })
+      .where(eq(sessions.id, w.sessionId));
+    await committed(3, WARN + 1);
+    expect(await warnings()).toHaveLength(2);
+    expect(await w.outbox()).toHaveLength(1);
+  });
+
+  test("a session with no thread keeps the warning on its timeline only", async () => {
+    const w = await world();
+    const creator = await w.person("creator");
+    await w.startSession(creator);
+    const fence = await bind(w.sessionId, "att-1");
+    await db.insert(checkpoints).values({
+      sessionId: w.sessionId,
+      revision: 1,
+      manifestRef: `sessions/${w.sessionId}/checkpoints/1/manifest.json`,
+      manifestSha256: "a".repeat(64),
+      turnId: null,
+      transcriptBytes: WARN,
+    });
+    const [session] = await db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.id, w.sessionId));
+    if (!session) throw new Error("session missing");
+
+    await warnNearTranscriptLimit(
+      db,
+      {
+        fence,
+        session,
+        checkpoint: {
+          revision: 1,
+          manifest_ref: `sessions/${w.sessionId}/checkpoints/1/manifest.json`,
+          manifest_sha256: "a".repeat(64),
+        },
+        turnRowId: null,
+        now: NOW,
+      },
+      WARN,
+    );
+
+    expect(await w.outbox()).toEqual([]);
   });
 });
 

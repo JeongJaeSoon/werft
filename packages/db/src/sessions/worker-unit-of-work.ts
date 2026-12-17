@@ -107,6 +107,7 @@ import {
   enqueueCheckpointFallbackNotices,
   enqueueCheckpointStorageLimitNotices,
   enqueueCheckpointTranscriptFullNotices,
+  enqueueCheckpointTranscriptNearFullNotices,
   enqueueCheckpointUnrestoredNotices,
   writeModelCut,
 } from "../access-control/model-cut-notices.ts";
@@ -1107,7 +1108,7 @@ async function parkOnApprovalCheckpoint(
   return true;
 }
 
-async function warnNearTranscriptLimit(
+export async function warnNearTranscriptLimit(
   tx: Database,
   input: {
     fence: WorkerFence;
@@ -1151,6 +1152,11 @@ async function warnNearTranscriptLimit(
     turnRowId: input.turnRowId,
     attemptId: input.fence.attemptId,
     now: input.now,
+  });
+  await enqueueCheckpointTranscriptNearFullNotices(tx, {
+    sessionId: input.fence.sessionId,
+    transcriptBytes: bytes,
+    allowedBytes: TRANSCRIPT_LIMITS.totalBytes,
   });
 }
 

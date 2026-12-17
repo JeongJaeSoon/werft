@@ -12,6 +12,8 @@ import {
   checkpointStorageLimitNoticeText,
   checkpointTranscriptFullDedupeKey,
   checkpointTranscriptFullNoticeText,
+  checkpointTranscriptNearFullDedupeKey,
+  checkpointTranscriptNearFullNoticeText,
   checkpointUnrestoredDedupeKey,
   checkpointUnrestoredNoticeText,
   modelCutDedupeKey,
@@ -219,6 +221,30 @@ export function enqueueCheckpointTranscriptFullNotices(
     text: (locale) => checkpointTranscriptFullNoticeText(locale, input.refusal),
     dedupeKey: (workspaceId, linkId) =>
       checkpointTranscriptFullDedupeKey(workspaceId, input.sessionId, linkId),
+  });
+}
+
+/**
+ * The thread hears that the transcript passed the warning share of what a
+ * checkpoint holds, while there is room to move on; once per session.
+ */
+export function enqueueCheckpointTranscriptNearFullNotices(
+  tx: Database,
+  input: { sessionId: string; transcriptBytes: number; allowedBytes: number },
+): Promise<number> {
+  return enqueueThreadNotice(tx, input.sessionId, {
+    text: (locale) =>
+      checkpointTranscriptNearFullNoticeText(
+        locale,
+        input.transcriptBytes,
+        input.allowedBytes,
+      ),
+    dedupeKey: (workspaceId, linkId) =>
+      checkpointTranscriptNearFullDedupeKey(
+        workspaceId,
+        input.sessionId,
+        linkId,
+      ),
   });
 }
 
