@@ -10,6 +10,8 @@ export {
   adminByManagingRole,
   administers,
   administersAsLiveMember,
+  agentNamedInSession,
+  agentReachable,
   agentsAdministeredBy,
   agentUsable,
   credentialsAllowed,
@@ -22,9 +24,14 @@ export { lockedAdministers, managingTeamAllowed } from "./agent-admins.ts";
 export {
   builtinToolsDenyOf,
   callerRefusalNow,
+  inputRefusal,
+  lockCallerLimit,
+  pinnedLimitOf,
   recordCallerLimited,
   type SessionStarts,
+  sessionReach,
   sessionStartsNow,
+  startReach,
 } from "./agent-caller-limits.ts";
 export {
   agentIdentityOfInstall,
@@ -44,7 +51,10 @@ export {
   expireByAuditRetention,
   pastAuditRetention,
 } from "./authz-decisions.ts";
-export { lockUnboundRefs } from "./credential-bindings.ts";
+export {
+  lockUnboundRefs,
+  recordUnboundRefusal,
+} from "./credential-bindings.ts";
 export { dmTopicLinkedSince } from "./dm-topic-links.ts";
 export { ENV_START_RETENTION_MS, plainEnvOf } from "./env-variables.ts";
 export {
@@ -52,9 +62,14 @@ export {
   teamKeepsAdmin,
 } from "./managing-team-keep-one.ts";
 export {
+  enqueueCheckpointFallbackNotices,
+  enqueueCheckpointRefusalNotices,
+  enqueueCheckpointUnrestoredNotices,
   enqueueReleaseUnappliedNotices,
   enqueueRuntimeRetiredNotices,
+  enqueueTranscriptNearFullNotices,
   enqueueWorkerImageReplacedNotices,
+  writeModelCut,
 } from "./model-cut-notices.ts";
 export {
   actorStillMember,
@@ -80,6 +95,7 @@ export {
   createPostgresSessionShareStore,
   ownerPrivateChannels,
   requestPlace,
+  sessionRelationIs,
   sessionVisibilityBranches,
   sessionVisibleTo,
   turnPlace,

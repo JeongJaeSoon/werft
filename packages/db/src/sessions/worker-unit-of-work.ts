@@ -102,22 +102,21 @@ import {
   type SQL,
   sql,
 } from "drizzle-orm";
-import { builtinToolsDenyOf } from "../access-control/agent-caller-limits.ts";
 import {
+  builtinToolsDenyOf,
   enqueueCheckpointFallbackNotices,
   enqueueCheckpointRefusalNotices,
   enqueueCheckpointUnrestoredNotices,
   enqueueTranscriptNearFullNotices,
   writeModelCut,
-} from "../access-control/model-cut-notices.ts";
-import { queuePushFollowUps } from "../action/push-follow-ups.ts";
-import { settleTurnPushIntents } from "../action/push-intents.ts";
+} from "../access-control/index.ts";
+import { queuePushFollowUps, settleTurnPushIntents } from "../action/index.ts";
 import {
   type RuntimeFingerprint,
   runtimeColumns,
   runtimeOfColumns,
   sessionRuntimeOnce,
-} from "../checkpoints/checkpoint-runtime.ts";
+} from "../checkpoints/index.ts";
 import { notifyAfterCommit } from "../commit-notices.ts";
 import {
   INPUT_RECEIPT_OPERATIONS,
@@ -131,7 +130,7 @@ import {
   lockProviderExchange,
   reservedCallOf,
   settleProviderExchange,
-} from "../limits/provider-exchanges.ts";
+} from "../limits/index.ts";
 import { clearToldDroppedPaths } from "../memory/index.ts";
 import type { Database } from "../queries.ts";
 import {
@@ -139,7 +138,7 @@ import {
   countLaunchGiveUp,
   modelRemovedCause,
   quarantineLaunch,
-} from "../scheduler/launch-quarantine.ts";
+} from "../scheduler/index.ts";
 import {
   achievementJudgments,
   agentReleases,

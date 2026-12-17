@@ -94,38 +94,32 @@ import {
 import {
   agentNamedInSession,
   agentReachable,
-} from "../access-control/administers.ts";
-import {
   inputRefusal,
-  lockCallerLimit,
-  pinnedLimitOf,
-  recordCallerLimited,
-  sessionReach,
-  startReach,
-} from "../access-control/agent-caller-limits.ts";
-import {
-  lockUnboundRefs,
-  recordUnboundRefusal,
-} from "../access-control/credential-bindings.ts";
-import {
   keyReaches,
   lockAgentUsage,
   lockAgentUse,
+  lockCallerLimit,
   lockPreviewManager,
   lockRequester,
   lockSessionReach,
+  lockUnboundRefs,
   NO_REQUESTER,
+  pinnedLimitOf,
   type Requester,
+  recordCallerLimited,
+  recordUnboundRefusal,
+  sessionReach,
   sessionVisibilityBranches,
+  startReach,
   writeStartShare,
 } from "../access-control/index.ts";
 import {
   pushFollowUpQueued,
   pushFollowUpRefusal,
   pushFollowUpRequester,
-} from "../action/push-follow-ups.ts";
-import { earlierInSecond, releaseLabel } from "../agents/release-labels.ts";
-import { workerRuntimeView } from "../checkpoints/checkpoint-runtime.ts";
+} from "../action/index.ts";
+import { earlierInSecond, releaseLabel } from "../agents/index.ts";
+import { workerRuntimeView } from "../checkpoints/index.ts";
 import {
   findIdempotent,
   type IdempotencyScope,
@@ -142,13 +136,13 @@ import {
   encodeTurnCursor,
   rethrowCursorCastError,
 } from "../cursors.ts";
-import { captureWorkspaceMcpStart } from "../extensions/mcp/agent-workspace-mcp.ts";
-import { captureGitHubPolicyStart } from "../github/github-settings.ts";
+import { captureWorkspaceMcpStart } from "../extensions/index.ts";
+import { captureGitHubPolicyStart } from "../github/index.ts";
 import {
   budgetAccountRefused,
+  readArchivedWorkspaceLimit,
   sessionLimitRefused,
-} from "../limits/exchange-budget.ts";
-import { readArchivedWorkspaceLimit } from "../limits/workspace-limit.ts";
+} from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
