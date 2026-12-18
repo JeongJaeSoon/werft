@@ -646,7 +646,7 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     {
       name: "egress_denials_last_10m",
       type: "gauge",
-      help: "Destinations the egress proxy refused a session's engine that were recorded in the last ten minutes, all sessions together: one per turn, host and port, at most 50 per attempt.",
+      help: "Destinations the egress proxy refused a session's engine that were first recorded in the last ten minutes, all sessions together: one per turn, host, port, method and reason, however often it was refused again.",
       samples: [{ labels: {}, value: snapshot.recentEgressDenials.total }],
     },
     {
