@@ -1,42 +1,53 @@
 ---
-title: API ユースケースガイド
-description: ユースケースごとに、どの API をどの順で呼ぶか。書かれたとおりに動くコマンド付き
+title: "HTTP API ガイド"
+description: curl でセッションを作り、答え、見守り、止め、結果を受け取る方法を作業ごとに案内します。
 ---
 
 {/*
-api-guide.mdx の翻訳です。コードブロックは韓国語ページと同一に保ちます。
-tests/docs-i18n-code.test.ts が比較します。CI が実行するのは韓国語ページだけです。
-*/}
+Every ```bash block on this page runs, in order, in one `bash -euo pipefail`,
+in CI (the `quickstart` job, tests/e2e/quickstart.sh), the hidden ones in the
+comments below included: they start the local stack, wait and check. Keep
+illustrative commands in `sh`, `json`, or `text` blocks. Code blocks must stay
+byte-identical in the en and ja pages, and no comment may hold a star-slash.*/}
 
-「どのエンドポイントをどの順で呼べばよいか」をすばやく知りたい API 利用者向けの、動かせるガイドです。リクエストとレスポンスのスキーマの正本は `docs/openapi.json` で、デプロイしたサーバーの認証不要な `GET /docs` が、同じオリジンの `/docs/scalar.js` とあわせて読み取り専用のリファレンスを返します。このサイトの [HTTP API ページ](/reference/http-api/auth/getApiRoot)も同じ仕様から生成されています。このガイドはスキーマを写さず、operation 名でリンクします。下の `bash` ブロックは compose の偽の Messages API に対して書かれたとおりに動くので、Anthropic アカウントは要らず、費用もかかりません。
+このページは Werft `/v1` API を `curl` で呼ぶ方法を作業ごとにまとめています。各節は一つの作業と、それに要るリクエスト一つか二つを示します。
 
-例ではローカルの既定アドレス `http://127.0.0.1:3000` を使います。デプロイしたサーバーでは `API` だけを変えます。
+すべてのフィールドとエラーコードは [HTTP API リファレンス](/reference/http-api/auth/getApiRoot)を参照してください。サーバーの `GET /docs` でも同じリファレンスを見られます。
 
-## 1. API key で認証して scope を確認する
+## 始める前に
 
-OpenAPI: [`getApiRoot`](/reference/http-api/auth/getApiRoot)
+すべての例は下の三つの変数を使います。一度だけ設定します。
 
-**目標.** Bearer API key を用意し、後のユースケースに必要な最小限の scope を 1 回の呼び出しで確認します。読み取り、セッション入力、承認、制御、復旧は `sessions:read`、`sessions:write`、`sessions:approve`、`sessions:control`、`sessions:recover` に分かれています。
+- `API`: Werft サーバーのアドレス。
+- `KEY`: コンソールの **API キー** 画面で作ったキー。
+- `H`: すべてのリクエストに付ける認証と形式のヘッダー。
 
-**手順.** key の要らない fake モデル(`--fake-model`、[開発用サーバーの実行](/run-server/dev-server))でローカルスタックを起動し、key を発行して、`GET /v1` で key が有効なことを確認します。`demo-key` はデモ owner の個人 key を、`demo-release` はデモエージェント `release-notes` の有効な release id を返します。権限要求と質問に回答できるのは Web にログインした人だけです。個人 key やエージェント key で送った回答は 403 `FORBIDDEN`(`reason_code: role`)になります。そこで、セッションを開いた key の持ち主であるデモ owner が `POST /v1/auth/login` で受け取ったセッション cookie(`ANSWER`)で回答します。cookie で送る GET 以外の要求には `X-Requested-With: werft-web` ヘッダーが必要です。回答できるのは、turn を依頼した人(個人 key で開いたセッションならその key の持ち主)、そのエージェントの管理者、workspace の admin です。push 要求の receipt は 2 本目の key(`APPROVER_KEY`)で読みます。同じ owner で 2 本目の key を発行するのはデモとテスト用の方法です。本番では `scripts/local.sh` の行を省き、自分の key を `KEY` に、使うエージェントの有効な release id(エージェント詳細のリリースタブ)を `WERFT_AGENT_RELEASE_ID` に入れます。
+```sh
+API=https://werft.example.com
+KEY=<api-key>
+H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
+```
 
+POST リクエストには `Idempotency-Key` ヘッダーも付けます。例では `$(uuidgen)` で新しい値を作ります（[9 節](#9-idempotency-key-で安全に再試行する)）。
+
+{/*
 ```bash
 scripts/local.sh up --fake-model
 KEY=$(scripts/local.sh demo-key \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)
-export WERFT_AGENT_RELEASE_ID=$(scripts/local.sh demo-release release-notes)
+AGENT=$(scripts/local.sh demo-agent release-notes)
 # The receipt of a push request is read with a second key, not the key that opened the session.
 APPROVER_KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:approve)
 API=http://127.0.0.1:3000
-AUTH=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
+H=(-H "Authorization: Bearer $KEY" -H 'Content-Type: application/json')
+AUTH=("${H[@]}")
 APPROVE=(-H "Authorization: Bearer $APPROVER_KEY" -H 'Content-Type: application/json')
-# A key cannot answer a permission request or a question. The person who opened the session (the demo owner) answers with the cookie of a web login.
+# A key cannot answer a permission request or a question; the demo owner answers with a web login cookie.
 OWNER_COOKIE=$(curl -sS -o /dev/null -D - "$API/v1/auth/login" -H 'Content-Type: application/json' \
   -H 'X-Requested-With: werft-web' -d '{"email":"demo-owner@example.test","password":"demo-local-only"}' |
-  sed -n 's/^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*/\1/p')
+  sed -n 's#^[Ss]et-[Cc]ookie: \(__Host-werft_session=[^;]*\).*#\1#p')
 test -n "$OWNER_COOKIE"
-ANSWER=(-H "Cookie: $OWNER_COOKIE" -H 'X-Requested-With: werft-web' -H 'Content-Type: application/json')
-
+WEB=(-H "Cookie: $OWNER_COOKIE" -H 'X-Requested-With: werft-web' -H 'Content-Type: application/json')
 DOCS_STATUS=$(curl -sS -o /tmp/werft-api-docs.html -w '%{http_code}' "$API/docs")
 SCALAR_STATUS=$(curl -sS -o /tmp/werft-scalar.js -w '%{http_code}' "$API/docs/scalar.js")
 printf 'GET /docs %s, GET /docs/scalar.js %s\n' "$DOCS_STATUS" "$SCALAR_STATUS"
@@ -44,10 +55,9 @@ test "$DOCS_STATUS" = 200
 test "$SCALAR_STATUS" = 200
 grep -q 'src="/docs/scalar.js"' /tmp/werft-api-docs.html
 test -s /tmp/werft-scalar.js
-
 wait_for() {
   local -a as=("${AUTH[@]}")
-  [ "${4:-}" = answerer ] && as=("${ANSWER[@]}")
+  [ "${4:-}" = answerer ] && as=("${WEB[@]}")
   for _ in $(seq 1 180); do
     [ "$(curl -sS "$API$1" "${as[@]}" | jq -r "$2")" = "$3" ] && return 0
     sleep 1
@@ -69,69 +79,121 @@ wait_for_pending() {
 revision() {
   curl -sS "$API/v1/sessions/$SID" "${AUTH[@]}" | jq .revision
 }
-
 curl -sS "$API/v1" "${AUTH[@]}" | jq -e '.owner_id != null'
 ```
+*/}
 
-**期待するレスポンス.** `GET /v1` は、認証された `owner_id` を含む 200 の JSON を返します。
+## 1. API key で認証して scope を確認する
 
-**よくあるエラー.** 401 `UNAUTHORIZED` は key が空か、別のインストールで発行された key です。403 `FORBIDDEN` は、呼んだ operation の scope が足りません。key をログやドキュメントに貼らず、環境変数かシークレットマネージャー経由で渡します。
+OpenAPI: [`getApiRoot`](/reference/http-api/auth/getApiRoot)
 
-## 2. セッションを作る: リリースとリポジトリを選ぶ
-
-OpenAPI: [`createSession`](/reference/http-api/sessions/createSession)、[`getSession`](/reference/http-api/sessions/getSession)
-
-**目標.** エージェントのリリースとリポジトリを指定して、セッションと最初の turn を永続的に受け付けさせます。
-
-**手順.** セッションは常にエージェントのリリースから作ります([作成](/agents/create))。`agent_release_id`、`repository_id`、最初の `message` を送り、レスポンスの `session_id` と `turn_id` を保存します。この例は、次の節で権限リクエストを見せるために、ファイルを書くツールを呼ぶ偽の台本を使います。実際の Claude スタック(`scripts/local.sh up`)では、実際の Anthropic 接続で作ったリリースを使い、`message` は自由なテキストです。任意の `model` フィールドで、リリースの接続が提供するモデルのひとつを選べます。省くとリリースのカードのモデルで動き、選んだモデルは `GET /v1/sessions/{id}` の `runtime.model` に出ます。
-
-
-`repository_id` は任意です。送るなら、ワークスペースの上限とエージェントの GitHub 設定の範囲内でなければなりません。開始リポジトリのないセッションは空の作業ディレクトリから始まり、セッション取得の `repository_id` は `null` です。リポジトリがないので push リクエストは 409 `PUSH_SOURCE_MISSING` になり、リポジトリの CLAUDE.md も読みません。`repository_id` を省くと、GitHub 設定があるエージェントはリポジトリなしで始まり、必要なリポジトリだけを付けます(設定がない古いエージェントはリリースのリポジトリで始まります。[リポジトリなしで始める](/sessions/start#without-repository))。リポジトリなしで作るときの作成 body は次のとおりです。
-
-```json
-{ "agent_release_id": "sha256:…", "message": "회의 메모를 세 줄로 요약해 줘." }
-```
+ほかのリクエストを送る前に、キーが正しいかを確かめます。
 
 ```bash
-CREATE_BODY=$(jq -nc --arg message 'GATE-SPEC {"id":"guide-permission","steps":[{"tool":"Write","input":{"file_path":".claude/api-guide.txt","content":"guide\n"}}],"final":"wrote .claude/api-guide.txt"}' \
-  '{agent_release_id:env.WERFT_AGENT_RELEASE_ID, repository_id:"sample-app", message:$message}')
-CREATE_KEY=$(uuidgen)
+curl -sS "$API/v1" "${H[@]}"
+```
+
+- 正しければ `200` と `owner_id` が返ります。
+- キーがない、または違えば `401 UNAUTHORIZED` です。
+- キーに必要な scope がなければ `403 FORBIDDEN` です。
+
+このページの作業に要る scope は次のとおりです。キーを作るときは使うものだけを選びます。
+
+| scope | できること |
+| --- | --- |
+| `sessions:read` | セッション・ターン・イベント・使用量・出力を読む |
+| `sessions:write` | セッションを作る、メッセージを送る、push を要求する |
+| `sessions:approve` | 権限リクエストと質問に答える（ログインした人のみ、[3 節](#3-pending-requests-で承認と質問に答える)） |
+| `sessions:control` | interrupt、pause、resume、terminate、close |
+| `sessions:recover` | 復旧判断 |
+
+## 2. セッションを作る
+
+OpenAPI: [`listUsableAgents`](/reference/http-api/agents/listUsableAgents), [`createSession`](/reference/http-api/sessions/createSession)
+
+エージェントに仕事を任せるにはセッションを作ります。最初のメッセージが最初のターンになります。
+
+まず、このキーで始められるエージェントとその id を見ます。
+
+```bash
+curl -sS "$API/v1/usable-agents" "${H[@]}" | jq '.items[] | {slug, id}'
+```
+
+受け取った `id` を `agent_id` に入れてセッションを作ります。セッションは常にそのエージェントの今の設定、つまり最後に保存した設定で動きます。
+
+```sh
+curl -sS "$API/v1/sessions" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"agent_id":"<agent-id>","message":"Summarize the meeting notes in three lines."}'
+```
+
+{/*
+```bash
+CREATE_BODY=$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-permission","steps":[{"tool":"Write","input":{"file_path":".kube/api-guide.txt","content":"guide\n"}}],"final":"wrote .kube/api-guide.txt"}' \
+  '{agent_id:$agent, repository_id:"sample-app", message:$message}')
 created=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
-  -H "Idempotency-Key: $CREATE_KEY" --data "$CREATE_BODY")
-echo "$created" | jq .
+  -H "Idempotency-Key: $(uuidgen)" --data "$CREATE_BODY")
 echo "$created" | jq -e '.status == "queued" and .turn_id == "1"'
 SID=$(echo "$created" | jq -r .session_id)
 ```
+*/}
 
-**期待するレスポンス.** 201 で、`session_id`、`turn_id: "1"`、`receipt_id`、`receipt_status: "accepted"`、`status: "queued"` が返ります。実際の結果は、作成 receipt に残った古い受付ボディではなく、turn を読んで判断します。
+- 応答は `201` で、`session_id`、`turn_id: "1"`、`receipt_id`、`status: "queued"` が返ります。
+- `repository_id` を入れるとそのリポジトリで作業します。省くと、GitHub 設定のあるエージェントはリポジトリなしで始まります（[セッションの開始](/sessions/start)）。
+- `model` を入れると、エージェントのカードのモデルの代わりにそのモデルを使います。
+- 空いたワーカーがなければ、拒否せず `queued` で待ちます。
+- 別のワークスペースのエージェント、使えない非公開エージェント、まだ公開していないエージェントは、存在しないエージェントと同じく `404 NOT_FOUND` です。
+- 従来の `agent_release_id` も 1 リリースの間は受け付けます。このフィールドで作ったセッションの `201` 応答には `Deprecation: true` ヘッダーが付き、次のリリースで削除されるので `agent_id` に移してください。両方を同時に送る、または両方とも省くと `400 BAD_REQUEST` です。プレビュー（`preview: true`）だけは、試す release を `agent_release_id` で指定します。
+
+よくあるエラー:
+
+- `400`: 本文が誤っているか、`Idempotency-Key` がありません。
+- `404`: エージェントが見つかりません。
+- `409 IDEMPOTENCY_CONFLICT`: 同じキーで別の本文を送りました。
+- `422 UNSUPPORTED_CAPABILITY`: このサーバーではそのモデルやリポジトリを使えません。
 
 ### セッションのタイトル
 
-任意の `title` フィールドで、セッションに名前を付けられます。渡した場合は、連続する空白と改行を 1 つの空白にまとめ、両端を切り落とし、その結果をそのまま保存します。そのうえで、空のタイトルや 80 文字(書記素クラスター: 絵文字や結合文字列は 1 と数える)を超えるタイトルは 400 です。省略すると、最初の `message` から同じ規則で、モデルを呼ばずにタイトルを作ります。まとめたテキストが 80 文字以下ならそのまま使い、超える場合は最初の 79 文字を残し、末尾の空白を除いて `…` を付けます。同じメッセージからは常に同じタイトルになります。空白だけのメッセージは `title: null` です。このフィールドができる前のセッションは埋め戻されず `null` と読まれ、画面にはセッション id が出ます。
-
-`title` は `GET /v1/sessions` の items と `GET /v1/sessions/{id}` の詳細に現れます。名前を変えるには `PATCH /v1/sessions/{id}`(`updateSession`)に `{"title": "..."}` を送ります。Idempotency-Key は要らず、値は同じ規則で正規化して保存され、レスポンスは詳細ボディの 200 です。セッションの `revision` は上がらず、receipt も残りません。タイトルが実際に変わったときは、SSE に `status` イベントが 1 つ出て、新しいタイトルは `data.data.title` にあります(`phase` はその時点のセッション状態)。同じタイトルならイベントは出ません。名前を変えられるのは次の人です。作成者、そのエージェントの管理者、admin です。作成者の user id が記録されているセッションはその user id で、記録されていないセッションは作成した key で判断します。key で呼ぶときに比べる user id は、その key を発行した人のものです。レスポンスが詳細ボディなので、key には `sessions:write` と `sessions:read` の両方が必要です。共有で閲覧だけできる人は 403(`reason_code: role`)、セッションが見えない人は 404 です。
+タイトルを渡さなければ最初のメッセージから作ります。後で変えるには `PATCH` を送ります。
 
 ```bash
-curl -sS -X PATCH "$API/v1/sessions/$SID" "${AUTH[@]}" \
-  --data '{"title":"권한 요청 예시 세션"}' | jq '{id, title, revision}'
+curl -sS -X PATCH "$API/v1/sessions/$SID" "${H[@]}" -d '{"title":"Weekly meeting summary"}'
 ```
 
-**よくあるエラー.** 422 `UNSUPPORTED_CAPABILITY` は、モデルかリポジトリの選択が不正です。モデルがリリースの接続の一覧にないと、メッセージは `Model <model> is not on the model list of connection <id>; …` です。409 `RELEASE_SPEC_UNAVAILABLE` は、リリースの接続が無効になったか、モデルが接続の一覧から外れたことを意味し、別の接続かモデルでリリースを作り直します。`repository_id: null` は省略ではなく 400 です。`createSession` は契約上 429 `RATE_LIMITED` を返すことがあるので、あとで再試行します。入力キューの上限はメッセージの追加に適用されます(4 節)。保存容量の上限は 413 `STORAGE_LIMIT_EXCEEDED` として現れ、`/v1/limits` を見ます。実行スロットが足りないとき、セッションは拒否されず `queued` で待ちます。セッションのコストと token の上限はリクエストを拒否せず、超えたあとでセッションの `attention` の `BUDGET_EXCEEDED` と `/usage` の `budget_exceeded: true` に現れます(8 節)。409 `IDEMPOTENCY_CONFLICT` なら、同じキーに別の本文を送っています。
+- タイトルは 80 文字までです。空、またはそれより長いと `400` です。
+- 変えられるのはセッションを作った人、エージェントの管理者、ワークスペース管理者だけです。
 
 ## 3. pending-requests で承認と質問に答える
 
-OpenAPI: [`listPendingRequests`](/reference/http-api/pending-requests/listPendingRequests)、[`answerPendingRequest`](/reference/http-api/pending-requests/answerPendingRequest)、[`getReceipt`](/reference/http-api/limits-and-receipts/getReceipt)
+OpenAPI: [`listPendingRequests`](/reference/http-api/pending-requests/listPendingRequests), [`answerPendingRequest`](/reference/http-api/pending-requests/answerPendingRequest)
 
-**目標.** worker が待っているツールの承認と `AskUserQuestion` を、同じ pending-requests の流れで処理します。
+エージェントがツールを使う許可を求めたり質問したりすると、答えるまでターンが止まります。開いているリクエストを読んで答え、ターンを先へ進めます。
 
-**手順.** 欲しい種類の保留中リクエストが一覧に現れるまで待ち、その `request_id` を読みます。権限リクエストには `action`(`allow` か `deny`)で、質問リクエストには `question_id` ごとの `selected_option_ids` か `free_text` で答えます。レスポンスは 202 の receipt なので、receipt と turn を読み直します。
-
+{/*
 ```bash
 wait_for_pending permission
-echo "$pending" | jq -e '.items[0].kind == "permission"'
-PERMISSION_REQUEST_ID=$(echo "$pending" | jq -r '.items[0].request_id')
+```
+*/}
 
-permission_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${ANSWER[@]}" \
+```bash
+curl -sS "$API/v1/sessions/$SID/pending-requests" "${H[@]}"
+```
+
+答えは API キーでは送れません。キーで送ると `403 FORBIDDEN` です。コンソールか Slack で答えるか、ログインした人の Cookie で送ります。
+
+- Cookie で送るときは `X-Requested-With: werft-web` ヘッダーを付けます。
+- 権限リクエストには `action`（`allow` または `deny`）で答えます。
+- 質問には `answers` に質問ごとの `selected_option_ids` か `free_text` を入れます。
+
+```sh
+WEB=(-H "Cookie: <login-cookie>" -H 'X-Requested-With: werft-web' -H 'Content-Type: application/json')
+curl -sS "$API/v1/sessions/$SID/answers" "${WEB[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"request_id":"<request_id>","kind":"permission","action":"allow"}'
+```
+
+{/*
+```bash
+PERMISSION_REQUEST_ID=$(echo "$pending" | jq -r '.items[0].request_id')
+permission_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${WEB[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --arg request_id "$PERMISSION_REQUEST_ID" \
     '{request_id:$request_id, kind:"permission", action:"allow"}')")
@@ -140,19 +202,16 @@ echo "$permission_answer" | jq -e '.approval.surface == "web" and (.approval.dec
 wait_for "/v1/sessions/$SID/turns/1" .status completed
 wait_for "/v1/receipts/$(echo "$permission_answer" | jq -r .receipt_id)" .status succeeded answerer
 curl -sS "$API/v1/receipts/$(echo "$permission_answer" | jq -r .receipt_id)" \
-  "${ANSWER[@]}" | jq -e '.operation == "answer" and .status == "succeeded"'
-
+  "${WEB[@]}" | jq -e '.operation == "answer" and .status == "succeeded"'
 question_message=$(jq -nc --arg message 'GATE-SPEC {"id":"guide-question","steps":[{"tool":"AskUserQuestion","input":{"questions":[{"question":"Which environment?","header":"Environment","options":[{"label":"staging","description":"safe"},{"label":"production","description":"live"}],"multiSelect":false}]}}],"final":"selected"}' \
   '{message:$message}')
 curl -sS "$API/v1/sessions/$SID/messages" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" --data "$question_message" | jq -e '.turn_id == "2"'
 wait_for_pending question
-echo "$pending" | jq -e '.items[0].kind == "question"'
 QUESTION_REQUEST_ID=$(echo "$pending" | jq -r '.items[0].request_id')
 QUESTION_ID=$(echo "$pending" | jq -r '.items[0].questions[0].question_id')
 OPTION_ID=$(echo "$pending" | jq -r '.items[0].questions[0].options[0].option_id')
-
-question_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${ANSWER[@]}" \
+question_answer=$(curl -sS "$API/v1/sessions/$SID/answers" "${WEB[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --arg request_id "$QUESTION_REQUEST_ID" --arg question_id "$QUESTION_ID" --arg option_id "$OPTION_ID" \
     '{request_id:$request_id, kind:"question", answers:[{question_id:$question_id, selected_option_ids:[$option_id]}]}')")
@@ -160,21 +219,23 @@ echo "$question_answer" | jq -e '.receipt_status == "accepted"'
 wait_for "/v1/sessions/$SID/turns/2" .status completed
 wait_for "/v1/receipts/$(echo "$question_answer" | jq -r .receipt_id)" .status succeeded answerer
 ```
+*/}
 
-**期待するレスポンス.** 一覧の `items` には `kind: "permission"` か `kind: "question"` と有効期限があります。回答レスポンスの `approval` には、誰が答えたか(`answered_by`: プリンシパルとその背後の人)、画面(`surface`: `web`、`api`、`slack`)、回答を許した `session.approve` 判断の `decision_id` があります。同じ値は承認の行(`pending_requests`)にも残り、同じ Idempotency-Key で再送すると同じ `approval` が返ります。拒否(`action: "deny"`)の `reason` は任意で、空なら worker は理由なしの拒否としてモデルに伝えます。承認(`action: "allow"`)には `reason` を付けられません(400 `note_not_accepted`)。回答は `receipt_status: "accepted"` で受け付けられ、worker がそれを消費すると receipt は `succeeded`、turn は `completed` になります。worker は次のポーリングで回答の消費を報告するので、turn が先に `completed` になることがあります。receipt を 1 回だけ読まず、`succeeded` を待ってください。
-
-worker はリクエストを待つ間にその地点のチェックポイントを取り、回答前に worker が止まってもそのリクエストを再開できるようにします。このチェックポイントを取ろうとして残せなかったときは、SSE に `system` イベント(`subtype: "approval_checkpoint_failed"`、`request_id`、`reason`)がそのリクエストごとに 1 回届きます。`reason` は `capture_failed`(取れなかった)、`capture_timed_out`(決められた時間内に取れなかった)、`verification_failed`(取ったチェックポイントをコントロールプレーンが検証できなかった)のいずれかです。同じ turn で後に取った承認待ちのチェックポイントがそのリクエストを含まない限り、答える前に worker が止まると turn は `outcome_unknown` になります(7 節の復旧判断)。このイベントは登録時の記録なので、次のチェックポイントが `durability.checkpoint_pending_reason` を消しても残ります。
-
-**よくあるエラー.** 409 `REQUEST_EXPIRED` は、リクエストの期限が切れたか、worker がすでに諦めたことを示すので、新しいセッションか turn でもう一度求めます。404 `NOT_FOUND` は、そのセッションかリクエストが現在のプリンシパルから見えないか、すでに閉じています。承認 scope がないと 403 `FORBIDDEN` です。
+- 応答は `202` と receipt です。エージェントが答えを受け取ると receipt が `succeeded` になります。
+- `409 REQUEST_EXPIRED`: すでに答えたか、時間切れで閉じたリクエストです。
 
 ## 4. メッセージを送って turn の状態を読む
 
-OpenAPI: [`appendSessionMessage`](/reference/http-api/messages-and-turns/appendSessionMessage)、[`getSessionTurn`](/reference/http-api/messages-and-turns/getSessionTurn)
+OpenAPI: [`appendSessionMessage`](/reference/http-api/messages-and-turns/appendSessionMessage), [`getSessionTurn`](/reference/http-api/messages-and-turns/getSessionTurn)
 
-**目標.** 既存セッションの同じエンジン会話に入力を足し、結果が終端かどうかを確認します。
+続けて仕事を頼むにはメッセージを送ります。メッセージ一つがターン一つになります。
 
-**手順.** メッセージ POST の `turn_id` を保存し、その turn を読みます。終了したかどうかは、セッションの要約 `status` や SSE 接続が閉じたかではなく、turn の `status` が `completed`、`failed`、`interrupted`、`cancelled`、`outcome_unknown` のどれかかで判断します。
+```sh
+curl -sS "$API/v1/sessions/$SID/messages" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"message":"Turn the summary into a table."}'
+```
 
+{/*
 ```bash
 message=$(curl -sS "$API/v1/sessions/$SID/messages" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
@@ -182,68 +243,73 @@ message=$(curl -sS "$API/v1/sessions/$SID/messages" "${AUTH[@]}" \
 TURN_ID=$(echo "$message" | jq -r .turn_id)
 echo "$message" | jq -e '.receipt_status == "accepted" and .turn_id == "3"'
 wait_for "/v1/sessions/$SID/turns/$TURN_ID" .status completed
-curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${AUTH[@]}" \
-  | jq -e '.status == "completed"'
+```
+*/}
+
+応答の `turn_id` でターンの状態を読みます。
+
+```bash
+curl -sS "$API/v1/sessions/$SID/turns/$TURN_ID" "${H[@]}"
 ```
 
-**期待するレスポンス.** メッセージは 202 と新しい `turn_id` を返し、turn の読み取りは最終状態とコミット済みの結果を返します。
+- `status` が `completed`、`failed`、`interrupted`、`cancelled`、`outcome_unknown` のどれかならターンは終わっています。
+- `completed` はエンジンが正常に終わったという意味だけです。仕事をやり終えたかは [5 節](#5-sse-で進行を見て-last-event-id-で再接続する)のイベントで見ます。
 
-`completed` は、エンジンが turn を正常に終えたという意味で、依頼した作業が終わったという意味ではありません。モデルが「まずファイル一覧を見ます」と言ってツールを 1 回呼んで答えを終えても、ツールがエラーの `tool_result` を受け取っても、turn は `completed` です。プラットフォームは、作業が完了したかをモデルの答えから解釈しません。クライアントは、[5 節](#5-sse-で進行を見て-last-event-id-で再接続する)の `assistant`、`tool_use`、`tool_result` イベントで作業が終わったかを確かめ、終わっていなければ同じセッションに次のメッセージを送ります。5 節の最初の接続は過去の turn のイベントも再生するので、`data.turn_id` がこの turn のイベントだけを見てください。
+よくあるエラー:
 
-**よくあるエラー.** 409 `SESSION_PAUSED` や `RECOVERY_REQUIRED` のときは、これ以上入力を送らず、先に resume するか復旧判断をします。セッションは受けた入力をいくつでも順番に並べるので、待っている入力の数で拒否することはありません。インストールの入力の保管の上限を超えると 413 `STORAGE_LIMIT_EXCEEDED` です。
-
-**長いセッションのトランスクリプト上限.** 1 つのチェックポイントが運べるトランスクリプトには、部分ごとの上限と、全体(ルートとすべてのサブエージェント)の上限があります。セッションが上限に近づくと事前に警告され、上限を超えると新しい turn を受け付けなくなります。
-
-- 最後にコミットされたチェックポイントのトランスクリプトが全体の上限の 80% 以上になると、セッション詳細の `attention` が `{ "code": "TRANSCRIPT_LIMIT", "reason": "transcript_near_limit", "transcript_bytes": …, "limit_bytes": … }` になります。その線を越えた最初のチェックポイントがコミットされるとき、`system` イベント(`subtype: "transcript_near_limit"`、`transcript_bytes`、`warn_bytes`、`limit_bytes`、`checkpoint_revision`)が SSE に 1 回届きます。まだ何も塞がれていません。作業を終えて新しいセッションに移る頃合いです。
-- 上限を超えると、その turn は実行されたとおり `completed` のままですが、新しいチェックポイントはできません。`durability.checkpoint_pending_reason` が `transcript_too_large`(1 つの部分が超えたときは `transcript_part_too_large`)になり、通常の公開失敗 `publish_failed` と区別されます。`attention.reason` も同じ値で、`limit_bytes` はその reason が指す上限です。最初に記録されるとき、`system` イベント(`subtype: "transcript_limit_reached"`、`reason`、`limit_bytes`)が SSE に 1 回届きます。
-- この状態のセッションは、新しいメッセージを 409 `CHECKPOINT_UNAVAILABLE` で拒否し、すでにキューにあった入力も実行しません。以前の turn と最後のチェックポイントはそのままで、そのチェックポイントが復元点です。トランスクリプトは同じエンジンセッションの中では縮まないので、待っても解消しません。新しいセッションを開くか、セッションが `recovery_required` になったら `start_fresh` で文脈なしに続けます([7 節](#7-outcome_unknown-と-recovery_required-の復旧判断))。このセッションの close も 409 `CHECKPOINT_UNAVAILABLE` です。閉じるには、terminate してから recovery close を使います。
-
-**バックグラウンド作業を残した turn とアイドル中のセッション.** turn が終わるときにバックグラウンド作業(バックグラウンドで実行したコマンドや dev server など)がまだ動いていると、その turn は `completed` で終わりますが、チェックポイントはできず、`durability.checkpoint_pending_reason` が `background_writer` になります。
-
-- バックグラウンド作業が終わると、worker は次のメッセージを待たずにその turn のチェックポイントを取ります。`durability.last_checkpointed_turn_id` がその turn になり、pending reason は消えます。turn の状態は変わりません。
-- バックグラウンド作業が終わったあとにエンジンが自分から出した答えは、その turn のイベントとして届きます。イベントの `turn_id` はその turn で、`data.after_turn` は `true` です。turn が終わるまでの答えだけを見るには、`after_turn` のないイベントだけを見ます。
-- 新しいメッセージがないセッションの worker がアイドル時間の上限に達したとき、バックグラウンド作業がまだ動いていれば、さらに 5 分待ってからその作業を止め、エンジンがそれに答えるのを待って(最大 1 分)、チェックポイントを取って終了します。SSE に `system` イベント(`subtype: "background_tasks_stopped"`、`commands`)が 1 回届きます。`commands` は止めたプロセスのコマンド名で、引数は含みません。次の turn のエンジン入力の先頭にも、同じ内容が 1 行付きます。その作業がまだ必要なら、次のメッセージでもう一度起動するよう依頼してください。
-- セッションをチェックポイントから復元し、そのチェックポイントが `.gitignore` で抜けたパス(ビルド結果、依存関係など)を残していた場合、SSE に `system` イベント(`subtype: "workspace_paths_not_restored"`、`restored_revision`、`paths`、`count`)が復元した revision ごとに 1 回届きます。`paths` は作り直す必要があるかもしれないパスを 20 個まで、`count` は抜けたパス全体の数です。フォルダーは 1 つと数えます(その中のフォルダーは別に数えません)。`paths` には英数字と `. _ @ + - /` だけでできた 128 文字以下の名前だけが入り、それ以外の名前(空白、非 ASCII 文字、129 文字以上など)は `paths` に入らず `count` にだけ数えられます。復元後の最初の turn のエンジン入力の先頭にも、同じ内容が 1 行付きます。
-- slot がすべて埋まっているときに他の所有者のセッションへ slot を譲った turn には、`system` イベント(`subtype: "turn_yielded"`、`continued_by`)が届きます。その turn は `interrupted`(`slot_yielded`)で終わり、`continued_by` は作業を続ける新しい turn の id です。その turn が始まると `system` イベント(`subtype: "turn_yield_resumed"`、`yielded_turn`)が届きます。人の操作は要りません。
-- ターンの時間(`MAX_TURN_SECONDS`)を超えて次のツール呼び出しの前で止まった turn には、`system` イベント(`subtype: "turn_ran_long"`、`continued_by`)が届きます。その turn は `interrupted`(`ran_long`)で終わり、失敗ではありません。`continued_by` は作業を続ける新しい turn の id で、同じ worker がその turn を受け取ります。人の操作は要りません。
-- 上の 2 つの場合のように turn がツール呼び出しの前で止まると、そのとき実行されなかったツール呼び出しの `tool_result` イベントは `data.tool_result.not_run` が `true` で届きます。このイベントの `is_error` は `true` ですが、ツールが失敗したわけではありません。止まる前に実際に実行された呼び出しには `not_run` がありません。
-- その間(5 分の猶予中やその前)に worker が終了シグナル(デプロイ、ノードの退避)を受け取ると、待たずにすぐバックグラウンド作業を止め、同じ方法でチェックポイントを取って終了します。そのチェックポイントを取れなければ、セッションは復旧の判断を待ちます。
-- idle 時間に達したときにチェックポイントを取れなければ(作業スペースが保存の上限を超えているなど)、worker は終了せずセッションに付いたまま残ります。次のメッセージはその worker が受け取って続けるので、409 にはなりません。worker は idle 時間に達するたびにもう一度取ろうとし、取れた時点で終了します。それまで worker の枠を 1 つ使い続けます。
-- チェックポイントの公開がオブジェクトストアやコントロールプレーンの一時的なエラーで失敗すると(`publish_failed`)、worker は同じ turn のチェックポイントをやり直します。その間、次のメッセージはキューに残り、やり直しが成功するとすぐに始まります。最初の失敗から 2 分が過ぎると新しいやり直しは始めず(実行中のものは最後まで行います)、`publish_failed` が表示されたまま次のメッセージを始めます。
+- `409 SESSION_PAUSED`: セッションが一時停止中です。先に `resume` します。
+- `409 RECOVERY_REQUIRED`: 先に復旧判断をします（[7 節](#7-outcome_unknown-と-recovery_required-の復旧判断)）。
+- `409 SESSION_CLOSED`: 閉じたセッションです。
 
 ## 5. SSE で進行を見て Last-Event-ID で再接続する
 
 OpenAPI: [`streamSessionEvents`](/reference/http-api/events/streamSessionEvents)
 
-**目標.** すでに保存されたイベントを再生し、そのあと進行をライブで受け取り、接続が切れたら最後のカーソルの直後から続けます。
+エージェントが何をしているかをその場で見るには、イベントストリームを開きます。
 
-**手順.** 最初の接続の最後の `id` を保存し、再接続リクエストの `Last-Event-ID` ヘッダーに入れて送ります。15 秒の keepalive があるので、健全な状態でもストリームは閉じません。例だけが `--max-time` で切ります。
+```sh
+curl -sSN "$API/v1/sessions/$SID/events" -H "Authorization: Bearer $KEY"
+```
 
+{/*
 ```bash
 FIRST_CODE=$(curl -sSN --max-time 5 "$API/v1/sessions/$SID/events" \
   -H "Authorization: Bearer $KEY" -o /tmp/api-guide-events.txt -w '%{http_code}' || true)
 test "$FIRST_CODE" = 200
 LAST_EVENT_ID=$(awk '/^id: / { id=$2 } END { sub(/\r$/, "", id); print id }' /tmp/api-guide-events.txt)
 test -n "$LAST_EVENT_ID"
-
 RECONNECT_CODE=$(curl -sSN --max-time 2 "$API/v1/sessions/$SID/events" \
   -H "Authorization: Bearer $KEY" -H "Last-Event-ID: $LAST_EVENT_ID" \
   -o /tmp/api-guide-reconnected-events.txt -w '%{http_code}' || true)
 test "$RECONNECT_CODE" = 200
 ```
+*/}
 
-**期待するレスポンス.** 200 `text/event-stream` で、各フレームに `id`、`event`、`data` があります。再接続は、指定したカーソルより後の保存済みイベントを再生し、そのままライブのストリームに続きます。
-
-**よくあるエラー.** 410 `CURSOR_EXPIRED` は、カーソルが保持範囲の外にあるので、セッションと turn の現在の状態を HTTP で読み直し、新しいストリームを始めます。429 のときは、同時ストリーム数を減らします。サーバーは現在イベントを切り詰めないので 410 を出しませんが、クライアントは処理できる必要があります。
+- フレームごとに `id`、`event`、`data` が届きます。主な `event` は `assistant`、`tool_use`、`tool_result`、`question`、`status` です。
+- 接続が切れたら、最後に受け取った `id` を `Last-Event-ID` ヘッダーに入れて開き直します。その次のイベントから続きます。
+- `410 CURSOR_EXPIRED`: その `id` からは続けられません。セッションを読み直して新しいストリームを開きます。
 
 ## 6. interrupt、pause/resume、terminate と receipt の確認
 
-OpenAPI: [`interruptSession`](/reference/http-api/session-control/interruptSession)、[`pauseSession`](/reference/http-api/session-control/pauseSession)、[`resumeSession`](/reference/http-api/session-control/resumeSession)、[`terminateSession`](/reference/http-api/session-control/terminateSession)、[`getReceipt`](/reference/http-api/limits-and-receipts/getReceipt)
+OpenAPI: [`interruptSession`](/reference/http-api/session-control/interruptSession), [`pauseSession`](/reference/http-api/session-control/pauseSession), [`resumeSession`](/reference/http-api/session-control/resumeSession), [`terminateSession`](/reference/http-api/session-control/terminateSession), [`getReceipt`](/reference/http-api/limits-and-receipts/getReceipt)
 
-**目標.** 1 つの turn だけを止める、チェックポイントを残して worker を落として復元する、または実行を強制終了する。非同期の制御はすべて、202 receipt の最終状態まで確認します。
+誤った方向へ進むターンを切るときや、セッションをしばらく止めるときに使います。
 
-**手順.** interrupt は、実行中の `target_turn_id` を送ります。pause、resume、terminate は、競合する変更を防ぐために、直前に読んだ `revision` を `expected_revision` として送ります。terminate は外部への影響を取り消しません。
+| リクエスト | すること | 本文 |
+| --- | --- | --- |
+| `interrupt` | 実行中のターンを一つ切る | `target_turn_id` |
+| `pause` | セッションを止める。メッセージは受け付けない | `expected_revision` |
+| `resume` | 止めたセッションを再び動かす | `expected_revision` |
+| `terminate` | 実行をすぐに落とす | `expected_revision` |
 
+`expected_revision` には `GET /v1/sessions/{id}` の `revision` を入れます。
+
+```sh
+curl -sS "$API/v1/sessions/$SID/pause" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"expected_revision":12}'
+```
+
+{/*
 ```bash
 slow=$(curl -sS "$API/v1/sessions/$SID/messages" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
@@ -256,19 +322,16 @@ wait_for "/v1/sessions/$SID/turns/$SLOW_TURN" .status interrupted
 wait_for "/v1/receipts/$(echo "$interrupt" | jq -r .receipt_id)" .status succeeded
 curl -sS "$API/v1/receipts/$(echo "$interrupt" | jq -r .receipt_id)" "${AUTH[@]}" \
   | jq -e '.result.terminal == "interrupted" and .result.no_op == false'
-
 pause=$(curl -sS "$API/v1/sessions/$SID/pause" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --argjson revision "$(revision)" '{expected_revision:$revision, reason:"api guide"}')")
 wait_for "/v1/receipts/$(echo "$pause" | jq -r .receipt_id)" .status succeeded
 wait_for "/v1/sessions/$SID" .admission_state paused
-
 resume=$(curl -sS "$API/v1/sessions/$SID/resume" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --argjson revision "$(revision)" '{expected_revision:$revision}')")
 wait_for "/v1/receipts/$(echo "$resume" | jq -r .receipt_id)" .status succeeded
 wait_for "/v1/sessions/$SID" .admission_state active
-
 doomed=$(curl -sS "$API/v1/sessions/$SID/messages" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --arg message 'GATE-SPEC {"id":"guide-terminate","steps":[],"final":"never","finalDelayMs":300000}' '{message:$message}')")
@@ -280,47 +343,46 @@ terminate=$(curl -sS "$API/v1/sessions/$SID/terminate" "${AUTH[@]}" \
 echo "$terminate" | jq -e '.receipt_status == "accepted" and .external_effects_reverted == false'
 wait_for "/v1/receipts/$(echo "$terminate" | jq -r .receipt_id)" .status succeeded
 ```
+*/}
 
-**期待するレスポンス.** 各 POST は `receipt_id` を返します。interrupt receipt の `result` には実際の終端状態と `no_op` が、pause や resume の receipt には結果の状態とチェックポイントの revision が、terminate の receipt には実行を取り除いた結果と `external_effects_reverted: false` が記録されます。
+制御リクエストはすべて `202` と `receipt_id` を返します。本当に終わったかは receipt を読んで確かめます。
 
-**よくあるエラー.** 409 `TURN_NOT_STARTED` は、interrupt の対象がまだ queued です。409 `REVISION_CONFLICT` のときは、セッションを読み直し、ユーザーの意図がまだ有効かを判断して、新しい revision で再試行します。409 `RECOVERY_REQUIRED` のときは、次の節の判断を先に行います。
+```sh
+curl -sS "$API/v1/receipts/<receipt_id>" "${H[@]}"
+```
+
+- `status` が `succeeded` か `failed` になるまで読み直します。
+- `409 REVISION_CONFLICT`: その間にセッションが変わりました。読み直して新しい `revision` で送ります。
+- `409 TURN_NOT_STARTED`: 切ろうとしたターンはまだ `queued` です。
+- `terminate` はツールがすでに外で行ったことを元に戻しません（`external_effects_reverted: false`）。
 
 ### セッションを終える: close、terminate、recovery close
 
-OpenAPI: [`closeSession`](/reference/http-api/session-control/closeSession)、[`terminateSession`](/reference/http-api/session-control/terminateSession)、[`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRecovery)
+OpenAPI: [`closeSession`](/reference/http-api/session-control/closeSession), [`terminateSession`](/reference/http-api/session-control/terminateSession), [`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRecovery)
 
-セッションを終える方法は 3 つあります。作業を終えたセッションは close で閉じます。terminate と recovery close は、強制停止と復旧の断念です。3 つは receipt とイベントで区別できます。
+セッションを終える方法は三つです。普段は `close` を使います。
 
-| | close | terminate | recovery close |
-|---|---|---|---|
-| パス | `POST /v1/sessions/{id}/close` | `POST /v1/sessions/{id}/terminate` | `POST /v1/sessions/{id}/recovery-decisions`、`decision: "close"` |
-| いつ使うか | 作業を終えたセッションを閉じる | 暴走した、または止めるべき実行を今すぐ落とす | 運営者が復旧できないセッションを終える |
+| 項目 | `close` | `terminate` | `recovery close` |
+| --- | --- | --- | --- |
+| パス | `POST …/close` | `POST …/terminate` | `POST …/recovery-decisions`（`decision: "close"`） |
+| 使うとき | 仕事を終えたセッションを閉じる | 止めるべき実行をすぐに落とす | 復旧できないセッションを終える |
 | scope | `sessions:control` | `sessions:control` | `sessions:recover` |
-| 受け付ける状態 | `active`、`paused`、resume できる `stopped` | `closed` 以外すべて | `recovery_required`、`stopping`、resume できない `stopped` |
-| 進行中の turn | 最後まで実行してチェックポイントを確定する。強制終了はしない | 実行を強制終了する。turn は `outcome_unknown` のまま残ることがある | 対象はすでに停止したセッション |
-| キュー内の入力 | `closed` にするトランザクションでキャンセル(`SESSION_CLOSED`) | 受け付けた時点でキャンセル(`SESSION_STOPPED`)。`recovery_required` を閉じるときは `SESSION_CLOSED` | 判断した時点でキャンセル(`SESSION_CLOSED`) |
-| 結果の状態 | `closing`、そのあと `closed`(不可逆) | `stopping`、そのあと `stopped`(resume できる)。`recovery_required` からはすぐ `closed`(不可逆) | `closed`(不可逆) |
-| receipt の `operation` と `result` | `close`、`{resulting_admission_state, checkpoint_revision, cancelled_turn_count}` | `terminate`、`{execution_gone, checkpoint_revision, unconfirmed_turn_id, external_effects_reverted}` | `recovery_decision`、`{resulting_admission_state, checkpoint_revision, resumable}` |
-| イベント | `status` `closing`、`closed`、`system` `subtype: session_closed`(`closed_by: "close"`) | `status` `stopping`、`stopped`。`recovery_required` からは `status`(`phase: stopped`、`admission_state: closed`)と `system` `subtype: session_closed`(`closed_by: "terminate"`) | `system` `subtype: recovery_decision`、`decision: "close"` |
+| 実行中のターン | 最後まで動いて保存される | すぐに終わる（`outcome_unknown` になりうる） | すでに止まったセッションに使う |
+| 結果の状態 | `closing` → `closed` | `stopping` → `stopped` | `closed` |
 
-terminate に `expected_admission_state` で判断した時点の admission を一緒に送ると、その間にセッションが別の admission になっていた場合、下記の先の確認を通った新しいリクエストは 409 `REVISION_CONFLICT`(メッセージに現在の admission)で拒否され、セッションはそのままです。確認の順序は次のとおりです。使用済みの Idempotency-Key は、本文が同じならその receipt を現在の状態で返し、本文が違えば `IDEMPOTENCY_CONFLICT` です。次に `closed` のセッションは `SESSION_CLOSED`、次に `expected_revision`、最後に `expected_admission_state` を確認します。revision と admission がどちらも違う場合、メッセージは revision について述べます。`recovery_required` への遷移がすべて revision を上げるわけではないので、確認ダイアログを出してから送るクライアントはこの値を送ります。
+```sh
+curl -sS "$API/v1/sessions/$SID/close" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"expected_revision":12,"reason":"work is done"}'
+```
 
-close は pause と同じように drain します。worker が付いた `active` のセッションは `closing` になり、進行中の turn が終わり、チェックポイントが確定し、実行が消えたのを確認してから `closed` になります。そのとき receipt が `succeeded` になります。worker のないセッション、`paused`、resume できる `stopped` のセッションは、リクエストの中でそのまま閉じます。drain が 60 秒を超えると、セッションの `attention` に `CLOSE_BLOCKED` と理由(`long_turn`、`pending_request`、`mirror_error`、`checkpoint_unavailable`、`execution_pending`)が出ます。開いている承認や質問は close を塞ぎます。答えるか interrupt すると解けます。それでも閉じなければ receipt は失敗し、セッションは `active` に戻ります。キューの入力はそのままです。その状態から抜けるには terminate を使います。進行中の close は `CONTROL_SUPERSEDED` で失敗します。
-
-エージェントの release がないセッション(release が必須になる前に受け付けたセッション)は、どの worker も引き受けられません。v0.4.0 から v0.6.2 までの API は起動するたびに、そうしたセッションのうち閉じていないものを recovery close と同じやり方で閉じました。このとき receipt は作られませんでした。そうして閉じたセッションのストリームには `status` イベント(`admission_state: "closed"`)と `system` `subtype: session_closed`(`closed_by: "agentless_cleanup"`、`reason: "no_agent_release"`)が残り、待っていた制御 receipt は `CONTROL_SUPERSEDED` で失敗しました。その後のリリースは閉じないため、上げる前に[起動時の整理をなくしたリリース](/run-server/self-hosting/upgrade-compose#시작-때-정리를-지운-릴리스)の確認を済ませます。
-
-自分の turn の中で自分のセッションを close するエージェントは、receipt を待ちません。drain はその turn が終わるのを待つので、`accepted` のレスポンスが、その turn の見る最後の答えです。結果を push するには、close が `succeeded` になってから、最後のチェックポイントから push を要求します。最後の turn の中でツールで要求した push は、その turn が終わったチェックポイントを持ちます。close は push リクエストには触れません。
-
-次の例は、別のセッションを作り、その turn を終えて close します。
-
+{/*
 ```bash
 close_session=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
-  --data "$(jq -nc --arg message 'GATE-SPEC {"id":"guide-close","steps":[],"final":"work is done"}' \
-    '{agent_release_id:env.WERFT_AGENT_RELEASE_ID, repository_id:"sample-app", message:$message}')")
+  --data "$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-close","steps":[],"final":"work is done"}' \
+    '{agent_id:$agent, repository_id:"sample-app", message:$message}')")
 CSID=$(echo "$close_session" | jq -r .session_id)
 wait_for "/v1/sessions/$CSID/turns/1" .status completed
-
 CLOSE_KEY=$(uuidgen)
 CLOSE_BODY=$(jq -nc --argjson revision "$(curl -sS "$API/v1/sessions/$CSID" "${AUTH[@]}" | jq .revision)" \
   '{expected_revision:$revision, reason:"work is done"}')
@@ -331,8 +393,6 @@ wait_for "/v1/receipts/$CLOSE_RECEIPT" .status succeeded
 wait_for "/v1/sessions/$CSID" .admission_state closed
 curl -sS "$API/v1/receipts/$CLOSE_RECEIPT" "${AUTH[@]}" \
   | jq -e '.operation == "close" and .result.resulting_admission_state == "closed" and .result.checkpoint_revision != null'
-
-# The same key and body answer the same receipt.
 curl -sS "$API/v1/sessions/$CSID/close" "${AUTH[@]}" \
   -H "Idempotency-Key: $CLOSE_KEY" --data "$CLOSE_BODY" \
   | jq -e --arg receipt "$CLOSE_RECEIPT" '.receipt_id == $receipt'
@@ -342,26 +402,36 @@ CLOSED_STATUS=$(curl -sS -o /tmp/werft-closed.json -w '%{http_code}' \
 test "$CLOSED_STATUS" = 409
 jq -e '.error.code == "SESSION_CLOSED"' /tmp/werft-closed.json
 ```
+*/}
 
-**期待するレスポンス.** close は 202 と receipt を返します。receipt は、実行が消えたのを確認したあとに `succeeded` になり、`result.checkpoint_revision` はセッションの最後のチェックポイントです(turn を一度も実行していないセッションだけ null)。そのあと、メッセージ、resume、pause、terminate、close、復旧判断はすべて 409 `SESSION_CLOSED` です。
-
-**よくあるエラー.** 409 `SESSION_CLOSING` は、close がまだ drain 中なので、receipt を待ちます。409 `CHECKPOINT_UNAVAILABLE` は、最後の turn をカバーする信頼できるチェックポイントがありません。drain する worker がないか、トランスクリプトが上限(`transcript_too_large`、`transcript_part_too_large`)を超えて、drain がチェックポイントを作れません。terminate してから recovery close を使います。409 `RECOVERY_REQUIRED` は、セッションが `recovery_required` か、resume できない `stopped` です。recovery close を使います。409 `SESSION_PAUSED`(pause 中)や `SESSION_STOPPED`(stop 中)のときは、その制御が終わってから再送します。
-
-**運用メモ.** worker 側の attempt の `end_reason` は、worker が close のために落ちるときも `pause` のままです。close と pause は、サーバーログの制御結果(`operation: close`)と receipt で区別します。この機能をロールバックする前に、`closing` のセッションがないことを確認し、あれば terminate で引き抜きます(以前のバイナリは `closing` のセッションを片付けられません)。
+- 閉じたセッションは開き直せません。その後のメッセージと制御は `409 SESSION_CLOSED` です。
+- 答えを待つ権限リクエストや質問があると、`close` は答えが来るまで待ちます。
+- 結果を push するには、`close` の receipt が `succeeded` になった後に要求します（[10 節](#10-セッション結果の-push-を要求する)）。
 
 ## 7. outcome_unknown と RECOVERY_REQUIRED の復旧判断
 
-OpenAPI: [`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRecovery)、[`resumeSession`](/reference/http-api/session-control/resumeSession)、[`getSessionTurn`](/reference/http-api/messages-and-turns/getSessionTurn)
+OpenAPI: [`decideSessionRecovery`](/reference/http-api/recovery/decideSessionRecovery), [`resumeSession`](/reference/http-api/session-control/resumeSession)
 
-**目標.** terminate や worker の喪失のあと、外部への影響を確認できない turn を、運営者が明示的に判断します。`outcome_unknown` を成功か失敗かと推測しないでください。
+ターンが途中で切れ、外で何をしたか分からないと、セッションは `admission_state: recovery_required` になり、そのターンは `outcome_unknown` になります。人が確かめてから、どう続けるかを決めます。
 
-**手順.** セッションの `admission_state: recovery_required` と、対象 turn の `outcome_unknown` を確認します。証拠に合わせて `abandon`、`confirm_completed`、`close`、`start_fresh`、`retry_restore` のどれかを選びます。ここでの `close` は、運営者が復旧を諦める判断です。作業を終えたセッションを閉じる close との違いは、[6 節の比較表](#セッションを終える-closeterminaterecovery-close)を見てください。このシナリオは外部への影響がない fake なので、`abandon` してから resume します。
+| `decision` | 使うとき |
+| --- | --- |
+| `abandon` | そのターンを捨てて続ける |
+| `confirm_completed` | そのターンが最後までやったと確かめた（`evidence_ref` が必要） |
+| `start_fresh` | 前の文脈を捨てて新しく始める |
+| `retry_restore` | 保存した状態を読み込み直す |
+| `close` | セッションを終える |
 
+```sh
+curl -sS "$API/v1/sessions/$SID/recovery-decisions" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
+  -d '{"decision":"abandon","target_turn_id":"6","expected_revision":15,"reason":"no external effect"}'
+```
+
+{/*
 ```bash
 wait_for "/v1/sessions/$SID" .admission_state recovery_required
 curl -sS "$API/v1/sessions/$SID/turns/$DOOMED_TURN" "${AUTH[@]}" \
   | jq -e '.status == "outcome_unknown"'
-
 decision=$(curl -sS "$API/v1/sessions/$SID/recovery-decisions" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --arg turn "$DOOMED_TURN" --argjson revision "$(revision)" \
@@ -369,50 +439,56 @@ decision=$(curl -sS "$API/v1/sessions/$SID/recovery-decisions" "${AUTH[@]}" \
 wait_for "/v1/receipts/$(echo "$decision" | jq -r .receipt_id)" .status succeeded
 curl -sS "$API/v1/receipts/$(echo "$decision" | jq -r .receipt_id)" "${AUTH[@]}" \
   | jq -e '.result.resumable == true'
-
 recovery_resume=$(curl -sS "$API/v1/sessions/$SID/resume" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --argjson revision "$(revision)" '{expected_revision:$revision}')")
 wait_for "/v1/receipts/$(echo "$recovery_resume" | jq -r .receipt_id)" .status succeeded
 wait_for "/v1/sessions/$SID" .admission_state active
 ```
+*/}
 
-**期待するレスポンス.** 復旧 receipt の `result.resumable` が `true` なら、最後のチェックポイントから resume できます。`abandon` は対象 turn を `cancelled` にしますが、すでに起きた外部への影響は取り消しません。
+receipt の `result.resumable` が `true` なら、`resume` でセッションを再び動かします。
 
-**よくあるエラー.** 409 `RECOVERY_REQUIRED` は、必要な判断がまだ残っています。`confirm_completed` には検証できる `evidence_ref` が必要です。チェックポイントがないと、resume は `CHECKPOINT_UNAVAILABLE` で拒否されることがあるので、先に receipt の `resumable` を見ます。
+## 8. 使用量・コスト・予算を読む
 
-## 8. 使用量、コスト、上限を読む
+OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`getUsageSummary`](/reference/http-api/limits-and-receipts/getUsageSummary)
 
-OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage)、[`getUsageSummary`](/reference/http-api/limits-and-receipts/getUsageSummary)、[`getInstallationLimits`](/reference/http-api/limits-and-receipts/getInstallationLimits)
+セッション一つ、または期間全体でいくらかかったかを見ます。
 
-**目標.** セッションごとのプロバイダーコストの推定と入力キューの状態、一定期間に自分が始めたセッションの合計、実行スロット・ストレージ・turn に関するインストール全体の上限を読みます。
-
-**手順.** セッションごとの `/usage`、期間の合計 `/v1/usage/summary`、インストールごとの `/v1/limits` を別々に読みます。`/v1/limits` と `scope=installation` を読めるのは、ログインしたワークスペースの admin(Web コンソールの cookie)だけです。API key は 403 です。人が始めた会話のコストを人ごとに分ける `GET /v1/usage/people` は、admin がワークスペース全体を、`agent_id` を渡すとそのエージェントの分を読みます。エージェントの管理者は、自分のエージェントの `agent_id` を渡したときだけ読めます。返すのはメタデータだけで、メッセージ本文はありません。会話のコストは精算された呼び出しの金額です。報告がないまま運用者が閉じた(`resolved`)呼び出しは 0 を加え、`cost_complete` を false にします。閉じた後に届いた報告は調整として加えるので、その呼び出しは報告の金額だけ加わり(予算アカウントがあれば、アカウントに使った分として計上された金額と同じです)、未完了として数えません。1 つのエージェントの合計は `scope=agent&agent_id=…` で読み、読めるのは、ワークスペースの admin、そのエージェントの管理者だけです(API key は 403、別のワークスペースのエージェントは 404)。メンバーは `GET /v1/limits?scope=me` で、セッションごとの 4 つの上限だけを読みます。コストはプラットフォームの価格表から計算した推定で、請求ではなく、`cost.complete` が false なら、まだ開いている turn か欠けている報告があり、本当の合計は分かりません。`/v1/limits` の `usage.outputs.used_bytes` は、保持されているセッション出力のバイト数で、`usage.storage` とは別に数えられ、上限の強制には使われません。`outputs.complete` が false なら、出力が記録される前のチェックポイントが残っていて、その分が合計から欠けています。
+費用の推移 `GET /v1/usage/series` の `bucket` は `hour`・`day`・`week`・`auto` で、省略すると `day` です。`auto` は期間が 1 日以下なら `hour`、31 日以下なら `day`、それより長ければ `week` でまとめ、`hour` は 31 日以下の期間にだけ使えます（それより長いと `400 BAD_REQUEST`）。
 
 ```bash
-usage=$(curl -sS "$API/v1/sessions/$SID/usage" "${AUTH[@]}")
-echo "$usage" | jq .
-echo "$usage" | jq -e '.period == "session_lifetime" and .cost.kind == "estimated"'
-
-summary=$(curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${AUTH[@]}")
-echo "$summary" | jq .
-echo "$summary" | jq -e '.scope == "me" and .basis.sessions == "created_in_period"'
-
-curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/limits" "${AUTH[@]}" | grep -qx 403
+curl -sS "$API/v1/sessions/$SID/usage" "${H[@]}"
+curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${H[@]}"
 ```
 
-**期待するレスポンス.** セッションのレスポンスは、`cost.amount_usd`、`complete`、報告済み・未報告・開いている turn の数、コストの上限、プロバイダートークンの累計(`token_count`)とトークンの上限(`token_limit`)、キュー内の入力の数を返します。`token_limit` が null なら、そのインストールにはトークンの上限がありません。`budget_exceeded` は、コストかトークンのどちらかの上限に達したら true です。単価が分からない呼び出し(プラットフォームの単価表にも LiteLLM snapshot にもないモデルの呼び出し、または表にあるモデルが自分の項目の範囲を外れた呼び出し)があると、`unknown_price` がその件数(`call_count`)とトークン数(`token_count`)を返します。課金する接続のセッションは、このような呼び出しが生じると次のモデル呼び出しから拒否されます。これらの呼び出しには金額がなく、`cost.amount_usd` には含まれません。`call_count` が 0 より大きいとき、`cost.amount_usd` は単価が分かる呼び出しだけの金額です。セッションの接続が課金なし(`billing: none`)を宣言していれば、`cost.kind` は `"unmetered"` で、コストは増えず、コストの上限はそのセッションに適用されないので `cost_limit_usd` は null ですが、トークンの上限は引き続き適用されます([設定リファレンス](/run-server/self-hosting/model-connections))。合計のレスポンスは、期間(`period`、UTC)に作られたセッションの数、コストの合計(`cost_usd`、各セッションの `cost.amount_usd` の合計)、どれかが不完全なら false になる `cost_complete`、トークンの合計、turn のウォールクロック時間の合計(`run_seconds`)を返します。個人 key は、その作成者が作ったセッションを合計し、作成者のいない key は、その key が始めたセッションを合計します。共有されたセッションは加算しません。admin が読むインストールのレスポンスには、設定された上限(`session_token_limit` を含む)と、現在の実行スロット、キュー内の入力、ストレージ使用量があります。
+{/*
+```bash
+curl -sS "$API/v1/sessions/$SID/usage" "${AUTH[@]}" \
+  | jq -e '.period == "session_lifetime" and .cost.kind == "estimated"'
+curl -sS "$API/v1/usage/summary?scope=me&since=$(date -u +%Y-%m-01)" "${AUTH[@]}" \
+  | jq -e '.scope == "me" and .basis.sessions == "created_in_period"'
+curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1/limits" "${AUTH[@]}" | grep -qx 403
+```
+*/}
 
-**よくあるエラー.** 404 `NOT_FOUND` は、セッションが存在しないか、現在の owner から見えません。403 `FORBIDDEN` は、admin でない呼び出し元が `/v1/limits` か `scope=installation` を読みました。400 は、`since` がない、オフセットのない時刻、`since` より前の `until` です。`complete: false` をコストゼロと読まないでください。503 のときは、DB と使用量の集計を含むインストールの状態を確認します。
+- セッション: `cost.amount_usd`、`token_count`、予算を超えたか（`budget_exceeded`）が返ります。
+- 期間の合計: `scope` は `me`、`agent`（`agent_id` と一緒に）、`installation` のどれかです。API キーで読めるのは `me` だけで、`agent` と `installation` は `403` です。`cost_usd` と `run_seconds` が返ります。
+- 課金しないモデル接続は `cost.kind: "unmetered"` です（[モデル接続](/run-server/self-hosting/model-connections)）。
 
 ## 9. Idempotency-Key で安全に再試行する
 
-OpenAPI: [`appendSessionMessage`](/reference/http-api/messages-and-turns/appendSessionMessage)、[`getReceipt`](/reference/http-api/limits-and-receipts/getReceipt)
+OpenAPI: [`appendSessionMessage`](/reference/http-api/messages-and-turns/appendSessionMessage)
 
-**目標.** 応答が失われたりタイムアウトしたりしたあと、同じコマンドを 2 回実行せずに、元の受付結果をもう一度得ます。
+応答を受け取れなかったとき、同じ仕事が二度起きないようにします。同じキーと同じ本文で送り直すと、最初の応答がそのまま返ります。
 
-**手順.** 変更操作ごとに UUID の key を 1 つ作り、再試行するときは key もボディも変えずに送ります。新しいユーザーの新しい意図には、新しい key を使います。
+```sh
+RETRY_KEY=$(uuidgen)
+curl -sS "$API/v1/sessions/$SID/messages" "${H[@]}" -H "Idempotency-Key: $RETRY_KEY" \
+  -d '{"message":"Turn the summary into a table."}'
+```
 
+{/*
 ```bash
 RETRY_KEY=$(uuidgen)
 RETRY_BODY=$(jq -nc --arg message 'GATE-SPEC {"id":"guide-idempotency","steps":[],"final":"once"}' '{message:$message}')
@@ -424,53 +500,67 @@ test "$first" = "$second"
 RETRY_TURN=$(echo "$first" | jq -r .turn_id)
 wait_for "/v1/sessions/$SID/turns/$RETRY_TURN" .status completed
 ```
+*/}
 
-**期待するレスポンス.** 2 回の呼び出しは同じステータスと受付ボディを返し、turn は 1 回しか作られません。receipt の `result` は最初の受付ボディを保持し、現在の成功や失敗は、receipt の最上位の `status` と turn の読み取りから読みます。
-
-**よくあるエラー.** 同じ key で異なるボディを送ると 409 `IDEMPOTENCY_CONFLICT` です。タイムアウトのあとで結果が不明なまま新しい key で再送すると、コマンドが 2 回実行され得るので、まず同じ key で再試行します。429 と 503 `BACKEND_UNAVAILABLE`(DB の障害、30 秒の処理期限超過)には、待つ秒数の `Retry-After` ヘッダーが付きます。レスポンスにこのヘッダーがあれば、その時間のあとで同じ key とボディで再送します。
+- 同じキーで別の本文を送ると `409 IDEMPOTENCY_CONFLICT` です。新しい仕事には新しいキーを使います。
+- `429` と `503` には `Retry-After` ヘッダーが付きます。その秒数だけ待ってから、同じキーと本文で送り直します。
 
 ## 10. セッション結果の push を要求する
 
-OpenAPI: [`createPushRequest`](/reference/http-api/push-requests/createPushRequest)、[`listPushRequests`](/reference/http-api/push-requests/listPushRequests)、[`getPushRequest`](/reference/http-api/push-requests/getPushRequest)、[`getReceipt`](/reference/http-api/limits-and-receipts/getReceipt)
+OpenAPI: [`createPushRequest`](/reference/http-api/push-requests/createPushRequest), [`getPushRequest`](/reference/http-api/push-requests/getPushRequest)
 
-**目標.** セッションが作ったコミットを、リポジトリの `agent/<session-id>` ブランチに push するよう求めます。人が承認または拒否する段階はありません。エージェントの追加リポジトリへの push ポリシーが `allow`(既定値、この例のデモエージェント)なら、リクエストは作られた時点で承認され、`deny` ならリクエストは拒否されます。以前に push 前の人の承認をオンにしたか、ポリシーを `ask` で保存したエージェントも `deny` として読みます。push は worker ではなくプラットフォーム(API)が、リクエストの数秒後までに行います。コンソールでは次の順になります。新しいエージェント(リリースにも GitHub 設定がないエージェント)は、GitHub タブで最初に保存するまでセッションに GitHub ツールがありません。ふつうはリポジトリのスイッチをオンにすることが最初の保存です(スイッチは切り替えるとすぐ保存されます)。リポジトリをオンにすることが最初の保存なら、push のルールの既定値(追加リポジトリへの push は許可)も一緒に保存されるため、その後に始まるセッションから push できます。
+セッションが作ったコミットを、GitHub リポジトリの `agent/<session-id>` ブランチへ送ります。
 
-**手順.** 空の JSON オブジェクト `{}` をボディにしてリクエストを送ります。プラットフォームは、セッションの最新のチェックポイントの revision とその `git_commit`、セッションの `repository_id`、ブランチ `agent/<session-id>` を固定します。見た revision を固定するには `checkpoint_revision` も送ります。それより新しい revision が保存済みなら `checkpoint_moved` で拒否されます。どちらの場合も、その revision のあとにセッションが行った作業は含まれていないことがあります。同じリポジトリ・対象ブランチに開いたリクエストは 1 つだけ(`requested`、`approved`、`pushing`)なので、そのリクエストが終わってから改めて要求します。前のリクエストの PR の段階がまだ終わっていない(`due`、`opening`)ときも同じ 409 `PUSH_REQUEST_OPEN` です。
+```sh
+curl -sS "$API/v1/sessions/$SID/push-requests" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" -d '{}'
+```
 
+{/*
 ```bash
 push_request=$(curl -sS "$API/v1/sessions/$SID/push-requests" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" --data '{}')
 echo "$push_request" | jq -e --arg branch "agent/$SID" \
   '.state == "approved" and .resolved_by.kind == "policy" and .target_branch == $branch and (.git_commit | test("^[0-9a-f]{40}$"))'
 PUSH_ID=$(echo "$push_request" | jq -r .id)
-PUSH_COMMIT=$(echo "$push_request" | jq -r .git_commit)
 curl -sS "$API/v1/receipts/$(echo "$push_request" | jq -r .resolution_receipt_id)" "${APPROVE[@]}" \
   | jq -e '.operation == "resolve_push" and .result.verdict == "allow"'
-
 for _ in $(seq 1 30); do
   pushed=$(curl -sS "$API/v1/sessions/$SID/push-requests/$PUSH_ID" "${AUTH[@]}")
   echo "$pushed" | jq -e '.state == "pushed" or .state == "failed"' >/dev/null && break
   sleep 1
 done
 curl -sS "$API/v1/receipts/$(echo "$pushed" | jq -r .push_receipt_id)" "${APPROVE[@]}" \
-  | jq '{operation, status, refusal: .result.refusal, remote_ref: .result.remote_ref, git_commit: .result.git_commit, approved_by: .result.approved_by}'
+  | jq '{operation, status, refusal: .result.refusal, remote_ref: .result.remote_ref, git_commit: .result.git_commit}'
 ```
+*/}
 
-**期待するレスポンス.** リクエストは 201 で固定された値を返します。ポリシーが `allow` なら `state: "approved"`、`resolved_by.kind: "policy"` です。リクエスト、ポリシーの判断、拒否された試行のすべてに receipt(`request_push`、`resolve_push`)が残り、拒否の場合はエラーの `error.details.receipt_id` がその receipt を指します。receipt の `result` には、判定(`verdict`)、拒否の理由(`refusal`)、リクエスト id、チェックポイントの revision、コミット、対象ブランチがあり、`actor` が誰が行ったかを示します。承認されたリクエストは `pushing` を経て `pushed` か `failed` になり、`push_receipt_id` が指す `push` receipt には、リモート URL、ref(`refs/heads/agent/<session-id>`)、直前のコミット、承認の主体、失敗時の `refusal` があります。ポリシーが `deny` ならリクエストは 403 `FORBIDDEN` で拒否され、receipt に `repository_not_allowed` が残ります。人の承認を待っていた以前のリクエスト(`requested`)は、理由 `push_approval_removed` と receipt を残して `rejected` で閉じます。以前の承認・拒否の経路(`…/approve`、`…/reject`)は 404 です。各理由の意味は [push が拒否される場合](/integrations/github#push가-거절되는-경우)にあります。
+- 空の本文 `{}` は最新の保存状態を送ります。
+- エージェントの push ポリシーが `allow` なら、すぐに承認されます。`deny` なら `403 FORBIDDEN` です。
+- 応答の `id` で `GET …/push-requests/{id}` を読み、`state` が `pushed` か `failed` になったかを見ます。
+- `409 PUSH_REQUEST_OPEN`: 同じブランチへのリクエストがすでに開いています。
+- `409 PUSH_SOURCE_MISSING`: セッションにリポジトリがありません。
 
-**よくあるエラー.** 409 `PUSH_SOURCE_MISSING` は、セッションにリポジトリかチェックポイントがまだありません。409 `PUSH_REQUEST_OPEN` は、開いたリクエストがあります。409 `CHECKPOINT_MOVED` は、送った `checkpoint_revision` のあとにセッションがより新しいチェックポイントを残しました。読み直して改めて要求します。403 `FORBIDDEN`(`repository_not_allowed`)は、エージェントの push ポリシーがそのリポジトリへの push を許可していません。worker の資格情報(起動ノンスとセッショントークン)は `/v1` で認証されないので、401 になります。
+拒否の理由は [push が拒否される場合](/integrations/github#push-が拒否される場合)を参照してください。
 
 ## 11. セッションの出力を一覧してダウンロードする
 
-OpenAPI: [`listSessionOutputs`](/reference/http-api/sessions/listSessionOutputs)、[`downloadSessionOutput`](/reference/http-api/sessions/downloadSessionOutput)
+OpenAPI: [`listSessionOutputs`](/reference/http-api/sessions/listSessionOutputs), [`downloadSessionOutput`](/reference/http-api/sessions/downloadSessionOutput)
 
-**目標.** セッションが作業ディレクトリの `out/` に残したファイルを、人が取得できるようにします。一覧は、セッションの最新のコミット済みチェックポイントが記録したもので、worker や作業ディレクトリがなくなったあとも残ります。最後のチェックポイントのあとに書かれたファイルは、次のチェックポイントがコミットされるまで一覧に載りません。
-
-**手順.** 一覧を読み、ファイルは `path` を 1 つのパスセグメントとしてパーセントエンコードしてダウンロードします(`out/report.md` は `out%2Freport.md`)。権限はセッションを読むのと同じです(`sessions:read`)。
+エージェントが `out/` に残したファイルを受け取ります。
 
 ```bash
+curl -sS "$API/v1/sessions/$SID/outputs" "${H[@]}"
+```
+
+一覧の `path` 全体を URL エンコードして（`out/report.md` → `out%2Freport.md`）ダウンロードします。
+
+```sh
+curl -sS -o report.md "$API/v1/sessions/$SID/outputs/out%2Freport.md" "${H[@]}"
+```
+
+{/*
+```bash
 outputs=$(curl -sS "$API/v1/sessions/$SID/outputs" "${AUTH[@]}")
-echo "$outputs" | jq .
 echo "$outputs" | jq -e --arg sid "$SID" '.session_id == $sid and (.items | type == "array")'
 OUT_PATH=$(echo "$outputs" | jq -r '[.items[] | select(.omitted == null)][0].path // empty')
 if [ -n "$OUT_PATH" ]; then
@@ -479,22 +569,11 @@ if [ -n "$OUT_PATH" ]; then
   test "$(shasum -a 256 /tmp/werft-output | cut -d' ' -f1)" = \
     "$(echo "$outputs" | jq -r --arg path "$OUT_PATH" '.items[] | select(.path == $path) | .sha256')"
 fi
-```
-
-**期待するレスポンス.** 一覧は `checkpoint_revision` と `items`(`path`、`bytes`、`sha256`、`omitted`)を返します。まだチェックポイントがなければ、`checkpoint_revision: null` と空の `items` です。上限を超えたファイルは `omitted: "too_large"` と `sha256: null` だけが示され、内容は保存されていません。ダウンロードは、ファイルの内容をそのまま `application/octet-stream` で、`Content-Disposition: attachment`(ファイル名は `filename*`)と `X-Content-Type-Options: nosniff` を付けて返します。受け取った内容の sha256 は、一覧の `sha256` と等しくなります。ストレージのオブジェクトがチェックポイントの検証したものと違う場合は、転送が終わる前に切断されます。
-
-**よくあるエラー.** 404 `NOT_FOUND` は、セッションが存在しないか見えない、パスが一覧にない(`/` をエンコードしなかった場合を含む)、またはファイルが `omitted` のものです。409 `CHECKPOINT_UNAVAILABLE` は、最新のチェックポイントのマニフェストかそのファイルオブジェクトを読めません。ダウンロードが途中で切れたとき(受け取ったサイズや sha256 が一覧と違うとき)は、最初からダウンロードし直します。audit log のエクスポートが途中で切れたとき(終わりの行 `{"kind":"end","rows":N}` がないとき)は、受け取った最後の行の `cursor` で続きを受け取り、セッションイベントの SSE は最初から受け取り直します(Bun 1.4.5 は途中で失敗すると接続を切ります)。
-
-## 12. ローカルの例を片付ける
-
-**目標.** このドキュメントが作ったローカルのデータと worker のリソースを取り除きます。
-
-**手順.** 既定の compose プロジェクトを、データボリュームごと落とします。本番のデプロイに対しては実行しないでください。
-
-```bash
 scripts/local.sh down
 ```
+*/}
 
-**期待するレスポンス.** `local.sh: deleted` が出力され、ローカルのセッション、チェックポイント、key が削除されます。
-
-**よくあるエラー.** 別のプロジェクトやインストールを、手作業の Docker コマンドで削除しないでください。別のスタックが既定のポートを使っているときは、この例を始めず、まず[開発用サーバーの実行のポート確認](/run-server/dev-server#必要なもの)に従ってください。
+- 一覧の項目ごとに `path`、`bytes`、`sha256` が返ります。大きすぎて外れたファイルは `omitted: "too_large"` です。
+- 受け取ったファイルの `sha256` を一覧と比べれば、欠けずに受け取れたかが分かります。
+- 途中で切れたら、最初から受け取り直します。
+- `409 CHECKPOINT_UNAVAILABLE`: 読める保存状態がありません。

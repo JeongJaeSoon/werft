@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 import {
   type Agent,
+  type AgentId,
   type AgentRelease,
   type AgentStatus,
   type AgentVersion,
@@ -37,23 +38,19 @@ import {
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import {
+  actorStillMember,
   administers,
   agentUsable,
   credentialsAllowed,
+  holdsRight,
   insideAgent,
   liveMember,
-  ownerlessNow,
-} from "../access-control/administers.ts";
-import { managingTeamAllowed } from "../access-control/agent-admins.ts";
-import { revokeAgentIdentities } from "../access-control/agent-identities.ts";
-import {
-  holdsRight,
   lockAgentKeyIssue,
   lockedRole,
-} from "../access-control/api-keys.ts";
-import {
-  actorStillMember,
   lockTeamsForRule,
+  managingTeamAllowed,
+  ownerlessNow,
+  revokeAgentIdentities,
   teamKeepsAdmin,
 } from "../access-control/index.ts";
 import { containsPattern, UUID } from "../control-shared.ts";
@@ -64,7 +61,10 @@ import {
   rethrowCursorCastError,
 } from "../cursors.ts";
 import { DB_NOW } from "../db-clock.ts";
-import { installDefaultsForNewAgent } from "../extensions/index.ts";
+import {
+  dropWorkspaceMcpConnectionsOf,
+  installDefaultsForNewAgent,
+} from "../extensions/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentActivationEvents,
@@ -81,7 +81,7 @@ import {
 } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { notDeleted } from "../soft-delete.ts";
-import { destroyAgentSlackAppSecrets } from "../surface/slack-apps.ts";
+import { destroyAgentSlackAppSecrets } from "../surface/index.ts";
 import { agentSummaries } from "./agent-summaries.ts";
 import { earlierInSecond, releaseLabel } from "./release-labels.ts";
 
@@ -89,6 +89,8 @@ type AgentRow = typeof agents.$inferSelect;
 
 /** The managing team's name beside an agents row; a deleted team keeps its name. */
 export const managingTeamName = sql<string>`(select ${memberTeams.name} from ${memberTeams} where ${memberTeams.id} = ${agents.managingTeamId} and ${memberTeams.workspaceId} = ${agents.workspaceId})`;
+/** Beside an agents row: its managing team is not the holding team. */
+export const audienceLimited = sql<boolean>`exists (select 1 from ${memberTeams} where ${memberTeams.id} = ${agents.managingTeamId} and ${memberTeams.workspaceId} = ${agents.workspaceId} and not ${memberTeams.holdsUnassigned})`;
 type VersionRow = typeof agentVersions.$inferSelect;
 type ReleaseRow = typeof agentReleases.$inferSelect;
 
@@ -126,12 +128,17 @@ export async function releaseSuperseded(
   return row !== undefined;
 }
 
-export { ownerlessNow };
+/** The name of who emergency-stopped the agent, beside an agents row. */
+export const emergencyStopperName = sql<string | null>`(
+  SELECT u.display_name FROM users u
+  WHERE u.id = ${agents.emergencyStoppedBy})`;
 
 export function agentOf(
   row: AgentRow,
   managingTeamName: string,
   ownerless: boolean,
+  audienceLimited: boolean,
+  stopperName: string | null,
 ): Agent {
   return {
     id: row.id,
@@ -141,7 +148,19 @@ export function agentOf(
     description: row.description,
     managing_team_id: row.managingTeamId,
     managing_team_name: managingTeamName,
+    audience_limited: audienceLimited,
     status: row.status as Agent["status"],
+    emergency_stop:
+      row.emergencyStoppedAt === null || row.emergencyStopReason === null
+        ? null
+        : {
+            stopped_at: row.emergencyStoppedAt.toISOString(),
+            stopped_by:
+              row.emergencyStoppedBy === null || stopperName === null
+                ? null
+                : { user_id: row.emergencyStoppedBy, name: stopperName },
+            reason: row.emergencyStopReason,
+          },
     active_release_id: row.activeReleaseId,
     activation_revision: row.activationRevision,
     auto_model_migration: false,
@@ -289,6 +308,8 @@ async function detailOf(
     .select({
       agent: agents,
       teamName: managingTeamName,
+      audienceLimited,
+      stopperName: emergencyStopperName,
       ownerless: ownerlessNow(db),
     })
     .from(agents)
@@ -310,7 +331,13 @@ async function detailOf(
   const read = await readReleases(db, eq(agentReleases.agentId, agent.id));
   const releases = read.filter(readable);
   return {
-    agent: agentOf(agent, row.teamName, row.ownerless),
+    agent: agentOf(
+      agent,
+      row.teamName,
+      row.ownerless,
+      row.audienceLimited,
+      row.stopperName,
+    ),
     versions: versions.map(versionOf),
     releases,
     active_release:
@@ -508,6 +535,8 @@ export function createPostgresAgentStore(db: Database): AgentStore {
         .select({
           agent: agents,
           teamName: managingTeamName,
+          audienceLimited,
+          stopperName: emergencyStopperName,
           ownerless: ownerlessNow(db),
           cursorAt: sql<string>`${agents.createdAt}::text`,
         })
@@ -556,7 +585,13 @@ export function createPostgresAgentStore(db: Database): AgentStore {
       const last = page[page.length - 1];
       return {
         items: page.map((row) =>
-          agentOf(row.agent, row.teamName, row.ownerless),
+          agentOf(
+            row.agent,
+            row.teamName,
+            row.ownerless,
+            row.audienceLimited,
+            row.stopperName,
+          ),
         ),
         next_cursor:
           rows.length > query.limit && last
@@ -580,6 +615,8 @@ export function createPostgresAgentStore(db: Database): AgentStore {
         .select({
           agent: agents,
           teamName: managingTeamName,
+          audienceLimited,
+          stopperName: emergencyStopperName,
           ownerless: ownerlessNow(db),
           cursorAt: sql<string>`${agents.createdAt}::text`,
         })
@@ -613,7 +650,13 @@ export function createPostgresAgentStore(db: Database): AgentStore {
         .limit(page.size)
         .catch(rethrowCursorCastError);
       return rows.map((row) => ({
-        agent: agentOf(row.agent, row.teamName, row.ownerless),
+        agent: agentOf(
+          row.agent,
+          row.teamName,
+          row.ownerless,
+          row.audienceLimited,
+          row.stopperName,
+        ),
         cursor: encodeCreatedAtCursor({
           created_at: row.cursorAt,
           id: row.agent.id,
@@ -998,6 +1041,10 @@ export function createPostgresAgentStore(db: Database): AgentStore {
           input.deletedBy,
         );
         await destroyAgentSlackAppSecrets(tx, input.workspaceId, agent.id);
+        await dropWorkspaceMcpConnectionsOf(tx, input.workspaceId, {
+          kind: "agent",
+          agentId: agent.id as AgentId,
+        });
         await dropUnlistenedBuffer(tx, { agentId: agent.id });
         const keys = await tx
           .update(apiKeys)

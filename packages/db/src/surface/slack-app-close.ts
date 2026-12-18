@@ -10,6 +10,7 @@ import type { Database } from "../queries.ts";
 import { slackInstallations, slackOutbox, surfaceBindings } from "../schema.ts";
 import { forgetInstallationMembers } from "./slack-channel-members.ts";
 import { closeHeldOfFailedMirror } from "./slack-input-holds.ts";
+import { forgetInstallationPeople } from "./slack-people-kinds.ts";
 import { released } from "./slack-shared.ts";
 
 /** The outbox reason of a row its app's delete closed unsent. */
@@ -90,6 +91,7 @@ export async function closeSlackApp(
       closed.identities += identities.identities;
       closed.bindings += identities.bindings;
       await forgetInstallationMembers(tx, id);
+      await forgetInstallationPeople(tx, id);
     }
     // A binding whose identity was revoked before bindings went with it.
     const left = await tx

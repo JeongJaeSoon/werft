@@ -15,6 +15,7 @@ import * as schema from "../schema.ts";
 import {
   agents,
   attempts,
+  egressAccesses,
   sessions,
   turns,
   workerCredentials,
@@ -23,6 +24,7 @@ import { fixtureEgressEntry } from "../testing/egress-entry.ts";
 import { testWorkerGateway } from "../testing/gateway.ts";
 import { claimedSession } from "../testing/sessions.ts";
 import { testSessionCatalog } from "../testing/spec-pins.ts";
+import { recordEgressAccess } from "./egress-accesses.ts";
 import {
   createPostgresEgressForwardBinding,
   createPostgresEgressForwardRead,
@@ -106,27 +108,72 @@ async function marksOf(sessionId: string) {
     .orderBy(turns.sequence);
 }
 
+/** When the attempt was marked, as text. */
+async function attemptMarkOf(attemptId: string): Promise<string | null> {
+  const [attempt] = await db
+    .select({
+      markedAt: sql<string | null>`${attempts.forwardAllowedAt}::text`,
+    })
+    .from(attempts)
+    .where(eq(attempts.id, attemptId));
+  if (!attempt) throw new Error("no attempt");
+  return attempt.markedAt;
+}
+
 describe("the mark on the turn an attempt has open (PGlite)", () => {
-  test("a turn's first allow marks it, and one after it leaves that time as it was", async () => {
+  test("a turn's first allow marks it and its attempt, and one after it leaves those times as they were", async () => {
     const { fence, mark } = await running();
     const [before] = await marksOf(fence.sessionId);
     expect(before).toMatchObject({ status: "running", markedAt: null });
+    expect(await attemptMarkOf(fence.attemptId)).toBeNull();
 
     expect(await mark()).toBe("marked");
     const [first] = await marksOf(fence.sessionId);
     expect(first?.markedAt).toEqual(expect.any(String));
+    const attemptFirst = await attemptMarkOf(fence.attemptId);
+    expect(attemptFirst).toEqual(expect.any(String));
 
     expect(await mark()).toBe("marked");
     const [second] = await marksOf(fence.sessionId);
     expect(second?.markedAt).toBe(first?.markedAt ?? null);
+    expect(await attemptMarkOf(fence.attemptId)).toBe(attemptFirst);
   });
 
-  test("an attempt with no turn open marks none", async () => {
+  test("an attempt with no turn open marks no turn, and marks the attempt", async () => {
     const { fence, mark } = await claimed();
     expect(await mark()).toBe("no_turn");
     expect(await marksOf(fence.sessionId)).toMatchObject([
       { sequence: 1, status: "queued", markedAt: null },
     ]);
+    const attemptFirst = await attemptMarkOf(fence.attemptId);
+    expect(attemptFirst).toEqual(expect.any(String));
+
+    expect(await mark()).toBe("no_turn");
+    expect(await attemptMarkOf(fence.attemptId)).toBe(attemptFirst);
+  });
+
+  test("an attempt marked with no turn open marks the turn it runs next, its own time kept", async () => {
+    const { worker, fence, mark } = await claimed();
+    expect(await mark()).toBe("no_turn");
+    const attemptFirst = await attemptMarkOf(fence.attemptId);
+    const next = await gateway.nextInput(worker.principal, worker.scope);
+    if (!next.input) throw new Error("no input delivered");
+
+    expect(await mark()).toBe("marked");
+    expect(await marksOf(fence.sessionId)).toMatchObject([
+      { sequence: 1, status: "running", markedAt: expect.any(String) },
+    ]);
+    expect(await attemptMarkOf(fence.attemptId)).toBe(attemptFirst);
+  });
+
+  test("an attempt fenced out with no turn open is not marked", async () => {
+    const { fence, mark } = await claimed();
+    await db
+      .update(sessions)
+      .set({ leaseEpoch: sql`${sessions.leaseEpoch} + 1` })
+      .where(eq(sessions.id, fence.sessionId));
+    expect(await mark()).toBe("stale");
+    expect(await attemptMarkOf(fence.attemptId)).toBeNull();
   });
 
   test("an attempt whose session moved on to another epoch marks no turn, its own still open or not", async () => {
@@ -326,6 +373,13 @@ describe("the proxy's question, with the mark's store behind it (PGlite)", () =>
         read: createPostgresEgressForwardRead(db),
         binding: createPostgresEgressForwardBinding(db),
         mark,
+        // As the authorizer's listener puts it together.
+        recordAccess: (access) =>
+          recordEgressAccess(db, {
+            ...access,
+            route: "forward",
+            routeRef: null,
+          }),
         revoked: () => {},
         credentialRoute: async () => false,
         credentialHosts: async () => [],
@@ -381,5 +435,64 @@ describe("the proxy's question, with the mark's store behind it (PGlite)", () =>
     expect(await marksOf(fence.sessionId)).toMatchObject([
       { sequence: 1, status: "running", markedAt: null },
     ]);
+  });
+
+  /** The session's access log rows. */
+  async function accessesOf(sessionId: string) {
+    return db
+      .select({
+        turnId: egressAccesses.turnId,
+        route: egressAccesses.route,
+        routeRef: egressAccesses.routeRef,
+        host: egressAccesses.host,
+        port: egressAccesses.port,
+        network: egressAccesses.network,
+        connections: egressAccesses.connections,
+      })
+      .from(egressAccesses)
+      .where(eq(egressAccesses.sessionId, sessionId));
+  }
+
+  test("an allowed address goes on the access log once for the turn, however often it is asked; a refused one does not", async () => {
+    const { fence, answer } = await forwarding();
+    expect(await answer("other.example.com")).toMatchObject({
+      answer: { decision: "deny" },
+    });
+    expect(await accessesOf(fence.sessionId)).toEqual([]);
+
+    for (let asked = 0; asked < 2; asked += 1) {
+      expect(await answer("api.example.com")).toMatchObject({
+        answer: { decision: "allow" },
+      });
+    }
+    const [turn] = await db
+      .select({ id: turns.id })
+      .from(turns)
+      .where(eq(turns.sessionId, fence.sessionId));
+    expect(await accessesOf(fence.sessionId)).toEqual([
+      {
+        turnId: turn?.id ?? -1,
+        route: "forward",
+        routeRef: null,
+        host: "api.example.com",
+        port: 443,
+        network: "public",
+        connections: 0,
+      },
+    ]);
+  });
+
+  test("with the access row's write failing, an allowed address is answered no allow and no row is left", async () => {
+    const { fence, answer } = await forwarding();
+    await client.exec(`
+      CREATE FUNCTION refuse_access_row() RETURNS trigger LANGUAGE plpgsql AS
+        $$ BEGIN RAISE EXCEPTION 'access log unavailable'; END $$;
+      CREATE TRIGGER refuse_access_row BEFORE INSERT ON egress_accesses
+        FOR EACH ROW EXECUTE FUNCTION refuse_access_row();
+    `);
+    await expect(answer("api.example.com")).rejects.toThrow(
+      'insert into "egress_accesses"',
+    );
+    expect(await accessesOf(fence.sessionId)).toEqual([]);
   });
 });

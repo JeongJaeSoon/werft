@@ -13,6 +13,7 @@ export {
   checkAgentExtensions,
   resolveSessionExtensions,
   type SessionExtensionsDeps,
+  sessionExtensionsOf,
 } from "./bundles/session-extensions.ts";
 export {
   decideMcpCall,
@@ -30,3 +31,7 @@ export {
   installationHostsRetry,
   installationHostsUnknown,
 } from "./ports/installation-hosts.ts";
+export {
+  WORKSPACE_MCP_WORKSPACE,
+  type WorkspaceMcpSubject,
+} from "./ports/workspace-mcp-store.ts";

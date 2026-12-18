@@ -1,5 +1,6 @@
 import { z } from "zod";
 import {
+  agentIdSchema,
   opaqueCursorSchema,
   timestampSchema,
   userIdSchema,
@@ -31,6 +32,9 @@ export const listAuditEventsQuerySchema = z
     }),
     actor_user_id: userIdSchema.optional().meta({
       description: "Keeps the rows of what this person did or tried to do.",
+    }),
+    agent_id: agentIdSchema.optional().meta({
+      description: "Keeps the rows whose `actor.agent_id` is this agent.",
     }),
     action: optionalText(128).meta({
       description:
@@ -87,6 +91,14 @@ export const auditEventSchema = z
       description:
         "Where a decision's request came from (`web`, `api`, `slack`, …); null on receipts.",
     }),
+    mcp: z
+      .object({ server: z.string(), tool: z.string().nullable() })
+      .strict()
+      .nullable()
+      .meta({
+        description:
+          "The server and tool a `call_mcp` receipt names (`tool` null when the call named none); null on every other row.",
+      }),
   })
   .strict();
 

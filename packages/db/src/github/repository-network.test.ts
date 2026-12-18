@@ -1,9 +1,13 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
+import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
+import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { createRepositoryNetworkCarry } from "../sessions/settings-document.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
 import { createPostgresCatalogRepositoryStore } from "./catalog-repositories.ts";
 
 let client: PGlite;
@@ -68,4 +72,76 @@ test("what grants read carries each row's network; what the console lists does n
   for (const row of await store.listActive()) {
     expect([row.id, "network" in row]).toEqual([row.id, false]);
   }
+});
+
+test("a rename to another git host drops the network judged for the old one; a rename on the same host keeps it", async () => {
+  const database = db as unknown as Database;
+  const workspaceId = randomUUID();
+  const userId = randomUUID();
+  await db
+    .insert(schema.workspaces)
+    .values({ id: workspaceId, slug: "acme", name: "Acme" });
+  await db
+    .insert(schema.users)
+    .values({ id: userId, email: "admin@example.com", displayName: "A" });
+  await db
+    .insert(schema.memberships)
+    .values({ workspaceId, userId, role: "admin" });
+  const agentId = await fixtureAgent(database, {
+    id: randomUUID(),
+    workspaceId,
+    managingTeamId: await fixtureTeam(database, workspaceId),
+    slug: "picker",
+    name: "Picker",
+  });
+  await client.query(
+    "UPDATE catalog_repositories SET github_repository_id = 41, network = 'private' WHERE id = 'ghe'",
+  );
+  await client.query(
+    "UPDATE catalog_repositories SET github_repository_id = 42 WHERE id = 'said'",
+  );
+  const store = createPostgresCatalogRepositoryStore(database);
+  for (const [githubRepositoryId, name] of [
+    [41, "moved"],
+    [42, "renamed"],
+  ] as const) {
+    const picked = await store.resolve({
+      workspaceId,
+      userId,
+      actor: {
+        principal: { kind: "user", id: userId },
+        actor_user_id: userId,
+        agent_id: null,
+      },
+      requestId: null,
+      receiptId: randomUUID(),
+      agentId,
+      managerRoles: ["admin"],
+      base: name,
+      githubRepositoryId,
+      owner: "org",
+      name,
+      url: `https://github.com/org/${name}.git`,
+      branch: "main",
+    });
+    expect([name, picked.outcome === "resolved" && picked.changed]).toEqual([
+      name,
+      true,
+    ]);
+  }
+  const { rows } = await client.query<{
+    id: string;
+    url: string;
+    network: string | null;
+  }>(
+    "SELECT id, url, network FROM catalog_repositories WHERE id IN ('ghe', 'said') ORDER BY id",
+  );
+  expect(rows).toEqual([
+    { id: "ghe", url: "https://github.com/org/moved.git", network: null },
+    {
+      id: "said",
+      url: "https://github.com/org/renamed.git",
+      network: "public",
+    },
+  ]);
 });

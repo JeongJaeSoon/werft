@@ -3,6 +3,7 @@ import type {
   AttemptState,
   CheckpointBlockReason,
   CheckpointRef,
+  CheckpointRequest,
   EGRESS_PURPOSE_VALUES,
   FinalizeRequest,
   ImagePackagesDigest,
@@ -11,6 +12,7 @@ import type {
   PauseBlockedReason,
   PermissionGrant,
   PlatformPrompt,
+  RuntimeKind,
   SanitizedToolDecision,
   SessionExtension,
   SpecSource,
@@ -19,7 +21,11 @@ import type {
   WorkspaceRepository,
 } from "@werft-ai/contracts";
 import { TURN_WORKER_OWNERSHIP_LOST_REASON } from "@werft-ai/contracts";
-import type { ImageRuntime, RuntimeFingerprint } from "@werft-ai/runtime-core";
+import type {
+  ImageRuntime,
+  RuntimeFingerprint,
+  SkillCalling,
+} from "@werft-ai/runtime-core";
 import type {
   ClaimCatalog,
   InstalledEngine,
@@ -146,6 +152,7 @@ export type WorkerBinding = {
 
 export type ClaimInput = {
   runnable: ClaimCatalog;
+  skillCalling?: SkillCallingOf;
   // The installation settings generation that catalog was read at; null
   // before its first read. A replica behind the database's gives up on
   // nothing: the row a session needs may be one it has not read.
@@ -217,6 +224,10 @@ export type ClaimInput = {
   // The worker announced `egress_start_bind`: its `egress_report` token waits
   // for the worker's own bind, and no `/forward` question binds it.
   egressStartBind?: true;
+  // The fingerprints of the authorities the claim hands the worker
+  // (`egress_trust`), kept on the attempt as what it trusts; absent when it
+  // hands none.
+  egressCaFingerprints?: string[];
 };
 
 export type EgressPurpose = (typeof EGRESS_PURPOSE_VALUES)[number];
@@ -277,7 +288,10 @@ export type EgressAuthorization =
   // The attempt still owns its session, but the turn it was handed last was
   // stopped (interrupted, cancelled, emergency stopped) or a stop of it was
   // accepted. Its next turn, on the same attempt, goes out again.
-  | { outcome: "turn_stopped"; sessionId: string; attemptId: string };
+  | { outcome: "turn_stopped"; sessionId: string; attemptId: string }
+  // The attempt still owns its session, but an admin emergency-stopped the
+  // session's whole workspace: nothing goes out until it is turned on again.
+  | { outcome: "workspace_stopped"; sessionId: string; attemptId: string };
 
 // One Messages call the egress proxy metered. The ids are the ones the
 // proxy's grant carried, so the attempt may have ended since. `priceFor` is
@@ -417,7 +431,15 @@ export type NextInputInput = {
    * Absent, the list is not read.
    */
   runnable?: ClaimCatalog;
+  skillCalling?: SkillCallingOf;
 };
+
+/**
+ * How each runtime kind this build installs hands a skill to its model. With
+ * it, a turn boundary pins the session to the skills its agent holds now as
+ * well; absent, the session keeps the skills it holds.
+ */
+export type SkillCallingOf = (kind: RuntimeKind) => SkillCalling | null;
 export type DeliveredInput = {
   turnId: string;
   inputId: string;
@@ -450,6 +472,18 @@ export type NextInputResult =
        * has spent its budget. The worker should release its slot.
        */
       blocked?: "BUDGET_EXCEEDED";
+      /**
+       * A seat handover was asked of the attempt's launch and no turn waits:
+       * the worker stops its background work, captures, and goes or stays.
+       */
+      stopBackground?: true;
+      /**
+       * A seat handover is asked of the attempt's launch, and another
+       * transaction held the launch row: nothing was read of the ask and
+       * nothing handed out. The poll reads again at its next wake, a short
+       * interval on, and not a whole long wait later.
+       */
+      handoverUnread?: true;
     }
   | FenceRejection;
 export type NextInputPendingInput = {
@@ -626,6 +660,9 @@ export type CheckpointStateInput = {
   // With `workspace_too_large`: the limit the thread is told the workspace
   // went over, when that reason is first recorded.
   workspaceLimitBytes?: number;
+  // The runtime's verdict as sent: a size refusal's detail tells the thread
+  // what went over, when it reads as one.
+  preparation?: CheckpointRequest["preparation"];
   // Set for a verdict on a checkpoint committed outside a turn: the reason
   // is recorded only while that turn still takes one, judged under the fence.
   outsideTurnId?: string;

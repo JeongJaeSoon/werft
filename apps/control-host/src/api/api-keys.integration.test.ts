@@ -770,6 +770,7 @@ integration("API keys by authority over HTTP on PostgreSQL", () => {
           "id",
           "kind",
           "last_used_at",
+          "lifetime_applied_at",
           "name",
           "revoked_at",
           "scopes",

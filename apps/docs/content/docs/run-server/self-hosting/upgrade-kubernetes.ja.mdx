@@ -16,6 +16,13 @@ outcome: "サポート範囲と worker pin を保ちつつ chart を入れ替え
 - [変更履歴](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)と[単一サーバーアップグレードのリリースごとの作業](/run-server/self-hosting/upgrade-compose#릴리스별-작업)で現在版から対象版までの運用者作業を先に確認します。
 - 環境別 values ファイル、`jq`・`helm`・`kubectl`、現行 deployed revision、`worker-previous.json`（単一イメージ設置）、DB・S3 バックアップを用意します。
 - [共通の実行前ゲート](/run-server/self-hosting/upgrade-compose#실행-전-게이트)と[Kubernetes 設置の準備](/run-server/self-hosting/kubernetes#준비물)（context・namespace・fullname）を確認します。
+- Secret に `APP_DATABASE_URL` がなければ、先に次の二つを行います。アプリはこの値で、表の行だけを扱う role `werft_app` に接続します。この値がないと、migrate Job が `APP_DATABASE_URL is required` でアップグレードを止め、前の release がそのまま動きます。
+  1. DBA が role `werft_app` を作ります。SQL と守る点は [DB リファレンス](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)にあります。
+  2. Secret を作った `0700` ディレクトリに `APP_DATABASE_URL` ファイル（`postgresql://werft_app:<app-password>@<host>:5432/<db>`）を加え、Secret を適用し直します。External Secrets を使う場合は、ストアの項目に同じ名前のプロパティを加えます。
+
+```bash
+kubectl -n werft create secret generic werft --from-file=<secret-dir> --dry-run=client -o yaml | kubectl apply -f -
+```
 
 本番適用前の試験環境で新 control-host + 直前 worker の組み合わせにより turn `1` 完了 → worker Pod 削除 → checkpoint から turn `2` 完了および API の worker 要求 `400` なしを確認します。
 
@@ -49,7 +56,7 @@ echo '{"images": {"worker": {"runtime": null}}}' > worker-reset.json
 echo '{"images": {"workerPrevious": {"runtime": null}}}' > worker-previous-reset.json
 ```
 
-2. まず egress proxy のみ対象イメージへ入れ替えます（独自イメージを使う場合は先に環境別 values の `images.controlHost`・`images.egressProxy` を対象 digest へ更新します）。
+2. まず egress proxy のみ対象イメージへ入れ替えます（独自イメージを使う場合は先に環境別 values の `images.controlHost`・`images.egressProxy` を対象 digest へ更新します）。egress proxy は `WORKER_GATEWAY_URL` がないと起動しません。chart が scheduler と同じ値を渡すため、`scheduler.extraEnv`・`config.limits` で空にしないでください。古い `config.egress.privateAllowlist` のプライベートアドレスは `4` で api が起動するときに許可するアドレスへ移るため、それまでは拒否されます（[egress proxy が forward 一覧の二つを捨てるリリース](/run-server/self-hosting/upgrade-compose#egress-proxy가-forward-목록-둘을-버리는-릴리스)）。この proxy は credential 一覧も読まないため、古い api が表示なしで出した credential grant も `4` まで拒否されます（[egress proxy が credential 一覧の二つを捨てるリリース](/run-server/self-hosting/upgrade-compose#egress-proxy가-credential-목록-둘을-버리는-릴리스)）。chart は `credentialAllowlist` を api に渡さないため、二つの一覧の両方にあった host も `4` でプライベートとして移ります。プライベートアドレスに解決される行だけが移り、プライベートアドレスの規則で判定されるため、開く先は広がりません。
 
 ```bash
 KNOWN='{}'
@@ -207,10 +214,52 @@ Helm migrate は rollout より先に実行され、worker イメージ変更で
 | egress proxy アドレス・credential ポート | stale 判定後、現行 turn 終了まで drain（turn の時間 + `5` 分期限） | 最新 checkpoint から新 Pod で再開（期限超過 turn は `worker_gone`） |
 | その他の隔離 stamp（リージョン・容量・ServiceAccount 等） | stale 判定後、期限なしで現行 turn 終了まで drain | 最新 checkpoint から再開（隔離契約バージョン上昇時は `5` 分期限） |
 | turn 時間・provider 再試行（実行設定） | launch 固定値で現行 turn 完了後に終了 | 次回 launch から新しい実行設定値を適用 |
-| ノード交換・Kubernetes アップグレード | Pod 消失（SIGTERM drain または lease 満了で回収） | 最新 checkpoint から再開（実行中 turn は `worker_gone`、欠落時は `CONTEXT_GAP`） |
+| Cluster Autoscaler・Karpenter の縮小 | worker Pod があるノードは縮小対象から外れる（Pod の `cluster-autoscaler.kubernetes.io/safe-to-evict: "false"`・`karpenter.sh/do-not-disrupt: "true"`）。worker がなくなればそのノードを片付ける | 途切れない |
+| ノード交換・Kubernetes アップグレードのノード退避（`kubectl drain`）（既定） | Pod 消失（SIGTERM drain または lease 満了で回収）。worker Pod にはコントローラがないため、drain には `--force` が必要 | 最新 checkpoint から再開（実行中 turn は `worker_gone`、欠落時は `CONTEXT_GAP`） |
+| 同じノード退避、`scheduler.workerDisruptionBudget.enabled=true` | 退避させない。`--force` を付けても退避数は 0 なので PDB が止め、そのノードの worker が自ら終了するまで待つ | 途切れない。手順は表の下の「ノードを空にするときに実行中の turn を守る」節 |
+| ノード障害・spot 回収・Pod 削除などの強制終了 | Pod 消失（SIGTERM drain または lease 満了で回収） | 最新 checkpoint から再開（実行中 turn は `worker_gone`、欠落時は `CONTEXT_GAP`） |
 | checkpoint bucket（`config.checkpoints.bucket`） | stale として交換 | 自動継続不可（未回収 checkpoint がある間は bucket 変更禁止） |
 
+scheduler は、worker が終了して 24 時間を過ぎた開いているセッションの作業領域 PVC を pass ごとに 100 個まで消し、そのセッションの次の入力は checkpoint から新しい PVC へ復元します(`.gitignore` が外したファイルは入れ直します)。この動作のない版から上げると、それまでに溜まった PVC は複数の pass にわたって減ります([リリース別の作業](/run-server/self-hosting/upgrade-compose#작업자가-떠난-지-24시간-지난-세션의-작업-공간을-지우는-릴리스))。
+
 サポート窓口・ローリング更新・checkpoint 復元契約の詳細は[単一サーバーアップグレードのアップグレード互換性](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)、drain 規則は[実行隔離](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)、空 bucket の起動拒否は[checkpoint bucket 準備](/run-server/self-hosting/prepare-storage#비워진-bucket)と[バックアップと復元](/run-server/self-hosting/backup-and-restore#kubernetes-설치)を参照してください。
+
+### ノードを空にするときに実行中の turn を守る [#노드를-비울-때-도는-turn-지키기]
+
+既定（`scheduler.workerDisruptionBudget.enabled: false`）では chart は worker 用の PodDisruptionBudget を作らないため、`kubectl drain` は worker Pod を退避させ（コントローラのない Pod なので、値にかかわらず `--force` が必要です）、実行中の turn は上の表のとおり最新 checkpoint から再開します。実行中の turn を途切れさせたくないときは値を `true` にします。chart が、worker Pod を一つも退避させない PodDisruptionBudget を一つ追加します。
+
+worker Pod は Deployment のようなコントローラを持たない Pod です。このような Pod の PodDisruptionBudget には整数の `minAvailable` しか使えないため、有効にすると退避がすべて止まります（「同時に N 個まで」は指定できません）。有効にしたあとは次のとおりです。
+
+- `kubectl drain` は `--force` がないと、コントローラのない Pod の手前で何も退避させずに止まります。これは値が無効のときも同じです。有効にして変わるのは、`--force` を付けても PDB が退避を止め、worker Pod がそのノードの worker が自ら終了するまで残ることです。
+- PDB の `disruptionsAllowed` は常に 0 なので、有効にしている間は、一部のクラスタ警告（PDB が退避を止めているという警告）が鳴り続けることがあります。
+- `kubectl drain --disable-eviction` と `kubectl delete pod` はこの保護を迂回し、実行中の turn が途切れます。
+- 待ち時間に期限を設けたマネージドノードアップグレードは、期限後に強制退避します。そのとき実行中の turn は、値が無効のときと同じく途切れます。
+
+ノードを空にする前の手順:
+
+1. `kubectl cordon <node>` でノードを塞ぎます。新しい worker Pod は別のノードに置かれます。
+2. そのノードの worker が終了するのを待ちます。`kubectl get pods -l app.kubernetes.io/component=worker --field-selector spec.nodeName=<node>` で確認します。待機中の worker は待機時間を過ぎると終了し、実行中の turn は終わって待機状態になってから待機時間を過ぎると終了します。バックグラウンドコマンドを待つ worker は最長で約 32 分残ります。
+3. 残った worker Pod を `kubectl delete pod <Pod>` で削除します。削除した Pod の session は最新 checkpoint から新しい Pod が再開します。
+4. `kubectl drain <node> --force --ignore-daemonsets` で残りを空にします。
+
+Cluster Autoscaler・Karpenter の縮小は、この値にかかわらず worker があるノードに手を付けません。ノード障害や spot 回収は退避ではないため、値が `true` でも worker は終了します。
+
+## worker namespace の移動 [#worker-namespace-옮기기]
+
+worker namespace を置く前に設置した release は、アップグレードしても worker を release namespace に置きます。ただしそのアップグレードで scheduler Deployment に worker namespace の値（`EXECUTION_K8S_NAMESPACE`）が加わり、scheduler Pod が一度再起動します。専用の namespace に移すには、値を一つ決めてアップグレードします（[worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)）。
+
+```yaml
+worker:
+  namespace:
+    name: werft-workers
+```
+
+1. `imagePullSecrets` を使う場合は、同じ名前の Secret を先に新しい namespace に作成します。作成済みの namespace を使うときは `worker.namespace.create: false` も決め、release namespace の Pod Security Admission ラベル（`pod-security.kubernetes.io/*`）をその namespace に直接付けます。chart が作る namespace には chart が移します。
+2. 上の手順どおり `helm upgrade` します。実行中の session は workspace がある旧 namespace で続き、新しい session の worker から新しい namespace に起動します。移動中、chart は旧 namespace の Role・ServiceAccount・NetworkPolicy を残します。
+3. 旧 namespace にこの設置の worker Pod・workspace PVC が残らなくなると、scheduler はそこを見なくなります。`kubectl -n <old-namespace> get pods,pvc -l app.kubernetes.io/part-of=werft,werft.installation=<installationId>` が空になったら、もう一度アップグレードして旧 namespace の権限を削除します。
+   - isolation-check Pod（`<fullname>-isolation-check-…`）は数えません。この一覧にその Pod だけが残っていれば空です。
+
+旧 namespace が空になる前に名前を再び変えると、アップグレードは理由を示して止まります。一度に一か所へだけ移します。`helm template` で描く GitOps 設置はデプロイ済みの値を読めず旧 namespace を残せないため、実行中の session をすべて終えてから移し、残った worker Pod・workspace PVC を削除します。
 
 ## 確認 [#확인]
 
@@ -247,6 +296,13 @@ fi
 ```
 
 3. Job ログの `verdict`、既存セッション再開と checkpoint context、メトリクス規則（[指標収集](/run-server/self-hosting/collect-metrics#4-기존-규칙-갱신)）を確認し、開いていたコンソールタブを再読み込みします。
+
+worker がいなくなって途切れたターンのうち外に届いた痕跡のないものをプラットフォームが自動で再実行するのは([セッションのライフサイクル](/sessions/lifecycle))、`cut_turn_retry_since` の時刻より後に始まったターンだけです。値がなければ再試行は行われません。この時刻は `helm upgrade` のたびに hook Job `werft-cut-turn-retry-since` が書きます。Job は api、reconciler、egress-proxy と、有効にした scheduler・slack・metrics の Deployment の rollout がすべて終わり、古い Pod の `terminationGracePeriodSeconds` が過ぎてから書きます。`cutTurnRetrySince.waitSeconds`(既定 180 秒)のうちに rollout が終わらなければ何も書かずに `Cut-off turns are not run again by themselves yet` のログを一行残し、upgrade はそのまま成功します。ログ行の `pending` に終わっていない Deployment の名前が載ります。この場合は rollout が終わった後にコマンドを手で実行します。実行する前に、control-host の Deployment だけでなく egress-proxy の Deployment の rollout も終わったか確かめます。
+
+```bash
+kubectl -n werft logs job/werft-cut-turn-retry-since
+kubectl -n werft exec deploy/werft-api -- bun run apps/control-host/src/cli/cut-turn-retry-since.ts
+```
 
 ## よくある問題 [#자주-막히는-곳]
 

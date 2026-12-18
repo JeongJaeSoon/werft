@@ -34,6 +34,7 @@ import {
   ObjectIntegrityError,
   type ObjectRef,
   type RuntimeFingerprint,
+  readCheckpointSizeRefusal,
   readGitBundleHeader,
   type TranscriptMirror,
   type TranscriptRevision,
@@ -310,6 +311,52 @@ describe("SessionCheckpoints", () => {
         },
       })),
     );
+  });
+
+  // The wait is not endless: the startup budget stops the worker, and the
+  // stop names the budget alone, so the wait's own last line says the cause.
+  test("an object store that never answers ends the wait when the startup budget stops the worker, with one error line of what the store last said", async () => {
+    // As the egress proxy words an object store the installation has not
+    // judged yet (its 503 body's Message, which the S3 client hands on).
+    const unjudged =
+      "object_store_unjudged: the installation has not judged the object store's address yet, so the call was not sent; retry in a few seconds";
+    const budget = new AbortController();
+    let elapsed = 0;
+    const h = harness({
+      sleep: async (ms) => {
+        elapsed += ms;
+        if (elapsed >= 60_000) budget.abort();
+      },
+    });
+    h.objects.list = async () => {
+      throw Object.assign(new Error(unjudged), {
+        $metadata: { httpStatusCode: 503 },
+      });
+    };
+
+    await expect(
+      h.port.restorePlan(await claimOf(h.gateway), budget.signal),
+    ).rejects.toThrow();
+
+    expect(
+      h.warnings.map(({ event, fields }) => [
+        event,
+        fields?.reason,
+        fields?.retry_in_ms,
+      ]),
+    ).toEqual(
+      [1, 2, 4, 8, 16, 30].map((seconds) => [
+        "worker.checkpoint.store_unavailable",
+        unjudged,
+        seconds * 1_000,
+      ]),
+    );
+    expect(h.errors).toEqual([
+      {
+        event: "worker.checkpoint.store_wait_ended",
+        fields: { reason: unjudged, tries: 6 },
+      },
+    ]);
   });
 
   test("keeps a fresh engine's transcripts on the workspace volume, not in HOME", async () => {
@@ -1154,7 +1201,7 @@ describe("a publish that fails for a reason other than the mirror", () => {
         options: async () => ({
           captureWorkspace: async () => ({
             status: "refused",
-            reason: "5000 untracked files, over the 10 a checkpoint carries",
+            reason: "an untracked file's name is not valid UTF-8",
           }),
         }),
       },
@@ -1832,12 +1879,96 @@ describe("a publish that fails for a reason other than the mirror", () => {
         detail: expect.stringMatching(/pin 22 bytes .* over the 20 /),
       },
     ]);
+    // What the thread is told the workspace came to.
+    const [report] = h.gateway.checkpointRequests
+      .map((request) => request.preparation)
+      .filter((preparation) => preparation.status === "rejected");
+    expect(
+      readCheckpointSizeRefusal(
+        report?.status === "rejected" ? report.detail : "",
+      ),
+    ).toEqual({ kind: "workspace", value: 22, allowed: 20 });
     expect(refusals).toEqual([
       { reason: "workspace_too_large", infrastructure: false },
     ]);
     // The transcript mirror flushes on its own; no checkpoint object goes up.
     expect(keys.filter((key) => !key.includes("/transcripts/"))).toEqual([]);
   });
+
+  // The bundle is 12 bytes and the untracked file 10: 22 pinned. Past the
+  // size check the publish reads the untracked file back, which needs procfs,
+  // so only whether the size refused it is asserted.
+  const refusedForSizeAt = async (claimed: number, answered?: number) => {
+    const h = harness({
+      captureWorkspace: captured([
+        {
+          bytes: new TextEncoder().encode("0123456789"),
+          executable: false,
+          path: "big.bin",
+        },
+      ]),
+      gateway: new FakeWorkerGateway({
+        checkpoints: {
+          commit: async () => {},
+          requestCheckpoint: async (request) =>
+            request.preparation.status === "rejected"
+              ? {
+                  status: "blocked",
+                  reason: request.preparation.reason,
+                  detail: request.preparation.detail,
+                }
+              : {
+                  status: "ready",
+                  revision: 0,
+                  manifest_ref: manifestRef,
+                  ...(answered !== undefined && {
+                    checkpoint_workspace_limit_bytes: answered,
+                  }),
+                },
+          restorePlan: async () => ({ status: "none" }),
+        },
+      }),
+    });
+    const claim = {
+      ...(await claimOf(h.gateway)),
+      checkpoint_workspace_limit_bytes: claimed,
+    };
+    const plan = await h.port.restorePlan(claim, new AbortController().signal);
+    if (plan.mode !== "new" || plan.sessionStore === undefined) {
+      throw new Error("expected a fresh plan with a mirror");
+    }
+    await (plan.sessionStore as TranscriptMirror).append(root, [
+      { type: "user", uuid: "u1", message: "hi" },
+    ]);
+
+    const refusals: CaptureRefusal[] = [];
+    await h.port.capture(ready, {
+      scope: scopeOf(claim),
+      recheck: async () => ready,
+      refused: (refusal) => refusals.push(refusal),
+    });
+    return refusals.some((refusal) => refusal.reason === "workspace_too_large");
+  };
+
+  test.each([
+    ["raised", 20, 40, false],
+    ["lowered", 40, 20, true],
+  ] as const)(
+    "the limit the ready answer carries, %s since the claim, is the one a capture is held to",
+    async (_, claimed, answered, refusedForSize) => {
+      expect(await refusedForSizeAt(claimed, answered)).toBe(refusedForSize);
+    },
+  );
+
+  test.each([
+    [20, true],
+    [40, false],
+  ] as const)(
+    "a ready answer with no limit, as an older control plane sends, holds a capture to the claim's %d",
+    async (claimed, refusedForSize) => {
+      expect(await refusedForSizeAt(claimed)).toBe(refusedForSize);
+    },
+  );
 
   test.each([
     [true, "workspace_too_large"],
@@ -3484,7 +3615,13 @@ describe("SessionCheckpoints restoring a checkpoint", () => {
       h.port.restorePlan(await claimOf(h.gateway), stop.signal),
     ).rejects.toThrow("stopped");
     expect(h.warnings.length).toBeGreaterThan(1);
-    expect(h.errors).toEqual([]);
+    // The stop says only that it stopped: the wait's last line says why.
+    expect(h.errors).toEqual([
+      {
+        event: "worker.checkpoint.store_wait_ended",
+        fields: { reason: "connect ECONNREFUSED", tries: h.warnings.length },
+      },
+    ]);
   });
 
   test("never replaces the workspace once stopped", async () => {
@@ -4184,7 +4321,9 @@ describe("SessionCheckpoints for a session without a repository", () => {
     expect(await git(workspace, "remote")).toBe("");
     expect(
       await readFile(join(workspace, ".git", "info", "exclude"), "utf8"),
-    ).toBe("node_modules/\n.venv/\n__pycache__/\n.cache/\n");
+    ).toBe(
+      "node_modules/\n.venv/\n__pycache__/\n.cache/\n/dist/\n/build/\n/target/\n/.next/\n/.nuxt/\n/.svelte-kit/\n/.turbo/\n/.gradle/\n",
+    );
   });
 
   test.skipIf(!existsSync("/proc/self/fd"))(

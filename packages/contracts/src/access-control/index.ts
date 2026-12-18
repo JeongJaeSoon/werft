@@ -6,6 +6,7 @@ export * from "./audit-log.ts";
 export * from "./auth.ts";
 export * from "./authorization.ts";
 export * from "./credential-bindings.ts";
+export * from "./credential-lifetimes.ts";
 export * from "./linked-accounts.ts";
 export * from "./login-providers.ts";
 export * from "./my-login-methods.ts";

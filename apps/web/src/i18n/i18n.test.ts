@@ -30,6 +30,7 @@ import {
 } from "./achievements.ts";
 import { agentAccessEn, agentAccessJa, agentAccessKo } from "./agent-access.ts";
 import { agentAdminsEn, agentAdminsJa, agentAdminsKo } from "./agent-admins.ts";
+import { agentBudgetEn, agentBudgetJa, agentBudgetKo } from "./agent-budget.ts";
 import {
   agentConversationsEn,
   agentConversationsJa,
@@ -40,6 +41,11 @@ import {
   agentCredentialsJa,
   agentCredentialsKo,
 } from "./agent-credentials.ts";
+import {
+  agentEmergencyStopEn,
+  agentEmergencyStopJa,
+  agentEmergencyStopKo,
+} from "./agent-emergency-stop.ts";
 import {
   agentFollowUpsEn,
   agentFollowUpsJa,
@@ -60,6 +66,11 @@ import {
   agentReleasesKo,
 } from "./agent-releases.ts";
 import {
+  agentRoutinesEn,
+  agentRoutinesJa,
+  agentRoutinesKo,
+} from "./agent-routines.ts";
+import {
   agentSettingsEn,
   agentSettingsJa,
   agentSettingsKo,
@@ -68,6 +79,11 @@ import { agentSkillsEn, agentSkillsJa, agentSkillsKo } from "./agent-skills.ts";
 import { apiKeysEn, apiKeysJa, apiKeysKo } from "./api-keys.ts";
 import { auditLogEn, auditLogJa, auditLogKo } from "./audit-log.ts";
 import { authEn, authJa, authKo } from "./auth.ts";
+import {
+  budgetTimeZoneEn,
+  budgetTimeZoneJa,
+  budgetTimeZoneKo,
+} from "./budget-time-zone.ts";
 import { commonEn, commonJa, commonKo } from "./common.ts";
 import { dmEn, dmJa, dmKo } from "./dm.ts";
 import { en, slackEn } from "./en.ts";
@@ -129,6 +145,11 @@ import {
 } from "./network-access.ts";
 import { outputsEn, outputsJa, outputsKo } from "./outputs.ts";
 import { preferencesEn, preferencesJa, preferencesKo } from "./preferences.ts";
+import {
+  runtimePackagesEn,
+  runtimePackagesJa,
+  runtimePackagesKo,
+} from "./runtime-packages.ts";
 import {
   sessionCleanupsEn,
   sessionCleanupsJa,
@@ -436,22 +457,22 @@ describe("i18n", () => {
     const expected = {
       ko: {
         all: workspaceMcpKo,
-        http: "(http는 운영자가 사설 목록에 둔 호스트만 됩니다)",
-        insecure: "사설 목록",
+        http: "(http는 사설 주소로만 풀리는 서버만 됩니다)",
+        insecure: "사설 주소로만 풀리는 호스트",
         invalid:
           "URL이 올바르지 않습니다. URL 형식이어야 하고, 계정 정보(user@)나 #이 없어야 하며, https 주소는 IP 주소가 아닌 호스트 이름이어야 합니다.",
       },
       en: {
         all: workspaceMcpEn,
-        http: "(http works only for a host the operator put on the private allowlist)",
-        insecure: "private allowlist",
+        http: "(http works only for a server that resolves to private addresses alone)",
+        insecure: "a host that resolves to private addresses alone",
         invalid:
           "That is not a valid URL. It must be a URL with no credentials (user@) and no #, and an https address must use a host name, not an IP address.",
       },
       ja: {
         all: workspaceMcpJa,
-        http: "（http は運用者がプライベート許可リストに入れたホストに限られます）",
-        insecure: "プライベート許可リスト",
+        http: "（http はプライベートアドレスにだけ解決されるサーバーに限られます）",
+        insecure: "プライベートアドレスにだけ解決されるホスト",
         invalid:
           "URL が正しくありません。URL の形式で、認証情報（user@）や # を含まず、https のアドレスは IP アドレスではなくホスト名である必要があります。",
       },
@@ -491,6 +512,7 @@ describe("i18n", () => {
         agentCredentialsKo,
         agentOverviewKo,
         agentAdminsKo,
+        agentBudgetKo,
         modelsKo,
         sessionsKo,
         sessionListKo,
@@ -501,10 +523,13 @@ describe("i18n", () => {
         loginSessionsKo,
         dmKo,
         executionLimitsKo,
+        budgetTimeZoneKo,
         auditLogKo,
         outputsKo,
         sessionTaskKo,
+        agentEmergencyStopKo,
         sessionCleanupsKo,
+        runtimePackagesKo,
         apiKeysKo,
         workspaceKo,
         workspaceMcpKo,
@@ -522,6 +547,7 @@ describe("i18n", () => {
         agentAccessKo,
         agentConversationsKo,
         agentFollowUpsKo,
+        agentRoutinesKo,
         agentMemoryKo,
         memoryAccessKo,
         usageKo,
@@ -549,6 +575,7 @@ describe("i18n", () => {
         agentCredentialsJa,
         agentOverviewJa,
         agentAdminsJa,
+        agentBudgetJa,
         modelsJa,
         sessionsJa,
         sessionListJa,
@@ -559,10 +586,13 @@ describe("i18n", () => {
         loginSessionsJa,
         dmJa,
         executionLimitsJa,
+        budgetTimeZoneJa,
         auditLogJa,
         outputsJa,
         sessionTaskJa,
+        agentEmergencyStopJa,
         sessionCleanupsJa,
+        runtimePackagesJa,
         apiKeysJa,
         workspaceJa,
         workspaceMcpJa,
@@ -580,6 +610,7 @@ describe("i18n", () => {
         agentAccessJa,
         agentConversationsJa,
         agentFollowUpsJa,
+        agentRoutinesJa,
         agentMemoryJa,
         memoryAccessJa,
         usageJa,
@@ -607,6 +638,7 @@ describe("i18n", () => {
         agentCredentialsEn,
         agentOverviewEn,
         agentAdminsEn,
+        agentBudgetEn,
         modelsEn,
         sessionsEn,
         sessionListEn,
@@ -617,10 +649,13 @@ describe("i18n", () => {
         loginSessionsEn,
         dmEn,
         executionLimitsEn,
+        budgetTimeZoneEn,
         auditLogEn,
         outputsEn,
         sessionTaskEn,
+        agentEmergencyStopEn,
         sessionCleanupsEn,
+        runtimePackagesEn,
         apiKeysEn,
         workspaceEn,
         workspaceMcpEn,
@@ -638,6 +673,7 @@ describe("i18n", () => {
         agentAccessEn,
         agentConversationsEn,
         agentFollowUpsEn,
+        agentRoutinesEn,
         agentMemoryEn,
         memoryAccessEn,
         usageEn,
@@ -799,6 +835,21 @@ describe("no profile in copy", () => {
         expect(table[key]).toContain(where);
         expect(table[key]).not.toContain(fullPathStart);
       }
+    },
+  );
+
+  // The send and approve buttons say what the personal chat says after ten
+  // seconds in line, minus its promise to answer, which a button has not made.
+  test.each([
+    ["ko", sessionsKo, dmKo],
+    ["en", sessionsEn, dmEn],
+    ["ja", sessionsJa, dmJa],
+  ] as const)(
+    "%s button wait line is the first sentence of the chat's queued line",
+    (_locale, sessions, dm) => {
+      expect(
+        dm["dm.wait.queued"].startsWith(sessions["session.wait.queued"]),
+      ).toBe(true);
     },
   );
 });

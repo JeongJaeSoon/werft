@@ -1,39 +1,38 @@
 ---
-title: "API キー"
-description: API キーの種類と scope、Web ログインでの発行と失効
+title: "API キーの発行とスコープ"
+description: 個人キーとエージェントキーを発行・取り消しし、scope ごとの動作と承認の制約を適用します。
 ---
 
-API キーは `/v1` のセッション API を呼ぶ Bearer トークンである。リクエストごとに `Authorization: Bearer <key>` で送る。キーにできることは scope が決める。エージェント·メンバー·キーの管理といった管理 API はキーでは呼べず(403)、Web ログインの cookie でのみ呼べる。
+このページでは、SDK・HTTP API 開発者と管理者が API キーの発行・一覧確認・取り消しを行い、個人キー・エージェントキーの違いと scope を適用する手順を説明します。
 
-## scope
+API キーは `/v1` セッション API を呼ぶ Bearer トークン（`Authorization: Bearer <key>`）です。エージェント・メンバー・キー管理などの管理 API は API キーで呼べず（`403`）、Web ログインの cookie のみ受け付けます。
 
-| scope | できること |
-| --- | --- |
-| `sessions:read` | セッション·ターン·イベント·使用量·receipt の読み取り |
-| `sessions:write` | セッションの作成、メッセージの送信、push リクエスト |
-| `sessions:control` | interrupt, pause, resume, close, terminate |
-| `sessions:approve` | 権限リクエストと質問への回答(workspace のキーでは答えられない)、PR の作成とコメント |
-| `sessions:recover` | 復旧判断。`write` や `control` には含まれない |
+## キーの種類と scope
 
-scope のないリクエストは、本文を読む前に 403 `FORBIDDEN` になる。`sessions:approve` は個人キーにもエージェントキーにも発行時に含められる。ただし、権限リクエストと質問には workspace のキーで答えられない（403 `FORBIDDEN`、`reason_code: role`）。Web コンソールか Slack でログインした人が答え、開発用サーバーの運用者キー(`scripts/local.sh key`)だけが例外である。
-## 種類
+キーの種類は **個人キー**（`personal`）と **エージェントキー**（`agent` + `agent_id`）の 2 つです。ワークスペース全体に届くキーはなく、`agent_id` なしで `kind: "agent"` を送ると `400 BAD_REQUEST` になります。
 
-| 種類 | 誰が発行 | 動作 |
+| 種類 | 発行できる人 | アクセス範囲 |
 | --- | --- | --- |
-| 個人キー (`personal`) | すべてのメンバー、自分の分だけ | 作成した人として動作する。scope は、キーの scope と、その人の現在のロールが許可する scope の共通部分である。その人が無効化されると 401 |
-| エージェントキー (`agent` + `agent_id`) | admin·そのエージェントの管理者 | 人ではなくキー自体として動作する。そのエージェントのリリースで作られたセッションだけを作成し、閲覧する。発行した人が離れても動作し続ける。`sessions:approve` を含めても、権限リクエストと質問には答えられない |
+| 個人キー (`personal`) | すべてのメンバー（自分用のみ） | 発行者の現在のロールとキー scope の共通部分 |
+| エージェントキー (`agent`) | ワークスペース admin、対象エージェント管理者 | 指定したエージェントの設定・セッションのみ |
 
-エージェントを選ばないキー、つまりワークスペース全体に届くキーはない。`agent_id` なしで `kind: "agent"` を送ると 400 `BAD_REQUEST` になる。
+個人キーは発行した人として動作し、そのアカウントが無効化されると `401` で止まります。エージェントキーはキー自体として動作するため、発行者が離れても有効です。
 
-キーには `name`(前後の空白を除いて 1〜64 文字、任意)を付けて、一覧で見分けられる。付けなければ `null` である。
+| scope | 許可される操作 |
+| --- | --- |
+| `sessions:read` | セッション・ターン・イベント・使用量・receipt の閲覧 |
+| `sessions:write` | セッション作成、メッセージ送信、push リクエスト |
+| `sessions:control` | `interrupt`、`pause`、`resume`、`close`、`terminate` |
+| `sessions:approve` | PR の作成・コメント（権限リクエスト・質問への回答は不可） |
+| `sessions:recover` | 復旧判断（`write`・`control` には含まれない） |
 
-`expires_at` を送らなければ、キーは取り消すまで有効である。Web コンソールの新しいエージェントキー画面は有効期限を 90 日後で埋めておき、空欄にすると期限なしで発行する。
+必要な scope がないと本文を読む前に `403 FORBIDDEN` が返ります。個人キー・エージェントキーのどちらも `sessions:approve` を付けて発行できますが、権限リクエストと質問に回答すると `403 FORBIDDEN`（`reason_code: role`）で拒否されます。回答は Webコンソールや Slack でログインした人のみ行え、開発用サーバーの運用者キー（`scripts/local.sh key`）だけが例外です。PR は `sessions:write`（セッション作成キー）か、共有範囲内の別キー（`sessions:read`・`sessions:approve`）で開けます（[権限](/agents/permissions)、[承認用のキーを分けて使う](/sdk#separate-approval-key)）。
 
-組織が所有し、人に紐づかない組織管理キー(Terraform·CI·SCIM などの自動化用)はまだない。Web コンソールの API キー画面では、admin にだけその場所が「準備中」として見える。発行できるようになったら、有効期限は必須になる。
+任意の `name` は前後空白を除き 1〜64 文字（未指定は `null`）です。key の有効期限は発行時に決まります。`expires_at` を省略すると今から 90 日後に期限切れになり、それより先の日付は、その種類の key の最大有効期間（管理者が変えていなければ 365 日）まで受け付けます。最大有効期間を超える日付は `400 BAD_REQUEST` になり、`details.reason_code: expires_beyond_max` と最大日数（`details.max_days`）が付きます。Webコンソールの **新しいエージェントキー** 画面では既定で 90 日後が入力され、空欄にしても同じ 90 日です。管理者がその種類の最大有効期間をなしにしたインストールでのみ、`expires_at` なしで発行した key は取り消すまで有効です（[ログインとキーの最大有効期間](/run-server/self-hosting/users-and-keys#로그인과-키의-최대-수명)）。最大有効期間を変えると、その後に発行する key から効き、すでにある key の期限はそのままです。有効期限のない key は、管理者が最大有効期間を適用したときにだけ、その時点から 30 日後の期限を受け取ります。**組織管理キー**（Terraform・CI・SCIM 用）は未提供で admin 画面に **準備中です** と表示され、提供時は有効期限が必須になります。
 
-## 発行する
+## 1. API キーを発行する
 
-Web コンソールで発行するか、Web ログインの cookie で `POST /v1/api-keys` を呼ぶ。以下は[作成](/agents/create#ログイン)の `WEB` ヘッダーを使う。秘密値(`secret`)はこのレスポンスで一度だけ返る。変数に入れ、出力しない。
+Webコンソールの **個人設定 › API キー** で作成するか、Web ログイン cookie（[作成](/agents/create#ログイン)の `WEB` ヘッダー）で `POST /v1/api-keys` を呼びます。秘密値（`secret`）は応答に一度しか現れないため変数に保存し、出力しません。発行者の権限を超える scope を指定すると `403 SCOPE_NOT_GRANTABLE` になります。
 
 ```bash
 issued=$(curl -sS "$API/v1/api-keys" "${WEB[@]}" \
@@ -44,26 +43,9 @@ echo "$issued" | jq '{kind: .key.kind, name: .key.name, scopes: .key.scopes, rec
 curl -sS -w '\n' "$API/v1" -H "Authorization: Bearer $MY_KEY"
 ```
 
-```text
-{
-  "kind": "personal",
-  "name": "laptop",
-  "scopes": [
-    "sessions:read",
-    "sessions:write"
-  ],
-  "receipt": true
-}
-{"status":"ok","owner_id":"…"}
-```
+## 2. 一覧の確認と取り消し
 
-発行した人の scope を超える scope をリクエストすると 403 `SCOPE_NOT_GRANTABLE` になる。
-
-## 一覧と失効
-
-一覧には、自分の個人キーと、自分が管理するエージェントのキーだけが出る。秘密値は出ない。
-
-`last_used_at` は、キーが最後に認証に成功した時刻だ。キーごとに 1 分に 1 回までしか記録せず、別のリクエストが同じキーでセッションに書き込んでいる間の使用は記録せずに次の使用で記録する。そのため 1 分より遅れることがある。`null` は最終使用の記録を始めてから記録された使用がないという意味で、一度も使われていないという意味ではない。`created_by_user` は発行した人の id と今の表示名だ。その人がワークスペースを離れても、アカウントが無効になっても、名前はそのまま出る。発行者が記録されていないキー（運用者 CLI で作ったキー）では `null` になる。
+`GET /v1/api-keys` は自分の個人キーと管理対象エージェントのキーのみ返し、秘密値は含まれません。`last_used_at` は最終認証時刻でキーごとに 1 分に最大 1 回記録されます（同じキーでセッションへ書き込み中なら次回記録、記録なしは `null`）。`created_by_user` は発行者 ID と現在の表示名（離脱・無効化後も保持、運用者 CLI キーは `null`）です。`lifetime_applied_at` は、管理者が最大有効期間を適用し、有効期限のなかったその key に今の `expires_at` を与えた時刻で、ほかの key では `null` です。
 
 ```bash
 curl -sS "$API/v1/api-keys" "${WEB[@]}" | jq -c --arg id "$KEY_ID" '.items[] | select(.id == $id) | {kind, name, scopes, revoked_at, used: (.last_used_at != null), issuer: .created_by_user.display_name}'
@@ -71,30 +53,11 @@ curl -sS -X DELETE "$API/v1/api-keys/$KEY_ID" "${WEB[@]}" | jq '{receipt: (.rece
 curl -sS -o /dev/null -w '%{http_code}\n' "$API/v1" -H "Authorization: Bearer $MY_KEY"
 ```
 
-```text
-{"kind":"personal","name":"laptop","scopes":["sessions:read","sessions:write"],"revoked_at":null,"used":true,"issuer":"…"}
-{
-  "receipt": true
-}
-401
-```
+`DELETE /v1/api-keys/{id}` で取り消したキーは次のリクエストから `401` になります。すでに取り消されたキーを再度取り消しても変更はなく `receipt_id: null` が返ります。
 
-失効したキーは、次のリクエストから 401 になる。すでに失効したキーをもう一度失効させても何も変わらず、`receipt_id: null` になる。
+## 3. SDK・HTTP API でキーを確認する
 
-## 運用者 CLI
-
-運用者はサーバーでキーを直接発行できる。ローカルスタックでは `scripts/local.sh key` である([開発用サーバーの実行](/run-server/dev-server#api-キーを取得する))。この経路は上記の権限判定を通らない。
-
-```sh
-scripts/local.sh key <owner> --scopes sessions:read,sessions:write
-scripts/local.sh key --workspace <workspace-id> --personal <user-id> --scopes sessions:read,sessions:write
-```
-
-`<owner>` で作ったキーは、その名前を owner として使う。`--workspace` は `--personal` と一緒にだけ使う。そのメンバーの個人キーになり、その人として動作する。`--personal` なしで `--workspace` だけを渡すか、`<owner>` の位置にワークスペース id を渡すと拒否する。ワークスペース全体に届くキーはない。エージェントキーは Web コンソールか `POST /v1/api-keys` で発行する。
-
-## SDK でキーを使う
-
-`new Werft()` は環境変数 `WERFT_BASE_URL` と `WERFT_API_KEY` を読む。コードで指定するには `baseUrl` と `apiKey` を渡す。どのキーで何を呼んでいるかは `auth.me` で、サーバーが応答するかは `root.get` で確認する。scope は要らない。
+`new Werft()` は環境変数 `WERFT_BASE_URL` と `WERFT_API_KEY` を読むか、`baseUrl`・`apiKey` オプションを受け取ります。SDK はキーを `Authorization` ヘッダーのみで送り、ブラウザーや loopback 以外の `http://` アドレスではクライアントを生成しません（[クライアントオプション](/sdk#client-options)）。`auth.me` と `root.get` は scope 不要です。
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -112,17 +75,6 @@ const root = await client.root.get();
 console.log(root.status);
 ```
 
-```text
-api_key [
-  'sessions:read',
-  'sessions:write',
-  'sessions:approve',
-  'sessions:control',
-  'sessions:recover'
-]
-ok
-```
-
 </Tab>
 <Tab>
 
@@ -131,21 +83,23 @@ curl -sS "$API/v1/auth/me" -H "Authorization: Bearer $KEY" | jq -c '{kind: .prin
 curl -sS "$API/v1" -H "Authorization: Bearer $KEY" | jq -c '{status}'
 ```
 
-```text
-{"kind":"api_key","scopes":["sessions:read","sessions:write","sessions:approve","sessions:control","sessions:recover"]}
-{"status":"ok"}
-```
-
 リファレンス: [`GET /v1/auth/me`](/reference/http-api/auth/getAuthMe), [`GET /v1`](/reference/http-api/auth/getApiRoot)
 
 </Tab>
 </Tabs>
 
-SDK はキーを `Authorization` ヘッダーでのみ送り、ブラウザーと loopback 以外の `http://` アドレスではクライアントを作らない。オプションは[クライアントのオプション](/sdk#client-options)にある。
+## 運用者 CLI でキーを発行する
 
-Web コンソールで発行した個人キー・エージェントキーは、権限リクエストと質問に答えられない(403 `FORBIDDEN`)。開発用サーバーの運用者キー(`scripts/local.sh key`)だけが例外である。権限リクエストと質問には Web コンソールか Slack でログインした人が答える。PR を開ける人は、権限リクエストに答えられる人とは別に決める([権限](/agents/permissions))。セッションを作るキーと PR を開くキーを分ける方法は[承認用のキーを分けて使う](/sdk#separate-approval-key)にある。エージェントキーには `sessions:read`、`sessions:write`、`sessions:control` が必要である。PR は `sessions:approve` を持つキーだけでなく、そのセッションに入力を送れるキー(`sessions:write`)でも開けるので、セッションを作ったキーもそのセッションの PR を開ける。PR を開くキーを分ける場合は `sessions:read`、`sessions:approve` を与え、セッションの共有範囲に承認者が入っている必要がある。
+ローカル開発スタックでは `scripts/local.sh key` で上記の権限判定を通さずキーを直接発行できます（[開発用サーバーの実行](/run-server/dev-server#api-キーを取得する)）。
+
+```sh
+scripts/local.sh key <owner> --scopes sessions:read,sessions:write
+scripts/local.sh key --workspace <workspace-id> --personal <user-id> --scopes sessions:read,sessions:write
+```
+
+`--workspace` は `--personal` と組でのみ使用でき、単独指定や `<owner>` へのワークスペース ID 指定は拒否されます。CLI で発行した key も発行から 90 日後に期限切れになり、別の長さはインストールの最大有効期間の範囲で `--expires-in-days <days>` で指定します。エージェントキーは Webコンソールか `POST /v1/api-keys` で発行し、セッション実行には `sessions:read`・`sessions:write`・`sessions:control` を付けます。
 
 ## 次のステップ
 
-- [オブザーバビリティ (OTel)](/run-server/self-hosting/observability)
 - [SDK のインストールから最初のセッションまで](/getting-started/quickstart)
+- [オブザーバビリティ (OTel)](/run-server/self-hosting/observability)

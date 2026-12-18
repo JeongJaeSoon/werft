@@ -42,7 +42,6 @@ import type {
 } from "@werft-ai/platform";
 import {
   type AuthorizationPolicy,
-  agentForSlackEvent,
   type Caller,
   messageOf,
   type SessionService,
@@ -54,6 +53,7 @@ import {
 } from "./slack-card-settle.ts";
 import type { SlackBotApi, SlackBotSender } from "./slack-config-api.ts";
 import {
+  agentForSlackEvent,
   authorizeSlackInput,
   type SlackDecision,
   slackCallerOf,
@@ -75,7 +75,6 @@ import {
 } from "./slack-outbox-render.ts";
 import {
   SLACK_PROMPT_MESSAGES,
-  type SlackPromptResult,
   slackNoticeView,
   slackOptionAnswer,
   slackOwnershipLostNotice,
@@ -84,6 +83,7 @@ import {
   slackSettledCard,
   slackStartFreshNotice,
 } from "./slack-prompts.ts";
+import type { SlackPromptResult } from "./slack-settled-result.ts";
 
 /** Redraws the card; `via` is "slack" when this press settled it. */
 type SettleCard = () => Promise<void>;

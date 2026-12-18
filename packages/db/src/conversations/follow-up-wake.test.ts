@@ -329,6 +329,20 @@ describe("waking a due follow-up", () => {
     expect(await ownTurns()).toEqual([]);
   });
 
+  test("an emergency stop of the agent's whole workspace drops it: agent_stopped", async () => {
+    const followUp = await due();
+    // The fixture may name a workspace it writes no row for.
+    await client.query(
+      `INSERT INTO workspaces (id, slug, name, settings)
+       VALUES ($1, 'wake-stop', 'wake-stop', '{"kill_switch": true}')
+       ON CONFLICT (id) DO UPDATE SET settings = excluded.settings`,
+      [world.workspaceId],
+    );
+    expect(await wake(followUp)).toEqual(dropped("agent_stopped"));
+    expect(await rowOf(followUp.id)).toEqual(droppedRow("agent_stopped"));
+    expect(await ownTurns()).toEqual([]);
+  });
+
   test("an emergency stop in the channel drops it: agent_stopped", async () => {
     const followUp = await due();
     await client.query(
