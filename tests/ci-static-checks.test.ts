@@ -306,11 +306,19 @@ test("required check only accepts verified product or documentation results", ()
     expect(verdict("check", { ...noDomain, DOCS: result })).not.toBe(0);
   }
   expect(verdict("check", { ...noDomain, DOCS_PAGES: "false" })).not.toBe(0);
-  expect(workflow.jobs["docs-checks"]?.if).toContain(
-    "needs.changes.outputs.docs_only == 'true'",
+  // The workflow wiring the verdict cases above rely on: a dropped output or
+  // env line would leave `verdict()` green while the real run goes unchecked.
+  expect(workflow.jobs.changes?.outputs?.docs_pages).toBe(
+    `\${{ steps.plan.outputs.docs_pages }}`,
   );
-  expect(workflow.jobs["docs-checks"]?.if).toContain(
-    "needs.changes.outputs.docs_pages == 'true'",
+  expect(job?.steps.find((s) => s.id === "verdict")?.env?.DOCS_PAGES).toBe(
+    `\${{ needs.changes.outputs.docs_pages }}`,
+  );
+  expect(workflow.jobs["docs-checks"]?.if).toBe(
+    "(needs.changes.outputs.docs_only == 'true' || needs.changes.outputs.docs_pages == 'true') && contains(fromJSON('[\"all\",\"check\"]'), github.event.inputs.only || 'all')",
+  );
+  expect(workflow.jobs["docs-checks"]?.steps.at(-1)?.env?.DOCS_ONLY).toBe(
+    `\${{ needs.changes.outputs.docs_only }}`,
   );
   expect(workflow.jobs["docs-checks"]?.steps.at(-1)?.run).toBe(
     [
