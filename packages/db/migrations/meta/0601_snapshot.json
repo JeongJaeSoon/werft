@@ -1,11 +1,6 @@
 {
-<<<<<<<< HEAD:packages/db/migrations/meta/0525_snapshot.json
-  "id": "8974fcec-456f-430e-9495-bf727f0f241f",
-  "prevId": "c4fc7f1f-3933-4e0e-9171-b89f3f86b994",
-========
-  "id": "a9606370-41b1-44fd-a3fd-2570f0adf3ac",
-  "prevId": "9f7c59f2-dad6-4363-bc68-f10d1b9ca020",
->>>>>>>> origin/main:packages/db/migrations/meta/0581_snapshot.json
+  "id": "faa40ce5-2e47-4db2-8cab-062d3e336a4e",
+  "prevId": "a9606370-41b1-44fd-a3fd-2570f0adf3ac",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -29345,7 +29340,7 @@
       "checkConstraints": {
         "conversation_repository_read_tallies_tool_check": {
           "name": "conversation_repository_read_tallies_tool_check",
-          "value": "\"conversation_repository_read_tallies\".\"tool\" IN ('list_repositories','read_repository_tree','read_repository_file','read_pull_request','read_ci_status','read_ci_log')"
+          "value": "\"conversation_repository_read_tallies\".\"tool\" IN ('list_repositories','read_repository_tree','read_repository_file','read_pull_request','read_pull_request_files','read_ci_status','read_ci_log')"
         },
         "conversation_repository_read_tallies_outcome_check": {
           "name": "conversation_repository_read_tallies_outcome_check",
