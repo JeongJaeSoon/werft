@@ -266,6 +266,28 @@ describe("the bot talk a session holds", () => {
     expect((await read(sessionId)).turns.map((t) => t.sequence)).toEqual([7]);
   });
 
+  test("a routine's run in the thread does not start it over, and is no turn of the talk: a person's turn after it does", async () => {
+    const sessionId = await session();
+    await botTurn(sessionId, 2, [1, 2], { reply: "hi" });
+    await botTurn(sessionId, 3, [3, 4], { reply: "run" }, "routine");
+    await botTurn(sessionId, 4, [5, 6], { reply: "hi" });
+    expect((await read(sessionId)).turns.map((t) => t.sequence)).toEqual([
+      2, 4,
+    ]);
+
+    await botTurn(sessionId, 5, [7, 8], { reply: "hi" }, "user");
+    await botTurn(sessionId, 6, [9, 10], { reply: "hi" });
+    expect((await read(sessionId)).turns.map((t) => t.sequence)).toEqual([6]);
+  });
+
+  test("a turn from before requesters were kept, which names none, counts as a person's", async () => {
+    const sessionId = await session();
+    await botTurn(sessionId, 2, [1, 2], { reply: "hi" });
+    await botTurn(sessionId, 3, [3, 4], { reply: "hi" }, null as never);
+    await botTurn(sessionId, 4, [5, 6], { reply: "hi" });
+    expect((await read(sessionId)).turns.map((t) => t.sequence)).toEqual([4]);
+  });
+
   test("only the last turns are read for their shapes", async () => {
     const sessionId = await session();
     const last = BOT_TALK_TURNS_READ + 3;

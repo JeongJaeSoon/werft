@@ -95,6 +95,7 @@ export {
   insertUnlinkedReceipt,
   principalReceipt,
   requestIdOf,
+  systemReceipt,
   unlinkedReceipt,
 } from "./receipt-writes.ts";
 export { lastWorkspaceMcpCalls } from "./recent-mcp-calls.ts";
@@ -182,6 +183,8 @@ export {
 export {
   idleSince,
   idleWorkerCondition,
+  seatHandoverStore,
+  seatsHandedOver,
   turnYieldStore,
 } from "./slot-room.ts";
 export { stopSessionsOnDeletedSource } from "./source-deletion.ts";
@@ -205,7 +208,11 @@ export {
   releaseAwaitingTakeover,
   takeOverSession,
 } from "./takeover-marks.ts";
-export { sessionProviderTokens } from "./token-pause.ts";
+export {
+  HEAVY_TOKEN_USE,
+  type RoutineRunTokensParticipation,
+  sessionProviderTokens,
+} from "./token-pause.ts";
 export { toolCallDays, toolCallPage } from "./tool-call-pages.ts";
 export {
   toolCallFindings,

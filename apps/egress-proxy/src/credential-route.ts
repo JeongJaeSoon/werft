@@ -52,8 +52,6 @@ const MAX_LFS_BATCH_OBJECTS = 100;
 // A hundred objects with presigned hrefs fit many times over.
 export const MAX_LFS_BATCH_ANSWER_BYTES = 1024 * 1024;
 
-export type Parse = (body: Uint8Array) => Map<string, number> | null;
-
 // Reads only: a publish, an unpublish or a yank has no route.
 const PACKAGES_METHODS = new Set(["GET", "HEAD"]);
 const PACKAGES_PATH = /^\/packages\/([a-z][a-z0-9-]{0,31})(\/.*)$/;

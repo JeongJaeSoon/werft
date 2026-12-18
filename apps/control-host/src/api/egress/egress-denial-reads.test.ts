@@ -219,6 +219,13 @@ afterEach(async () => {
   await pool.close();
 });
 
+// Every row here was reported with no reason: the address was off the lists.
+const OFF_THE_LISTS = {
+  reasons: ["not_listed" as const],
+  methods: [],
+  hints: [],
+};
+
 describe("the workspace's refused destinations", () => {
   test("an admin reads one line per agent, host and port, the latest first, none of another workspace", async () => {
     expect(
@@ -232,6 +239,7 @@ describe("the workspace's refused destinations", () => {
           first_denied_at: at(1),
           last_denied_at: at(7),
           denied_turns: 3,
+          ...OFF_THE_LISTS,
         },
         {
           agent_id: null,
@@ -240,6 +248,7 @@ describe("the workspace's refused destinations", () => {
           first_denied_at: at(4),
           last_denied_at: at(4),
           denied_turns: 1,
+          ...OFF_THE_LISTS,
         },
         {
           agent_id: agentsOf.a1,
@@ -248,6 +257,7 @@ describe("the workspace's refused destinations", () => {
           first_denied_at: at(3),
           last_denied_at: at(3),
           denied_turns: 1,
+          ...OFF_THE_LISTS,
         },
         {
           agent_id: agentsOf.a2,
@@ -256,6 +266,7 @@ describe("the workspace's refused destinations", () => {
           first_denied_at: at(2),
           last_denied_at: at(2),
           denied_turns: 1,
+          ...OFF_THE_LISTS,
         },
       ],
       next_cursor: null,

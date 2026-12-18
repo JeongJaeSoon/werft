@@ -100,7 +100,9 @@ describe("세션 화면: 승인할 사람이 없어 거절된 요청", () => {
       ),
     ).toBeTruthy();
     const link = await screen.findByRole("link", { name: LINK_NAME });
-    expect(link.getAttribute("href")).toBe(`/agents/${AGENT_ID}?tab=admins`);
+    expect(link.getAttribute("href")).toBe(
+      `/agents/${AGENT_ID}?tab=permissions`,
+    );
     // Counted, not compared as nodes: a failed matcher on a DOM node makes bun
     // serialise the whole document and exit 133 instead of reporting.
     expect(screen.getAllByRole("link", { name: LINK_NAME }).length).toBe(1);
