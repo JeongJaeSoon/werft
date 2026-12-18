@@ -221,7 +221,7 @@
 | `slack_settings` | `surface` | Wache |
 | `slack_thread_bot_turns` | `surface` | Wache |
 | `slack_thread_status` | `surface` | Wache |
-| `surface_bindings` | `surface` | Wache. Architect A4: access-control/surface-bindings.ts가 남의 표를 쓴다 |
+| `surface_bindings` | `surface` | Wache |
 | `task_thread_mirrors` | `surface` | Wache |
 | `thread_personal_sessions` | `surface` | Wache. Slack 스레드에서 부탁해 본인만 쓰는 개인 세션과 그 스레드의 이음. 스레드 × 사람마다 하나. 세션 link는 두지 않는다. 세션이 지워지면 같이 지워진다 |
 | `agent_usage_targets` | `usage` | 걸침 |
