@@ -3249,6 +3249,13 @@
       "when": 1797579634699,
       "tag": "0582_audit_rows_kept",
       "breakpoints": true
+    },
+    {
+      "idx": 603,
+      "version": "7",
+      "when": 1797582666888,
+      "tag": "0603_conversation_runtime_tokens_live_seat",
+      "breakpoints": true
     }
   ]
 }
