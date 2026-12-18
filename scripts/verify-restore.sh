@@ -10,7 +10,10 @@
 # legal hold, and the row must say versions_held; the bundles are finally
 # fetched into one empty repository, workspace.baseBundles oldest first and
 # then workspace.bundle, and the last must offer workspace.gitCommit as a ref
-# tip. Rows that are the session's current pointer (sessions.checkpoint_revision)
+# tip. A version 3 manifest's bundles leave out the history its remote has, so
+# they are opened without the remote and must reach workspace.remoteBase.needs
+# with every object present (unbundle_light_chain in scripts/lib/backup-lib.sh).
+# Rows that are the session's current pointer (sessions.checkpoint_revision)
 # are marked `pointer`. Last, the restored API's own path is asked: its
 # `locked` startup bucket check and a restore plan for every pointer.
 #
@@ -58,7 +61,7 @@ RECORD=""
 RESTORABLE=""
 
 usage() {
-  sed -n '2,48p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
+  sed -n '2,51p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//' >&2
   exit "$EXIT_USAGE"
 }
 
@@ -232,10 +235,9 @@ while IFS='|' read -r session revision ref expected manifest_version held is_poi
       bundles+=("$bundle")
     done < "$chain"
     if [ "$chain_ok" = 1 ]; then
-      commit="$(jq -r '.workspace.gitCommit' "$manifest")"
       repository="$WORK/verify-$ROWS.git"
       git init --quiet --bare "$repository"
-      if ! refused="$(unbundle_chain "$repository" "$commit" "${bundles[@]}")"; then
+      if ! refused="$(unbundle_checkpoint "$repository" "$manifest" "${bundles[@]}")"; then
         fail "$tag bundle: $refused ($(jq -r '.workspace.bundle.key' "$manifest"))"
         chain_ok=0
       fi
