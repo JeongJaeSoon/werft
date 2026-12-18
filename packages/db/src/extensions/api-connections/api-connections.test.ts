@@ -20,7 +20,9 @@ import { createPostgresAgentStore } from "../../agents/agents.ts";
 import type { Database } from "../../queries.ts";
 import * as schema from "../../schema.ts";
 import {
+  agentAdminTeams,
   agentApiConnections,
+  agents,
   apiConnectionFields,
   apiConnectionHosts,
   apiConnectionKeys,
@@ -39,6 +41,7 @@ import {
   type CreateApiConnectionInput,
   createApiConnection,
   deleteApiConnection,
+  dropAgentApiConnections,
   dropApiConnectionKeysOf,
   putApiConnectionKey,
   readApiConnectionKey,
@@ -136,31 +139,46 @@ describe("API connections as stored", () => {
     );
   }
 
-  const create = (
+  const inputOf = (
     ws: WorkspaceId,
     input: Partial<Omit<CreateApiConnectionInput, "fields">> & {
       fields?: readonly ApiConnectionField[] | readonly string[];
     } = {},
-  ) => {
+  ): CreateApiConnectionInput => {
     const id = input.id ?? randomUUID();
     const fields = (input.fields ?? [envName(), envName()]).map((given, at) =>
       typeof given === "string" ? field(at + 1, given) : given,
     );
-    return db.transaction((tx) =>
-      createApiConnection(tx, {
-        name: `Datadog ${id.slice(0, 8)}`,
-        subjectKinds: [],
-        methods: null,
-        pathPatterns: [],
-        createdByUserId: null,
-        hosts: [{ host: "api.datadoghq.com", port: 443 }],
-        ...input,
-        id,
-        workspaceId: ws,
-        fields,
-      }),
-    );
+    return {
+      name: `Datadog ${id.slice(0, 8)}`,
+      subjectKinds: [],
+      methods: null,
+      pathPatterns: [],
+      createdByUserId: null,
+      hosts: [{ host: "api.datadoghq.com", port: 443 }],
+      ...input,
+      id,
+      workspaceId: ws,
+      fields,
+    };
   };
+
+  const create = (ws: WorkspaceId, input: Parameters<typeof inputOf>[1] = {}) =>
+    db.transaction((tx) => createApiConnection(tx, inputOf(ws, input)));
+
+  /** The transaction's reads take rows as they lie, not in an index's order. */
+  const withoutIndexes = (tx: Database) =>
+    tx.execute(
+      sql`SELECT set_config('enable_indexscan', 'off', true), set_config('enable_bitmapscan', 'off', true), set_config('enable_indexonlyscan', 'off', true)`,
+    );
+
+  const switchesOf = async (connectionId: string) =>
+    (
+      await db
+        .select({ agentId: agentApiConnections.agentId })
+        .from(agentApiConnections)
+        .where(eq(agentApiConnections.connectionId, connectionId))
+    ).map((row) => row.agentId);
 
   /** A connection of two fields named `envNames`; returns its id. */
   async function connection(
@@ -420,11 +438,7 @@ describe("API connections as stored", () => {
         `api_connection:${conn}:workspace:2`,
       ].sort(),
     );
-    const switches = await db
-      .select({ agentId: agentApiConnections.agentId })
-      .from(agentApiConnections)
-      .where(eq(agentApiConnections.connectionId, conn));
-    expect(switches).toEqual([{ agentId: stays }]);
+    expect(await switchesOf(conn)).toEqual([stays]);
   });
 
   test("dropping a person's keys takes theirs in every workspace and leaves the rest", async () => {
@@ -1387,5 +1401,101 @@ describe("API connections as stored", () => {
         .from(apiConnections)
         .where(eq(apiConnections.id, conn)),
     ).toEqual([]);
+  });
+
+  test("a key's values come in field order, however the fields were given and the rows lie", async () => {
+    const { ws } = await world();
+    const conn = randomUUID();
+    expect(
+      await create(ws, {
+        id: conn,
+        fields: [field(2, envName()), field(1, envName())],
+      }),
+    ).toEqual({ outcome: "created" });
+    const values = valuesFor(2, 1);
+    expect((await attemptPut(ws, conn, WORKSPACE, values)).outcome).toBe(
+      "stored",
+    );
+
+    const stored = await db.transaction(async (tx) => {
+      await withoutIndexes(tx);
+      return readApiConnectionKey(tx, key, ws, conn, WORKSPACE);
+    });
+    expect([...(stored?.values.entries() ?? [])]).toEqual(
+      [...values.entries()].sort(([a], [b]) => a - b),
+    );
+  });
+
+  test("of two taken variable names the first by name is reported, however the rows lie", async () => {
+    const { ws } = await world();
+    const tag = randomBytes(6).toString("hex").toUpperCase();
+    const high = `ZZ_${tag}`;
+    const low = `AA_${tag}`;
+    await connection(ws, [high, low]);
+
+    const result = await db.transaction(async (tx) => {
+      await withoutIndexes(tx);
+      return createApiConnection(tx, inputOf(ws, { fields: [high, low] }));
+    });
+    expect(result).toEqual({ outcome: "env_name_taken", envName: low });
+  });
+
+  test("an agent's switches go with a drop in their own workspace only", async () => {
+    const { ws, admin } = await world();
+    const other = await world();
+    const conn = await connection(ws);
+    const held = await agent(ws, admin);
+    await db
+      .insert(agentApiConnections)
+      .values({ agentId: held, workspaceId: ws, connectionId: conn });
+
+    await db.transaction((tx) =>
+      dropAgentApiConnections(tx, other.ws, parseAgentId(held)),
+    );
+    expect(await switchesOf(conn)).toEqual([held]);
+    await db.transaction((tx) =>
+      dropAgentApiConnections(tx, ws, parseAgentId(held)),
+    );
+    expect(await switchesOf(conn)).toEqual([]);
+  });
+
+  test("an agent row's delete takes its switches", async () => {
+    const { ws } = await world();
+    const conn = await connection(ws);
+    const id = randomUUID();
+    await fixtureAgent(db, {
+      id,
+      workspaceId: ws,
+      slug: `agent-${id.slice(0, 8)}`,
+      name: "agent",
+      managingTeamId: await fixtureTeam(db, ws),
+    });
+    await db
+      .insert(agentApiConnections)
+      .values({ agentId: id, workspaceId: ws, connectionId: conn });
+
+    // The fixture's admin team row holds the agent row; the switch must not.
+    await db.delete(agentAdminTeams).where(eq(agentAdminTeams.agentId, id));
+    await db.delete(agents).where(eq(agents.id, id));
+    expect(await switchesOf(conn)).toEqual([]);
+  });
+
+  test("a connection id in capitals names the same key values as in small letters", async () => {
+    const { ws } = await world();
+    const conn = await connection(ws);
+    const upper = conn.toUpperCase();
+    const values = await put(ws, upper, WORKSPACE);
+
+    expect(await valuesOf(ws, conn, WORKSPACE)).toEqual(values);
+    expect(await valuesOf(ws, upper, WORKSPACE)).toEqual(values);
+    expect(await secretOwnersOf(conn)).toEqual([
+      `api_connection:${conn}:workspace:1`,
+      `api_connection:${conn}:workspace:2`,
+    ]);
+
+    expect(
+      await db.transaction((tx) => deleteApiConnection(tx, ws, upper)),
+    ).toBe(true);
+    expect(await secretOwnersOf(conn)).toEqual([]);
   });
 });
