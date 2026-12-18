@@ -260,7 +260,9 @@ function ProposalDetail({
       <Heading level={3} size="section" className="wrap-anywhere">
         {proposal.title}
       </Heading>
-      <LabeledText label={t("agent.proposals.goal")}>{proposal.goal}</LabeledText>
+      <LabeledText label={t("agent.proposals.goal")}>
+        {proposal.goal}
+      </LabeledText>
       <LabeledText label={t("agent.proposals.doneWhen")}>
         {proposal.done_when || t("agent.proposals.noDoneWhen")}
       </LabeledText>
