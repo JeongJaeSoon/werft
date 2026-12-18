@@ -1537,3 +1537,35 @@ describe("scheduler passes", () => {
     });
   });
 });
+
+describe("worker startups", () => {
+  test("none before a startup was reported, then each start kind's totals as stored", async () => {
+    await client.query("DELETE FROM worker_startup_totals");
+    expect((await read()).workerStartups).toEqual([]);
+
+    const le = (n: number) => Array.from({ length: 10 }, () => n);
+    await db.insert(schema.workerStartupTotals).values({
+      startKind: "reuse",
+      startups: 3,
+      launchCount: 2,
+      launchSeconds: 7,
+      launchLe: le(2),
+      workspaceSeconds: 1.5,
+      workspaceLe: le(3),
+      engineSeconds: 0.75,
+      engineLe: le(3),
+    });
+
+    expect((await read()).workerStartups).toEqual([
+      {
+        startKind: "reuse",
+        startups: 3,
+        phases: {
+          launch: { count: 2, seconds: 7, le: le(2) },
+          workspace: { count: 3, seconds: 1.5, le: le(3) },
+          engine: { count: 3, seconds: 0.75, le: le(3) },
+        },
+      },
+    ]);
+  });
+});

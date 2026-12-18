@@ -3279,10 +3279,10 @@
       "breakpoints": true
     },
     {
-      "idx": 602,
+      "idx": 599,
       "version": "7",
-      "when": 1797591000000,
-      "tag": "0602_turn_settled_totals",
+      "when": 1797589968937,
+      "tag": "0599_worker_startup_totals",
       "breakpoints": true
     }
   ]
