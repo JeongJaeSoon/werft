@@ -7,7 +7,7 @@ import {
   rmSync,
   writeFileSync,
 } from "node:fs";
-import { tmpdir } from "node:os";
+import { availableParallelism, tmpdir } from "node:os";
 import { join } from "node:path";
 
 type Step = {
@@ -371,8 +371,17 @@ describe("the typecheck pool", () => {
       const targets = ["a", "b", "c", "d"].map((name) =>
         sh(name, `echo s >> ${marks}; sleep 0.3; echo e >> ${marks}`),
       );
-      const { code } = await runPool(targets, 2);
+      const { code, lines } = await runPool(targets, 2);
       expect(code).toBe(0);
+      // Two rounds of 0.3 s each: the seconds in the log are seconds.
+      const seconds = (line?: string) =>
+        Number.parseFloat(/ (\d+\.\d)s$/.exec(line ?? "")?.[1] ?? "");
+      for (const line of lines.filter((line) => line.startsWith("ok "))) {
+        expect(seconds(line)).toBeGreaterThanOrEqual(0.3);
+        expect(seconds(line)).toBeLessThan(5);
+      }
+      expect(seconds(lines.at(-1))).toBeGreaterThanOrEqual(0.6);
+      expect(seconds(lines.at(-1))).toBeLessThan(10);
       let running = 0;
       let most = 0;
       for (const mark of readFileSync(marks, "utf8")
@@ -423,9 +432,9 @@ describe("scripts/typecheck.ts as a command", () => {
   test("exits 0 when every target passes and 1 when one fails", () => {
     const dir = fakeRepo();
     try {
-      const passed = typecheck(dir, "--jobs", "2");
+      const passed = typecheck(dir);
       expect(passed.stdout.toString()).toContain(
-        "5 typecheck targets, 2 at a time",
+        `5 typecheck targets, ${availableParallelism()} at a time`,
       );
       expect(passed.exitCode).toBe(0);
       writeFileSync(
