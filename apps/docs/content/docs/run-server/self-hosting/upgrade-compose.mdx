@@ -245,7 +245,7 @@ SDK가 올라가면 이미지의 런타임 버전이 바뀐다. 새 세션은 re
 
 #### 감사 기록을 보존 기간 뒤에도 지우지 않는 릴리스
 
-이 릴리스부터 권한 판정(`authz_decisions`)·도구 감사(`tool_call_audits`)·막힌 주소(`egress_denials`)를 워크스페이스 보존 기간(`audit_retention_days`)이 지나도 DB에서 지우지 않는다. 보존 기간은 감사 기록 화면에 보이는 기간만 정한다. migration `0565_audit_rows_kept`가 정리 함수 `authz_decisions_expire`·`tool_call_audits_expire`를 아무 행도 지우지 않는 함수로 바꾸고, migrate의 앱 role 단계가 `egress_denials`의 `DELETE`를 거둔다. 두 함수는 이름만 남기고 다음 판에 지운다.
+이 릴리스부터 권한 판정(`authz_decisions`)·도구 감사(`tool_call_audits`)·막힌 주소(`egress_denials`)를 워크스페이스 보존 기간(`audit_retention_days`)이 지나도 DB에서 지우지 않는다. 보존 기간은 감사 기록 화면에 보이는 기간만 정한다. migration `0579_audit_rows_kept`가 정리 함수 `authz_decisions_expire`·`tool_call_audits_expire`를 아무 행도 지우지 않는 함수로 바꾸고, migrate의 앱 role 단계가 `egress_denials`의 `DELETE`를 거둔다. 두 함수는 이름만 남기고 다음 판에 지운다.
 
 - **migrate가 끝나면 control-host를 곧바로 올린다.** 그 사이 앞선 판 reconciler는 막힌 주소 지우기에서 권한 오류(`42501`)를 받아 그 pass를 실패로 끝낸다. 실패가 있으면 reconciler의 healthcheck가 unhealthy가 되고, 실패가 3번 이어지면 그 role이 다시 시작해 같은 일을 되풀이한다. 새 control-host가 뜨면 멈춘다.
 - **그동안 미뤄지는 정리.** 앞선 reconciler는 그 지우기 뒤의 단계를 하지 못한다. 만료한 웹 세션 행 지우기, 복사된 세션 변수 값 지우기, 오래 안 쓴 세션 정리, 끝난 시도·판정·공급자 exchange와 budget 정산(알 수 없는 budget 보고 포함), 대화 호출 정리, 작업 제안 만료, 세션 fork 복사가 여기에 든다. 잃는 것은 없고 새 reconciler가 다음 pass에서 이어 한다.
