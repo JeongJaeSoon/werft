@@ -10,7 +10,12 @@ export { contextCoverage, contextGap } from "./context-gap.ts";
 export { controlClock, lockSessionForControl } from "./control-locks.ts";
 export { expireOverdueTerminations } from "./control-unit-of-work.ts";
 export type { CutTurnRequesterParticipation } from "./cut-turn-retry.ts";
-export { keptWithoutClaim, setAsideReclaimable } from "./dormant.ts";
+export {
+  detachedReclaimable,
+  detachedSince,
+  keptWithoutClaim,
+  setAsideReclaimable,
+} from "./dormant.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
 export {
   cancelWaitingRequests,

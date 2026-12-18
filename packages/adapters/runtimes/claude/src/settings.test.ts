@@ -107,9 +107,10 @@ describe("settings files", () => {
       expect(shellAllow.length > 2).toBe(!auto);
       if (auto) expect(shellAllow).toEqual(["Bash(gh)", "Bash(gh *)"]);
       const ws = "Edit(//tenant/workspace";
-      const representatives: [string, "ask" | "deny" | "judged"][] = [
+      const representatives: [string, "ask" | "deny" | "judged" | "none"][] = [
         [`${ws}/.git/**)`, "ask"], // 1
-        [`${ws}/.claude/**)`, "ask"], // 2
+        [`${ws}/.claude/**)`, "none"], // the engine's own check, see below
+        [`${ws}/.mcp.json)`, "ask"], // 2
         [`${ws}/.kube/**)`, "ask"], // 3
         [`${ws}/**/.env.*)`, "ask"], // 4, a path the classifier cannot get
         [`${ws}/**/*.pem)`, "deny"], // 5
@@ -165,6 +166,56 @@ describe("settings files", () => {
           ),
         ).toEqual([]);
       }
+    }
+  });
+
+  // A write under .claude/ is left to the engine: it asks a person outside
+  // auto and hands the call to its classifier in auto. Every other kept path
+  // stays a rule of ours in both modes; the examples that need a card in auto
+  // (quickstart, e2e, kind, conformance) write under .kube/.
+  test("no file rule names .claude/ in any mode; every other kept edit path is still one", () => {
+    expect(WORKSPACE_POLICY.sensitiveEditPaths).toEqual([
+      ".git/**",
+      ".mcp.json",
+      ".aws/**",
+      ".ssh/**",
+      ".docker/**",
+      ".kube/**",
+      "**/.env",
+      "**/.env.*",
+      "**/.npmrc",
+      "**/.yarnrc.yml",
+      "**/.pypirc",
+      "**/.netrc",
+      "**/*.pem",
+      "**/*.key",
+      "**/*.p12",
+      "**/*.pfx",
+      "**/*.keystore",
+      "**/id_rsa*",
+      "**/id_ecdsa*",
+      "**/id_ed25519*",
+      "**/credentials*",
+      "**/service-account*.json",
+    ]);
+    for (const auto of [false, true]) {
+      const { allow, ask, deny } = workspaceRules(base.cwd, { auto });
+      // The shell's file commands that name .claude (group 16) are unchanged.
+      expect(
+        [...allow, ...ask, ...deny].filter(
+          (rule) => !rule.startsWith("Bash(") && rule.includes(".claude"),
+        ),
+      ).toEqual([]);
+      for (const path of WORKSPACE_POLICY.sensitiveEditPaths) {
+        const rule = `Edit(//tenant/workspace/${path})`;
+        const refused = WORKSPACE_POLICY.refused.editPaths.includes(path);
+        expect([path, deny.includes(rule), ask.includes(rule)]).toEqual([
+          path,
+          refused,
+          !refused,
+        ]);
+      }
+      expect(ask).toContain("Edit(//tenant/workspace/.kube/**)");
     }
   });
 

@@ -98,6 +98,7 @@ const keyColumns = {
   expiresAt: apiKeys.expiresAt,
   revokedAt: apiKeys.revokedAt,
   lastUsedAt: apiKeys.lastUsedAt,
+  lifetimeAppliedAt: apiKeys.lifetimeAppliedAt,
 };
 
 // Aliased: the list's visibility subqueries join users themselves. Users are
@@ -122,6 +123,7 @@ function keyOf(
     expiresAt: Date | null;
     revokedAt: Date | null;
     lastUsedAt: Date | null;
+    lifetimeAppliedAt: Date | null;
   },
   createdByDisplayName: string | null,
 ): WorkspaceKey {

@@ -94,6 +94,10 @@ spec:
             - name: EXECUTION_K8S_WORKER_RUNTIME_CLASS
               value: {{ . | quote }}
             {{- end }}
+            {{- if .Values.worker.userNamespace }}
+            - name: EXECUTION_K8S_WORKER_USER_NAMESPACE
+              value: "true"
+            {{- end }}
             {{- with include "ap.workerImageEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
             {{- with include "ap.workerRuntimeEnv" . | trim }}{{ . | nindent 12 }}{{ end }}
             - name: WORKER_GATEWAY_URL
