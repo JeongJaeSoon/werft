@@ -45,6 +45,21 @@ describe("who a turn's Slack requester is, for the workspace MCP egress", () => 
     ).toBeNull();
   });
 
+  test("a turn a wait a guest armed woke is a guest's: the woken turn reaches no more than the guest's own would", () => {
+    const wait = (requesterAuth: unknown) => ({
+      method: "wait",
+      wait_id: randomUUID(),
+      root: root(requesterAuth),
+    });
+    expect(
+      requesterSlackKindOf(wait({ ...slackLink, slack_user_kind: "guest" })),
+    ).toBe("guest");
+    expect(
+      requesterSlackKindOf(wait({ ...slackLink, slack_user_kind: "member" })),
+    ).toBe("member");
+    expect(requesterSlackKindOf(wait(null))).toBe("unknown");
+  });
+
   test("a push decision with no turn to follow, or one that kept no requester, is unknown", () => {
     expect(requesterSlackKindOf(push)).toBe("unknown");
     expect(requesterSlackKindOf({ ...push, root: root(null) })).toBe("unknown");

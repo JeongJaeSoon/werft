@@ -2052,6 +2052,80 @@ describe("startCredentialProxy", () => {
       }
     });
 
+    test("the ledger's budget refusal is logged with who refused it, in either shape, and a refusal that names none as unknown", async () => {
+      const refusals: Array<[string, Record<string, unknown>, string]> = [
+        [
+          "Provider call refused: account budget",
+          { refused_by: "account", budget_owner: "team" },
+          "budget_account",
+        ],
+        [
+          "Provider call refused: session budget",
+          { refused_by: "session", budget_owner: null },
+          "session_limit",
+        ],
+      ];
+      for (const [shape, said] of SHAPES) {
+        for (const [message, fields, reasonCode] of refusals) {
+          const up = upstream(() => answered());
+          const auth = authorizer(provider(up), undefined, () =>
+            Response.json(
+              said({
+                code: "BUDGET_EXCEEDED",
+                message: "limit reached",
+                details: {
+                  reason_code: reasonCode,
+                  ...(reasonCode === "budget_account"
+                    ? { budget_owner: "team" }
+                    : {}),
+                },
+              }),
+              { status: 403 },
+            ),
+          );
+          const lines: string[] = [];
+          const server = proxy(auth.url, up.port, {
+            logger: createProxyLogger("warn", (line) => lines.push(line)),
+          });
+          const refused = await messages(server.port);
+          expect([shape, refused.status]).toEqual([shape, 403]);
+          await refused.body?.cancel();
+          const records = lines
+            .map(
+              (line) =>
+                JSON.parse(line) as {
+                  message: string;
+                  session_id?: string;
+                  fields: Record<string, unknown>;
+                },
+            )
+            .filter((record) => record.message.startsWith("Provider call"));
+          expect(records.map((record) => record.message)).toEqual([message]);
+          expect([shape, records[0]?.session_id, records[0]?.fields]).toEqual([
+            shape,
+            "sess-1",
+            fields,
+          ]);
+        }
+      }
+      // An API from before the reason code names no refuser.
+      const up = upstream(() => answered());
+      const auth = authorizer(provider(up), undefined, () =>
+        Response.json(
+          { code: "BUDGET_EXCEEDED", message: "limit reached" },
+          { status: 403 },
+        ),
+      );
+      const lines: string[] = [];
+      const server = proxy(auth.url, up.port, {
+        logger: createProxyLogger("warn", (line) => lines.push(line)),
+      });
+      await (await messages(server.port)).body?.cancel();
+      expect(lines.join("\n")).toContain(
+        "Provider call refused: unknown budget",
+      );
+    });
+
     test("a call that ends while its open waits is released, never sent", async () => {
       const up = upstream(() => answered());
       const auth = authorizer(

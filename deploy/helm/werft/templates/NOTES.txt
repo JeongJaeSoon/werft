@@ -2,10 +2,19 @@
 Werft is installed as release {{ .Release.Name }} in namespace {{ .Release.Namespace }}.
 
 Worker memory
+{{- with .Values.worker.memoryRequestMb }}
+  worker.memoryMb: {{ $memoryMb }} MiB per session, of which a worker Pod requests
+  worker.memoryRequestMb: {{ . }} MiB. A node runs about this many sessions at once:
+
+    sessions per node ~ node allocatable memory / {{ . }} MiB
+
+  and, under memory pressure, evicts workers that use more than they requested.
+{{- else }}
   worker.memoryMb: {{ $memoryMb }} MiB per session. A worker Pod requests its whole
   limit, so a node runs about this many sessions at once:
 
     sessions per node ~ node allocatable memory / {{ $memoryMb }} MiB
+{{- end }}
 
   less the memory other Pods on that node request. Each node's allocatable memory:
 
