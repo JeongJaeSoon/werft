@@ -124,9 +124,9 @@ export const routineRunSchema = z
         "True while the run is open and its session is `pausing` or `paused` with `pause_reason` `heavy_token_use`: the run used the tokens its routine allows one run (`run_token_max`), or its session reached the heavy token use pause. A person's line in its thread carries it on. Absent from a server older than the field.",
     }),
     ended_at: timestampSchema.nullable(),
-    github_write_blocked_at: timestampSchema.nullable().meta({
+    github_write_blocked_at: timestampSchema.nullable().default(null).meta({
       description:
-        "When the run's agent first tried a GitHub write (a push, a pull request change, a workflow run, a review) and was refused: a routine reads GitHub as its agent but does not write to it yet. Null when no write was tried.",
+        "When the run's agent first tried a GitHub write (a push, a pull request change, a workflow run, a review) and was refused: a routine reads GitHub as its agent but does not write to it yet. Null when no write was tried; absent from a server older than the field.",
     }),
   })
   .strict();

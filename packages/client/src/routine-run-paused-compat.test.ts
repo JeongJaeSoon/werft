@@ -14,7 +14,6 @@ const run = {
   session_id: randomUUID(),
   tokens_used: 1_500,
   ended_at: null,
-  github_write_blocked_at: null,
 } as const;
 const detail = (runs: readonly object[]) => ({
   routine: {

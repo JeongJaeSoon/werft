@@ -213,6 +213,27 @@ describe("a routine's turn", () => {
     ).toBeNull();
   });
 
+  test("the agent's own turn in a session its routine opened is a routine's write-blocked turn; api_key and slack_bot turns are not", async () => {
+    const { routine, runId } = await routineRun();
+    const attemptId = crypto.randomUUID();
+    const store = createPostgresGitHubMcpStore(db);
+    await runningTurn(attemptId, { kind: "agent", id: world.agentId });
+    expect(
+      await store.routineTurn({ sessionId: world.sessionId, attemptId }),
+    ).toEqual({ routineId: routine.id, runId });
+    for (const kind of ["api_key", "slack_bot"]) {
+      await runningTurn(attemptId, { kind, id: crypto.randomUUID() });
+      expect(
+        await store.routineTurn({ sessionId: world.sessionId, attemptId }),
+      ).toBeNull();
+    }
+    // Another agent's turn names no run of this agent's routines.
+    await runningTurn(attemptId, { kind: "agent", id: await otherAgent() });
+    expect(
+      await store.routineTurn({ sessionId: world.sessionId, attemptId }),
+    ).toBeNull();
+  });
+
   test("with two routines' runs on the session, carries the run of the routine that asked", async () => {
     const first = await routineRun(1);
     await secondTurn();

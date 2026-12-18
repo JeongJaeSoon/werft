@@ -185,23 +185,36 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
     },
 
     async routineTurn(input) {
+      // A routine's own turn, or the agent's own turn (requester_id is the
+      // agent) in a session one of that agent's routines opened: the latter
+      // would otherwise slip past the block.
       const [turn] = rowsOf<{ routine_id: string; run_id: string | null }>(
         await db.execute(sql`
-          SELECT t.requester_id AS routine_id,
+          SELECT
+            CASE WHEN t.requester_kind = 'routine' THEN t.requester_id
+              ELSE (SELECT rr.routine_id::text FROM ${routineRuns} rr
+                JOIN ${routines} r ON r.id = rr.routine_id
+                WHERE rr.session_id = t.session_id
+                  AND r.agent_id::text = t.requester_id
+                  AND rr.turn_sequence <= t.sequence
+                ORDER BY rr.turn_sequence DESC LIMIT 1) END AS routine_id,
             (SELECT rr.id::text FROM ${routineRuns} rr
+              JOIN ${routines} r ON r.id = rr.routine_id
               WHERE rr.session_id = t.session_id
-                AND rr.routine_id::text = t.requester_id
                 AND rr.turn_sequence <= t.sequence
+                AND (CASE WHEN t.requester_kind = 'routine'
+                  THEN rr.routine_id::text = t.requester_id
+                  ELSE r.agent_id::text = t.requester_id END)
               ORDER BY rr.turn_sequence DESC LIMIT 1) AS run_id
           FROM ${turns} t
           WHERE t.session_id = ${input.sessionId}::uuid
             AND t.attempt_id = ${input.attemptId}
             AND t.status = 'running'
-            AND t.requester_kind = 'routine'
+            AND t.requester_kind IN ('routine', 'agent')
             AND t.requester_id IS NOT NULL
           LIMIT 1`),
       );
-      return turn === undefined
+      return turn === undefined || turn.routine_id === null
         ? null
         : { routineId: turn.routine_id, runId: turn.run_id };
     },
