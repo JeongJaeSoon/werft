@@ -62,6 +62,18 @@ export const agents = pgTable(
       .$type<"off" | "shadow" | "on">()
       .notNull()
       .default("off"),
+    /**
+     * A new agent's switch, until a person chooses it: `off` waiting for the
+     * first channel a person invites it to, then `shadow` for a day from that
+     * invite (`conversationShadowSince`), then `on`. Agents from before the
+     * day were written false. A person's choice clears both.
+     */
+    conversationShadowAwaitsInvite: boolean("conversation_shadow_awaits_invite")
+      .notNull()
+      .default(true),
+    conversationShadowSince: timestamp("conversation_shadow_since", {
+      withTimezone: true,
+    }),
     /** Slack bot users whose direct mention the agent answers; empty for none. */
     slackAllowedBotUserIds: text("slack_allowed_bot_user_ids")
       .array()

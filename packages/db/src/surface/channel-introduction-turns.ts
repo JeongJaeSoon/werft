@@ -28,6 +28,7 @@ import type { Database } from "../queries.ts";
 import { conversationTopics, conversationTurns } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { placeOfIntroduction } from "./channel-introductions.ts";
+import { beginShadowDay, lockForShadowDay } from "./conversation-rollout.ts";
 import { noticeLocale } from "./notice-locale.ts";
 import { slackChannelNoticeOwed } from "./slack-channel-notices.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -211,6 +212,7 @@ export function createPostgresChannelIntroductionTurns(
 
     wakeAtomic: ({ intro, sources: read, turn }) =>
       db.transaction(async (tx) => {
+        const startsShadowDay = await lockForShadowDay(tx, intro.agentId);
         // As the agent's own turn of a judgment takes them: the agent's row,
         // the posts' marks, the channel's binding, then its own row.
         const agent = await shareAgentRow(tx, intro.agentId);
@@ -240,6 +242,11 @@ export function createPostgresChannelIntroductionTurns(
           return { outcome: "withdrawn" as const };
         }
         if (deleted !== null) return { outcome: "source_deleted" as const };
+        // The guest check passed for this channel: a new agent's day of
+        // listening starts at its invite, once, before its turn is written.
+        if (startsShadowDay) {
+          await beginShadowDay(tx, intro, new Date(intro.invitedAt));
+        }
         const scope = {
           workspaceId: intro.workspaceId,
           agentId: intro.agentId,

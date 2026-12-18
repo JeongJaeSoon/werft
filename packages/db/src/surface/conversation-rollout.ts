@@ -10,8 +10,10 @@ import {
   asWerftNotice,
   type ConversationRolloutChange,
   type ConversationRolloutStore,
+  shadowDayOf,
+  shadowDayOver,
 } from "@werft-ai/platform";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, asc, eq, isNotNull, isNull, sql } from "drizzle-orm";
 import { lockedRole } from "../access-control/index.ts";
 import { rolloutOf } from "../agents/index.ts";
 import {
@@ -23,6 +25,7 @@ import type { Database } from "../queries.ts";
 import { agents, memberships, users } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
+import { notDeleted } from "../soft-delete.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { conversationTurnLocale } from "./notice-locale.ts";
 import { createPostgresSlackOutboxStore } from "./slack-outbox.ts";
@@ -104,7 +107,9 @@ export const ROLLOUT_LOWERED = "rollout_lowered";
  * `set_conversation_rollout` receipt in its transaction; `off` also empties
  * the agent's judgment buffer, a change from `on` cancels its Slack turns
  * not started yet and tells each of their threads once, and a change across
- * `on` keeps each open thread's report mode.
+ * `on` keeps each open thread's report mode. The choice is the person's from
+ * then on, the value already held included: the agent's shadow day, waiting
+ * or running, ends with it.
  */
 export async function setConversationRollout(
   db: Database,
@@ -126,6 +131,10 @@ export async function setConversationRollout(
     const before = await rolloutOf(tx, input);
     if (before === null) return { outcome: "not_found" };
     if (before === input.rollout) {
+      await tx
+        .update(agents)
+        .set(NO_SHADOW_DAY)
+        .where(eq(agents.id, input.agentId));
       return {
         outcome: "unchanged",
         before,
@@ -139,63 +148,207 @@ export async function setConversationRollout(
     if (!settable(before, input.rollout)) {
       return { outcome: "on_requires_shadow" };
     }
-    await tx
-      .update(agents)
-      .set({ conversationRollout: input.rollout })
-      .where(eq(agents.id, input.agentId));
-    const reportModesKept = await keepReportModes(
-      tx,
-      input.agentId,
-      before,
-      input.rollout,
-    );
-    const cancelled = lowersFromOn(before, input.rollout)
-      ? await endUnstartedAgentTurns(tx, input.agentId, ROLLOUT_LOWERED)
-      : [];
-    const cancelledTurns = cancelled.length;
-    const untoldThreads = await tellCancelledThreads(tx, cancelled, {
-      line: "rolloutLowered",
-      keyPrefix: ROLLOUT_LOWERED_NOTICE_KEY_PREFIX,
+    return changeRollout(tx, input, before, NO_SHADOW_DAY);
+  });
+}
+
+const NO_SHADOW_DAY = {
+  conversationShadowAwaitsInvite: false,
+  conversationShadowSince: null,
+};
+
+/**
+ * Whether the agent still waits for its first invite, its row then locked
+ * for `beginShadowDay` before anything takes a share of it, so two
+ * channels' passes queue on it rather than deadlock. A wait never comes
+ * back once over, so an agent read not waiting needs no lock.
+ */
+export async function lockForShadowDay(
+  tx: Database,
+  agentId: string,
+): Promise<boolean> {
+  const waiting = () =>
+    tx
+      .select({ id: agents.id })
+      .from(agents)
+      .where(
+        and(
+          eq(agents.id, agentId),
+          eq(agents.conversationShadowAwaitsInvite, true),
+        ),
+      );
+  if ((await waiting()).length === 0) return false;
+  return (await waiting().for("no key update")).length > 0;
+}
+
+/**
+ * A new agent's first invite that passed its guest check, in the
+ * transaction that writes the introduction's turn, after `lockForShadowDay`:
+ * an agent still waiting at `off` for it goes to `shadow`, its day counted
+ * from `invitedAt`. Of two channels' passes one starts the day and the other
+ * finds it started. True when this one started it.
+ */
+export async function beginShadowDay(
+  tx: Database,
+  place: Place,
+  invitedAt: Date,
+): Promise<boolean> {
+  const [agent] = await tx
+    .select({
+      rollout: agents.conversationRollout,
+      awaitsInvite: agents.conversationShadowAwaitsInvite,
+      since: agents.conversationShadowSince,
+    })
+    .from(agents)
+    .where(and(eq(agents.id, place.agentId), notDeleted(agents)))
+    .for("no key update");
+  if (agent === undefined || shadowDayOf(agent) !== "awaits_invite") {
+    return false;
+  }
+  await changeRollout(
+    tx,
+    { ...place, rollout: "shadow", by: SHADOW_DAY },
+    "off",
+    {
+      conversationShadowAwaitsInvite: false,
+      conversationShadowSince: invitedAt,
+    },
+  );
+  return true;
+}
+
+/**
+ * Turns on each agent whose shadow day is over at `now`, one transaction
+ * each, as a person raising it would: report modes kept, one receipt (`by`
+ * `shadow_day`). Each is read again under its lock, so a person's choice
+ * made meanwhile stands. How many were turned on.
+ */
+export async function endShadowDays(
+  db: Database,
+  now: Date,
+  limit: number,
+): Promise<number> {
+  const listening = await db
+    .select({
+      workspaceId: agents.workspaceId,
+      agentId: agents.id,
+      since: agents.conversationShadowSince,
+    })
+    .from(agents)
+    .where(
+      and(
+        eq(agents.conversationRollout, "shadow"),
+        isNotNull(agents.conversationShadowSince),
+        notDeleted(agents),
+      ),
+    )
+    .orderBy(asc(agents.conversationShadowSince))
+    .limit(limit);
+  let turnedOn = 0;
+  for (const { since, ...place } of listening) {
+    if (since === null || !shadowDayOver(since, now)) continue;
+    const on = await db.transaction(async (tx) => {
+      const [agent] = await tx
+        .select({
+          rollout: agents.conversationRollout,
+          awaitsInvite: agents.conversationShadowAwaitsInvite,
+          since: agents.conversationShadowSince,
+        })
+        .from(agents)
+        .where(and(eq(agents.id, place.agentId), notDeleted(agents)))
+        .for("no key update");
+      if (
+        agent?.since == null ||
+        shadowDayOf(agent) !== "listening" ||
+        !shadowDayOver(agent.since, now)
+      ) {
+        return false;
+      }
+      await changeRollout(
+        tx,
+        { ...place, rollout: "on", by: SHADOW_DAY },
+        "shadow",
+        NO_SHADOW_DAY,
+      );
+      return true;
     });
-    // After the queue, as a channel's emergency stop takes the queue before
-    // the same buffer rows.
-    const bufferedDropped =
-      input.rollout === "off"
-        ? await dropUnlistenedBuffer(tx, { agentId: input.agentId })
-        : 0;
-    const person = typeof input.by === "string" ? null : input.by.userId;
-    await insertPrincipalReceipt(tx, input, {
-      id: randomUUID(),
-      ownerId: input.workspaceId,
-      operation: "set_conversation_rollout",
-      targetRef: {
-        resource: { kind: "agent", id: input.agentId },
-        workspace_id: input.workspaceId,
-      },
-      status: "succeeded",
-      result: {
-        agent_id: input.agentId,
-        before,
-        after: input.rollout,
-        by: person === null ? input.by : "web",
-        reason: lowersFromOn(before, input.rollout) ? ROLLOUT_LOWERED : null,
-        buffered_dropped: bufferedDropped,
-        cancelled_turns: cancelledTurns,
-        report_modes_kept: reportModesKept,
-        untold_threads: untoldThreads,
-      },
-      ...(person === null ? {} : { actor: actorOf(person) }),
-    });
-    return {
-      outcome: "changed",
+    if (on) turnedOn += 1;
+  }
+  return turnedOn;
+}
+
+/** Who changed the switch on a new agent's day: no person, no CLI. */
+const SHADOW_DAY = "shadow_day";
+
+async function changeRollout(
+  tx: Database,
+  input: Place & {
+    rollout: ConversationRollout;
+    by: "operator_cli" | typeof SHADOW_DAY | { userId: string };
+    requestId?: string;
+  },
+  before: ConversationRollout,
+  shadowDay: {
+    conversationShadowAwaitsInvite: boolean;
+    conversationShadowSince: Date | null;
+  },
+): Promise<ConversationRolloutChange> {
+  await tx
+    .update(agents)
+    .set({ conversationRollout: input.rollout, ...shadowDay })
+    .where(eq(agents.id, input.agentId));
+  const reportModesKept = await keepReportModes(
+    tx,
+    input.agentId,
+    before,
+    input.rollout,
+  );
+  const cancelled = lowersFromOn(before, input.rollout)
+    ? await endUnstartedAgentTurns(tx, input.agentId, ROLLOUT_LOWERED)
+    : [];
+  const cancelledTurns = cancelled.length;
+  const untoldThreads = await tellCancelledThreads(tx, cancelled, {
+    line: "rolloutLowered",
+    keyPrefix: ROLLOUT_LOWERED_NOTICE_KEY_PREFIX,
+  });
+  // After the queue, as a channel's emergency stop takes the queue before
+  // the same buffer rows.
+  const bufferedDropped =
+    input.rollout === "off"
+      ? await dropUnlistenedBuffer(tx, { agentId: input.agentId })
+      : 0;
+  const person = typeof input.by === "string" ? null : input.by.userId;
+  await insertPrincipalReceipt(tx, input, {
+    id: randomUUID(),
+    ownerId: input.workspaceId,
+    operation: "set_conversation_rollout",
+    targetRef: {
+      resource: { kind: "agent", id: input.agentId },
+      workspace_id: input.workspaceId,
+    },
+    status: "succeeded",
+    result: {
+      agent_id: input.agentId,
       before,
       after: input.rollout,
-      bufferedDropped,
-      cancelledTurns,
-      reportModesKept,
-      untoldThreads,
-    };
+      by: person === null ? input.by : "web",
+      reason: lowersFromOn(before, input.rollout) ? ROLLOUT_LOWERED : null,
+      buffered_dropped: bufferedDropped,
+      cancelled_turns: cancelledTurns,
+      report_modes_kept: reportModesKept,
+      untold_threads: untoldThreads,
+    },
+    ...(person === null ? {} : { actor: actorOf(person) }),
   });
+  return {
+    outcome: "changed",
+    before,
+    after: input.rollout,
+    bufferedDropped,
+    cancelledTurns,
+    reportModesKept,
+    untoldThreads,
+  };
 }
 
 /**

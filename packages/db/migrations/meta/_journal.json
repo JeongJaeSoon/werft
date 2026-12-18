@@ -3235,6 +3235,13 @@
       "when": 1797563496785,
       "tag": "0575_channel_introduction_turns",
       "breakpoints": true
+    },
+    {
+      "idx": 576,
+      "version": "7",
+      "when": 1797580908077,
+      "tag": "0576_conversation_shadow_day",
+      "breakpoints": true
     }
   ]
 }

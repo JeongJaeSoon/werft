@@ -79,6 +79,7 @@ import {
   createPostgresSurfaceBindingStore,
   createPostgresTopicTurnContexts,
   type Database,
+  endShadowDays,
   linkedAccounts,
   memberships,
   providerConnections,
@@ -3537,6 +3538,50 @@ describe.each(ENGINES)(
         .update(workspaces)
         .set({ settings: { slack_guest_enabled: true } })
         .where(eq(workspaces.id, fixture.workspaceId));
+      slack.users.set(GUEST, { isRestricted: true });
+      const { log, notHeld } = logged();
+      await deliver(fixture, message("100.000100", { user: GUEST }));
+      await deliver(fixture, message("100.000200"));
+      await drain(handler(undefined, log).handle);
+      expect(await heldTs(fixture)).toEqual(["100.000200"]);
+      expect(notHeld()).toEqual([
+        expect.objectContaining({ reason: "guest_author" }),
+      ]);
+    });
+
+    /** An agent its shadow day turned on, as a new agent's day ends. */
+    async function onByItsDay() {
+      const fixture = await agentInSlack("main", { rollout: "shadow" });
+      await db
+        .update(agents)
+        .set({
+          conversationShadowAwaitsInvite: false,
+          conversationShadowSince: new Date("2026-12-01T00:00:00.000Z"),
+        })
+        .where(eq(agents.id, fixture.agentId));
+      await endShadowDays(db, new Date("2026-12-02T00:00:00.000Z"), 1_000);
+      const [agent] = await db
+        .select({ rollout: agents.conversationRollout })
+        .from(agents)
+        .where(eq(agents.id, fixture.agentId));
+      expect(agent?.rollout).toBe("on");
+      return fixture;
+    }
+
+    test("an agent its shadow day turned on still holds no unmentioned post of a channel another organization shares", async () => {
+      const fixture = await onByItsDay();
+      slack.channels.set(CHANNEL, { isExtShared: true });
+      const { log, notHeld } = logged();
+      await deliver(fixture, message("100.000100"));
+      await drain(handler(undefined, log).handle);
+      expect(await heldTs(fixture)).toEqual([]);
+      expect(notHeld()).toEqual([
+        expect.objectContaining({ reason: "external_shared_channel" }),
+      ]);
+    });
+
+    test("an agent its shadow day turned on still holds no guest's post; a member's beside it is", async () => {
+      const fixture = await onByItsDay();
       slack.users.set(GUEST, { isRestricted: true });
       const { log, notHeld } = logged();
       await deliver(fixture, message("100.000100", { user: GUEST }));
