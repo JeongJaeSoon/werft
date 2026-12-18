@@ -532,6 +532,7 @@ export function createRoutineService(deps: {
             endTokens: run.sessionTokensAtEnd,
             nowTokens: run.sessionTokensNow,
           }),
+          paused_for_tokens: run.pausedForTokens,
           ended_at: run.endedAt === null ? null : iso(run.endedAt),
         })),
         next_cursor: page.nextCursor,

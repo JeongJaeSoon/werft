@@ -1,5 +1,9 @@
 {
+<<<<<<<< HEAD:packages/db/migrations/meta/0575_snapshot.json
   "id": "47c78521-f501-4cdf-8415-dccad6ec3f54",
+========
+  "id": "7bc2989a-4cf1-4672-823b-25cea558a471",
+>>>>>>>> origin/main:packages/db/migrations/meta/0573_snapshot.json
   "prevId": "2afb6409-5e16-435d-9296-12e8da7e1a87",
   "version": "7",
   "dialect": "postgresql",
@@ -28951,6 +28955,102 @@
         "thread_personal_sessions_slack_check": {
           "name": "thread_personal_sessions_slack_check",
           "value": "\"thread_personal_sessions\".\"channel_id\" ~ '^[A-Za-z0-9]{1,64}$' AND \"thread_personal_sessions\".\"thread_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.channel_introductions": {
+      "name": "channel_introductions",
+      "schema": "",
+      "columns": {
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "inviter_slack_user_id": {
+          "name": "inviter_slack_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "channel_introductions_agent_fk": {
+          "name": "channel_introductions_agent_fk",
+          "tableFrom": "channel_introductions",
+          "tableTo": "agents",
+          "columnsFrom": ["workspace_id", "agent_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "channel_introductions_installation_fk": {
+          "name": "channel_introductions_installation_fk",
+          "tableFrom": "channel_introductions",
+          "tableTo": "slack_installations",
+          "columnsFrom": ["workspace_id", "installation_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "channel_introductions_pkey": {
+          "name": "channel_introductions_pkey",
+          "columns": ["installation_id", "channel_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "channel_introductions_state_check": {
+          "name": "channel_introductions_state_check",
+          "value": "\"channel_introductions\".\"state\" IN ('awaiting_approval', 'queued')"
+        },
+        "channel_introductions_slack_check": {
+          "name": "channel_introductions_slack_check",
+          "value": "\"channel_introductions\".\"channel_id\" ~ '^[A-Za-z0-9]{1,64}$' AND \"channel_introductions\".\"inviter_slack_user_id\" ~ '^[A-Za-z0-9]{1,64}$'"
         }
       },
       "isRLSEnabled": false

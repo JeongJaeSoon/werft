@@ -672,6 +672,47 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   });
 
+  test("an open run paused for its tokens says so and how to go on; one going on, or from a server without the field, does not", async () => {
+    const line = routine({ run_token_max: 1_000 });
+    const open = { state: "open", ended_at: null } as const;
+    renderAt(TAB, {
+      ...agentServer().routes,
+      ...managerRoutes,
+      [`GET ${LIST}`]: () => listed([line]),
+      [`GET ${routinePath(line.id)}`]: () =>
+        json(200, {
+          routine: line,
+          runs: [
+            run({ ...open, tokens_used: 1_500, paused_for_tokens: true }),
+            run({ ...open, tokens_used: 400, paused_for_tokens: false }),
+            run({ ...open, tokens_used: 1_500 }),
+          ],
+          next_cursor: null,
+        }),
+    });
+    const user = await setupUser();
+    await user.click(
+      await screen.findByRole("button", { name: "어제 실패한 배포 회차 기록" }),
+    );
+    const dialog = within(await screen.findByRole("dialog"));
+    const rows = await bodyRows(
+      dialog.getByRole("table", { name: "회차 기록" }),
+      3,
+    );
+    const paused =
+      "토큰을 많이 써서 멈췄습니다. 스레드에 한 줄 남기면 이어 갑니다.";
+    expect(rows.map((row) => row.textContent?.includes(paused))).toEqual([
+      true,
+      false,
+      false,
+    ]);
+    expect(rows.map((row) => row.textContent?.includes("도는 중"))).toEqual([
+      true,
+      true,
+      true,
+    ]);
+  });
+
   test("a state, reason, schedule or run a later server adds still lists and opens, as unknown", async () => {
     // Production only warns on an answer outside the contract. A name that
     // is on every object (toString, __proto__) must not read as a known one.
