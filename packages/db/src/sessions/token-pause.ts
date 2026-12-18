@@ -53,6 +53,25 @@ export function tokenPauseDue(session: Spending, budget: SessionBudget) {
   );
 }
 
+/** A session's tokens so far, and where its last heavy token use pause counted from. */
+export type SessionTokenSpend = Pick<
+  SessionRow,
+  "providerTokens" | "tokenPauseBase"
+>;
+
+/**
+ * The routines domain's part in the heavy token use pause: read once per
+ * pause check, whether a routine run open in the session has used the tokens
+ * its routine allows one run, at a given spend. A session with no such run,
+ * or whose routine sets no maximum, is never due.
+ */
+export type RoutineRunTokensParticipation = {
+  routineRunTokensDue(
+    tx: Database,
+    sessionId: string,
+  ): Promise<(spend: SessionTokenSpend) => boolean>;
+};
+
 /** A session's provider tokens as a value in another table's SQL; null for none. */
 export function sessionProviderTokens(sessionId: SQL): SQL {
   return sql`(SELECT "provider_tokens" FROM "sessions" WHERE "id" = ${sessionId})`;
@@ -72,29 +91,40 @@ export function tokenPauseHeld(
 
 /**
  * Between turns, under the session lock the caller's fence holds: a session
- * due a heavy token use pause goes `pausing` as the platform's pause, with
- * the tokens it paused at as the base the next one counts from, so lifting
- * it never pauses it again at once. Its worker is handed `pause` by
- * pendingControl and the release settles it `paused`; nothing it ran fails.
+ * due a heavy token use pause, or holding a routine run past its routine's
+ * tokens for one run, goes `pausing` as the platform's pause, with the
+ * tokens it paused at as the base the next one counts from, so lifting it
+ * never pauses it again at once and gives the run another allowance. Its
+ * worker is handed `pause` by pendingControl and the release settles it
+ * `paused`; nothing it ran fails.
  * A session whose checkpoint does not cover its last turn is left to the
  * next turn's end, said in `logger`, which a poll leaves out so that an idle
  * worker's every poll does not say it again. True when it opened the pause.
  */
 export async function pauseForTokensIfDue(
   tx: Database,
+  routines: RoutineRunTokensParticipation,
   { session }: { session: SessionRow },
   { budget }: { budget: SessionBudget },
   now: Date,
   logger?: StructuredLogger,
 ): Promise<boolean> {
-  if (!tokenPauseDue(session, budget)) return false;
+  // A session at its limits is not paused: the limit already stops it.
+  const pausable = (read: Spending) =>
+    read.admissionState === "active" && !budgetExceeded(read, budget);
+  const runSpent = pausable(session)
+    ? await routines.routineRunTokensDue(tx, session.id)
+    : () => false;
+  const due = (read: SessionRow) =>
+    tokenPauseDue(read, budget) || (pausable(read) && runSpent(read));
+  if (!due(session)) return false;
   // What the caller read may predate its own checkpoint write.
   const [fresh] = await tx
     .select()
     .from(sessions)
     .where(eq(sessions.id, session.id))
     .limit(1);
-  if (!fresh || !tokenPauseDue(fresh, budget)) return false;
+  if (!fresh || !due(fresh)) return false;
   const blocked = await pauseBlocker(tx, fresh);
   if (blocked !== null) {
     logger?.info("Heavy token use pause left to a later turn end", {

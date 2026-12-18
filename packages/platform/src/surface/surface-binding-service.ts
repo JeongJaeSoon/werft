@@ -27,6 +27,7 @@ import {
   SessionServiceError,
 } from "../access-control/index.ts";
 import type { AgentWelcomable } from "./ports/agent-welcomable.ts";
+import type { ChannelIntroductionStore } from "./ports/channel-introduction-store.ts";
 import type { ChannelJoinable } from "./ports/channel-joinable.ts";
 import type {
   ChannelKindReadable,
@@ -131,6 +132,10 @@ export function createSurfaceBindingService(deps: {
   /** Joins a bound channel; absent where no bot token can be read. */
   join?: ChannelJoinable;
   welcome?: Pick<AgentWelcomable, "welcome">;
+  introductions?: Pick<ChannelIntroductionStore, "approved">;
+  logger?: {
+    warn(message: string, fields?: Readonly<Record<string, unknown>>): void;
+  };
 }) {
   const { authorization, store, channels } = deps;
 
@@ -199,14 +204,35 @@ export function createSurfaceBindingService(deps: {
       }),
       { conflict: () => bindingError("REVISION_CONFLICT", "notPending") },
     );
+    // An outcome the store does not name is taken as a lost membership.
+    if (result.outcome !== "replayed" && result.outcome !== "resolved") {
+      throw ACTOR_INACTIVE();
+    }
+    // The introduction a person's invite held for this approval. The
+    // approval stands whatever happens here; the same approval sent again
+    // replays and tries again.
+    const { installationId, channelId } = result.binding;
+    if (
+      decision === "approve" &&
+      installationId !== null &&
+      channelId !== null
+    ) {
+      await deps.introductions
+        ?.approved(installationId, channelId)
+        .catch((error: unknown) =>
+          deps.logger?.warn("A channel introduction was not released", {
+            installationId,
+            channelId,
+            error: error instanceof Error ? error.message : String(error),
+          }),
+        );
+    }
     if (result.outcome === "replayed") {
       return {
         slack_binding: surfaceBindingView(result.binding),
         receipt_id: null,
       };
     }
-    // An outcome the store does not name is taken as a lost membership.
-    if (result.outcome !== "resolved") throw ACTOR_INACTIVE();
     return {
       slack_binding: surfaceBindingView(
         decision === "approve" ? await joined(result.binding) : result.binding,

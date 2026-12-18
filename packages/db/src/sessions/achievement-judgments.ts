@@ -44,6 +44,7 @@ import {
   lockedAdministers,
   lockPeople,
   lockSessionReach,
+  workspaceStopped,
 } from "../access-control/index.ts";
 import { findPgError } from "../control-shared.ts";
 import { lockProviderExchange } from "../limits/index.ts";
@@ -1076,6 +1077,8 @@ export function createPostgresJudgmentEgress(
             eq(achievementJudgments.tokenHash, tokenHash),
             eq(achievementJudgments.status, "running"),
             sql`${achievementJudgments.leaseExpiresAt} > now()`,
+            // No call goes out for an emergency-stopped workspace.
+            sql`NOT ${workspaceStopped(sql`${workspaces.settings}`)}`,
           ),
         )
         .limit(1);

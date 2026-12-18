@@ -33,16 +33,14 @@ const startDue = ({ routine }: ClaimedRoutine): RoutineClaimDecision => ({
   start: dueOf(routine),
   skipped: null,
   nextRunAt: dueOf(routine) + DAY,
-  countsAsMiss: false,
 });
 
 const skipDue =
-  (reason: RoutineSkipReason, count: number, countsAsMiss: boolean) =>
+  (reason: RoutineSkipReason, count: number) =>
   ({ routine }: ClaimedRoutine): RoutineClaimDecision => ({
     start: null,
     skipped: { at: dueOf(routine), reason, count },
     nextRunAt: dueOf(routine) + DAY,
-    countsAsMiss,
   });
 
 /** "accepted", "refused" for a move off the state table, or the constraint that failed. */
@@ -219,9 +217,7 @@ describe("routine store", () => {
     await back();
     const again = await store.claim(startDue);
     await back();
-    const skippedAgain = await store.claim(
-      skipDue("previous_run_open", 1, true),
-    );
+    const skippedAgain = await store.claim(skipDue("previous_run_open", 1));
     expect([again?.run, skippedAgain?.run]).toEqual([null, null]);
     expect(skippedAgain?.routine.consecutiveMisses).toBe(0);
     expect(await runCount(routine.id)).toBe(1);
@@ -240,9 +236,9 @@ describe("routine store", () => {
 
   test("a skip is recorded ended with its reason; only server_down keeps a missed count", async () => {
     const down = await created();
-    const downClaim = await store.claim(skipDue("server_down", 3, false));
+    const downClaim = await store.claim(skipDue("server_down", 3));
     const open = await created();
-    const openClaim = await store.claim(skipDue("previous_run_open", 1, true));
+    const openClaim = await store.claim(skipDue("previous_run_open", 1));
     expect([downClaim?.run, openClaim?.run]).toMatchObject([
       { state: "skipped", reason: "server_down", missedCount: 3 },
       { state: "skipped", reason: "previous_run_open", missedCount: 0 },
@@ -274,14 +270,14 @@ describe("routine store", () => {
     const recorded: unknown[] = [];
     for (const reason of reasons) {
       await created();
-      const claim = await store.claim(skipDue(reason, 1, true));
+      const claim = await store.claim(skipDue(reason, 1));
       recorded.push([claim?.run?.state, claim?.run?.reason]);
       expect(claim?.run?.missedCount).toBe(0);
     }
     expect(recorded).toEqual(reasons.map((reason) => ["skipped", reason]));
     await created();
     expect(
-      await outcome(store.claim(skipDue("a_later_reason" as never, 1, true))),
+      await outcome(store.claim(skipDue("a_later_reason" as never, 1))),
     ).toBe("routine_runs_reason_check");
   });
 
@@ -401,19 +397,130 @@ describe("routine store", () => {
       "failed",
       "budget_refused",
     );
-    expect([ended.state, failed.state]).toEqual(["ended", "failed"]);
-    expect([ended.reason, failed.reason]).toEqual([null, "budget_refused"]);
+    expect([ended.run.state, failed.run.state]).toEqual(["ended", "failed"]);
+    expect([ended.run.reason, failed.run.reason]).toEqual([
+      null,
+      "budget_refused",
+    ]);
     expect((await store.runs(failing.id)).map((r) => r.reason)).toEqual([
       "budget_refused",
     ]);
-    expect([typeof ended.endedAt, typeof failed.endedAt]).toEqual([
+    expect([typeof ended.run.endedAt, typeof failed.run.endedAt]).toEqual([
       "number",
       "number",
     ]);
+    expect([ended.stopped, failed.stopped]).toEqual([null, null]);
     expect([
       (await store.find(world.workspaceId, ending.id))?.consecutiveMisses,
       (await store.find(world.workspaceId, failing.id))?.consecutiveMisses,
     ]).toEqual([0, 1]);
+  });
+
+  const withMisses = async (misses: number) => {
+    const routine = await created();
+    await client.query(
+      "UPDATE routines SET consecutive_misses = $2 WHERE id = $1",
+      [routine.id, misses],
+    );
+    return routine;
+  };
+  const stateOf = async (routineId: string) => {
+    const routine = await store.find(world.workspaceId, routineId);
+    return [
+      routine?.state,
+      routine?.pausedReason,
+      routine?.consecutiveMisses,
+    ] as const;
+  };
+
+  test("a run that fails as the third miss in a row pauses the routine for misses in the same write; at the second it stays on", async () => {
+    const second = await withMisses(1);
+    const secondClaim = await store.claim(startDue);
+    const third = await withMisses(2);
+    const thirdClaim = await store.claim(startDue);
+    if (secondClaim?.run == null || thirdClaim?.run == null) {
+      throw new Error("no runs");
+    }
+    const atSecond = await store.finishRun(
+      secondClaim.run.id,
+      "failed",
+      "failed",
+    );
+    const atThird = await store.finishRun(
+      thirdClaim.run.id,
+      "failed",
+      "failed",
+    );
+    expect(atSecond.stopped).toBeNull();
+    expect(atThird.stopped).toMatchObject({
+      id: third.id,
+      state: "paused",
+      pausedReason: "misses",
+      consecutiveMisses: 3,
+    });
+    expect([await stateOf(second.id), await stateOf(third.id)]).toEqual([
+      ["on", null, 2],
+      ["paused", "misses", 3],
+    ]);
+  });
+
+  test("a skip that counts, as the third miss in a row, pauses the routine for misses as it is claimed; at the second it stays on", async () => {
+    const second = await withMisses(1);
+    const atSecond = await store.claim(skipDue("budget_refused", 1));
+    const third = await withMisses(2);
+    const atThird = await store.claim(skipDue("budget_refused", 1));
+    expect([atSecond?.stopped, atThird?.stopped]).toEqual([false, true]);
+    expect(atThird?.routine).toMatchObject({
+      id: third.id,
+      state: "paused",
+      pausedReason: "misses",
+      consecutiveMisses: 3,
+    });
+    expect([await stateOf(second.id), await stateOf(third.id)]).toEqual([
+      ["on", null, 2],
+      ["paused", "misses", 3],
+    ]);
+    // Paused, it is due no more.
+    await client.query(
+      "UPDATE routines SET next_run_at = now() - interval '1 minute' WHERE id = $1",
+      [third.id],
+    );
+    expect(await store.claim(startDue, { routineId: third.id })).toBeNull();
+  });
+
+  test("with three misses in a row already on an on routine: a time the server let pass keeps it on and the count as it is, a budget's refusal pauses it, a run that ends clears it", async () => {
+    const down = await withMisses(3);
+    const downClaim = await store.claim(skipDue("server_down", 2));
+    const refused = await withMisses(3);
+    const refusedClaim = await store.claim(skipDue("budget_refused", 1));
+    const ending = await withMisses(3);
+    const endClaim = await store.claim(startDue);
+    if (endClaim?.run == null) throw new Error("no run");
+    const ended = await store.finishRun(endClaim.run.id, "ended");
+    expect([downClaim?.stopped, refusedClaim?.stopped, ended.stopped]).toEqual([
+      false,
+      true,
+      null,
+    ]);
+    expect([
+      await stateOf(down.id),
+      await stateOf(refused.id),
+      await stateOf(ending.id),
+    ]).toEqual([
+      ["on", null, 3],
+      ["paused", "misses", 4],
+      ["on", null, 0],
+    ]);
+  });
+
+  test("a run that fails as a third miss on a routine a person paused since adds the miss and leaves it paused by that person", async () => {
+    const routine = await withMisses(2);
+    const claim = await store.claim(startDue);
+    if (claim?.run == null) throw new Error("no run");
+    await store.pause(routine.id, "person");
+    const failed = await store.finishRun(claim.run.id, "failed", "failed");
+    expect(failed.stopped).toBeNull();
+    expect(await stateOf(routine.id)).toEqual(["paused", "person", 3]);
   });
 
   test("an open run the server let pass is skipped as one down time, and the misses in a row stay", async () => {
@@ -463,10 +570,10 @@ describe("routine store", () => {
     const first = await store.claim(record(startDue));
     if (first?.run == null) throw new Error("no run");
     await due(2);
-    await store.claim(record(skipDue("previous_run_open", 1, true)));
+    await store.claim(record(skipDue("previous_run_open", 1)));
     await store.finishRun(first.run.id, "ended");
     await due(3);
-    await store.claim(record(skipDue("server_down", 1, false)));
+    await store.claim(record(skipDue("server_down", 1)));
     // The last claim sees an ended run and a skipped one, and neither is open.
     expect(seen).toEqual([false, true, false]);
   });
@@ -502,7 +609,7 @@ describe("routine store", () => {
     await store.finishRun(ended, "ended");
     const failed = await runOf(startDue);
     await store.finishRun(failed, "failed", "failed");
-    const skipped = await runOf(skipDue("server_down", 2, false));
+    const skipped = await runOf(skipDue("server_down", 2));
     const before = await client.query("SELECT * FROM routine_runs ORDER BY id");
     const misses = await client.query(
       "SELECT id, consecutive_misses FROM routines ORDER BY id",
@@ -563,8 +670,12 @@ describe("routine store", () => {
     await setTokens(1_500);
     const withSession = await openRun(1_000);
     const without = await openRun(null);
-    const ended = await store.finishRun(withSession.id, "ended");
-    const failed = await store.finishRun(without.id, "failed", "failed");
+    const { run: ended } = await store.finishRun(withSession.id, "ended");
+    const { run: failed } = await store.finishRun(
+      without.id,
+      "failed",
+      "failed",
+    );
     await setTokens(9_000);
     expect([ended.sessionTokensAtEnd, failed.sessionTokensAtEnd]).toEqual([
       1_500,
@@ -594,10 +705,38 @@ describe("routine store", () => {
     ]);
   });
 
+  test("a run page says an open run is paused for its tokens only while its session is paused or pausing for heavy token use", async () => {
+    const open = await openRun(1_000);
+    const ended = await openRun(1_000);
+    await store.finishRun(ended.id, "ended");
+    const paused = () =>
+      Promise.all(
+        [open, ended].map(
+          async ({ routineId }) =>
+            (await store.runPage(routineId, { size: 10 })).runs[0]
+              ?.pausedForTokens,
+        ),
+      );
+    const pauseAs = (admission: string, reason: string | null) =>
+      client.query(
+        "UPDATE sessions SET admission_state = $2, pause_reason = $3 WHERE id = $1",
+        [world.sessionId, admission, reason],
+      );
+    expect(await paused()).toEqual([false, false]);
+    await pauseAs("pausing", "heavy_token_use");
+    expect(await paused()).toEqual([true, false]);
+    await pauseAs("paused", "heavy_token_use");
+    expect(await paused()).toEqual([true, false]);
+    await pauseAs("paused", "awaiting_input");
+    expect(await paused()).toEqual([false, false]);
+    await pauseAs("paused", null);
+    expect(await paused()).toEqual([false, false]);
+  });
+
   test("a run page goes back by scheduled time from its cursor, and a forged cursor is refused", async () => {
     const routine = await created();
     for (let i = 0; i < 3; i++) {
-      const claim = await store.claim(skipDue("previous_run_open", 0, false));
+      const claim = await store.claim(skipDue("previous_run_open", 0));
       if (claim?.run == null) throw new Error("no run");
       await client.query(
         "UPDATE routines SET next_run_at = now() - make_interval(secs => $2) WHERE id = $1",
@@ -777,13 +916,16 @@ describe("routine store", () => {
     expect(await receiptsOf(routine.id)).toEqual([]);
   });
 
-  test("due lists the channel routines that are on and whose time has come, earliest first, as many as asked", async () => {
+  test("due lists the routines that are on and whose time has come, made in a channel or in a thread, earliest first, as many as asked", async () => {
     const now = Date.now();
     const later = await created({ nextRunAt: now - 60_000 });
     const earlier = await created({ nextRunAt: now - 120_000 });
     await created({ nextRunAt: now + 60_000 });
     await created({ nextRunAt: null });
-    await created({ threadTs: "1700000000.000100" });
+    const inThread = await created({
+      threadTs: "1700000000.000100",
+      nextRunAt: now - 30_000,
+    });
     const stopped = await created();
     await store.pause(stopped.id, "person");
     const deleted = await created();
@@ -792,8 +934,57 @@ describe("routine store", () => {
     expect((await store.due(10)).map((routine) => routine.id)).toEqual([
       earlier.id,
       later.id,
+      inThread.id,
     ]);
     expect(await store.due(1)).toEqual([earlier]);
+  });
+
+  test("joinedSession reads a session's last turn, whether a turn of it waits on a person, and what it has spent; none for a session there is not", async () => {
+    expect(await store.joinedSession(crypto.randomUUID())).toBeNull();
+    expect(await store.joinedSession("no-session")).toBeNull();
+
+    await setTokens(4_200);
+    const [first] = (
+      await client.query<{ status: string }>(
+        "SELECT status FROM turns WHERE session_id = $1 ORDER BY sequence",
+        [world.sessionId],
+      )
+    ).rows;
+    expect(await store.joinedSession(world.sessionId)).toEqual({
+      lastTurn: first?.status as never,
+      awaitsInput: false,
+      providerTokens: 4_200,
+    });
+
+    // A turn that waits on a person, with a later one queued behind it.
+    await client.query(
+      "UPDATE turns SET status = 'needs_input' WHERE session_id = $1",
+      [world.sessionId],
+    );
+    await client.query(
+      "INSERT INTO turns (session_id, sequence, message, status) VALUES ($1, 2, 'and then', 'queued')",
+      [world.sessionId],
+    );
+    expect(await store.joinedSession(world.sessionId)).toEqual({
+      lastTurn: "queued",
+      awaitsInput: true,
+      providerTokens: 4_200,
+    });
+
+    // Answered and over: the last turn alone says where the session is.
+    await client.query(
+      "UPDATE turns SET status = 'completed', ended_at = now() WHERE session_id = $1 AND sequence = 1",
+      [world.sessionId],
+    );
+    await client.query(
+      "UPDATE turns SET status = 'interrupted', ended_at = now() WHERE session_id = $1 AND sequence = 2",
+      [world.sessionId],
+    );
+    expect(await store.joinedSession(world.sessionId)).toEqual({
+      lastTurn: "interrupted",
+      awaitsInput: false,
+      providerTokens: 4_200,
+    });
   });
 
   test("claim with a routine named holds that one alone, and none when its time has not come or it is not on", async () => {
@@ -828,7 +1019,7 @@ describe("routine store", () => {
       opened.push(claim.run.id);
     }
     await created();
-    await store.claim(skipDue("previous_run_open", 1, true));
+    await store.claim(skipDue("previous_run_open", 1));
     const [earliest = "", ended = "", latest = ""] = opened;
     await store.finishRun(ended, "ended");
 
@@ -943,9 +1134,10 @@ describe("routine store", () => {
   test("skipsBefore counts what did not run since the routine's last run that opened, by reason, a down server by its times", async () => {
     const routine = await created();
     const at = dueOf(routine);
+    // Misses cleared each time: this counts skips, not the stop.
     const claimNext = async (decide: Parameters<RoutineStore["claim"]>[0]) => {
       await client.query(
-        "UPDATE routines SET next_run_at = now() - interval '1 second' WHERE id = $1",
+        "UPDATE routines SET next_run_at = now() - interval '1 second', consecutive_misses = 0 WHERE id = $1",
         [routine.id],
       );
       const claim = await store.claim(decide, { routineId: routine.id });
@@ -958,13 +1150,11 @@ describe("routine store", () => {
         start: null,
         skipped: { at: at + days * DAY, reason, count },
         nextRunAt: null,
-        countsAsMiss: false,
       });
     const startAt = (days: number) => (): RoutineClaimDecision => ({
       start: at + days * DAY,
       skipped: null,
       nextRunAt: null,
-      countsAsMiss: false,
     });
 
     // Before the last opened run: not counted.

@@ -3,6 +3,7 @@ import { deniedMcpTools } from "./bindings.ts";
 import {
   blockedWorkspaceMcpTools,
   mcpToolDenied,
+  mcpToolKind,
   visibleMcpTools,
   workspaceMcpToolBlocker,
 } from "./mcp-tool-decision.ts";
@@ -180,6 +181,44 @@ describe("workspaceMcpToolBlocker", () => {
     expect(workspaceMcpToolBlocker(rules, "toString", [])).toBe(
       "server_default",
     );
+  });
+});
+
+describe("mcpToolKind", () => {
+  const rules = {
+    toolDefault: "allow_all",
+    readOnly: ["read", "list_all"],
+    choices: { read: "block", write_it: "allow" },
+  };
+
+  test("a tool the server marked read-only is read", () => {
+    expect(mcpToolKind(rules, "read")).toBe("read");
+    expect(mcpToolKind(rules, "list_all")).toBe("read");
+  });
+
+  test("an unmarked tool is write", () => {
+    expect(mcpToolKind(rules, "write_it")).toBe("write");
+  });
+
+  test("a tool the list does not name is write", () => {
+    expect(mcpToolKind(rules, "never_listed")).toBe("write");
+    expect(mcpToolKind(rules, "")).toBe("write");
+  });
+
+  test("an empty list, as stored before marks were kept, makes every tool write", () => {
+    expect(mcpToolKind({ ...rules, readOnly: [] }, "read")).toBe("write");
+  });
+
+  test("tools with similar names do not mix", () => {
+    expect(mcpToolKind(rules, "read_all")).toBe("write");
+    expect(mcpToolKind(rules, "list")).toBe("write");
+    expect(mcpToolKind({ ...rules, readOnly: ["read_all"] }, "read")).toBe(
+      "write",
+    );
+  });
+
+  test("an inherited object name is write", () => {
+    expect(mcpToolKind(rules, "toString")).toBe("write");
   });
 });
 

@@ -12,6 +12,7 @@ import {
   M1_CHANNEL_WINDOW_MS,
 } from "@werft-ai/platform";
 import { type SQL, sql } from "drizzle-orm";
+import { workspaceStoppedOf } from "../access-control/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
@@ -632,9 +633,11 @@ export function createPostgresJudgmentBufferStore(
         rollout: JudgmentBufferPlace["rollout"];
         status: string;
         channel_state: JudgmentBufferPlace["channelState"] | null;
+        workspace_stopped: boolean;
       }>(
         await db.execute(sql`
           SELECT a.conversation_rollout AS rollout, a.status,
+            ${workspaceStoppedOf(sql`a.workspace_id`)} AS workspace_stopped,
             (SELECT c.channel_state FROM conversations c
               WHERE c.agent_id = a.id AND c.kind = 'channel'
                 AND c.team_id = ${key.teamId}
@@ -654,6 +657,7 @@ export function createPostgresJudgmentBufferStore(
         rollout: row.rollout,
         agentActive: row.status === "active",
         channelState: row.channel_state ?? "active",
+        ...(row.workspace_stopped ? { workspaceStopped: true } : {}),
       };
     },
 

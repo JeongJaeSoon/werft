@@ -25,8 +25,7 @@ import {
 } from "../schema.ts";
 import { expression } from "../sessions/index.ts";
 import { wakeSlack } from "../slack-wake.ts";
-import { sessionNoticeLocale } from "../surface/index.ts";
-import { reportsTurns } from "../surface/link-posting.ts";
+import { reportsTurns, sessionNoticeLocale } from "../surface/index.ts";
 
 /**
  * Writes the `action_notice` row of a push or pull request result in the

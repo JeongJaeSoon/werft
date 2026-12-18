@@ -25,6 +25,7 @@ import {
   egressHostOf,
   packagesRedirectHostRefused,
 } from "./egress-destinations-service.ts";
+import { egressEntryRulesOf } from "./egress-entry-rules.ts";
 import type { EgressAllowRequestStore } from "./ports/egress-allow-requests.ts";
 import type { EgressDestinationChange } from "./ports/egress-destinations.ts";
 
@@ -249,6 +250,7 @@ export function createEgressAllowRequestService(
         id,
         scope: body.scope,
         network,
+        methods: egressEntryRulesOf(body).methods,
         newId: () => {
           const destination = parseEgressDestinationId(newId());
           if (destination === null) {
