@@ -105,6 +105,17 @@ How admins control where an agent responds in Slack:
 - **Workspace emergency stop**: When a workspace admin stops the whole workspace through the API (`POST /v1/workspaces/{id}/emergency-stop`, not the web console), Slack takes no new requests either. The channel shows one line: "A workspace admin emergency-stopped this workspace. It takes no new requests until it is turned on again. Contact a workspace admin". Approval and question cards that were waiting close as "Cancelled: the workspace was emergency-stopped" (an agent stop keeps its own "the agent was emergency-stopped" wording), and answering a closed card says "This request was cancelled by the workspace's emergency stop". It holds until an admin calls `POST /v1/workspaces/{id}/reenable`; even then, stopped sessions must be resumed by a person on the web console.
 - **Disable DMs**: Turn off **One-to-one conversations** at the top of the agent's **Conversations** tab (workspace admin or agent admin only). Applies to both web console DMs and Slack DMs.
 
+## Publish notice [#publish-notice]
+
+When an agent is published, one notice card goes to its responsible team's **managing channel**. No one gets a direct message. The team sets the channel on its page ([Manage teams](/members)).
+
+- **What the card says**: who published it, the responsible team, how to call it (a mention in a channel, and a DM), that the Home tab shows an introduction the first time the app is opened, and an introduction to paste into an announcement. The introduction is a code block, so use the copy button at its top right. The words are in the response language fixed on the agent card, or, if none is fixed, in the publisher's Werft language.
+- **No channel yet**: an agent that is already published keeps running. Only the notice waits, and the agent list and Home's to-do list show **Managing channel needed**. When the team names a channel, the waiting notice goes out once. Naming the same channel again does not send it twice.
+- **Public channel**: the app joins the channel by itself before it posts the notice.
+- **Private channel**: when the app is not in it, the notice waits, and the list and to-do list show **Invite the app to the managing channel**. Run `/invite @agent-name` in that channel and the waiting notice goes out once.
+- **Guests and Slack Connect**: when the channel has a guest or someone from another organization, no notice is posted. While the channel's members are not yet known, it waits until they are.
+- The notice goes out once per agent. Changing the team's channel later does not send it again.
+
 ## Next steps
 
 - [Connect and configure Slack](/integrations/slack): App installation, channel setup, and rules

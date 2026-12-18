@@ -155,6 +155,10 @@ import {
   slackChannelIntroductions,
 } from "./channel-introductions.ts";
 import { slackFollowUpStep, slackFollowUpWakes } from "./follow-up-wakes.ts";
+import {
+  slackPublishNoticeStep,
+  slackPublishNotices,
+} from "./publish-notices.ts";
 
 type Environment = Readonly<Record<string, string | undefined>>;
 
@@ -1040,6 +1044,19 @@ export async function main(
           logger,
           claimMs: 2 * settings.passBudgetMs,
         })({ limit: settings.batchSize, deadline }),
+      logger,
+    );
+    await slackPublishNoticeStep(
+      () =>
+        slackPublishNotices({
+          db,
+          secretKey,
+          outbox,
+          members,
+          apiUrl: slackApiUrlFrom(environment),
+          ...send,
+          logger,
+        })({ limit: settings.batchSize }),
       logger,
     );
     // A routines' step that fails is logged and leaves the answers their pass.

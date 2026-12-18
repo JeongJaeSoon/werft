@@ -1264,6 +1264,7 @@ describe("Slack 조치 링크", () => {
     ["home_unset", 2, "홈 채널 지정 필요, 채널 승인 대기"],
     [null, 1, "채널 승인 대기"],
     ["managing_channel_unset", 0, "관리 채널 지정 필요"],
+    ["managing_channel_invite_needed", 0, "관리 채널에 앱 초대 필요"],
   ] as const;
 
   function listed() {
@@ -3238,6 +3239,22 @@ describe("게시 전 에이전트", () => {
       expect(confirm.queryByLabelText("관리 Slack 채널")).toBeNull();
       expect(putOf(api)).toBeUndefined();
     });
+
+    test.each([
+      ["채널을 고르는 중이든", null],
+      ["이미 채널이 있든", "C0TEAM000"],
+    ])(
+      "게시 확인창은 %s 비공개 채널이면 앱이 만들어진 뒤 /invite가 필요하고 그때까지 안내가 보류된다고 알린다",
+      async (_label, channel) => {
+        const { routes } = withTeam(channel);
+        const { confirm } = await openPublish(routes);
+        expect(
+          await confirm.findByText(
+            /비공개 채널이면 앱이 만들어진 뒤 그 채널에서 \/invite @.+를 해야 올라가고, 그때까지 안내는 보류됩니다/,
+          ),
+        ).toBeDefined();
+      },
+    );
 
     test("채널을 읽지 못하면 게시 단추는 눌리지 않고 다시 읽을 수 있다", async () => {
       const { routes } = withTeam(null);

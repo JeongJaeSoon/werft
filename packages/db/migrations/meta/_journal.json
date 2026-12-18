@@ -3270,6 +3270,13 @@
       "when": 1797584908960,
       "tag": "0598_channel_introduction_turns",
       "breakpoints": true
+    },
+    {
+      "idx": 599,
+      "version": "7",
+      "when": 1797586696151,
+      "tag": "0599_publish_notice",
+      "breakpoints": true
     }
   ]
 }

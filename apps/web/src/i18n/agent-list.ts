@@ -36,6 +36,8 @@ export const agentListKo = {
   "agents.slackAction.home_unset": "홈 채널 지정 필요",
   "agents.slackAction.channel_pending": "채널 승인 대기",
   "agents.slackAction.managing_channel_unset": "관리 채널 지정 필요",
+  "agents.slackAction.managing_channel_invite_needed":
+    "관리 채널에 앱 초대 필요",
   "agents.state.draft": "미게시",
   "agents.state.published": "게시됨",
   "agents.state.released": "활성",
@@ -88,6 +90,8 @@ export const agentListEn: Record<keyof typeof agentListKo, string> = {
   "agents.slackAction.home_unset": "pick a home channel",
   "agents.slackAction.channel_pending": "channel awaiting approval",
   "agents.slackAction.managing_channel_unset": "pick a managing channel",
+  "agents.slackAction.managing_channel_invite_needed":
+    "invite the app to the managing channel",
   "agents.state.draft": "Unpublished",
   "agents.state.published": "Published",
   "agents.state.released": "Active",
@@ -130,6 +134,8 @@ export const agentListJa: Record<keyof typeof agentListKo, string> = {
   "agents.slackAction.home_unset": "ホームチャンネルの設定が必要",
   "agents.slackAction.channel_pending": "チャンネルの承認待ち",
   "agents.slackAction.managing_channel_unset": "管理チャンネルの設定が必要",
+  "agents.slackAction.managing_channel_invite_needed":
+    "管理チャンネルへのアプリの招待が必要",
   "agents.state.draft": "未公開",
   "agents.state.published": "公開済み",
   "agents.state.released": "有効",

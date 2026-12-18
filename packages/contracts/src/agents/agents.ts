@@ -1104,6 +1104,7 @@ export const AGENT_SLACK_ACTION_VALUES = [
   "home_unset",
   "channel_pending",
   "managing_channel_unset",
+  "managing_channel_invite_needed",
 ] as const;
 export type AgentSlackAction = (typeof AGENT_SLACK_ACTION_VALUES)[number];
 
@@ -1183,6 +1184,8 @@ export const agentSummarySchema = z
      * those channels); an older server sent it last in that order.
      * `managing_channel_unset` comes after those: the agent is live and its
      * managing team has no Slack channel for its announcements yet.
+     * `managing_channel_invite_needed` replaces it once the team has one and
+     * the agent's app cannot join it: a person must `/invite` the app.
      */
     slack_action: z.enum(AGENT_SLACK_ACTION_VALUES).nullable(),
     /**

@@ -420,6 +420,7 @@ export function usePublishAgent(agentId: string) {
 export function PublishDialog({
   open,
   onOpenChange,
+  agent,
   team,
   teamId,
   busy,
@@ -427,6 +428,7 @@ export function PublishDialog({
 }: {
   readonly open: boolean;
   readonly onOpenChange: (open: boolean) => void;
+  readonly agent: string;
   readonly team: string;
   readonly teamId: string;
   readonly busy: boolean;
@@ -494,6 +496,11 @@ export function PublishDialog({
           />
         </Field>
       ) : null}
+      {/* The app is made after publishing, so whether it is in the channel is
+          not yet known: say what a private channel needs. */}
+      {read.data?.managing_slack_channel_id === undefined ? null : (
+        <Text variant="meta">{t("agents.publish.inviteHint", { agent })}</Text>
+      )}
       {failure === null ? null : <FormError>{failure}</FormError>}
     </ConfirmDialog>
   );
