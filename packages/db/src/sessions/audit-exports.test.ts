@@ -817,7 +817,9 @@ describe("the count of a counted read", () => {
     expect(BigInt(again?.version ?? 0)).toBeGreaterThan(
       BigInt(added?.version ?? 0),
     );
-    const next = JSON.parse((await pick("authz_decisions"))?.rows[0]?.line ?? "{}");
+    const next = JSON.parse(
+      (await pick("authz_decisions"))?.rows[0]?.line ?? "{}",
+    );
     expect(next.counted).toEqual(await countOf(id));
     expect(next.counted.count).toBe(3);
   });
@@ -834,9 +836,14 @@ describe("the count of a counted read", () => {
 
     await startAuditExport(db);
     expect(
-      await markAuditExportBacklog(db, { table: "authz_decisions", maxRows: 10 }),
+      await markAuditExportBacklog(db, {
+        table: "authz_decisions",
+        maxRows: 10,
+      }),
     ).toEqual({ marked: 1, done: true });
-    const line = JSON.parse((await pick("authz_decisions"))?.rows[0]?.line ?? "{}");
+    const line = JSON.parse(
+      (await pick("authz_decisions"))?.rows[0]?.line ?? "{}",
+    );
     expect(line.id).toBe(first.decision.decision_id);
     expect(line.counted.count).toBe(2);
   });
