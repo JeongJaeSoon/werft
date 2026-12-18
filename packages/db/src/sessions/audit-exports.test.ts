@@ -778,16 +778,17 @@ describe("the count of a counted read", () => {
     expect(written?.id).toBe(id);
     await log.record(read());
     const [added, ...others] = await marksOf("authz_decisions");
+    if (added === undefined) throw new Error("no mark");
     expect(others).toEqual([]);
-    expect(added?.id).toBe(id);
-    expect(BigInt(added?.version ?? 0)).toBeGreaterThan(
+    expect(added.id).toBe(id);
+    expect(BigInt(added.version)).toBeGreaterThan(
       BigInt(written?.version ?? 0),
     );
 
     const bundle = await pick("authz_decisions");
     if (bundle === null) throw new Error("nothing picked");
     expect(bundle.rows.map((picked) => [picked.id, picked.version])).toEqual([
-      [id, added?.version],
+      [id, added.version],
     ]);
     const line = JSON.parse(bundle.rows[0]?.line ?? "{}");
     expect(Object.keys(line)).toEqual([
@@ -814,9 +815,7 @@ describe("the count of a counted read", () => {
     const [again, ...rest] = await marksOf("authz_decisions");
     expect(rest).toEqual([]);
     expect(again?.id).toBe(id);
-    expect(BigInt(again?.version ?? 0)).toBeGreaterThan(
-      BigInt(added?.version ?? 0),
-    );
+    expect(BigInt(again?.version ?? 0)).toBeGreaterThan(BigInt(added.version));
     const next = JSON.parse(
       (await pick("authz_decisions"))?.rows[0]?.line ?? "{}",
     );
