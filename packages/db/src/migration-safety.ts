@@ -15,6 +15,7 @@ export const GROWING_TABLES: readonly string[] = [
   "attempts",
   "audit_export_bundles",
   "audit_export_marks",
+  "authz_decision_repeats",
   "authz_decisions",
   "channel_contexts",
   "channel_summaries",
