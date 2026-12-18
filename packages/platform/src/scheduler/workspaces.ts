@@ -6,6 +6,8 @@ import {
 import {
   DEFAULT_PAUSED_WORKSPACE_TTL_MS,
   DEFAULT_STOPPED_WORKSPACE_TTL_MS,
+  DETACHED_RECLAIM_BATCH,
+  DETACHED_WORKSPACE_TTL_MS,
   type ReclaimOptions,
   type SchedulerLogger,
   type SchedulerRunSummary,
@@ -32,10 +34,16 @@ type WorkspaceReclaimOptions = Omit<ReclaimOptions, "store"> & {
   >;
 };
 
+/** A detached session's part of the TTLs: constants, unless the caller names them. */
+const DETACHED: WorkspaceTtls = {
+  detachedTtlMs: DETACHED_WORKSPACE_TTL_MS,
+  detachedBatch: DETACHED_RECLAIM_BATCH,
+};
+
 /**
  * This reclaim's TTLs. While the settings refuse them there are none: no
- * new claim is made on a stopped or paused session's workspace, only the
- * workspaces nothing will come back to go, and the pass fails.
+ * new claim is made on a stopped, paused or detached session's workspace,
+ * only the workspaces nothing will come back to go, and the pass fails.
  */
 async function workspaceTtlsOf(
   options: Pick<ReclaimOptions, "logger" | "workspaceTtls">,
@@ -45,10 +53,11 @@ async function workspaceTtlsOf(
     return {
       stoppedTtlMs: DEFAULT_STOPPED_WORKSPACE_TTL_MS,
       pausedTtlMs: DEFAULT_PAUSED_WORKSPACE_TTL_MS,
+      ...DETACHED,
     };
   }
   try {
-    return await readSetting(options.workspaceTtls);
+    return { ...DETACHED, ...(await readSetting(options.workspaceTtls)) };
   } catch (error) {
     if (!(error instanceof InstallationConfigUnavailableError)) throw error;
     summary.settingsUnread = true;
@@ -84,8 +93,9 @@ async function workspaceMinAgeMsOf(
 
 /**
  * Reclaim the workspace volumes of sessions nothing will come back to, and
- * of sessions stopped or paused for longer than their TTL. Runs as the last step of a
- * pass, and on its own from `reclaimWorkspaces`.
+ * of sessions stopped, paused or left without a worker for longer than their
+ * TTL. Runs as the last step of a pass, and on its own from
+ * `reclaimWorkspaces`.
  */
 export async function collectWorkspaces(
   options: WorkspaceReclaimOptions,

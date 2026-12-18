@@ -1,0 +1,624 @@
+{
+  "channel": {
+    "en": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "I can post this every Monday and Wednesday, <@U0ASKER>.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "fields": [
+            {
+              "emoji": false,
+              "text": "Name\nWeekly CI report",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "Schedule\nEvery Mon, Wed at 09:00 (Asia/Seoul)",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "Next run\n2026-12-21 09:00",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "Results go to\nA new thread in this channel each run",
+              "type": "plain_text"
+            }
+          ],
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "Task\nSum up last week's failed CI runs and who fixed them.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "Once started, it runs each time without asking again until it is paused",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "This agent would have 2 scheduled runs on, about 5 runs a day",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "routine_proposal.start",
+              "style": "primary",
+              "text": {
+                "emoji": false,
+                "text": "Start",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000a5\"}"
+            }
+          ],
+          "type": "actions"
+        }
+      ],
+      "text": "Scheduled run draft: Weekly CI report"
+    },
+    "ja": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "I can post this every Monday and Wednesday, <@U0ASKER>.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "fields": [
+            {
+              "emoji": false,
+              "text": "名前\nWeekly CI report",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "スケジュール\n毎週 月・水 09:00 (Asia/Seoul)",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "次の実行\n2026-12-21 09:00",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "結果の場所\nこのチャンネルに実行ごとに新しいスレッド",
+              "type": "plain_text"
+            }
+          ],
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "やること\nSum up last week's failed CI runs and who fixed them.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "開始すると、停止するまで実行のたびに確認しません",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "このエージェントで有効な定期実行 2件、1日の予定 5回（これを開始した場合）",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "routine_proposal.start",
+              "style": "primary",
+              "text": {
+                "emoji": false,
+                "text": "開始",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000a5\"}"
+            }
+          ],
+          "type": "actions"
+        }
+      ],
+      "text": "定期実行の下書き: Weekly CI report"
+    },
+    "ko": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "I can post this every Monday and Wednesday, <@U0ASKER>.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "fields": [
+            {
+              "emoji": false,
+              "text": "이름\nWeekly CI report",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "일정\n매주 월, 수 09:00 (Asia/Seoul)",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "다음 실행\n2026-12-21 09:00",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "결과 자리\n이 채널에 회차마다 새 스레드",
+              "type": "plain_text"
+            }
+          ],
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "할 일\nSum up last week's failed CI runs and who fixed them.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "켜면 멈출 때까지 회차마다 다시 묻지 않아요",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "이 에이전트에 켜진 정해진 시간 실행 2개, 하루 예상 5번 (이것을 켜면)",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "routine_proposal.start",
+              "style": "primary",
+              "text": {
+                "emoji": false,
+                "text": "시작",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000a5\"}"
+            }
+          ],
+          "type": "actions"
+        }
+      ],
+      "text": "정해진 시간 실행 초안: Weekly CI report"
+    }
+  },
+  "expired": {
+    "blocks": [
+      {
+        "text": {
+          "emoji": false,
+          "text": "I can post this every Monday and Wednesday, <@U0ASKER>.",
+          "type": "plain_text"
+        },
+        "type": "section"
+      },
+      {
+        "fields": [
+          {
+            "emoji": false,
+            "text": "이름\nWeekly CI report",
+            "type": "plain_text"
+          },
+          {
+            "emoji": false,
+            "text": "일정\n매주 월, 수 09:00 (Asia/Seoul)",
+            "type": "plain_text"
+          },
+          {
+            "emoji": false,
+            "text": "다음 실행\n2026-12-21 09:00",
+            "type": "plain_text"
+          },
+          {
+            "emoji": false,
+            "text": "결과 자리\n이 채널에 회차마다 새 스레드",
+            "type": "plain_text"
+          }
+        ],
+        "type": "section"
+      },
+      {
+        "text": {
+          "emoji": false,
+          "text": "할 일\nSum up last week's failed CI runs and who fixed them.",
+          "type": "plain_text"
+        },
+        "type": "section"
+      },
+      {
+        "elements": [
+          {
+            "emoji": false,
+            "text": "켜면 멈출 때까지 회차마다 다시 묻지 않아요",
+            "type": "plain_text"
+          },
+          {
+            "emoji": false,
+            "text": "이 에이전트에 켜진 정해진 시간 실행 2개, 하루 예상 5번 (이것을 켜면)",
+            "type": "plain_text"
+          }
+        ],
+        "type": "context"
+      },
+      {
+        "elements": [
+          {
+            "emoji": false,
+            "text": "이 제안은 기한이 지나 닫혔어요. 필요하면 저를 멘션해 다시 요청해 주세요",
+            "type": "plain_text"
+          }
+        ],
+        "type": "context"
+      }
+    ],
+    "text": "정해진 시간 실행 초안: Weekly CI report"
+  },
+  "started": {
+    "blocks": [
+      {
+        "text": {
+          "emoji": false,
+          "text": "I can post this every Monday and Wednesday, <@U0ASKER>.",
+          "type": "plain_text"
+        },
+        "type": "section"
+      },
+      {
+        "fields": [
+          {
+            "emoji": false,
+            "text": "이름\nWeekly CI report",
+            "type": "plain_text"
+          },
+          {
+            "emoji": false,
+            "text": "일정\n매주 월, 수 09:00 (Asia/Seoul)",
+            "type": "plain_text"
+          },
+          {
+            "emoji": false,
+            "text": "다음 실행\n2026-12-21 09:00",
+            "type": "plain_text"
+          },
+          {
+            "emoji": false,
+            "text": "결과 자리\n이 스레드에 이어 씀",
+            "type": "plain_text"
+          }
+        ],
+        "type": "section"
+      },
+      {
+        "text": {
+          "emoji": false,
+          "text": "할 일\nSum up last week's failed CI runs and who fixed them.",
+          "type": "plain_text"
+        },
+        "type": "section"
+      },
+      {
+        "elements": [
+          {
+            "emoji": false,
+            "text": "켜면 멈출 때까지 회차마다 다시 묻지 않아요",
+            "type": "plain_text"
+          },
+          {
+            "emoji": false,
+            "text": "이 에이전트에 켜진 정해진 시간 실행 2개, 하루 예상 5번 (이것을 켜면)",
+            "type": "plain_text"
+          }
+        ],
+        "type": "context"
+      },
+      {
+        "elements": [
+          {
+            "text": ":white_check_mark: *켜짐* · <@U0STARTER>",
+            "type": "mrkdwn"
+          }
+        ],
+        "type": "context"
+      }
+    ],
+    "text": "정해진 시간 실행 초안: Weekly CI report"
+  },
+  "thread-token-max": {
+    "en": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "I can post this every Monday and Wednesday, <@U0ASKER>.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "fields": [
+            {
+              "emoji": false,
+              "text": "Name\nWeekly CI report",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "Schedule\nEvery Mon, Wed at 09:00 (Asia/Seoul)",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "Next run\n2026-12-21 09:00",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "Results go to\nThis thread, each run",
+              "type": "plain_text"
+            }
+          ],
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "Task\nSum up last week's failed CI runs and who fixed them.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "Once started, it runs each time without asking again until it is paused",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "This agent would have 2 scheduled runs on, about 5 runs a day",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "Up to 2,000,000 tokens per run. Past that, it finishes its turn and stops",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "routine_proposal.start",
+              "style": "primary",
+              "text": {
+                "emoji": false,
+                "text": "Start",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000a5\"}"
+            }
+          ],
+          "type": "actions"
+        }
+      ],
+      "text": "Scheduled run draft: Weekly CI report"
+    },
+    "ja": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "I can post this every Monday and Wednesday, <@U0ASKER>.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "fields": [
+            {
+              "emoji": false,
+              "text": "名前\nWeekly CI report",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "スケジュール\n毎週 月・水 09:00 (Asia/Seoul)",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "次の実行\n2026-12-21 09:00",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "結果の場所\nこのスレッドに続けて書く",
+              "type": "plain_text"
+            }
+          ],
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "やること\nSum up last week's failed CI runs and who fixed them.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "開始すると、停止するまで実行のたびに確認しません",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "このエージェントで有効な定期実行 2件、1日の予定 5回（これを開始した場合）",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "1回あたりの最大トークン 2,000,000。超えると実行中のターンを終えて停止します",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "routine_proposal.start",
+              "style": "primary",
+              "text": {
+                "emoji": false,
+                "text": "開始",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000a5\"}"
+            }
+          ],
+          "type": "actions"
+        }
+      ],
+      "text": "定期実行の下書き: Weekly CI report"
+    },
+    "ko": {
+      "blocks": [
+        {
+          "text": {
+            "emoji": false,
+            "text": "I can post this every Monday and Wednesday, <@U0ASKER>.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "fields": [
+            {
+              "emoji": false,
+              "text": "이름\nWeekly CI report",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "일정\n매주 월, 수 09:00 (Asia/Seoul)",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "다음 실행\n2026-12-21 09:00",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "결과 자리\n이 스레드에 이어 씀",
+              "type": "plain_text"
+            }
+          ],
+          "type": "section"
+        },
+        {
+          "text": {
+            "emoji": false,
+            "text": "할 일\nSum up last week's failed CI runs and who fixed them.",
+            "type": "plain_text"
+          },
+          "type": "section"
+        },
+        {
+          "elements": [
+            {
+              "emoji": false,
+              "text": "켜면 멈출 때까지 회차마다 다시 묻지 않아요",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "이 에이전트에 켜진 정해진 시간 실행 2개, 하루 예상 5번 (이것을 켜면)",
+              "type": "plain_text"
+            },
+            {
+              "emoji": false,
+              "text": "한 회차 최대 토큰 2,000,000. 넘기면 하던 턴을 마치고 멈춰요",
+              "type": "plain_text"
+            }
+          ],
+          "type": "context"
+        },
+        {
+          "elements": [
+            {
+              "action_id": "routine_proposal.start",
+              "style": "primary",
+              "text": {
+                "emoji": false,
+                "text": "시작",
+                "type": "plain_text"
+              },
+              "type": "button",
+              "value": "{\"p\":\"019a0000-0000-7000-8000-0000000000a5\"}"
+            }
+          ],
+          "type": "actions"
+        }
+      ],
+      "text": "정해진 시간 실행 초안: Weekly CI report"
+    }
+  }
+}
