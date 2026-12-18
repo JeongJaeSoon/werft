@@ -200,7 +200,7 @@ admin이 로그인 세션으로 `POST /v1/members/{user_id}/disable`(본문 `{}`
 
 - **읽기.** admin은 콘솔의 설정 > 워크스페이스 > 감사 기록에서 기간·종류·사람·에이전트로 거르고, 같은 요청의 행을 이어 보고, NDJSON 파일로 내보낸다. MCP 호출 행에는 서버와 도구가 보인다. 거르기는 주소에도 실린다(`?agent_id=`, `action=`, `period=day|week|month`, `kind=`, `actor_user_id=`). 같은 내용을 로그인 세션으로 `GET /v1/audit/events`(`limit` 기본 50, 최대 200)로 읽는다. member와 API key는 `403`이다.
 - **내보내기.** `Accept: application/x-ndjson`을 주면 거른 행 전체를 한 줄씩 보내고, 마지막 줄은 `{"kind":"end","rows":N}`이다. 행 수나 걸린 시간으로 끊지 않고, 쪽씩 읽어 맞는 행을 끝까지 보낸다. API 프로세스마다 한 workspace에서 한 번에 하나만 돌고, 같은 프로세스에 온 둘째는 거절하지 않고 차례를 기다린다. 기다리는 동안 그 응답에는 `{"kind":"waiting","ahead":N}` 줄만 온다(`N`은 앞선 내보내기 수, 바뀔 때와 15초마다). 끝 줄이 없는 파일은 완전하지 않으므로 받은 마지막 줄의 `cursor`로 다시 부른다.
-- **보존 기간.** 기본 90일이다. admin이 로그인 세션으로 `POST /v1/workspaces/{id}/audit-retention`(`{"audit_retention_days": …}`, 30~3650)으로 바꾼다. 지금 값은 `GET /v1/auth/me`의 `workspace.settings`에 있다. 기간이 지난 판정 행은 reconciler가 지운다. receipt는 지우지 않지만 감사 기록에는 보존 기간 안의 것만 나온다.
+- **보존 기간.** 기본 90일이다. admin이 로그인 세션으로 `POST /v1/workspaces/{id}/audit-retention`(`{"audit_retention_days": …}`, 30~3650)으로 바꾼다. 지금 값은 `GET /v1/auth/me`의 `workspace.settings`에 있다. 기간이 지난 판정 행과 receipt도 DB에서 지우지 않는다. 감사 기록에는 보존 기간 안의 것만 나온다.
 
 ### 7. 공유 범위 밖의 세션
 

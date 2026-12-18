@@ -102,7 +102,7 @@ kubectl -n werft logs -l app.kubernetes.io/component=egress-proxy --prefix --tai
 
 On Kubernetes, run the same two `grep` commands on the `egress-proxy.log` you saved. `egress-no-session.log` mixes the lines of every session, so pick this session's by time and host.
 
-The scheduler removes the worker container or Pod after a terminate, so only the worker logs already sent to a log collector remain ([Observability, logs and traces](/run-server/self-hosting/observability)). The audit log is deleted once the workspace's retention passes, so export it ([Audit log and retention](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간)).
+The scheduler removes the worker container or Pod after a terminate, so only the worker logs already sent to a log collector remain ([Observability, logs and traces](/run-server/self-hosting/observability)). The audit log is not deleted from the database when the workspace's retention passes; the audit log screen shows only what is within it ([Audit log and retention](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간)).
 
 ### 5. Close the session and move to a new one [#5-세션을-닫고-새-세션으로]
 
