@@ -3258,10 +3258,31 @@
       "breakpoints": true
     },
     {
-      "idx": 590,
+      "idx": 595,
       "version": "7",
       "when": 1797582446759,
-      "tag": "0590_api_connections",
+      "tag": "0595_events_wakeup_idx",
+      "breakpoints": true
+    },
+    {
+      "idx": 596,
+      "version": "7",
+      "when": 1797585062599,
+      "tag": "0596_mcp_account_asks",
+      "breakpoints": true
+    },
+    {
+      "idx": 597,
+      "version": "7",
+      "when": 1797588298185,
+      "tag": "0597_team_managing_slack_channel",
+      "breakpoints": true
+    },
+    {
+      "idx": 600,
+      "version": "7",
+      "when": 1797590119836,
+      "tag": "0600_api_connections",
       "breakpoints": true
     }
   ]

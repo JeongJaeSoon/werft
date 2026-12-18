@@ -1130,17 +1130,31 @@ function SlackTodoRow({
         </Text>
       </RowLines>
       <RowAction asChild>
-        <Link
-          to="/agents/$id"
-          params={{ id: agent.id }}
-          search={{ tab: "slack" }}
-          aria-label={t("home.todo.ctaName", {
-            action: t(`home.todo.cta.${action}`),
-            agent: agent.name,
-          })}
-        >
-          {t(`home.todo.cta.${action}`)}
-        </Link>
+        {/* The managing channel is the team's, so its fix is on the team's page. */}
+        {action === "managing_channel_unset" ? (
+          <Link
+            to="/members/teams/$teamId"
+            params={{ teamId: agent.managing_team_id }}
+            aria-label={t("home.todo.ctaName", {
+              action: t(`home.todo.cta.${action}`),
+              agent: agent.name,
+            })}
+          >
+            {t(`home.todo.cta.${action}`)}
+          </Link>
+        ) : (
+          <Link
+            to="/agents/$id"
+            params={{ id: agent.id }}
+            search={{ tab: "slack" }}
+            aria-label={t("home.todo.ctaName", {
+              action: t(`home.todo.cta.${action}`),
+              agent: agent.name,
+            })}
+          >
+            {t(`home.todo.cta.${action}`)}
+          </Link>
+        )}
       </RowAction>
     </RowListItem>
   );

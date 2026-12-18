@@ -11,6 +11,10 @@ ui_pack=true
 site=true
 quickstart=true
 docs_only=false
+# A pull request of code and docs pages together: docs-checks runs the tests
+# that read the pages (unit-part.ts docs --pages), which no domain or unit part
+# selected by the code paths alone reaches.
+docs_pages=false
 helm=true
 k8s=true
 domains=$all_domains
@@ -207,6 +211,7 @@ if [ -n "$base" ]; then
     : >"$code_paths"
     docs_only=true
     guide=false
+    docs_content=false
     site=false
     # The web console: nothing else imports it, and the only test that reads
     # its files needs no service, so `check` covers it.
@@ -222,7 +227,7 @@ if [ -n "$base" ]; then
       count=$((count + 1))
       is_doc_path "$path" || docs_only=false
       case "$path" in
-        apps/docs/content/*) site=true ;;
+        apps/docs/content/*) site=true docs_content=true ;;
       esac
       case "$path" in
         docs/quickstart.md | apps/docs/content/docs/reference/api-guide.mdx) guide=true ;;
@@ -241,6 +246,11 @@ if [ -n "$base" ]; then
         k8s_path=true
       fi
     done <"$paths"
+    # A main push runs every domain, which holds the page tests; only a pull
+    # request's narrowed plan can leave them out.
+    if [ "$event" = pull_request ] && [ "$docs_only" = false ] && [ "$docs_content" = true ]; then
+      docs_pages=true
+    fi
     if [ "$count" -eq 0 ]; then
       docs_only=false
       site=true
@@ -424,10 +434,11 @@ printf '%s\n' \
   "site=$site" \
   "quickstart=$quickstart" \
   "docs_only=$docs_only" \
+  "docs_pages=$docs_pages" \
   "helm=$helm" \
   "k8s=$k8s" \
   "domains=$domains" \
   "base=$diff_base" \
   "dropped=$dropped" \
   "selected=$selected" >>"${GITHUB_OUTPUT:?}"
-echo "CI plan: files=$count docs_only=$docs_only tests=$tests product=$product ui_pack=$ui_pack site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--}"
+echo "CI plan: files=$count docs_only=$docs_only docs_pages=$docs_pages tests=$tests product=$product ui_pack=$ui_pack site=$site quickstart=$quickstart helm=$helm k8s=$k8s domains=$domains selected=${selected:--}"
