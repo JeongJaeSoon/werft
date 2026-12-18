@@ -1,8 +1,4 @@
 import { randomUUID } from "node:crypto";
-import {
-  type ExecutionBackend as ExecutionBackendKind,
-  executionBackendSchema,
-} from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
   ActiveExecution,
@@ -92,6 +88,11 @@ import {
   type WorkerSources,
   waitedSinceCapacityWait,
 } from "../sessions/index.ts";
+import {
+  backendKindOf,
+  observedStateOf,
+  replaceReasonOf,
+} from "./execution-row.ts";
 import { launchFailedCause, quarantineLaunch } from "./launch-quarantine.ts";
 import { acquireSchedulerPassLock, type PassLockClient } from "./pass-lock.ts";
 
@@ -1461,43 +1462,4 @@ export function createPostgresSchedulerStore(
       });
     },
   };
-}
-
-const OBSERVED_STATES = new Set<ExecutionObservation["state"]>([
-  "pending",
-  "running",
-  "suspended",
-  "terminating",
-  "terminated",
-  "unknown",
-]);
-
-const REPLACE_REASONS = new Set<ReplaceReason>([
-  "credential_mismatch",
-  "nonce_expired",
-  "spec_mismatch",
-  "stale_isolation",
-]);
-
-function replaceReasonOf(value: string): ReplaceReason {
-  if (REPLACE_REASONS.has(value as ReplaceReason)) {
-    return value as ReplaceReason;
-  }
-  throw new Error(
-    `worker_launches.replacement_reason holds unknown value ${value}`,
-  );
-}
-
-function backendKindOf(value: string): ExecutionBackendKind {
-  const parsed = executionBackendSchema.safeParse(value);
-  if (!parsed.success) {
-    throw new Error(`worker_launches.backend holds unknown value ${value}`);
-  }
-  return parsed.data;
-}
-
-function observedStateOf(value: string): ExecutionObservation["state"] {
-  return OBSERVED_STATES.has(value as ExecutionObservation["state"])
-    ? (value as ExecutionObservation["state"])
-    : "unknown";
 }

@@ -2080,8 +2080,15 @@ const MUST_FAIL: [string, string[], RegExp][] = [
   [
     "a worker memory request above worker.memoryMb",
     ["-f", ciDigests, "--set", "worker.memoryRequestMb=4609"],
-    /worker\.memoryRequestMb must be from 1 to worker\.memoryMb \(4608\), not 4609/,
+    /worker\.memoryRequestMb must be a whole number from 1 to worker\.memoryMb \(4608\), not 4609/,
   ],
+  ...["-1", "0", "1.5"].map((value): [string, string[], RegExp] => [
+    `a worker memory request of ${value}`,
+    ["-f", ciDigests, "--set", `worker.memoryRequestMb=${value}`],
+    new RegExp(
+      `worker\\.memoryRequestMb must be a whole number from 1 to worker\\.memoryMb \\(4608\\), not ${value.replace(".", "\\.")}`,
+    ),
+  ]),
 ];
 
 const awsRender = (...args: string[]) =>

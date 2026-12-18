@@ -132,7 +132,7 @@ config:
     EXECUTION_SLOT_LIMIT: 20
 ```
 
-- `worker.memoryRequestMb` は 1 以上 `worker.memoryMb` 以下です。範囲外ならインストールが失敗します。空にするとこれまでどおり request と limit が同じです。次の launch から適用され、動いている worker は変わりません。
+- `worker.memoryRequestMb` は 1 以上 `worker.memoryMb` 以下の整数です。0 や小数を含め範囲外ならインストールが失敗します。空にするとこれまでどおり request と limit が同じです。次の launch から適用され、動いている worker は変わりません。
 - request は resume peak より大きくします。64–150MiB transcript の peak は 726–839MiB なので、1024 なら request で満杯のノードが一斉に resume してもあふれませんでした。768（peak より下）では 11 個のうち 3 個が退避されました。512MiB transcript（peak 約 1970MiB）まで見るなら 2048 にします。
 - CPU も数えます。CPU request は `worker.cpus`（既定 1）のままなので、ノードの vCPU が（allocatable ÷ memory request）より少ないと CPU が先に埋まります。16GiB・4vCPU のノードでは 1024 に下げても 3 個でした。
 - slot 数（`EXECUTION_SLOT_LIMIT`）はメモリを読みません。増えた空きの分だけ slot を上げます。slot がノードの空きより多いと、残りのセッションは[サーバーの空きを待つセッション](/run-server/self-hosting/recover#서버에-빈-곳을-기다리는-세션)のように待ちます。
@@ -155,8 +155,8 @@ config:
 |---|---|
 | request 1024、人の worker 3・バックグラウンド worker 3 が 1700MiB まで使用 | kubelet がバックグラウンド二つを退避、人の三つは残った |
 | request で満杯のノードに人の worker が来る | 待つ（プリエンプションなし）。バックグラウンド一つが止まると、待っていたバックグラウンドより先に入った |
-| request 1024 の worker 7 個が一斉に 839MiB peak | 退避なし |
-| request 768 の worker 11 個が一斉に 839MiB peak | 3 個退避 |
+| request 1024 の worker 7 個が一斉に 848MiB peak | 退避なし |
+| request 768 の worker 11 個が一斉に 848MiB peak | 3 個退避 |
 
 <a id="설치-때-노드-크기-경고선택" />
 #### 起動時のノードサイズ警告（任意）

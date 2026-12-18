@@ -123,7 +123,7 @@ config:
     EXECUTION_SLOT_LIMIT: 20
 ```
 
-- `worker.memoryRequestMb`는 1 이상 `worker.memoryMb` 이하다. 벗어나면 설치가 실패한다. 비우면 지금처럼 request와 limit이 같다. 다음 launch부터 적용되고 도는 worker는 바뀌지 않는다.
+- `worker.memoryRequestMb`는 1 이상 `worker.memoryMb` 이하의 정수다. 0이나 소수를 포함해 벗어나면 설치가 실패한다. 비우면 지금처럼 request와 limit이 같다. 다음 launch부터 적용되고 도는 worker는 바뀌지 않는다.
 - request는 resume peak보다 크게 둔다. 64–150MiB transcript의 peak는 726–839MiB라서 1024면 request로 꽉 찬 노드가 한꺼번에 resume해도 넘치지 않았다. 768(peak 아래)에서는 11개 중 3개가 축출됐다. 512MiB transcript(peak 약 1970MiB)까지 보려면 2048을 둔다.
 - CPU도 센다. CPU request는 `worker.cpus`(기본 1) 그대로라서, 노드의 vCPU가 (allocatable ÷ memory request)보다 적으면 CPU가 먼저 찬다. 16GiB·4vCPU 노드에서는 1024로 낮춰도 3개였다.
 - slot 수(`EXECUTION_SLOT_LIMIT`)는 메모리를 읽지 않는다. 늘어난 자리만큼 slot을 올린다. slot이 노드 자리보다 많으면 남는 세션은 [서버에 빈 곳을 기다리는 세션](/run-server/self-hosting/recover#서버에-빈-곳을-기다리는-세션)처럼 기다린다.
@@ -146,8 +146,8 @@ config:
 |---|---|
 | request 1024, 사람 worker 3·배경 worker 3이 1700MiB까지 씀 | kubelet이 배경 둘을 축출, 사람 셋은 남음 |
 | request로 꽉 찬 노드에 사람 worker가 옴 | 기다림(선점 없음). 배경 하나가 내려가자 기다리던 배경보다 먼저 들어감 |
-| request 1024 worker 7개가 한꺼번에 839MiB peak | 축출 없음 |
-| request 768 worker 11개가 한꺼번에 839MiB peak | 3개 축출 |
+| request 1024 worker 7개가 한꺼번에 848MiB peak | 축출 없음 |
+| request 768 worker 11개가 한꺼번에 848MiB peak | 3개 축출 |
 
 #### 설치 때 노드 크기 경고(선택)
 

@@ -132,7 +132,7 @@ config:
     EXECUTION_SLOT_LIMIT: 20
 ```
 
-- `worker.memoryRequestMb` is from 1 to `worker.memoryMb`; outside that, the install fails. Left empty, request and limit are equal as before. It applies from the next launch; running workers do not change.
+- `worker.memoryRequestMb` is a whole number from 1 to `worker.memoryMb`; outside that, including 0 or a fraction, the install fails. Left empty, request and limit are equal as before. It applies from the next launch; running workers do not change.
 - Set the request above the resume peak. Resume peaks for 64–150MiB transcripts were 726–839MiB, so at 1024 a node filled by requests did not overflow when all resumed at once. At 768 (below the peak), 3 of 11 were evicted. To cover 512MiB transcripts (peak about 1970MiB), use 2048.
 - CPU counts too. The CPU request stays `worker.cpus` (default 1), so on a node with fewer vCPUs than (allocatable ÷ memory request), CPU fills first. A 16GiB, 4 vCPU node held 3 workers even at 1024.
 - The slot count (`EXECUTION_SLOT_LIMIT`) does not read memory. Raise slots by the room gained. With more slots than node room, the sessions left over wait like [Sessions waiting for room](/run-server/self-hosting/recover#서버에-빈-곳을-기다리는-세션).
@@ -155,8 +155,8 @@ Measured (one kind node, Kubernetes 1.37, test Pods with a worker's limits):
 |---|---|
 | Request 1024; 3 person and 3 background workers grow to 1700MiB | The kubelet evicted two background workers; all three person workers stayed |
 | A person's worker arrives at a node filled by requests | It waits (no preemption). When one background worker went, it went in ahead of a waiting background worker |
-| 7 workers at request 1024 peak at 839MiB at once | No eviction |
-| 11 workers at request 768 peak at 839MiB at once | 3 evicted |
+| 7 workers at request 1024 peak at 848MiB at once | No eviction |
+| 11 workers at request 768 peak at 848MiB at once | 3 evicted |
 
 <a id="설치-때-노드-크기-경고선택" />
 #### Node size warning at startup (optional)

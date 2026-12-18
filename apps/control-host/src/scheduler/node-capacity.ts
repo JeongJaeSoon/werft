@@ -36,6 +36,8 @@ export function nodeCapacityCheckFor(
   environment: { [key: string]: string | undefined },
   execution: SchedulerExecution,
   resources: { memoryBytes: number },
+  /** Replaces the cluster read; tests only. */
+  readNodes?: (selector: Record<string, string>) => Promise<Node[]>,
 ):
   | ((logger: Pick<PassLoopLogger, "info" | "warn">) => Promise<void>)
   | undefined {
@@ -44,10 +46,12 @@ export function nodeCapacityCheckFor(
   const { kubernetes } = execution;
   return (logger) =>
     checkNodeCapacity({
-      listNodes: async (selector) =>
-        new KubernetesClient(await kubernetesConnectionFromEnv(environment), {
-          timeoutMs: kubernetes.requestTimeoutMs,
-        }).listNodes(selector),
+      listNodes:
+        readNodes ??
+        (async (selector) =>
+          new KubernetesClient(await kubernetesConnectionFromEnv(environment), {
+            timeoutMs: kubernetes.requestTimeoutMs,
+          }).listNodes(selector)),
       logger,
       nodeSelector: kubernetes.nodeSelector,
       tolerations: kubernetes.tolerations,
