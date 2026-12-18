@@ -134,7 +134,7 @@ export function publishNoticeEntry(
 ): SurfaceOutboxEntry {
   return {
     workspaceId: target.workspaceId,
-    agentId: target.agentId.toLowerCase(),
+    agentId: target.agentId,
     appId: target.appId,
     installationId: target.installationId,
     kind: "publish_notice",

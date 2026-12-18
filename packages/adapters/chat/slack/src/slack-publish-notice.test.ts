@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { SlackUserKind } from "@werft-ai/contracts";
-import type {
-  PublishNoticeHold,
-  PublishNoticeStore,
-  PublishNoticeTarget,
-  SurfaceOutboxEntry,
+import {
+  type PublishNoticeHold,
+  type PublishNoticeStore,
+  type PublishNoticeTarget,
+  publishNoticeKey,
+  type SurfaceOutboxEntry,
 } from "@werft-ai/platform";
 import {
   type ChannelGuests,
@@ -432,6 +433,12 @@ describe("the card", () => {
     const cut = words(body({ agentName: "a".repeat(101) }));
     expect(cut).toContain(`${"a".repeat(99)}…`);
     expect(cut).not.toContain("a".repeat(100));
+  });
+
+  test("the row names the agent in lower case, as its key does", () => {
+    const entry = publishNoticeEntry(target("AGENT-1"));
+    expect(entry.agentId).toBe("agent-1");
+    expect(entry.dedupeKey).toBe(publishNoticeKey("agent-1"));
   });
 
   test("a description of only blanks is no description", () => {
