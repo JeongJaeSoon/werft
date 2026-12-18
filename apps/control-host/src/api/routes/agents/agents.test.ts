@@ -205,6 +205,7 @@ type Routed = Omit<
   AgentService,
   | "resolveRelease"
   | "activeReleaseOf"
+  | "activeReleaseOfAgent"
   | "notRunnableReason"
   | "rolloutRelease"
   | "migrateModel"
