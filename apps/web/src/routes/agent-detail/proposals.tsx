@@ -207,7 +207,7 @@ export function ProposalsTab({
 }
 
 /** A label over its text, for words too long to sit beside it. */
-function Field({
+function LabeledText({
   label,
   children,
 }: {
@@ -260,20 +260,20 @@ function ProposalDetail({
       <Heading level={3} size="section" className="wrap-anywhere">
         {proposal.title}
       </Heading>
-      <Field label={t("agent.proposals.goal")}>{proposal.goal}</Field>
-      <Field label={t("agent.proposals.doneWhen")}>
+      <LabeledText label={t("agent.proposals.goal")}>{proposal.goal}</LabeledText>
+      <LabeledText label={t("agent.proposals.doneWhen")}>
         {proposal.done_when || t("agent.proposals.noDoneWhen")}
-      </Field>
-      <Field label={t("agent.conversations.detail.reason")}>
+      </LabeledText>
+      <LabeledText label={t("agent.conversations.detail.reason")}>
         {proposal.reason ?? t("agent.conversations.detail.noReason")}
-      </Field>
+      </LabeledText>
       {proposal.words ? (
-        <Field label={t("agent.conversations.detail.proposalText")}>
+        <LabeledText label={t("agent.conversations.detail.proposalText")}>
           <Markdown text={proposal.words} className="wrap-anywhere" />
-        </Field>
+        </LabeledText>
       ) : null}
       <KeyValueList items={times} />
-      <Field label={t("agent.conversations.detail.repositoryReads")}>
+      <LabeledText label={t("agent.conversations.detail.repositoryReads")}>
         {places.length === 0 ? (
           <Text variant="sub">
             {t("agent.conversations.detail.noRepositoryReads")}
@@ -290,7 +290,7 @@ function ProposalDetail({
             ))}
           </ul>
         )}
-      </Field>
+      </LabeledText>
       {proposal.slack_thread ? (
         <Link
           href={proposal.slack_thread.url}
