@@ -620,7 +620,11 @@ describe("the mark of an egress denial", () => {
     const denial = await one<{ id: string }>(
       "SELECT id::text AS id FROM egress_denials",
     );
-    return { id: denial.id, sessionId: recorded.sessionId };
+    return {
+      id: denial.id,
+      sessionId: recorded.sessionId,
+      tokenHash: credential.tokenHash,
+    };
   }
 
   test("carries the workspace of its session, and the denial goes out as a bundle of that workspace", async () => {
@@ -685,6 +689,37 @@ describe("the mark of an egress denial", () => {
     );
     const next = await pick("egress_denials");
     expect(JSON.parse(next?.rows[0]?.line ?? "{}").row.method).toBe("POST");
+  });
+
+  test("a refusal that comes again is counted on its row, and the row goes out again at a larger version saying how often", async () => {
+    const { id, tokenHash } = await denied();
+    const bundle = await pick("egress_denials");
+    if (bundle === null) throw new Error("nothing picked");
+    expect(JSON.parse(bundle.rows[0]?.line ?? "{}").row.count).toBe(1);
+    await confirmAuditExportBundle(db, {
+      table: "egress_denials",
+      workspaceId: bundle.workspaceId,
+      ...stored(),
+      rows: bundle.rows,
+    });
+
+    const again = await recordEgressDenial(db, {
+      tokenHash,
+      host: "example.com",
+      port: 443,
+    });
+    expect(again.outcome).toBe("counted");
+    const [mark, ...others] = await marksOf("egress_denials");
+    expect(others).toEqual([]);
+    expect(mark?.id).toBe(id);
+    expect(BigInt(mark?.version ?? 0)).toBeGreaterThan(
+      BigInt(bundle.rows[0]?.version ?? 0),
+    );
+    const next = await pick("egress_denials");
+    expect(JSON.parse(next?.rows[0]?.line ?? "{}").row).toMatchObject({
+      id,
+      count: 2,
+    });
   });
 });
 
