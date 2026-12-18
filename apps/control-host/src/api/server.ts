@@ -25,12 +25,10 @@ import {
   createPostgresCatalogRepositoryStore,
   createPostgresCommitAttributionLedger,
   createPostgresConversationCalls,
-  createPostgresConversationReadToolStore,
   createPostgresConversationTurnQueue,
   createPostgresCredentialBindingStore,
   createPostgresEnvVariableStore,
   createPostgresExtensionBundleStore,
-  createPostgresFollowUpStore,
   createPostgresGitHubAppManifestStore,
   createPostgresGitHubAppStore,
   createPostgresGitHubGateStore,
@@ -1889,9 +1887,7 @@ const turnQueueOn = (on: typeof db) =>
   createPostgresConversationTurnQueue(on, secretKey);
 const conversationTurnQueue = turnQueueOn(db);
 const topicTurnContexts = createPostgresTopicTurnContexts(db);
-const conversationReadToolStore = createPostgresConversationReadToolStore(db);
-const conversationReads = wireConversationReads({
-  store: conversationReadToolStore,
+const conversationReads = wireConversationReads(db, {
   contexts: topicTurnContexts,
   threads: slackThreads,
   door: slackChannelMembers,
@@ -1900,9 +1896,7 @@ const conversationReads = wireConversationReads({
   sharing: slackChannelKinds,
   catalog,
   logger,
-  followUps: createPostgresFollowUpStore(db),
   agents: agentStore,
-  budgets: createPostgresTeamStore(db),
 });
 // Wakes the polls on the turn queue; while it hears nothing they poll as before.
 const conversationTurnNotifier =
@@ -1918,7 +1912,7 @@ const conversationTurns = createConversationRuntimeTurns({
       scope.workspace_id as WorkspaceId,
       scope.agent_id as AgentId,
     ),
-  earlierReads: conversationReadToolStore.earlierReads,
+  earlierReads: conversationReads.store.earlierReads,
   wakeup: conversationTurnNotifier,
   leased: (turn) =>
     conversationCallStore.boundTurnPermitAtomic({

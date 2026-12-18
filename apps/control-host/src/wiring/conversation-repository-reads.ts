@@ -1,5 +1,11 @@
 import type { ConversationRuntimeTurn } from "@werft-ai/contracts";
 import {
+  createPostgresConversationReadToolStore,
+  createPostgresFollowUpStore,
+  createPostgresTeamStore,
+  type Database,
+} from "@werft-ai/db";
+import {
   channelSharingNow,
   createConversationReadTools,
   createConversationRepositoryReads,
@@ -30,37 +36,41 @@ export function wireConversationRepositoryReads(deps: RepositoryReadDeps) {
 /**
  * A turn's read tools, answered here: the runtime holds no Slack token. The
  * agent's own turns read its repositories through the GitHub gate. Beside
- * them, what a topic's live session read, in this process's memory.
+ * them, what a topic's live session read, in this process's memory. The
+ * stores the tools read are built here, on `db`.
  */
 export function wireConversationReads(
+  db: Database,
   deps: Omit<RepositoryReadDeps, "store"> &
-    Omit<ReadToolDeps, "repositories" | "contexts"> & {
+    Omit<ReadToolDeps, "store" | "repositories" | "contexts"> & {
       contexts: ReadToolDeps["contexts"] &
         Parameters<typeof createTopicSessionChecks>[0]["contexts"];
-    } & Pick<FollowUpToolDeps, "followUps" | "agents" | "budgets">,
+    } & Pick<FollowUpToolDeps, "agents">,
 ) {
-  const repositories = wireConversationRepositoryReads(deps);
+  const store = createPostgresConversationReadToolStore(db);
+  const repositories = wireConversationRepositoryReads({ ...deps, store });
   return {
+    store,
     // A person's call in a channel sets its thread's follow-up; a woken
     // turn's chain reads as quiet, so it sets none.
     followUpTool: createFollowUpTool({
-      store: deps.store,
-      followUps: deps.followUps,
+      store,
+      followUps: createPostgresFollowUpStore(db),
       sharingOf: channelSharingNow({
-        store: deps.store,
+        store,
         sharing: deps.sharing,
         now: () => new Date(),
       }),
       agents: deps.agents,
-      budgets: deps.budgets,
+      budgets: createPostgresTeamStore(db),
     }),
     topicSessionChecks: createTopicSessionChecks({
       contexts: deps.contexts,
-      turns: deps.store,
+      turns: store,
       repositoryReads: repositories.readable,
     }),
     readTools: createConversationReadTools({
-      store: deps.store,
+      store,
       threads: deps.threads,
       door: deps.door,
       contexts: deps.contexts,
