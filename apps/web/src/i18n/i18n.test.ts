@@ -365,6 +365,15 @@ describe("i18n", () => {
     expect(ja[hint.key]).toBe(hint.ja);
   });
 
+  test("ja names the workspace role apart from the agent administrator in one sentence", () => {
+    expect(teamsJa["teams.mine.intro"]).toStartWith(
+      "ワークスペースの管理者が追加したチームです。",
+    );
+    expect(ja["slack.error.eventsUrl"]).not.toMatch(
+      /(?<!ワークスペースの)管理者/,
+    );
+  });
+
   test("menu paths use one separator, '>', in every locale", () => {
     // The public docs write menu paths with ">"; a "›" here reads as a
     // different menu.

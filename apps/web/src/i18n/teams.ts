@@ -191,7 +191,7 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
   "teams.memberCount": "メンバー {count}人",
   "teams.mine.title": "所属チーム",
   "teams.mine.intro":
-    "管理者が追加したチームです。チームが担当チームのエージェントと、エージェントの管理者に指定されたエージェントは、メンバー全員が管理します。",
+    "ワークスペースの管理者が追加したチームです。チームが担当チームのエージェントと、エージェントの管理者に指定されたエージェントは、メンバー全員が管理します。",
   "teams.mine.empty": "所属しているチームはまだありません。",
   "teams.rename": "チーム名を変更",
   "teams.renameDescription":

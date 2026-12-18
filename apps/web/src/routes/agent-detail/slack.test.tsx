@@ -3483,7 +3483,7 @@ describe("Slack management", () => {
         { reason_code: "events_url_unset" },
       ],
       lang: "ja",
-      text: "Slack がイベントを送る https アドレスが分かりません。管理者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合は管理者が 設定 > 連携 > Slack のイベントの入口アドレスを入力してください。",
+      text: "Slack がイベントを送る https アドレスが分かりません。ワークスペースの管理者に CONSOLE_ORIGIN の設定を依頼するか、イベントをコンソールと別に受ける場合はワークスペースの管理者が 設定 > 連携 > Slack のイベントの入口アドレスを入力してください。",
       absent: [],
     },
     {
