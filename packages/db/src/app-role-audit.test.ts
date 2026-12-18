@@ -549,6 +549,35 @@ describe("the marks of audit rows not yet exported and the role the apps connect
     );
   });
 
+  test("a read's count it raises marks the read's decision row again, by the trigger's owner, though the mark is not its to change", async () => {
+    const db = await started();
+    const decisionId = crypto.randomUUID();
+    await asApps(db, async () => {
+      await db.query(
+        "INSERT INTO authz_decisions (id, at, owner_id, workspace_id, surface, action, resource_kind, outcome, reason_code, policy_version, request_id, ordinary_allow) VALUES ($1, now(), 'owner', gen_random_uuid(), '{\"kind\":\"api\"}', 'session.read', 'session', 'allow', 'ok', 'v1', 'req', true)",
+        [decisionId],
+      );
+      await db.query(
+        "INSERT INTO authz_decision_repeats (decision_id, read_key, window_start, count) VALUES ($1::text::uuid, sha256($1::text::bytea), date_trunc('hour', now()), 1)",
+        [decisionId],
+      );
+    });
+    const [written] = await marks(db);
+    expect(written?.id).toBe(decisionId);
+    expect(
+      await refusal(
+        db,
+        "UPDATE authz_decision_repeats SET count = count + 1, last_at = now()",
+      ),
+    ).toBeNull();
+    const [counted, ...others] = await marks(db);
+    expect(others).toEqual([]);
+    expect(counted?.id).toBe(decisionId);
+    expect(BigInt(counted?.version ?? 0)).toBeGreaterThan(
+      BigInt(written?.version ?? 0),
+    );
+  });
+
   test("starting, marking the rows from before and confirming are its to run and no other role's: it starts the export, marks a receipt from before, and takes the mark down with the bundle recorded", async () => {
     const db = await prepared();
     await db.query("CREATE ROLE someone_else");

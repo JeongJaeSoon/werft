@@ -70,7 +70,7 @@ CREATE TRIGGER "authz_decision_repeats_count_up" BEFORE UPDATE ON "authz_decisio
 -- count is only written by a statement that inserts into authz_decisions, so
 -- the start's SHARE lock on that table waits for it as for any other write
 -- there. A count whose row is gone marks nothing, as such a mark would wait
--- for good. SECURITY DEFINER, as the role the apps connect as may not write
+-- for good. SECURITY DEFINER, as the role the apps connect as may not change
 -- a mark.
 CREATE OR REPLACE FUNCTION "authz_decision_repeats_audit_export_mark"() RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $$
 DECLARE
