@@ -429,6 +429,7 @@ import {
   setSettingsCredentialRequestSchema,
   setSkillRepositoryAccessRequestSchema,
   setSkillRepositoryAccessResponseSchema,
+  setTeamManagingChannelRequestSchema,
   setTeamMemberRoleRequestSchema,
   settingsChangeResponseSchema,
   settingsConnectionImpactResponseSchema,
@@ -699,6 +700,7 @@ const requestComponents = {
   AdminSessionExecutionRequest: adminSessionExecutionRequestSchema,
   TakeOverSessionRequest: takeOverSessionRequestSchema,
   UpdateTeamRequest: updateTeamRequestSchema,
+  SetTeamManagingChannelRequest: setTeamManagingChannelRequestSchema,
   AddTeamMemberRequest: addTeamMemberRequestSchema,
   SetTeamMemberRoleRequest: setTeamMemberRoleRequestSchema,
   PutTeamBudgetLimitRequest: putTeamBudgetLimitRequestSchema,
@@ -1778,6 +1780,7 @@ const EXAMPLE_TEAM = {
   created_by: EXAMPLE_USER_ID,
   created_at: "2026-10-23T09:00:00Z",
   revision: 3,
+  managing_slack_channel_id: null,
 };
 const EXAMPLE_AGENT_ADMINS = {
   users: [
@@ -10614,6 +10617,32 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: { 409: ["ALREADY_EXISTS"] },
     idempotent: false,
+  },
+  {
+    method: "put",
+    path: "/v1/teams/{team_id}/managing-slack-channel",
+    operationId: "setTeamManagingChannel",
+    tag: "Teams",
+    summary: "Name the Slack channel a team's agents announce themselves in",
+    description:
+      "The announcement of an agent the team manages goes to this channel when the agent is published (a Slack channel id, `C…` or `G…`, never a direct message); `channel_id` null takes it off. A workspace admin or a live member of the team may set it. Writes a `set_team_managing_channel` receipt unless the channel is unchanged (`receipt_id` null).",
+    auth: "session",
+    body: "SetTeamManagingChannelRequest",
+    requestExample: { channel_id: "C0123ABCD" },
+    success: {
+      status: 200,
+      schema: "TeamChangeResponse",
+      description: "The team after the change.",
+      example: {
+        team: {
+          ...EXAMPLE_TEAM,
+          managing_slack_channel_id: "C0123ABCD",
+          revision: 4,
+        },
+        receipt_id: EXAMPLE_RECEIPT_ID,
+      },
+    },
+    errors: [400, 401, 403, 404, 413, 503],
   },
   {
     method: "delete",

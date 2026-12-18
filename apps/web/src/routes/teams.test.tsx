@@ -195,6 +195,18 @@ function teamServer({
         if (team) team = { ...team, name, revision: team.revision + 1 };
         return change();
       },
+      [`PUT ${path}/managing-slack-channel`]: async (request: Request) => {
+        const { channel_id } = (await request.json()) as {
+          channel_id: string | null;
+        };
+        if (team)
+          team = {
+            ...team,
+            managing_slack_channel_id: channel_id,
+            revision: team.revision + 1,
+          };
+        return change();
+      },
       [`DELETE ${path}`]: () => {
         if (deleteRefusal) return deleteRefusal();
         team = null;
@@ -1891,6 +1903,146 @@ describe("팀 화면", () => {
     const row = within(section).getByRole("link", { name: "결제팀" })
       .parentElement as HTMLElement;
     expect(row.textContent).toBe("결제팀팀 관리자");
+  });
+
+  describe("관리 채널", () => {
+    const channelPath = `/v1/teams/${TEAM_ID}/managing-slack-channel`;
+    const INVALID =
+      "채널 ID나 채널 링크가 아닙니다. 채널 이름이 아니라 ID나 링크를 붙여 넣으세요.";
+    const field = () => screen.findByRole("textbox", { name: "Slack 채널" });
+    const puts = (api: { calls: { method: string; path: string }[] }) =>
+      api.calls.filter((c) => c.method === "PUT" && c.path === channelPath);
+    // The section's own [저장]: the budget section beside it has one too.
+    const saveButton = (input: HTMLElement) =>
+      within(input.closest("form") as HTMLElement).getByRole("button", {
+        name: "저장",
+      });
+
+    test("관리자는 채널 ID나 링크로 정하고, 이름이나 DM은 보내지 않고, 칸을 비워 저장하면 뗀다", async () => {
+      const server = teamServer();
+      const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+      const user = await setupUser();
+      const input = await field();
+      expect(screen.getByText("아직 정하지 않았습니다")).toBeDefined();
+      for (const wrong of ["general", "D0123ABCD", "C01"]) {
+        await user.clear(input);
+        await user.type(input, wrong);
+        await user.click(saveButton(input));
+        await waitFor(() =>
+          expect(input.getAttribute("aria-invalid")).toBe("true"),
+        );
+        expect(screen.getByText(INVALID)).toBeDefined();
+      }
+      expect(puts(api)).toHaveLength(0);
+      await user.clear(input);
+      await user.type(input, "https://acme.slack.com/archives/C0123ABCD");
+      await user.click(saveButton(input));
+      await waitFor(() => expect(puts(api)).toHaveLength(1));
+      expect(puts(api)[0]).toMatchObject({ body: { channel_id: "C0123ABCD" } });
+      expect(await screen.findByText("지정됨: C0123ABCD")).toBeDefined();
+      expect(
+        await screen.findByText("관리 채널을 C0123ABCD(으)로 정했습니다."),
+      ).toBeDefined();
+      const again = await field();
+      await user.clear(again);
+      await user.click(saveButton(again));
+      await waitFor(() => expect(puts(api)).toHaveLength(2));
+      expect(puts(api)[1]).toMatchObject({ body: { channel_id: null } });
+      expect(await screen.findByText("아직 정하지 않았습니다")).toBeDefined();
+      expect(server.team?.managing_slack_channel_id).toBeNull();
+    });
+
+    test("바꾸지 않은 칸은 저장해도 보내지 않는다", async () => {
+      const server = teamServer();
+      const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+      const user = await setupUser();
+      await user.click(saveButton(await field()));
+      expect(puts(api)).toHaveLength(0);
+    });
+
+    test("속한 팀의 구성원은 관리 권한이 없어도 정하고, 속하지 않은 구성원은 읽기만 한다", async () => {
+      const held = {
+        id: TEAM_ID,
+        workspace_id: WORKSPACE_ID,
+        name: "결제팀",
+        created_by: USER_ID,
+        created_at: AT,
+        revision: 1,
+        member_count: 1,
+        managing_slack_channel_id: "C0TEAM000",
+      };
+      const inside: TeamDetail = {
+        ...held,
+        members: [
+          {
+            user_id: USER_ID,
+            email: owner.email,
+            display_name: "Owner",
+            role: "member",
+            added_by: USER_ID,
+            added_at: AT,
+            disabled_at: null,
+          },
+        ],
+      };
+      const routes = (detail: TeamDetail) => ({
+        "GET /v1/auth/me": () => json(200, memberMe()),
+        [`GET /v1/teams/${TEAM_ID}`]: () => json(200, detail),
+      });
+      renderAt(`/members/teams/${TEAM_ID}`, routes(inside));
+      expect(await field()).toBeDefined();
+      expect(screen.getByText("지정됨: C0TEAM000")).toBeDefined();
+      expect(screen.getByRole("button", { name: "저장" })).toBeDefined();
+    });
+
+    test("속하지 않은 구성원에게는 칸과 저장 단추 없이 정한 채널만 보인다", async () => {
+      const outside: TeamDetail = {
+        id: TEAM_ID,
+        workspace_id: WORKSPACE_ID,
+        name: "결제팀",
+        created_by: USER_ID,
+        created_at: AT,
+        revision: 1,
+        member_count: 1,
+        managing_slack_channel_id: "C0TEAM000",
+        members: [
+          {
+            user_id: MATE_ID,
+            email: mate.email,
+            display_name: mate.display_name,
+            role: "member",
+            added_by: USER_ID,
+            added_at: AT,
+            disabled_at: null,
+          },
+        ],
+      };
+      renderAt(`/members/teams/${TEAM_ID}`, {
+        "GET /v1/auth/me": () => json(200, memberMe()),
+        [`GET /v1/teams/${TEAM_ID}`]: () => json(200, outside),
+      });
+      expect(await screen.findByText("지정됨: C0TEAM000")).toBeDefined();
+      expect(screen.queryByRole("textbox", { name: "Slack 채널" })).toBeNull();
+      expect(screen.queryByRole("button", { name: "저장" })).toBeNull();
+    });
+
+    test("저장이 거절되면 토스트로 까닭을 알리고 지금 채널은 그대로다", async () => {
+      const server = teamServer();
+      renderAt(`/members/teams/${TEAM_ID}`, {
+        ...server.routes,
+        [`PUT ${channelPath}`]: () => apiError(403, "FORBIDDEN", "no"),
+      });
+      const user = await setupUser();
+      const input = await field();
+      await user.type(input, "C0123ABCD");
+      await user.click(saveButton(input));
+      await waitFor(() =>
+        expect(
+          toastRegion()?.textContent?.includes("팀 관리 권한이 있어야"),
+        ).toBe(true),
+      );
+      expect(screen.getByText("아직 정하지 않았습니다")).toBeDefined();
+    });
   });
 });
 
