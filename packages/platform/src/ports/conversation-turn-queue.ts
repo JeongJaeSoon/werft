@@ -9,6 +9,16 @@ import type {
   ConversationTurnRequesterKind,
   ConversationTurnResult,
 } from "@werft-ai/contracts";
+import type { ConversationRuntimeToken } from "../conversations/ports/runtime-token-store.ts";
+
+/**
+ * The runtime token a runtime's call came with: a lease records it, and only
+ * a call under it acts on that lease (`holdsLease`). Left out, the call names
+ * none, and acts only on a lease that names none.
+ */
+export type ConversationRuntimeTokenCaller = {
+  token?: ConversationRuntimeToken;
+};
 
 /** A turn waiting for a runtime: what the runtime is handed, short of its lease. */
 export type QueuedConversationTurn = Omit<
@@ -124,48 +134,70 @@ export interface ConversationTurnQueue {
    * runtime's to say, by asking only while it has room for one; judgments
    * take none of it. A runtime may hold turns of several topics at once.
    * The turn's permit lasts from here to the lease's end, however long it
-   * waited.
+   * waited. The lease records the caller's token.
    */
-  lease(input: {
-    runtimeId: ConversationRuntimeId;
-    now: Date;
-    leaseMs: number;
-  }): Promise<ConversationRuntimeTurn | null>;
+  lease(
+    input: {
+      runtimeId: ConversationRuntimeId;
+      now: Date;
+      leaseMs: number;
+    } & ConversationRuntimeTokenCaller,
+  ): Promise<ConversationRuntimeTurn | null>;
   /**
-   * Ends every turn leased to a runtime other than `runtimeId` as
-   * `lease_expired`, as if its lease ran out at `now`: asked on a runtime
-   * process's first poll, when the runtime before it is gone and reports
-   * none of them. Answers the runtime each ended turn was leased to.
+   * Ends every turn leased to a runtime other than `runtimeId` under a token
+   * of the caller's seat (`succeedsHolder`) as `lease_expired`, as if its
+   * lease ran out at `now`: asked on a runtime process's first poll, when the
+   * process before it in that seat is gone and reports none of them. Another
+   * seat's turns are not its to end. Answers the runtime each ended turn was
+   * leased to.
    */
-  endHeldByOthers(input: {
-    runtimeId: ConversationRuntimeId;
+  endHeldByOthers(
+    input: {
+      runtimeId: ConversationRuntimeId;
+      now: Date;
+    } & ConversationRuntimeTokenCaller,
+  ): Promise<string[]>;
+  /**
+   * Ends every turn leased under the token `tokenId` as `lease_expired`, as
+   * if its lease ran out at `now`: asked when that token is taken back.
+   * Turns leased under any other token stay. Answers the turns ended.
+   */
+  endHeldByToken(input: {
+    tokenId: string;
     now: Date;
-  }): Promise<string[]>;
+  }): Promise<ConversationTurnId[]>;
+  /** How many turns each token holds now, by token id; none for a token holding none. */
+  heldByToken(): Promise<Map<string, number>>;
   /**
    * Takes a runtime's beat for the leases it says it holds: each it does hold,
    * its lease still running at `now`, ends `beatLeaseMs` after `now` from then
    * on, never past the end the lease was given (a lease never beaten for runs
    * to that end). A lease that ran out is not brought back. `lost`: the turns
-   * named that this runtime holds no longer, or never did; `expired`: those of
-   * them whose lease ran out under it (`lease_expired`), as a runtime that
-   * still beats does not expect.
+   * named that this runtime holds no longer, or never did, under the
+   * caller's token; `expired`: those of them whose lease ran out under it
+   * (`lease_expired`), as a runtime that still beats does not expect.
    */
-  beat(input: {
-    runtimeId: ConversationRuntimeId;
-    leases: readonly {
+  beat(
+    input: {
+      runtimeId: ConversationRuntimeId;
+      leases: readonly {
+        turnId: ConversationTurnId;
+        leaseId: ConversationTurnLeaseId;
+      }[];
+      now: Date;
+      beatLeaseMs: number;
+    } & ConversationRuntimeTokenCaller,
+  ): Promise<{ lost: ConversationTurnId[]; expired: ConversationTurnId[] }>;
+  /** `not_holder` too for a call under another token than the lease's. */
+  report(
+    input: {
       turnId: ConversationTurnId;
       leaseId: ConversationTurnLeaseId;
-    }[];
-    now: Date;
-    beatLeaseMs: number;
-  }): Promise<{ lost: ConversationTurnId[]; expired: ConversationTurnId[] }>;
-  report(input: {
-    turnId: ConversationTurnId;
-    leaseId: ConversationTurnLeaseId;
-    runtimeId: ConversationRuntimeId;
-    result: ConversationTurnResult;
-    now: Date;
-  }): Promise<ConversationTurnReport>;
+      runtimeId: ConversationRuntimeId;
+      result: ConversationTurnResult;
+      now: Date;
+    } & ConversationRuntimeTokenCaller,
+  ): Promise<ConversationTurnReport>;
   /** Keeps what a runtime asking for a turn says, over what any said before. */
   reportRuntime(report: ConversationRuntimeReport): Promise<void>;
   /** The last runtime report kept; null when no runtime ever asked. */

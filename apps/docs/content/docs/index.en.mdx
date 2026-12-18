@@ -1,27 +1,45 @@
 ---
-title: Home
-description: Werft developer docs
+title: Werft Docs
+description: Choose a Werft guide by role
 ---
 
-<HomeHero />
+# Werft Docs
 
-<Cards>
-  <Card title="Guides" href="/getting-started/quickstart" description="Create agents and sessions with the SDK. Get started, features, UI components, reference" />
-  <Card title="Self-hosting" href="/run-server/self-hosting" description="Install and operate a Werft server, from choosing an installation method to day-two operations" />
-</Cards>
+Werft is a self-hosted platform that runs AI coding agent sessions in isolated workers under permission and approval policies.
 
-## Guides
+## Team members
 
-<Cards>
-  <Card title="Getting started" href="/getting-started/quickstart" description="Install the SDK, create your first session, permission requests and closing, client settings" />
-  <Card title="Run a local trial server" href="/run-server/dev-server" description="Start a server on your computer and get an API key" />
-  <Card title="Agents" href="/agents/create" description="Create, instructions and description, permissions" />
-  <Card title="Sessions" href="/sessions/start" description="Start, status and lifecycle, waiting for approval and resuming, closing" />
-  <Card title="Messages" href="/messages/send" description="Send, stream, attachments" />
-  <Card title="Push" href="/approvals/request" description="Request, receipt" />
-  <Card title="Integrations" href="/integrations/github" description="GitHub, Slack" />
-  <Card title="API key" href="/api-keys" description="Issuing and scopes" />
-  <Card title="Observability" href="/observability" description="Event stream, receipts, usage, server status. OTel traces are emitted when configured" />
-  <Card title="UI components" href="/ui/package" description="Install @werft-ai/ui in an external app, themes" />
-  <Card title="Reference" href="/reference" description="HTTP API" />
-</Cards>
+Ask agents to work in Slack or the web console and answer permission requests.
+
+- [Use agents in Slack](/integrations/slack-use)
+- [One-to-one conversations](/agents/dm)
+- [Waiting for approval and resuming](/sessions/waiting-and-resume)
+
+## Administrators
+
+Create agents, use their settings, and configure permissions, teams, GitHub, and Slack.
+
+- [Create an agent and its change history](/agents/create)
+- [Permissions](/agents/permissions)
+- [Members and teams](/members)
+- [Connect GitHub](/integrations/github)
+- [Connect and configure Slack](/integrations/slack)
+
+## SDK and HTTP API developers
+
+Run a local trial server and automate sessions with `@werft-ai/sdk` and the `/v1` HTTP API.
+
+- [Run a local trial server](/run-server/dev-server)
+- [Quickstart: Install SDK to First Session](/getting-started/quickstart)
+- [TypeScript SDK Reference](/sdk)
+- [HTTP API overview](/reference)
+- <SiblingLink href="/api/">HTTP API (Scalar)</SiblingLink>
+
+## Self-hosting operators
+
+Install Werft on a single server or Kubernetes and manage observability and configuration.
+
+- [Choose an installation method and pre-flight checklist](/run-server/self-hosting)
+- [From first install to a Slack reply](/run-server/self-hosting/first-install)
+- [Observability, logs, traces, and Datadog](/run-server/self-hosting/observability)
+- [Configuration, keys, and ports](/run-server/self-hosting/reference/configuration)

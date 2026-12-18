@@ -4,6 +4,7 @@ import {
   createPostgresTaskProposalStore,
   dropBufferedMessage,
   dropChannelSummaryLinesOf,
+  dropFollowUpsOfSource,
   dropUnansweredInputsOf,
   editBufferedMessage,
   JUDGMENT_BUFFER_TTL_MS,
@@ -114,6 +115,8 @@ export function createPostgresSlackSourceMarkStore(db: Database): {
         await dropUnansweredInputsOf(tx, mark);
         // A task proposed from it, still open, is no longer one to start.
         await createPostgresTaskProposalStore(tx).withdrawOfSource(mark);
+        // A follow-up that rests on it wakes no turn, and keeps no note.
+        await dropFollowUpsOfSource(tx, mark);
         if (rowsOf(inserted).length === 0) return "duplicate";
         await tx.execute(stampedLast("deleted_sources", mark));
         return "recorded";

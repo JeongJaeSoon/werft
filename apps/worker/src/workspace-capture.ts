@@ -23,11 +23,11 @@ import {
 } from "@werft-ai/runtime-core";
 import type { GitResourceLimits } from "@werft-ai/system";
 import { copyIndex, required, unrepresentable } from "./capture-checks.ts";
+import type { GitExtras } from "./git-environment.ts";
 import {
   check,
   filterOverrides,
   type Git,
-  type GitExtras,
   GitOutputLimitError,
   GitResourceLimitError,
   type GitResult,
@@ -89,8 +89,9 @@ export type WorkspaceCaptureResult =
       status: "refused";
       /**
        * Set when what the workspace holds is too large to pin: the untracked
-       * files over `maxUntrackedBytes`, the bundle over `maxBundleBytes`, or
-       * the tracked files over `maxFileBytes` or `maxStagedBytes`. Fixed by
+       * files over `maxUntrackedBytes` or `maxUntrackedFiles`, the bundle over
+       * `maxBundleBytes`, or the tracked files over `maxFileBytes` or
+       * `maxStagedBytes`. Fixed by
        * removing files, never by trying again.
        */
       overLimit?: true;
@@ -954,10 +955,10 @@ async function untrackedPaths(
   index: string,
   limits: WorkspaceCaptureLimits,
 ): Promise<string[] | CaptureRefused> {
-  const refused = (reason: string): CaptureRefused => ({
-    status: "refused",
-    reason,
-  });
+  const refused = (reason: string, overLimit = false): CaptureRefused =>
+    overLimit
+      ? { status: "refused", reason, overLimit: true }
+      : { status: "refused", reason };
   let listed: Uint8Array;
   try {
     // Against the workspace's repository: a file its own excludes leave
@@ -982,6 +983,7 @@ async function untrackedPaths(
     if (!(error instanceof GitOutputLimitError)) throw error;
     return refused(
       `more untracked files than the ${limits.maxUntrackedFiles} a checkpoint carries`,
+      true,
     );
   }
   const others = namesOf(listed);
@@ -998,6 +1000,7 @@ async function untrackedPaths(
   if (paths.length > limits.maxUntrackedFiles) {
     return refused(
       `${paths.length} untracked files, over the ${limits.maxUntrackedFiles} a checkpoint carries`,
+      true,
     );
   }
   return paths;

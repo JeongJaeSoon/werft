@@ -56,6 +56,11 @@ export type ConversationRuntimeTokens = z.infer<
   typeof conversationRuntimeTokensSchema
 >;
 
+/** The path of one token: its id, never the token. */
+export const conversationRuntimeTokenParamsSchema = z
+  .object({ token_id: z.uuid() })
+  .strict();
+
 export const revokeConversationRuntimeTokenResponseSchema = z
   .object({
     token: conversationRuntimeTokenSchema,
@@ -66,4 +71,12 @@ export const revokeConversationRuntimeTokenResponseSchema = z
   .strict();
 export type RevokeConversationRuntimeTokenResponse = z.infer<
   typeof revokeConversationRuntimeTokenResponseSchema
+>;
+
+/** A revoked token forgotten: only one taken back, holding no turn, goes. */
+export const deleteConversationRuntimeTokenResponseSchema = z
+  .object({ receipt_id: receiptIdSchema })
+  .strict();
+export type DeleteConversationRuntimeTokenResponse = z.infer<
+  typeof deleteConversationRuntimeTokenResponseSchema
 >;

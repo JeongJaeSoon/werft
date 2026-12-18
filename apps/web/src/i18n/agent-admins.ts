@@ -1,7 +1,7 @@
 export const agentAdminsKo = {
   "agentAdmins.title": "에이전트 관리자",
   "agentAdmins.intro":
-    "담당 팀과 별개로, 여기에 추가한 사람이나 팀이 이 에이전트의 카드·릴리스·자격 증명 연결과 에이전트 키를 관리합니다. 팀을 추가하면 그 팀 구성원 모두가 관리자가 됩니다.",
+    "담당 팀과 별개로, 여기에 추가한 사람이나 팀이 이 에이전트의 카드·설정·자격 증명 연결과 에이전트 키를 관리합니다. 팀을 추가하면 그 팀 구성원 모두가 관리자가 됩니다.",
   "agentAdmins.empty":
     "아직 에이전트 관리자가 없습니다. 워크스페이스 어드민은 여기에 추가하지 않아도 모든 에이전트를 관리할 수 있습니다.",
   "agentAdmins.person": "사람",
@@ -89,7 +89,7 @@ export const agentAdminsKo = {
 export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
   "agentAdmins.title": "Agent admins",
   "agentAdmins.intro":
-    "Apart from the responsible team, the people and teams added here manage this agent's card, releases, linked credentials and agent keys. Adding a team makes all of its members admins.",
+    "Apart from the responsible team, the people and teams added here manage this agent's card, settings, linked credentials and agent keys. Adding a team makes all of its members admins.",
   "agentAdmins.empty":
     "No agent admins yet. Workspace admins can manage every agent without being added here.",
   "agentAdmins.person": "Person",
@@ -177,7 +177,7 @@ export const agentAdminsEn: Record<keyof typeof agentAdminsKo, string> = {
 export const agentAdminsJa: Record<keyof typeof agentAdminsKo, string> = {
   "agentAdmins.title": "エージェント管理者",
   "agentAdmins.intro":
-    "担当チームとは別に、ここに追加した人やチームがこのエージェントのカード・リリース・接続した認証情報・エージェントキーを管理します。チームを追加すると、そのチームのメンバー全員が管理者になります。",
+    "担当チームとは別に、ここに追加した人やチームがこのエージェントのカード・設定・接続した認証情報・エージェントキーを管理します。チームを追加すると、そのチームのメンバー全員が管理者になります。",
   "agentAdmins.empty":
     "エージェント管理者はまだいません。ワークスペースのアドミンは、ここに追加しなくてもすべてのエージェントを管理できます。",
   "agentAdmins.person": "人",

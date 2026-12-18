@@ -43,9 +43,31 @@ const CONNECT_CODES = new Set([
   "ENETUNREACH",
 ]);
 
+/** Errors from a connection the upstream closed before its response head. */
+const CLOSED_BEFORE_HEAD = new WeakSet<Error>();
+const CUT_CODES = new Set(["ECONNRESET", "EPIPE"]);
+
 /** True for any failure before a request byte was written. */
 export function wroteNothing(error: unknown): boolean {
   return error instanceof Error && BEFORE_REQUEST.has(error);
+}
+
+/**
+ * True for a failure the upstream sent no answer to: a connection refused or
+ * never made, cut or closed before a response head, or the exchange's time
+ * up before one. A head that came, however malformed, was an answer; a
+ * request body that disagrees with its length, or anything else, is not
+ * taken for no answer.
+ */
+export function unanswered(error: unknown): boolean {
+  if (!(error instanceof Error)) return false;
+  if (CLOSED_BEFORE_HEAD.has(error) || error.name === "TimeoutError") {
+    return true;
+  }
+  const code = (error as { code?: unknown }).code;
+  return (
+    typeof code === "string" && (CONNECT_CODES.has(code) || CUT_CODES.has(code))
+  );
 }
 
 /**
@@ -360,14 +382,19 @@ export function upstreamExchange(
         );
       }, target.connectTimeoutMs);
     }
+    const closedBeforeHead = () => {
+      const error = new Error("upstream closed before its response");
+      CLOSED_BEFORE_HEAD.add(error);
+      fail(error);
+    };
     socket.on("data", onHead);
     socket.on("error", (error) => fail(error));
     socket.on("end", () => {
-      if (!settled) fail(new Error("upstream closed before its response"));
+      if (!settled) closedBeforeHead();
       else decoder?.end();
     });
     socket.on("close", () => {
-      if (!settled) fail(new Error("upstream closed before its response"));
+      if (!settled) closedBeforeHead();
       else if (decoder !== null && !decoder.finished) decoder.end();
     });
   });

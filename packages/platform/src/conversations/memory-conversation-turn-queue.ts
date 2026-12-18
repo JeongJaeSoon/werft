@@ -13,6 +13,11 @@ import type {
   QueuedConversationTurn,
 } from "../ports/conversation-turn-queue.ts";
 import {
+  type ConversationRuntimeToken,
+  holdsLease,
+  succeedsHolder,
+} from "./ports/runtime-token-store.ts";
+import {
   type LeaseCandidate,
   leaseOrder,
   leaseRequester,
@@ -29,6 +34,8 @@ export const ENDED_TURN_KEPT_MS = 10 * 60_000;
 type Lease = {
   id: ConversationTurnLeaseId;
   runtimeId: ConversationRuntimeId;
+  /** The token it was taken under; null when the caller named none. */
+  token: Pick<ConversationRuntimeToken, "id" | "seat"> | null;
   expiresAt: Date;
   /** The end it was given, kept from its first beat on; null while unbeaten. */
   endsBy: Date | null;
@@ -62,7 +69,12 @@ type Entry = {
  * this API process alone. For tests; the API serves the queue in the
  * database, which keeps the same rules.
  */
-export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
+export function createMemoryConversationTurnQueue(
+  options: {
+    /** Whether a runtime token still stands, as the table beside the database's queue says. */
+    tokenLive?: (tokenId: string) => Promise<boolean>;
+  } = {},
+): ConversationTurnQueue {
   const entries = new Map<ConversationTurnId, Entry>();
   // Each input's attempt queued, kept after its turn is forgotten.
   const attempts = new Set<string>();
@@ -241,7 +253,16 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
       return "queued";
     },
 
-    async lease({ runtimeId, now, leaseMs }) {
+    async lease({ runtimeId, now, leaseMs, token }) {
+      // A token taken back since its caller was let in leases nothing, and
+      // is no runtime being there.
+      if (
+        token !== undefined &&
+        options.tokenLive !== undefined &&
+        !(await options.tokenLive(token.id))
+      ) {
+        return null;
+      }
       restartWaits(now, true);
       sweep(now);
       // One turn of a topic at a time: the next waits for the one out to end.
@@ -274,6 +295,7 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
       const lease: Lease = {
         id: conversationTurnLeaseIdSchema.parse(crypto.randomUUID()),
         runtimeId,
+        token: token === undefined ? null : { id: token.id, seat: token.seat },
         expiresAt: new Date(now.getTime() + leaseMs),
         endsBy: null,
       };
@@ -290,10 +312,14 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
       };
     },
 
-    async endHeldByOthers({ runtimeId, now }) {
+    async endHeldByOthers({ runtimeId, now, token }) {
       const holders: string[] = [];
       for (const [id, entry] of entries) {
-        if (entry.state !== "leased" || entry.lease.runtimeId === runtimeId)
+        if (
+          entry.state !== "leased" ||
+          entry.lease.runtimeId === runtimeId ||
+          !succeedsHolder(entry.lease.token, token)
+        )
           continue;
         holders.push(entry.lease.runtimeId);
         settle(
@@ -305,15 +331,43 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
       return holders;
     },
 
-    async beat({ runtimeId, leases, now, beatLeaseMs }) {
+    async endHeldByToken({ tokenId, now }) {
+      const ended: ConversationTurnId[] = [];
+      for (const [id, entry] of entries) {
+        if (entry.state !== "leased" || entry.lease.token?.id !== tokenId) {
+          continue;
+        }
+        ended.push(id);
+        settle(
+          id,
+          { ...entry, lease: { ...entry.lease, expiresAt: now } },
+          now,
+        );
+      }
+      return ended;
+    },
+
+    async heldByToken() {
+      const held = new Map<string, number>();
+      for (const entry of entries.values()) {
+        const tokenId = entry.state === "leased" ? entry.lease.token?.id : null;
+        if (tokenId != null) held.set(tokenId, (held.get(tokenId) ?? 0) + 1);
+      }
+      return held;
+    },
+
+    async beat({ runtimeId, leases, now, beatLeaseMs, token }) {
       const lost: ConversationTurnId[] = [];
       const expired: ConversationTurnId[] = [];
+      const mine = (lease: Lease) =>
+        lease.runtimeId === runtimeId &&
+        holdsLease(lease.token?.id ?? null, token);
       for (const { turnId, leaseId } of leases) {
         const entry = entries.get(turnId);
         if (
           entry?.state === "leased" &&
           entry.lease.id === leaseId &&
-          entry.lease.runtimeId === runtimeId &&
+          mine(entry.lease) &&
           now < entry.lease.expiresAt
         ) {
           const endsBy = entry.lease.endsBy ?? entry.lease.expiresAt;
@@ -331,7 +385,7 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
           entry !== undefined &&
           entry.state !== "queued" &&
           entry.lease?.id === leaseId &&
-          entry.lease.runtimeId === runtimeId;
+          mine(entry.lease);
         if (
           held &&
           (entry.state === "leased" ||
@@ -344,13 +398,16 @@ export function createMemoryConversationTurnQueue(): ConversationTurnQueue {
       return { lost, expired };
     },
 
-    async report({ turnId, leaseId, runtimeId, result, now }) {
+    async report({ turnId, leaseId, runtimeId, result, now, token }) {
       restartWaits(now, false);
       const found = entries.get(turnId);
       if (found === undefined) return "unknown_turn";
       const entry = settle(turnId, found, now);
       const holds = (lease: Lease | null) =>
-        lease !== null && lease.id === leaseId && lease.runtimeId === runtimeId;
+        lease !== null &&
+        lease.id === leaseId &&
+        lease.runtimeId === runtimeId &&
+        holdsLease(lease.token?.id ?? null, token);
       if (entry.state === "queued") return "not_holder";
       if (!holds(entry.lease)) return "not_holder";
       if (entry.state === "leased") {

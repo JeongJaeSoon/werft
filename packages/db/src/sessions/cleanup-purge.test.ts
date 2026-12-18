@@ -32,6 +32,7 @@ import {
   PURGED_BY,
   type SessionPurgeParticipation,
 } from "./cleanup-purge.ts";
+import { createPostgresEgressDenialRead } from "./egress-denials.ts";
 import { insertSystemReceipt } from "./receipt-writes.ts";
 import { INCOMPATIBLE_CHECKPOINT_REASON } from "./restore-failures.ts";
 import { checkStorageCounter } from "./storage-counter-check.ts";
@@ -296,6 +297,23 @@ async function fill(s: Seeded, options = { thread: true }): Promise<void> {
     VALUES (gen_random_uuid(), ${id}, ${attemptId}, ${turnId},
       'example.invalid', 443)`);
   await db.execute(sql`
+    INSERT INTO tool_call_audits (owner_id, session_id, turn_id, attempt_id,
+      call_key, phase, tool_name, decision, basis, source, record_version)
+    VALUES (${ownerId}, ${id}, ${turnId}, ${attemptId}, ${randomUUID()},
+      'decided', 'Bash', 'allow', 'trusted_tool', 'worker_report', 1)`);
+  await db.execute(sql`
+    INSERT INTO authz_decisions (id, owner_id, surface, action, resource_kind,
+      resource_id, session_id, outcome, reason_code, policy_version,
+      request_id)
+    VALUES (gen_random_uuid(), ${ownerId}, '{"kind":"api"}'::jsonb,
+      'session.read', 'session', ${sessionId}, ${id}, 'deny', 'role', 'v1',
+      ${randomUUID()})`);
+  await db.execute(sql`
+    INSERT INTO egress_accesses (id, session_id, attempt_id, turn_id, route,
+      host, port, network, connections)
+    VALUES (gen_random_uuid(), ${id}, ${attemptId}, ${turnId}, 'forward',
+      'api.example.invalid', 443, 'public', 3)`);
+  await db.execute(sql`
     INSERT INTO session_title_requests (session_id, attempt_id, token_hash,
       auth_revision, issued_title, expires_at)
     VALUES (${id}, ${attemptId}, ${randomBytes(32)}, 0, ${words}, now())`);
@@ -478,12 +496,16 @@ async function keptRowsOf(s: Seeded): Promise<Record<string, number>> {
     "turns",
     "attempts",
     "provider_usage",
+    "egress_denials",
+    "tool_call_audits",
+    "authz_decisions",
     "tool_calls",
     "tool_descriptions",
     "pull_requests",
     "session_links",
     "conversation_inputs",
     "session_cleanups",
+    "egress_accesses",
   ]) {
     const column =
       table === "sessions"
@@ -735,9 +757,111 @@ describe("the rows of a purged session", () => {
     await fill(s);
     await deleted(s.sessionId);
     const before = await keptRowsOf(s);
-    expect(before).toMatchObject({ sessions: 1, turns: 2, attempts: 1 });
+    expect(before).toMatchObject({
+      sessions: 1,
+      turns: 2,
+      attempts: 1,
+      egress_accesses: 1,
+      egress_denials: 1,
+      tool_call_audits: 1,
+      authz_decisions: 1,
+    });
     await run();
     expect(await keptRowsOf(s)).toEqual(before);
+  });
+
+  describe("its refusals", () => {
+    /** The workspace and agent the session's release names, as the reads join them. */
+    async function workspaceAndAgentOf(s: Seeded) {
+      const [row] = rowsOf<{ workspace_id: string | null; agent_id: string }>(
+        await db.execute(sql`
+          SELECT s.workspace_id, r.agent_id FROM sessions s
+          JOIN agent_releases r ON r.id = s.agent_release_id
+          WHERE s.id = ${s.sessionId}::uuid`),
+      );
+      if (!row) throw new Error("no release");
+      if (row.workspace_id !== null) {
+        return { workspaceId: row.workspace_id, agentId: row.agent_id };
+      }
+      const [agent] = rowsOf<{ workspace_id: string }>(
+        await db.execute(sql`
+          SELECT workspace_id FROM agents WHERE id = ${row.agent_id}::uuid`),
+      );
+      if (!agent) throw new Error("no agent");
+      await db.execute(sql`
+        UPDATE sessions SET workspace_id = ${agent.workspace_id}::uuid
+        WHERE id = ${s.sessionId}::uuid`);
+      return { workspaceId: agent.workspace_id, agentId: row.agent_id };
+    }
+
+    const refusedDaysAgo = (s: Seeded, host: string, days: number) =>
+      db.execute(sql`
+        INSERT INTO egress_denials (id, session_id, attempt_id, turn_id, host,
+          port, created_at)
+        VALUES (gen_random_uuid(), ${s.sessionId}::uuid, ${s.attemptId},
+          ${s.turnId}, ${host}, 443,
+          now() - make_interval(days => ${days}::int))`);
+
+    test("still read as an agent's and a workspace's refused addresses once the session is purged", async () => {
+      const s = await closedSession();
+      await fill(s);
+      await deleted(s.sessionId);
+      const { workspaceId, agentId } = await workspaceAndAgentOf(s);
+      const read = createPostgresEgressDenialRead(db);
+      const before = await read.summaries({ workspaceId, limit: 10 });
+      expect(before?.items).toEqual([
+        expect.objectContaining({
+          agent_id: agentId,
+          host: "example.invalid",
+          port: 443,
+          denied_turns: 1,
+        }),
+      ]);
+
+      await run();
+      expect(await read.summaries({ workspaceId, limit: 10 })).toEqual(before);
+      expect(await read.summaries({ workspaceId, agentId, limit: 10 })).toEqual(
+        before,
+      );
+    });
+
+    test("stay past the workspace's audit retention once the session is purged", async () => {
+      const s = await closedSession();
+      await fill(s);
+      await deleted(s.sessionId);
+      await refusedDaysAgo(s, "old.invalid", 100);
+      await run();
+      expect(await stateOf(s.sessionId)).toBe("purged");
+      expect(
+        rowsOf<{ host: string }>(
+          await db.execute(sql`
+            SELECT host FROM egress_denials
+            WHERE session_id = ${s.sessionId}::uuid ORDER BY host`),
+        ).map((row) => row.host),
+      ).toEqual(["example.invalid", "old.invalid"]);
+    });
+
+    test("are not counted among the rows its receipt says the purge deleted", async () => {
+      const refused = await closedSession();
+      const plain = await closedSession();
+      await fill(refused, { thread: false });
+      await fill(plain, { thread: false });
+      await refusedDaysAgo(refused, "a.invalid", 1);
+      await refusedDaysAgo(refused, "b.invalid", 1);
+      await deleted(refused.sessionId);
+      await deleted(plain.sessionId);
+
+      const other = new Map<string, number>();
+      for (const claim of (await purge().claim()).claimed) {
+        other.set(claim.sessionId, (await purge().rows(claim.sessionId)).other);
+      }
+      expect(other.get(refused.sessionId)).toBe(other.get(plain.sessionId));
+      expect(
+        await count(sql`
+          SELECT count(*)::int AS n FROM egress_denials
+          WHERE session_id = ${refused.sessionId}::uuid`),
+      ).toBe(3);
+    });
   });
 
   test("usage and cost of a purged session read as before", async () => {

@@ -16,6 +16,8 @@ const AGAIN = "retry-after: 1\r\n";
 
 export function createEgressBind(
   forwardAllow: ForwardAllow | undefined,
+  /** Told the address of each bind answered 200. */
+  onBound: (client: string) => void = () => {},
 ): (
   proxyAuthorization: ProxyAuthorization,
   client: string,
@@ -33,7 +35,10 @@ export function createEgressBind(
       return { status: 503, message: "no peer address", head: AGAIN };
     }
     const bound = await forwardAllow.bind({ token, client });
-    if (bound === "bound") return { status: 200, message: "bound" };
+    if (bound === "bound") {
+      onBound(client);
+      return { status: 200, message: "bound" };
+    }
     if (bound === "revoked") {
       return {
         status: 409,

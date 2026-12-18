@@ -4,12 +4,12 @@
 
 ## key와 실행
 
-에이전트 key(`sessions:read`, `sessions:write`, `sessions:control`)와 그 에이전트의 릴리스 ID로 돌린다. 에이전트 key는 자기 에이전트의 릴리스로만 세션을 만든다. `WERFT_AGENT_RELEASE_ID`는 필수다. 개인 key로도 돈다.
+에이전트 key(`sessions:read`, `sessions:write`, `sessions:control`)와 그 에이전트의 ID로 돌린다. 에이전트 key는 자기 에이전트로만 세션을 만든다. `WERFT_AGENT_ID`는 필수다. 개인 key로도 돈다.
 
 | 환경 변수 | 값 |
 | --- | --- |
 | `WERFT_API_KEY` | 에이전트 key |
-| `WERFT_AGENT_RELEASE_ID` | 그 에이전트 릴리스의 `sha256:…` ID |
+| `WERFT_AGENT_ID` | 그 에이전트의 ID(`GET /v1/agents`의 `id`) |
 
 ```sh
 bun examples/sdk-events/src/events.ts

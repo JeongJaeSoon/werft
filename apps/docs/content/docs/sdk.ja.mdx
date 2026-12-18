@@ -13,7 +13,7 @@ import { Werft } from "@werft-ai/sdk";
 const werft = new Werft({
   baseUrl: "https://werft.example.com",
   apiKey: process.env.WERFT_API_KEY,
-  maxRetries: 2,
+  maxRetries: 3,
   timeoutMs: 60_000,
 });
 ```
@@ -22,7 +22,7 @@ const werft = new Werft({
 | --- | --- | --- |
 | `baseUrl` | `WERFT_BASE_URL` | サーバーアドレス（必須、既定ホストなし） |
 | `apiKey` | `WERFT_API_KEY` | `Authorization: Bearer` ヘッダーでのみ送信 |
-| `maxRetries` | `2` | 初回以降の再試行回数 |
+| `maxRetries` | `3` | 初回以降の再試行回数。`0` で再試行しない |
 | `maxRetryDelayMs` | `60000` | 単一待機の最大時間（ms） |
 | `timeoutMs` | `60000` | 試行ごとのタイムアウト（ms、ストリーム除く） |
 | `defaultHeaders` | なし | 共通ヘッダー（`Authorization`・`Idempotency-Key` 不可） |
@@ -44,7 +44,7 @@ const approver = werft.withOptions({
 });
 ```
 
-権限リクエストと質問には Web コンソールまたは Slack でサインインした人だけが応答でき、個人・エージェント API キーは `403 FORBIDDEN` を受けます（[承認待ちと再開](/sessions/waiting-and-resume)）。エージェントキーは自分の `agent_release_id` でセッションを作り、`sessions:read`・`sessions:write`・`sessions:control` が必要です。PR はセッションを作った `sessions:write` キー、またはセッション共有範囲内の `sessions:read`・`sessions:approve` キーで開けます。手順と出力例は [push サンプル README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md)にあります。
+権限リクエストと質問には Webコンソールまたは Slack でサインインした人だけが応答でき、個人・エージェント API キーは `403 FORBIDDEN` を受けます（[承認待ちと再開](/sessions/waiting-and-resume)）。エージェントキーは自分の `agent_release_id` でセッションを作り、`sessions:read`・`sessions:write`・`sessions:control` が必要です。PR はセッションを作った `sessions:write` キー、またはセッション共有範囲内の `sessions:read`・`sessions:approve` キーで開けます。手順と出力例は [push サンプル README](https://github.com/JeongJaeSoon/werft/blob/main/examples/sdk-push/README.md)にあります。
 
 ## ラップしているメソッド一覧
 
@@ -89,7 +89,7 @@ try {
 
 ## リトライと Idempotency-Key [#retries-and-idempotency-key]
 
-SDK は応答本文に `retryable: true` があるエラー（429 を含む）、API エラー本文を持たないプロキシの 502・504、応答を読めなかった接続失敗と試行タイムアウトを再試行します。ただしプロキシの 502・504、接続失敗、タイムアウトは `GET` と `Idempotency-Key` を持つコマンドのみ再送し、キーのない `openPullRequest`・`commentPullRequest` は応答喪失時に再送しません。すべての 409、500、および `retryable: true` でない 4xx は再試行しません。
+SDK が自動で再試行するのは読み取り（`GET`）と `Idempotency-Key` を持つコマンドだけで、既定の回数は初回のあと 3 回です。対象は応答本文に `retryable: true` があるエラー（サーバー混雑時の 503 `BACKEND_UNAVAILABLE` と 429 を含む）、API エラー本文を持たないプロキシの 502・503・504、応答を読めなかった接続失敗と試行タイムアウトです。キーのない `openPullRequest`・`commentPullRequest` はサーバーがすでに実行した可能性があるため、応答に関係なく一度だけ送ります。すべての 409、500、および `retryable: true` でない 4xx は再試行しません。再試行を止めるには、クライアントまたは呼び出しのオプションに `maxRetries: 0` を渡します。再試行がすべて失敗すると、最後の応答のエラーをそのまま投げます。
 
 `Retry-After` ヘッダーがあればその時間だけ待ち、`maxRetryDelayMs`（既定 60 秒）を超える場合は待たずに即失敗して `retryAfterMs` に値を入れます。ヘッダーがなければ `min(0.5 秒·2^n, 8 秒, maxRetryDelayMs)` の範囲でランダムに待機します。`waitForTurn`・`waitForReceipt`・`waitForPushRequest` は再試行可能な読み取り失敗を次回確認へ回し、`Retry-After` があればイベントが届いても早めません。
 
@@ -130,7 +130,7 @@ const turn = await waitForTurn(werft, sessionId, turnId, {
 console.log(turn.status);
 ```
 
-完了判定は `GET …/turns/{turn_id}` の `status` が終了状態（`completed`・`failed`・`interrupted`・`cancelled`・`outcome_unknown`）になるか `ended_at` が入った時点であり、`result` イベントは完了判定ではありません。`onRequest` ハンドラーはセキュリティ境界なので、厳密に一致する入力だけを許可し、それ以外は `reason` を付けて拒否します。`undefined` を返すか該当 kind のハンドラーを置かなければリクエストは開いたまま残り、Web コンソールや Slack の人が応答できます。
+完了判定は `GET …/turns/{turn_id}` の `status` が終了状態（`completed`・`failed`・`interrupted`・`cancelled`・`outcome_unknown`）になるか `ended_at` が入った時点であり、`result` イベントは完了判定ではありません。`onRequest` ハンドラーはセキュリティ境界なので、厳密に一致する入力だけを許可し、それ以外は `reason` を付けて拒否します。`undefined` を返すか該当 kind のハンドラーを置かなければリクエストは開いたまま残り、Webコンソールや Slack の人が応答できます。
 
 回答結果（`AnswerOutcome`）は `accepted`、`left_open`、`too_late`（`REQUEST_EXPIRED`・`REQUEST_STALE`）、`conflict` の 4 種です。API 応答には `sessions:approve` が必要で、ワークスペース内の個人・エージェントキーはスコープがあっても `403 FORBIDDEN`（`reason_code: role`）になるため、開発用サーバーの運用者キー以外はハンドラーなしで待機します。期限は `signal` のみで、`events` を有効にすると追加ストリームで検知を早め、失敗時はポーリングで継続します。1 回だけ処理するには `answerPending(werft, sessionId, approvals)` を使います。
 

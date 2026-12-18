@@ -171,7 +171,11 @@ export function createIngestHandler(
         "A bearer session credential is required",
       );
     }
-    if (runtimeTurns !== undefined && runtime?.isRuntimeBearer(token)) {
+    const runtimeToken =
+      runtimeTurns === undefined || runtime === undefined
+        ? null
+        : await runtime.runtimeTokenOf(token);
+    if (runtimeTurns !== undefined && runtimeToken !== null) {
       const lease = leaseOf(request.headers);
       if (lease === undefined) {
         return problem(
@@ -180,10 +184,20 @@ export function createIngestHandler(
           "A conversation turn's lease headers are missing or malformed",
         );
       }
+      if (
+        runtime?.usedByOwn !== undefined &&
+        !(await runtime.usedByOwn(runtimeToken, lease.runtimeId))
+      ) {
+        return problem(
+          403,
+          "FORBIDDEN",
+          "The turn is not leased to this runtime under this lease",
+        );
+      }
       // Of the lease, its turn alone is logged.
       return deps.logger.withContext(
         { turn_id: lease.turnId.toLowerCase() },
-        () => accept(request, () => runtimeTurns(lease)),
+        () => accept(request, () => runtimeTurns(lease, runtimeToken)),
       );
     }
     return accept(request, () => attempts(token));

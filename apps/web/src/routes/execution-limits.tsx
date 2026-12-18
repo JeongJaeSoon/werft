@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
 import { type ApiClient, type ApiError, unwrap } from "@werft-ai/client";
 import type {
+  BudgetTimeZoneChange,
   InstallationConfig,
   InstallationConfigKey,
   UpdateInstallationConfigResponse,
@@ -74,6 +75,7 @@ type Drafts = Partial<
       session_archive_dry_run: boolean;
       turn_yield_enabled: boolean;
       packages_redirect_hosts: string;
+      budget_time_zone: string;
     }
 >;
 /** One row of the form: a number limit's name, or one of the others. */
@@ -85,7 +87,8 @@ type Row =
   | "enforce"
   | "archive"
   | "cleanup"
-  | "redirects";
+  | "redirects"
+  | "budgetTimeZone";
 /** A control that carries its own error: the archive row has two. */
 type Field = Row | "archiveMode";
 
@@ -178,13 +181,16 @@ export function ExecutionLimitsScreen() {
 
 const ROWS: readonly Row[] = [
   // The yield switch sits right below the turn time it goes by, and the
-  // trace content mode right above the content size it goes with.
+  // trace content mode right above the content size it goes with; the
+  // budget time zone follows the spend limits.
   ...NUMBER_LIMITS.flatMap((limit): Row[] =>
     limit.name === "longTurn"
       ? [limit.name, "yield"]
       : limit.name === "contentBytes"
         ? ["contentMode", limit.name]
-        : [limit.name],
+        : limit.name === "tokens"
+          ? [limit.name, "budgetTimeZone"]
+          : [limit.name],
   ),
   "enforce",
   "archive",
@@ -202,6 +208,7 @@ const ROW_OF = Object.fromEntries([
   ["session_archive_dry_run", "archive"],
   ["session_cleanup_after_days", "cleanup"],
   ["packages_redirect_hosts", "redirects"],
+  ["budget_time_zone", "budgetTimeZone"],
 ]) as Record<string, Row | undefined>;
 
 /** The rows of these keys, in the form's order. */
@@ -304,6 +311,11 @@ function pendingOf(
       patch.packages_redirect_hosts = hosts;
     }
   }
+  // An older API answers without it, as with the number limits above.
+  if (config.budget_time_zone !== undefined) {
+    const zone = drafts.budget_time_zone ?? config.budget_time_zone.value;
+    if (differs("budget_time_zone", zone)) patch.budget_time_zone = zone;
+  }
   return { patch, invalid };
 }
 
@@ -315,6 +327,17 @@ function refusedKeys(error: ApiError): string[] {
     (issue) =>
       `${(issue as { path?: unknown }).path ?? ""}`.split(".")[0] ?? "",
   );
+}
+
+/** The package download hosts a refusal says a workspace also allows; null for any other refusal. */
+function overlapOf(error: ApiError | undefined): string[] | null {
+  const details = error?.details as {
+    reason_code?: unknown;
+    hosts?: unknown;
+  } | null;
+  if (details?.reason_code !== "allowed_address_overlap") return null;
+  const { hosts } = details;
+  return Array.isArray(hosts) ? hosts.map(String) : [];
 }
 
 /** All the limits in one form, saved with one request. */
@@ -353,7 +376,13 @@ function Limits({
       });
     }
     if (row === "redirects") {
-      return t("limits.redirects.invalid", { max: REDIRECT_HOSTS_MAX });
+      const overlap = overlapOf(error);
+      return overlap === null
+        ? t("limits.redirects.invalid", { max: REDIRECT_HOSTS_MAX })
+        : t("networkAccess.redirectOverlap", { hosts: overlap.join(", ") });
+    }
+    if (row === "budgetTimeZone" && error?.code === "BAD_REQUEST") {
+      return t("limits.budgetTimeZone.invalid");
     }
     const limit = NUMBER_LIMITS.find((each) => each.name === row);
     // A choice or a switch is never invalid here; only the server refuses.
@@ -512,6 +541,19 @@ function Limits({
               controlRef={controlOf(limit.name)}
               onChange={(text) => change({ [limit.key]: text } as Drafts)}
             />
+            {limit.name === "tokens" &&
+            config.budget_time_zone !== undefined ? (
+              <TimeZoneRow
+                entry={config.budget_time_zone}
+                change={config.budget_time_zone_change ?? null}
+                chosen={
+                  drafts.budget_time_zone ?? config.budget_time_zone.value
+                }
+                error={errors.budgetTimeZone}
+                controlRef={controlOf("budgetTimeZone")}
+                onChange={(zone) => change({ budget_time_zone: zone })}
+              />
+            ) : null}
             {limit.name === "longTurn" &&
             config.turn_yield_enabled !== undefined ? (
               <SwitchRow
@@ -587,6 +629,8 @@ function Limits({
         {config.packages_redirect_hosts === undefined ? null : (
           <RedirectsRow
             entry={config.packages_redirect_hosts}
+            overlaps={config.packages_redirect_overlaps ?? []}
+            refusals={config.allowed_address_refusals}
             typed={
               drafts.packages_redirect_hosts ??
               config.packages_redirect_hosts.value.join("\n")
@@ -878,6 +922,101 @@ function Notes({
   );
 }
 
+/** The runtime's IANA zones, UTC first, and the saved one if it lacks it. */
+function zoneChoices(saved: string): string[] {
+  const zones = new Set(["UTC", saved]);
+  for (const zone of Intl.supportedValuesOf("timeZone")) zones.add(zone);
+  return [...zones];
+}
+
+/** The zone budget months are cut in, and when a saved change takes over. */
+function TimeZoneRow({
+  entry,
+  change,
+  chosen,
+  error,
+  controlRef,
+  onChange,
+}: {
+  readonly entry: InstallationConfig["budget_time_zone"];
+  readonly change: BudgetTimeZoneChange | null;
+  readonly chosen: string;
+  readonly error: string | undefined;
+  readonly controlRef: Ref<HTMLSelectElement>;
+  readonly onChange: (zone: string) => void;
+}) {
+  const { t, locale } = useI18n();
+  const id = useId();
+
+  return (
+    <FormRow
+      label={t("limits.budgetTimeZone.title")}
+      hint={t("limits.budgetTimeZone.hint")}
+    >
+      {entry.blocked ? (
+        <Blocked
+          id={`${id}-blocked`}
+          env={undefined}
+          refused={t("limits.budgetTimeZone.refused")}
+        />
+      ) : null}
+      <div className="flex items-center gap-2">
+        <NativeSelect
+          ref={controlRef}
+          name="budget_time_zone"
+          value={chosen}
+          aria-label={t("limits.budgetTimeZone.label")}
+          aria-invalid={error !== undefined || undefined}
+          aria-describedby={describedBy(
+            entry.blocked && `${id}-blocked`,
+            `${id}-notes`,
+            error !== undefined && `${id}-error`,
+          )}
+          onChange={(event) => onChange(event.target.value)}
+        >
+          {zoneChoices(entry.value).map((zone) => (
+            <NativeSelectOption key={zone} value={zone}>
+              {zone}
+            </NativeSelectOption>
+          ))}
+        </NativeSelect>
+        {chosen === entry.default ? null : (
+          <Button
+            type="button"
+            variant="ghost"
+            onClick={() => onChange(entry.default)}
+          >
+            {t("limits.useDefault")}
+          </Button>
+        )}
+      </div>
+      <Notes
+        id={`${id}-notes`}
+        lines={[
+          t("limits.budgetTimeZone.detail"),
+          t(
+            entry.saved || entry.blocked
+              ? "limits.defaultIs"
+              : "limits.defaultApplies",
+            { value: entry.default },
+          ),
+          t("limits.budgetTimeZone.applies"),
+          ...(change === null
+            ? []
+            : [
+                t("limits.budgetTimeZone.pending", {
+                  zone: entry.value,
+                  date: formatTimestamp(change.applies_from, locale),
+                  previous: change.previous,
+                }),
+              ]),
+        ]}
+      />
+      <FieldError id={`${id}-error`}>{error}</FieldError>
+    </FormRow>
+  );
+}
+
 /** The archive's days and what it does, in one row. */
 function ArchiveRow({
   config,
@@ -1134,15 +1273,27 @@ function CleanupRow({
   );
 }
 
+const SAVED_REFUSALS = {
+  credential_route_host: "networkAccess.savedRefusal.credential_route_host",
+  packages_redirect_host: "networkAccess.savedRefusal.packages_redirect_host",
+  resolves_to_private: "networkAccess.savedRefusal.resolves_to_private",
+} as const;
+
 /** Where a registry's redirect and a repository's LFS file are fetched from. */
 function RedirectsRow({
   entry,
+  overlaps,
+  refusals,
   typed,
   error,
   controlRef,
   onChange,
 }: {
   readonly entry: InstallationConfig["packages_redirect_hosts"];
+  /** Saved hosts some workspace also allows directly; kept from before saving refused them. */
+  readonly overlaps: readonly string[];
+  /** Saved allowed addresses the console would refuse now; an older API sends none, and `overlaps` stands in. */
+  readonly refusals: InstallationConfig["allowed_address_refusals"];
   readonly typed: string;
   readonly error: string | undefined;
   readonly controlRef: Ref<HTMLTextAreaElement>;
@@ -1150,6 +1301,23 @@ function RedirectsRow({
 }) {
   const { t } = useI18n();
   const id = useId();
+  const warning =
+    refusals === undefined
+      ? overlaps.length > 0
+        ? t("networkAccess.redirectOverlapping", { hosts: overlaps.join(", ") })
+        : null
+      : refusals.length > 0
+        ? t("networkAccess.savedRefusals", {
+            hosts: refusals
+              .map(({ host, reason }) =>
+                // A newer API can name a reason this web does not know.
+                Object.hasOwn(SAVED_REFUSALS, reason)
+                  ? `${host} (${t(SAVED_REFUSALS[reason])})`
+                  : `${host} (${reason})`,
+              )
+              .join(", "),
+          })
+        : null;
   return (
     <FormRow
       label={t("limits.redirects.title")}
@@ -1162,6 +1330,11 @@ function RedirectsRow({
           refused={t("limits.redirects.refused")}
         />
       ) : null}
+      {warning === null ? null : (
+        <Alert variant="amber" role="status">
+          <AlertDescription id={`${id}-overlaps`}>{warning}</AlertDescription>
+        </Alert>
+      )}
       <Textarea
         ref={controlRef}
         name="packages_redirect_hosts"
@@ -1173,6 +1346,7 @@ function RedirectsRow({
         aria-invalid={error !== undefined || undefined}
         aria-describedby={describedBy(
           entry.blocked && `${id}-blocked`,
+          warning !== null && `${id}-overlaps`,
           `${id}-notes`,
           error !== undefined && `${id}-error`,
         )}

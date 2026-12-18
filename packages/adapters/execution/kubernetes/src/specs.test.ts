@@ -185,6 +185,50 @@ describe("worker Pod", () => {
     expect(isolationStampFor(config, PROXY_ADDRESS)).toBe("2:f8db087b6e473ab1");
   });
 
+  test("names the RuntimeClass only when set, and a set one is another isolation stamp", () => {
+    expect("runtimeClassName" in pod.spec).toBe(false);
+    const sandboxed = { ...config, runtimeClassName: "gvisor" };
+    const placed = podFor(
+      sandboxed,
+      intent,
+      "secret-name",
+      "fingerprint",
+      PROXY_ADDRESS,
+    ) as PodShape & { spec: { runtimeClassName?: string } };
+    expect(placed.spec.runtimeClassName).toBe("gvisor");
+    expect(isolationStampFor(sandboxed, PROXY_ADDRESS)).not.toBe(
+      isolationStampFor(config, PROXY_ADDRESS),
+    );
+    expect(
+      isolationStampFor({ ...config, runtimeClassName: "kata" }, PROXY_ADDRESS),
+    ).not.toBe(isolationStampFor(sandboxed, PROXY_ADDRESS));
+  });
+
+  test("names hostUsers: false only when the user namespace is on, and then it is another isolation stamp", () => {
+    expect("hostUsers" in pod.spec).toBe(false);
+    const off = { ...config, userNamespace: false };
+    expect(
+      JSON.stringify(
+        podFor(off, intent, "secret-name", "fingerprint", PROXY_ADDRESS),
+      ),
+    ).toBe(JSON.stringify(pod));
+    expect(isolationStampFor(off, PROXY_ADDRESS)).toBe(
+      isolationStampFor(config, PROXY_ADDRESS),
+    );
+    const isolated = { ...config, userNamespace: true };
+    const placed = podFor(
+      isolated,
+      intent,
+      "secret-name",
+      "fingerprint",
+      PROXY_ADDRESS,
+    ) as PodShape & { spec: { hostUsers?: boolean } };
+    expect(placed.spec.hostUsers).toBe(false);
+    expect(isolationStampFor(isolated, PROXY_ADDRESS)).not.toBe(
+      isolationStampFor(config, PROXY_ADDRESS),
+    );
+  });
+
   test("a Pod that checked out at the mount's root reads as another stamp", () => {
     // This config's stamp before the checkout moved below the mount.
     expect(isolationStampFor(config, PROXY_ADDRESS)).not.toBe(
@@ -334,6 +378,38 @@ describe("worker Pod", () => {
       "werft.isolation-network": isolationNetworkOf(config, PROXY_ADDRESS),
       "werft.launch-spec": "f".repeat(64),
       "werft.operation-id": "op-1",
+      "cluster-autoscaler.kubernetes.io/safe-to-evict": "false",
+      "karpenter.sh/do-not-disrupt": "true",
+    });
+  });
+
+  test("keeps Cluster Autoscaler and Karpenter off its node and gathers with this installation's workers", () => {
+    expect(
+      pod.metadata.annotations[
+        "cluster-autoscaler.kubernetes.io/safe-to-evict"
+      ],
+    ).toBe("false");
+    expect(pod.metadata.annotations["karpenter.sh/do-not-disrupt"]).toBe(
+      "true",
+    );
+    expect(pod.spec.affinity).toEqual({
+      podAffinity: {
+        preferredDuringSchedulingIgnoredDuringExecution: [
+          {
+            podAffinityTerm: {
+              labelSelector: {
+                matchLabels: {
+                  "app.kubernetes.io/component": "worker",
+                  "app.kubernetes.io/part-of": "werft",
+                  "werft.installation": "prod",
+                },
+              },
+              topologyKey: "kubernetes.io/hostname",
+            },
+            weight: 100,
+          },
+        ],
+      },
     });
   });
 

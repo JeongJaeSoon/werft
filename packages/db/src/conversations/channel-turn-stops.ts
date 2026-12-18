@@ -58,6 +58,100 @@ export async function stopChannelConversationTurns(
   ).map((row) => row.id);
   if (open.length === 0)
     return (await endWaitingMentionTries(tx, place, team, [])).length;
+  const { ended, dequeued } = await endOpenTurns(tx, open);
+  const waiting = await endWaitingMentionTries(
+    tx,
+    place,
+    team,
+    ended.map((row) => row.id),
+  );
+  return new Set([...ended, ...dequeued, ...waiting].map((row) => row.id)).size;
+}
+
+/**
+ * Every conversation turn of the agent, in every channel and DM, ends
+ * without a decision as a channel's stop ends its own: one running, one
+ * waiting in the queue or leased, and one that keeps its input to be tried
+ * again. The queue's lock first, as every queue change takes it. The caller
+ * holds the agent's row, as a turn's start reads it before the queue.
+ */
+export async function stopAgentConversationTurns(
+  tx: Database,
+  place: Omit<ChannelTurnPlace, "channelId">,
+): Promise<number> {
+  return stopConversationTurnsOf(
+    tx,
+    place.workspaceId,
+    sql`AND ct.agent_id = ${place.agentId}::uuid`,
+  );
+}
+
+/**
+ * The same for every conversation turn of the workspace, whatever its
+ * agent. The caller holds the workspace's row, as a turn's start reads it
+ * before the queue.
+ */
+export async function stopWorkspaceConversationTurns(
+  tx: Database,
+  workspaceId: string,
+): Promise<number> {
+  return stopConversationTurnsOf(tx, workspaceId, sql``);
+}
+
+async function stopConversationTurnsOf(
+  tx: Database,
+  workspaceId: string,
+  ofAgent: SQL,
+): Promise<number> {
+  await tx.execute(
+    sql`SELECT pg_advisory_xact_lock(hashtext('conversation_turn_queue'))`,
+  );
+  const open = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+      SELECT ct.id::text AS id FROM conversation_turns ct
+      WHERE ct.workspace_id = ${workspaceId}::uuid
+        ${ofAgent}
+        AND (ct.state = 'running' OR EXISTS (
+          SELECT 1 FROM conversation_turn_queue q
+          WHERE q.turn_id = ct.id AND q.state IN ('queued', 'leased')))
+      ORDER BY ct.id`),
+  ).map((row) => row.id);
+  const { ended, dequeued } =
+    open.length === 0
+      ? { ended: [], dequeued: [] }
+      : await endOpenTurns(tx, open);
+  const endedHere =
+    ended.length === 0
+      ? sql`false`
+      : sql`q.turn_id IN (${sql.join(
+          ended.map((row) => sql`${row.id}::uuid`),
+          sql`, `,
+        )})`;
+  const waiting = rowsOf<{ id: string }>(
+    await tx.execute(sql`
+    UPDATE conversation_turn_queue q
+    SET outcome = ${JSON.stringify({ outcome: "failed", reason: EMERGENCY_STOPPED })}::jsonb,
+      turn_nonce = NULL, turn_ciphertext = NULL, input_kept_until = NULL
+    FROM conversation_turns ct
+    WHERE q.turn_id = ct.id AND q.state = 'ended'
+      AND (q.turn_ciphertext IS NOT NULL OR ${endedHere})
+      -- Given up already: kept unanswered, no try left to stop.
+      AND q.input_unanswered_at IS NULL
+      AND ct.origin = 'm2' AND ct.state = 'no_decision'
+      AND ct.requester_kind <> 'operator'
+      AND ct.workspace_id = ${workspaceId}::uuid
+      ${ofAgent}
+    RETURNING q.turn_id::text AS id`),
+  );
+  return new Set([...ended, ...dequeued, ...waiting].map((row) => row.id)).size;
+}
+
+// Each turn's permit before the turn, as a provider call and a turn's end
+// take them. Under the queue's lock, taken by the caller.
+async function endOpenTurns(
+  tx: Database,
+  open: readonly string[],
+): Promise<{ ended: { id: string }[]; dequeued: { id: string }[] }> {
   const ids = sql.join(
     open.map((id) => sql`${id}::uuid`),
     sql`, `,
@@ -87,13 +181,7 @@ export async function stopChannelConversationTurns(
     WHERE turn_id IN (${ids}) AND state IN ('queued', 'leased')
     RETURNING turn_id::text AS id`),
   );
-  const waiting = await endWaitingMentionTries(
-    tx,
-    place,
-    team,
-    ended.map((row) => row.id),
-  );
-  return new Set([...ended, ...dequeued, ...waiting].map((row) => row.id)).size;
+  return { ended, dequeued };
 }
 
 /**

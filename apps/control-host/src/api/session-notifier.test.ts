@@ -125,6 +125,66 @@ describe("PostgresSessionNotifier", () => {
     await instance.close();
   });
 
+  test("a listener hears the id of each NOTIFY on the channel and no other", async () => {
+    const client = new FakeClient();
+    const { instance } = notifier([client]);
+    await instance.start();
+    const heard: (string | null)[] = [];
+    const stop = instance.listen((id) => heard.push(id));
+
+    client.notify("session-a");
+    client.notify("session-b", "other_channel");
+    client.notify("session-c");
+    expect(heard).toEqual(["session-a", "session-c"]);
+
+    stop();
+    client.notify("session-d");
+    expect(heard).toEqual(["session-a", "session-c"]);
+    await instance.close();
+  });
+
+  test("a listener hears null each time the connection is (re)established", async () => {
+    const first = new FakeClient();
+    const second = new FakeClient();
+    const { instance } = notifier([first, second]);
+    const heard: (string | null)[] = [];
+    instance.listen((id) => heard.push(id));
+
+    await instance.start();
+    expect(heard).toEqual([null]);
+
+    first.emit("error", new Error("server closed the connection"));
+    for (let i = 0; i < 50 && heard.length < 2; i += 1) await Bun.sleep(5);
+    expect(heard).toEqual([null, null]);
+    await instance.close();
+  });
+
+  test("a listener that throws costs the others and the waiters nothing", async () => {
+    const client = new FakeClient();
+    const { instance, sink } = notifier([client]);
+    const heard: (string | null)[] = [];
+    instance.listen(() => {
+      throw new Error("boom");
+    });
+    instance.listen((id) => heard.push(id));
+
+    // Also on the (re)connect: a throw there must not read as a lost link.
+    await instance.start();
+    expect(instance.listening).toBe(true);
+    expect(heard).toEqual([null]);
+
+    const waiting = instance.wait("session-a", new AbortController().signal);
+    client.notify("session-a");
+    expect(await settled(waiting)).toBe(true);
+    expect(heard).toEqual([null, "session-a"]);
+    expect(
+      sink.records.filter(
+        (record) => record.message === "Session event listener failed",
+      ),
+    ).toHaveLength(2);
+    await instance.close();
+  });
+
   test("close stops the reconnect loop", async () => {
     const failing = new FakeClient(true);
     const { instance } = notifier([failing], 5);

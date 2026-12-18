@@ -10,6 +10,7 @@ import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { replyAwaitsMirror } from "./conversation-inputs.ts";
 import { nothingDueOn } from "./conversation-turn-queue.ts";
+import { wokenByFollowUp } from "./follow-up-wake.ts";
 
 // A mention turn of the thread `s` whose "processing" is still due: as due()
 // finds them, by the thread's own place, so it holds with no turn left.
@@ -154,8 +155,9 @@ export function createPostgresMentionTurnStatuses(
           SELECT t.id, t.workspace_id, t.agent_id, t.created_at,
             tp.slack_team_id AS team_id, tp.slack_channel_id AS channel_id,
             tp.slack_thread_ts AS thread_ts,
-            EXISTS (SELECT 1 FROM conversation_judgments j
-              WHERE j.turn_id = t.id) AS unsolicited,
+            (EXISTS (SELECT 1 FROM conversation_judgments j
+              WHERE j.turn_id = t.id)
+              OR ${wokenByFollowUp(sql`t.id`)}) AS unsolicited,
             (SELECT sa.id FROM slack_installations i
               JOIN slack_apps sa ON sa.app_id = i.app_id
               WHERE i.id = t.slack_installation_id
@@ -174,7 +176,10 @@ export function createPostgresMentionTurnStatuses(
             AND (EXISTS (SELECT 1 FROM conversation_engagements e
                 WHERE e.conversation_turn_id = t.id AND e.kind = 'mention')
               OR EXISTS (SELECT 1 FROM conversation_judgments j
-                WHERE j.turn_id = t.id))
+                WHERE j.turn_id = t.id)
+              -- The agent's own turn a follow-up woke: of no judgment, and
+              -- ended as one of a judgment is.
+              OR ${wokenByFollowUp(sql`t.id`)})
             AND ${nothingDue}
           ORDER BY t.created_at
           LIMIT ${limit}

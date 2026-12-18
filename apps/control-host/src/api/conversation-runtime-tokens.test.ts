@@ -1,16 +1,21 @@
 import { describe, expect, test } from "bun:test";
 import { randomBytes, randomUUID } from "node:crypto";
+import type { Database } from "@werft-ai/db";
+import * as schema from "@werft-ai/db";
 import { MemoryLogSink, StructuredLogger } from "@werft-ai/observability";
 import {
   type ConversationRuntimeTurns,
   createMemoryConversationRuntimeTokenStore,
   hashToken,
 } from "@werft-ai/platform";
+import { migratedPGlite } from "@werft-ai/testkit/pglite";
+import { drizzle } from "drizzle-orm/pglite";
 import { envRuntimeTokens } from "../testing/runtime-tokens.ts";
 import { createApiApp } from "./app.ts";
 import {
   adoptEnvRuntimeTokens,
   conversationRuntimeConfigFromEnv,
+  conversationRuntimeRoutes,
   DEFAULT_CONVERSATION_TURN_SOCKET,
 } from "./conversation-runtime.ts";
 import { registerConversationRuntimeRoutes } from "./routes/workers/conversation-runtime.ts";
@@ -175,6 +180,54 @@ describe("the runtime routes take the bearer's token from the table", () => {
   });
 });
 
+describe("the internal listener's runtime routes at start", () => {
+  test("are given only once the environment's bearers are in the table, with a dropped one refused already", async () => {
+    const client = await migratedPGlite();
+    try {
+      const db = drizzle(client, { schema }) as unknown as Database;
+      const current = bearer();
+      const dropped = bearer();
+      await schema
+        .createPostgresConversationRuntimeTokenStore(db)
+        .adoptEnv([hashToken(current), hashToken(dropped)], new Date());
+      // The table's writes begin a little late, so routes given before they
+      // end would see the table as it was.
+      const late = new Proxy(db, {
+        get(target, property, receiver) {
+          if (property !== "transaction") {
+            return Reflect.get(target, property, receiver);
+          }
+          return async (...args: Parameters<Database["transaction"]>) => {
+            await Bun.sleep(20);
+            return target.transaction(...args);
+          };
+        },
+      });
+      const routes = await conversationRuntimeRoutes(
+        schema.createPostgresConversationRuntimeTokenStore(late),
+        configOf([current]),
+        new StructuredLogger({ sinks: [new MemoryLogSink()] }),
+        {
+          turns: {} as ConversationRuntimeTurns,
+          readTools: {
+            call: async () => ({ outcome: "read", text: "{}" }),
+            decide: async () => ({ outcome: "accepted" }),
+          },
+        },
+      );
+      const { rows } = await client.query<{ live: number }>(
+        "SELECT count(*)::int AS live FROM conversation_runtime_tokens WHERE revoked_at IS NULL",
+      );
+      expect(rows[0]?.live).toBe(1);
+      const tokenOf = routes.conversationRuntime?.runtimeTokenOf;
+      expect(await tokenOf?.(dropped)).toBeNull();
+      expect(await tokenOf?.(current)).toMatchObject({ origin: "env" });
+    } finally {
+      await client.close();
+    }
+  });
+});
+
 describe("taking up the environment's bearers at start", () => {
   test("logs counts, warns of a bearer still revoked, and never logs a bearer or its hash", async () => {
     const first = bearer();
@@ -185,6 +238,16 @@ describe("taking up the environment's bearers at start", () => {
     await adoptEnvRuntimeTokens(store, configOf([first]), logger);
     await adoptEnvRuntimeTokens(store, configOf([second]), logger);
     await adoptEnvRuntimeTokens(store, configOf([second, first]), logger);
+    // An operator's revoke, which the memory store cannot make.
+    const revokedByOperator = {
+      adoptEnv: async () => ({
+        adopted: 0,
+        revoked: 0,
+        restored: 0,
+        stillRevoked: 1,
+      }),
+    };
+    await adoptEnvRuntimeTokens(revokedByOperator, configOf([first]), logger);
     expect(
       sink.records.map((record) => [
         record.level,
@@ -195,17 +258,22 @@ describe("taking up the environment's bearers at start", () => {
       [
         "info",
         "conversation_runtime.env_tokens_adopted",
-        { adopted: 1, revoked: 0 },
+        { adopted: 1, revoked: 0, restored: 0 },
       ],
       [
         "info",
         "conversation_runtime.env_tokens_adopted",
-        { adopted: 1, revoked: 1 },
+        { adopted: 1, revoked: 1, restored: 0 },
       ],
       [
         "info",
         "conversation_runtime.env_tokens_adopted",
-        { adopted: 0, revoked: 0 },
+        { adopted: 0, revoked: 0, restored: 1 },
+      ],
+      [
+        "info",
+        "conversation_runtime.env_tokens_adopted",
+        { adopted: 0, revoked: 0, restored: 0 },
       ],
       [
         "warn",
@@ -213,7 +281,7 @@ describe("taking up the environment's bearers at start", () => {
         {
           count: 1,
           reason:
-            "환경 변수의 runtime 토큰 가운데 이미 거둔 것이 있어 그 값은 계속 거절합니다",
+            "환경 변수의 runtime 토큰 가운데 운영자나 서버가 까닭을 적어 거둔 것이 있어 그 값은 계속 거절합니다",
         },
       ],
     ]);

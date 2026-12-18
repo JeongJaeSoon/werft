@@ -1,4 +1,5 @@
 import {
+  createPostgresConversationRuntimeTokenStore,
   createPostgresConversationTurnTelemetryStore,
   createPostgresTelemetryIngestStore,
   type Database,
@@ -9,6 +10,7 @@ import type {
   StructuredLogger,
   TracingSettings,
 } from "@werft-ai/observability";
+import type { ConversationRuntimeEnrollmentService } from "@werft-ai/platform";
 import {
   LoggedDropCounter,
   postgresAttemptAuthenticator,
@@ -19,43 +21,8 @@ import { type IngestListener, startIngestListener } from "../ingest/start.ts";
 import type { AmbiguousPathGuard } from "./ambiguous-path.ts";
 import {
   type ConversationRuntimeConfig,
-  conversationRuntimeBearer,
+  conversationRuntimeTokenOf,
 } from "./conversation-runtime.ts";
-import {
-  WORKER_EGRESS_LISTS as EGRESS_LISTS,
-  normalizeEgressHost,
-  parseEgressAllowlist,
-} from "./egress/egress-allowlist.ts";
-
-/**
- * Logs one warning when the collector's host is on a worker egress allowlist.
- * Workers reach the collector through the ingest listener, never directly, so
- * a collector on the list gives a compromised worker a route to it.
- * Returns whether it warned. Only the host and the list names are logged:
- * the endpoint may carry credentials in its path or query.
- */
-export function warnCollectorOnEgressAllowlist(
-  settings: TracingSettings | undefined,
-  env: Readonly<Record<string, string | undefined>>,
-  logger: Pick<StructuredLogger, "warn">,
-): boolean {
-  if (settings === undefined) return false;
-  const host = normalizeEgressHost(new URL(settings.endpoint).hostname);
-  // By host only: the collector on any port of a listed host is reachable.
-  const lists = EGRESS_LISTS.filter((name) =>
-    parseEgressAllowlist(env[name]).some((entry) => entry.host === host),
-  );
-  if (lists.length === 0) return false;
-  logger.warn(
-    "The OTLP collector host is on a worker egress allowlist; remove it, workers send spans through the ingest listener",
-    {
-      event: "tracing.collector_on_egress_allowlist",
-      collector_host: new URL(settings.endpoint).hostname,
-      allowlists: lists,
-    },
-  );
-  return true;
-}
 
 /**
  * Opens the telemetry ingest listener and the collector sink behind it, and
@@ -75,6 +42,12 @@ export async function startTelemetryIngest(
     readonly logger: Pick<StructuredLogger, "info" | "warn" | "withContext">;
     readonly guard: AmbiguousPathGuard;
     readonly conversationRuntime: ConversationRuntimeConfig | null;
+    /** Tells a runtime token's own process from another using it. */
+    readonly runtimeEnrollment?: {
+      doors: {
+        service: Pick<ConversationRuntimeEnrollmentService, "usedByOwn">;
+      };
+    };
     /** 0 asks the OS for a free port; the settings' port otherwise. */
     readonly port?: number;
   },
@@ -100,10 +73,13 @@ export async function startTelemetryIngest(
       ? {}
       : {
           conversationRuntime: {
-            isRuntimeBearer: conversationRuntimeBearer(
-              conversationRuntime.tokens,
+            runtimeTokenOf: conversationRuntimeTokenOf(
+              createPostgresConversationRuntimeTokenStore(db),
             ),
             turns: createPostgresConversationTurnTelemetryStore(db),
+            ...(deps.runtimeEnrollment === undefined
+              ? {}
+              : { usedByOwn: deps.runtimeEnrollment.doors.service.usedByOwn }),
           },
         }),
   });

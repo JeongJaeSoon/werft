@@ -25,7 +25,6 @@ API와 scheduler는 같은 parser로 아래 값을 검사하며, 누락되거나
 
 | 변수 | 기본값 | 범위·단위 | 설명 |
 | --- | --- | --- | --- |
-| `HEARTBEAT_TTL_SEC` | `30` | `13`–`86400`초 | worker lease 만료 시간(API만 읽음; reconciler는 거부) |
 | `LOG_LEVEL` | `info` | `debug`·`info`·`warn`·`error` | API·scheduler·reconciler·egress-proxy·worker 로그 수준 |
 | `WEB_DIST_DIR` | 없음(이미지는 `/app/apps/web/dist`) | `index.html`이 있는 절대 경로 | 같은 origin 웹 콘솔 정적 파일 경로 |
 | `AUTH_MODE` | `api-key` | `api-key` | `/v1` 인증 방식(그 밖의 값은 `/readyz` `503`) |
@@ -53,11 +52,11 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 ```
 
 - **웹으로 옮긴 GitHub webhook 입구 주소**: API는 `GITHUB_WEBHOOK_BASE_URL`을 읽지 않는다. GitHub가 인터넷에서 닿는 이 API의 https 주소는 admin이 **설정 > 연동 > GitHub**의 "웹훅 입구 주소"에 저장한다(`PUT /v1/github-webhook-settings`). 새 API가 처음 뜰 때 `github_webhook_settings` 표가 비어 있고 API 컨테이너에 이 env가 들어와 있으면 그 값을 한 번 옮겨 담고 값 없이 경고를 남긴다. 옮긴 뒤 env의 줄을 지운다. 남아 있으면 시작할 때마다 `Ignored removed settings: GITHUB_WEBHOOK_BASE_URL` 경고가 남는다. 값이 https가 아니거나 query가 있으면 옮기지 않고 경고하며, 시작은 멈추지 않는다.
-- **GitHub Packages 주소**: 기본 `GITHUB_PACKAGES_API_URL`은 공인 주소만 허용하고, 직접 지정한 URL은 사설·`http`를 허용하되 메타데이터·link-local 주소와 redirect는 거절한다. 레지스트리 host는 proxy의 `EGRESS_CREDENTIAL_ALLOWLIST`(사설이면 `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST`)에도 있어야 한다.
+- **GitHub Packages 주소**: 기본 `GITHUB_PACKAGES_API_URL`은 공인 주소만 허용하고, 직접 지정한 URL은 사설·`http`를 허용하되 메타데이터·link-local 주소와 redirect는 거절한다. 레지스트리 host는 API가 packages route grant로 열므로 proxy에 넘길 목록은 없다.
 
 ## 웹에서 정하는 실행 설정 [#웹에서-정하는-실행-한도]
 
-아래 값은 env가 아니라 admin이 **설정 > 워크스페이스 > 실행 설정**(`PATCH /v1/installation-config`)에서 저장한다. 설치 전체에 하나이며 저장 시 API는 즉시, 다른 replica와 루프 역할은 `10`초 안에, 정리 job은 다음 실행부터 반영된다. 어느 역할도 괄호 안의 옛 env를 읽지 않는다. 업그레이드 시 migrate가 한 번 옮겨 담는 값이 있지만, 쉬는 작업자·두 시험 실행 스위치·끝난 세션의 Slack 스레드 연결·새 작업 공간 보호의 옛 env는 migrate도 더 읽지 않는다.
+아래 값은 env가 아니라 admin이 **설정 > 워크스페이스 > 실행 설정**(`PATCH /v1/installation-config`)에서 저장한다. 설치 전체에 하나이며 저장 시 API는 즉시, 다른 replica와 루프 역할은 `10`초 안에, 정리 job은 다음 실행부터 반영된다. 어느 역할도 괄호 안의 옛 env를 읽지 않는다. 업그레이드 시 migrate가 한 번 옮겨 담는 것은 이벤트 다시 보내기 묶음·트레이스 다섯·웹 입력의 Slack 글 기다림·작업 중 답글의 판단 기다림·새 패키지 버전 보류의 옛 env뿐이다. 나머지 옛 env는 migrate도 더 읽지 않고, 값이 남아 있으면 무시했다는 경고만 남긴다.
 
 | 설정 (키 / 옛 env) | 기본값 | 범위·단위 | 초과·차단 시 동작 |
 | --- | --- | --- | --- |
@@ -65,7 +64,7 @@ docker run --rm -i --network none --entrypoint bun <worker-image> \
 | 턴 시간 (`MAX_TURN_SECONDS`) | `3600` | `1`–`604800`초 | 다음 도구 앞 `interrupted(ran_long)` 후 새 `queued` 턴으로 자동 연속 |
 | 멈춘 턴 (`turn_stall_after_sec`) | `1800` | `60`–`604800`초 | 모델·도구 출력 없으면 `failed(turn_stalled)` |
 | 모델 요청 재시도 (`PROVIDER_MAX_RETRIES`) | `2` | `0`–`10`회 | 소진 시 `failed(api_error)` (`WORKER_PROVIDER_MAX_RETRIES` → `CLAUDE_CODE_MAX_RETRIES`) |
-| 쉬는 작업자 (`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`) | `1800` | `60`–`7200`초 | 입력 없는 worker 종료 후 슬롯 반환 |
+| 쉬는 작업자 (`worker_idle_sec` / `WORKER_IDLE_TIMEOUT_SEC`) | `120` | `60`–`7200`초 | 입력 없는 worker 종료 후 슬롯 반환 |
 | 세션 비용 (`SESSION_COST_LIMIT_USD`) | `25` | `0` 초과 `1000000` 이하 USD | `BUDGET_EXCEEDED`, 새 턴 보류 및 슬롯 반환 |
 | 세션 토큰 (`SESSION_TOKEN_LIMIT`) | `0` (토큰 수는 보지 않음) | `0`–`9007199254740991` 토큰 | `BUDGET_EXCEEDED`, 세션 비용과 동일 처리 |
 | 먼저 내주는 기준 (`queue_owner_share_percent`) | `10` | `1`–`100`% | 기준 초과 소유자가 슬롯 부족 시 턴 끝에 우선 양보 |
@@ -130,26 +129,23 @@ scheduler가 worker 컨테이너를 만들 때 읽는 값이다. user, HOME·wor
 | `JUDGMENT_BUFFER_DISK_MB` | `1024` | 판단 버퍼 본문의 합계가 이 MiB를 넘으면 오래된 글부터 지운다(API·reconciler 동일 값, 최소 `1`) |
 
 - **worker 이미지 선택(`WORKER_IMAGE`, `WORKER_IMAGE_PREVIOUS`, `WORKER_IMAGES`)**: `WORKER_IMAGE`+`WORKER_IMAGE_RUNTIME`과 직전 이미지(`WORKER_IMAGE_PREVIOUS`+`WORKER_IMAGE_PREVIOUS_RUNTIME`) 또는 JSON 배열 `WORKER_IMAGES`(엔진당 미철회 최대 `2`개, `released_at` 내림차순, 단일 변수와 혼용 금지)를 쓴다. 취약 이미지는 목록에서 빼지 말고 `"retracted": true`로 철회하면 진행 중 worker가 drain 기한 후 교체되고 복원 불가 세션은 `RESTORE_FAILED`(`runtime_retired`) 또는 `NO_WORKER_IMAGE`로 멈춘다. 실제 이미지 조합이 선언과 다르면 `LAUNCH_FAILED`(`worker_image_mismatch`)로 거절된다.
-- **거부·고정·DB 변수**: `EXECUTION_DOCKER_NETWORK`·`EXECUTION_DOCKER_NETWORK_ALLOWLIST`는 값이 있으면 기동을 거부한다. Compose Postgres는 `POSTGRES_USER`(`postgres`), `POSTGRES_PASSWORD`(`dev`), `POSTGRES_DB`(`sessions`), 앱 role `werft_app`용 `POSTGRES_APP_PASSWORD`(`dev-app`)를 쓴다([DB 레퍼런스](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). worker 정지 유예(`WORKER_STOP_GRACE_SEC`, `120`초)와 `WORKER_CLAUDE_CONFIG_DIR`(`$HOME/.claude`), 내부 기한(heartbeat `2`초, drain `100`초, 기동 `3600`초 등)은 코드 고정값이며 제거된 env는 `Ignored removed settings` 경고만 남긴다.
+- **거부·고정·DB 변수**: `EXECUTION_DOCKER_NETWORK`·`EXECUTION_DOCKER_NETWORK_ALLOWLIST`는 값이 있으면 기동을 거부한다. Compose Postgres는 `POSTGRES_USER`(`postgres`), `POSTGRES_PASSWORD`(`dev`), `POSTGRES_DB`(`sessions`), 앱 role `werft_app`용 `POSTGRES_APP_PASSWORD`(`docker compose`로 바로 띄우면 `dev-app`)를 쓴다. `scripts/local.sh`는 셸과 `.env`에 이 값이나 `EGRESS_AUTHORIZER_TOKEN`이 없거나 비어 있으면 project마다 무작위 값을 만들어 상태 폴더(`AGENT_PLATFORM_STATE_DIR`, 기본 `~/.local/state/werft`)의 `<project>.POSTGRES_APP_PASSWORD`·`<project>.EGRESS_AUTHORIZER_TOKEN`에 두고 다음 실행에도 쓴다. 앱 비밀번호가 이 기본값이면 api가 시작을 거절한다(`INSTALLATION_PROFILE=test` 예외)([DB 레퍼런스](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)). worker 정지 유예(`WORKER_STOP_GRACE_SEC`, `120`초)와 `WORKER_CLAUDE_CONFIG_DIR`(`$HOME/.claude`), 내부 기한(heartbeat `2`초, worker lease `30`초, drain `100`초, 기동 `3600`초 등)은 코드 고정값이며 제거된 env는 `Ignored removed settings` 경고만 남긴다.
 - **판단 버퍼**: `JUDGMENT_BUFFER_DISK_MB`의 절반을 넘으면 API가 즉시 채널 따라잡기를 수행하고, 전부를 넘으면 reconciler가 가장 오래된 미판단 글부터 삭제한다(`octet_length(body)` 합계 기준).
 
 ### egress proxy와 설치 주소 보호
 
-목록 변수는 기본값에 덧붙이지 않고 **통째로 대체**한다. `EGRESS_CREDENTIAL_ALLOWLIST`는 API와 proxy에서 같게 맞추며, Compose의 포트·URL은 `infra/compose.core.yml`의 `x-egress-ports`로 맞춘다.
+목록 변수는 기본값에 덧붙이지 않고 **통째로 대체**한다. credential route는 API가 연결·저장소·object store·MCP 서버 설정 행으로 열므로 proxy에 넘길 목록이 없다. Compose의 포트·URL은 `infra/compose.core.yml`의 `x-egress-ports`로 맞춘다.
 
 | 변수 | 기본값 | Helm values | 설명 |
 | --- | --- | --- | --- |
 | `EGRESS_PROXY_HOST` | `0.0.0.0` | 없음 | proxy listener 바인드 주소 |
 | `EGRESS_PROXY_PORT` | `3128` | 없음 | forward proxy 포트 |
 | `EGRESS_CREDENTIAL_PORT` | `3129` | 없음 | credential route 포트 |
-| `WORKER_GATEWAY_URL` | Compose `http://api:3200` | 자동 생성 | worker가 control API로 보내는 우선 처리 주소 |
+| `WORKER_GATEWAY_URL` | Compose `http://api:3200` | 자동 생성 | worker가 control API로 보내는 우선 처리 주소. proxy가 API에 묻지 않고 여는 목적지(그 밖에는 `TRACE_INGEST_URL`뿐, 없으면 proxy 기동 거부) |
 | `EGRESS_BODY_ROOM_OBJECT_STORE_MIB` | 메모리 비례 계산 | `egressProxy.extraEnv` | object store 본문 버퍼(MiB, `512` 미만 경고) |
 | `EGRESS_BODY_ROOM_MODEL_MIB` | 메모리 비례 계산 | `egressProxy.extraEnv` | 모델 호출 본문 버퍼(MiB, `32` 미만 경고) |
 | `EGRESS_BODY_ROOM_OTHER_MIB` | 메모리 비례 계산 | `egressProxy.extraEnv` | 기타 credential route 본문 버퍼(MiB, `32` 미만 경고) |
-| `EGRESS_ALLOWLIST` | 빈 목록 | `config.egress.allowlist` | forward public `host:port` 목록(허용 주소로 이관 후 제거) |
-| `EGRESS_PRIVATE_ALLOWLIST` | Compose `api:3200,host.docker.internal:3200` | `config.egress.privateAllowlist` | forward private 목적지(link-local·reserved 금지) |
-| `EGRESS_CREDENTIAL_ALLOWLIST` | 주요 provider·패키지 레지스트리(test-ops 필수) | `config.egress.credentialAllowlist` | credential public `host:port` 목록 |
-| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | chart 빈 목록(로컬 시험용 host 포함) | `config.egress.credentialPrivateAllowlist` | credential private `host:port` 목록 |
+| `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` | chart 빈 목록(Compose는 로컬 가짜 서버) | `config.egress.credentialPrivateAllowlist`(api에만) | 이 릴리스만 API가 시작할 때 읽어, 적힌 `host:port`의 연결·저장소·MCP 서버 중 network 칸이 빈 행을 사설로 남긴다. 아무것도 열지 않으며 proxy는 읽지 않는다. 옮긴 뒤 지운다 |
 | `EGRESS_PRIVATE_DENY_HOSTS` | 빈 목록 | `config.egress.privateDenyHosts` | 내부망 연결에서 항상 차단할 host·IP(포트 금지) |
 | `EGRESS_PACKAGES_REDIRECT_ALLOWLIST` | 빈 목록 | `config.egress.packagesRedirectAllowlist` | 미사용(제거 대상; 실행 설정 `packages_redirect_hosts` 사용) |
 | `INTERNAL_API_PORT` | `3200` | 없음 | worker·대화 런타임용 `/internal` listener 포트 |
@@ -194,6 +190,8 @@ scheduler·reconciler·slack 루프의 주기와 기한은 코드에 고정된�
 | `EXECUTION_K8S_IMAGE_PULL_SECRETS` | 없음 | 쉼표 구분 imagePullSecrets 이름 |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` | 없음 | JSON object 형식 nodeSelector |
 | `EXECUTION_K8S_WORKER_TOLERATIONS` | 없음 | JSON array 형식 tolerations |
+| `EXECUTION_K8S_WORKER_RUNTIME_CLASS` | 없음 | worker Pod `runtimeClassName`(values `worker.runtimeClassName`, [더 강한 격리](/run-server/self-hosting/kubernetes#6-더-강한-격리gvisor-선택)) |
+| `EXECUTION_K8S_WORKER_USER_NAMESPACE` | `false` | `true`·`false`만 허용; `true`면 worker Pod에 `hostUsers: false`(values `worker.userNamespace`, [user namespace](/run-server/self-hosting/kubernetes#7-user-namespace선택)) |
 | `EXECUTION_K8S_WORKER_EPHEMERAL_STORAGE_MB` | `1024` | worker ephemeral-storage requests·limits(MiB) |
 | `EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE` | `false` | `true`·`false`만 허용; 저장소 하드 강제 운영자 선언([저장소](/run-server/self-hosting/reference/storage)) |
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `false` | `true`면 시작 시 worker `2`개 미만 노드 경고([용량 계획](/run-server/self-hosting/capacity#설치-때-노드-크기-경고선택)) |
@@ -208,7 +206,8 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
 | --- | --- | --- |
 | `EXECUTION_BACKEND` | 없음 | 항상 `kubernetes` |
 | `EXECUTION_K8S_STORAGE_CLASS` | `worker.storageClass` | 비면 미설정 |
-| `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | 제어 영역 Pod에도 적용 |
+| `EXECUTION_K8S_NAMESPACE` | `worker.namespace.name` | 비면 새 설치는 `<release namespace>-workers`, 이 설정 전 설치는 release namespace([worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)) |
+| `EXECUTION_K8S_IMAGE_PULL_SECRETS` | `images.pullSecrets` | 제어 영역 Pod에도 적용. 같은 이름의 Secret이 worker namespace에도 있어야 한다 |
 | `EXECUTION_K8S_WORKER_NODE_SELECTOR` · `TOLERATIONS` | `worker.nodeSelector` · `worker.tolerations` | JSON 직렬화 |
 | `WORKER_IMAGE` · `WORKER_IMAGES` | `images.registry`, `images.worker.*`, `images.workers` | digest 필수 |
 | `EXECUTION_INSTALLATION_ID` | `installationId` | NetworkPolicy label 겸용 |
@@ -218,6 +217,7 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
 | `SCHEDULER_NODE_CAPACITY_CHECK` | `scheduler.nodeCapacityCheck.enabled` | 기본 `false`, Node 읽기 ClusterRole 생성 |
 | `PLATFORM_ALLOW_UNATTENDED_PERMISSIONS` | `api.extraEnv` (`slack.extraEnv` 우선) | api·slack 공통 카탈로그 설정 |
 | 이관된 실행 설정 옛 env | `config.limits`, `*.extraEnv`, `slack.inputHoldSec` | migrate Job이 `1`회 이관(큰 `TRACE_*` 숫자는 문자열 따옴표 필수) |
+| 읽는 곳이 없는 옛 env: `PENDING_REQUEST_TTL_SEC`, `STORAGE_LIMIT_BYTES`, `SESSION_COST_LIMIT_USD`, `SESSION_TOKEN_LIMIT`, `WORKSPACE_ENFORCE`, `MAX_TURN_SECONDS`, `PROVIDER_MAX_RETRIES`, `SESSION_ARCHIVE_AFTER_DAYS`, `SESSION_ARCHIVE_DRY_RUN`, `EXECUTION_WORKSPACE_STOPPED_TTL_SEC`, `EXECUTION_WORKSPACE_PAUSED_TTL_SEC` | `config.limits`, `api.extraEnv`, `scheduler.extraEnv`, `api.workspaceEnforce`, `sessionArchive.afterDays`·`dryRun` | 값이 남아 있으면 migrate Job이 무시했다는 경고만 남긴다. 지우고 값은 콘솔 실행 설정에 둔다 |
 | 읽는 곳이 없는 옛 env: `WORKER_IDLE_TIMEOUT_SEC`, `EXECUTION_WORKSPACE_GC_MIN_AGE_SEC`, `CHECKPOINT_GC_DRY_RUN`, `RECONCILER_DRY_RUN`, `SLACK_ROLE_CLOSE_LINKS` | `worker.idleTimeoutSeconds`, `worker.workspace.gcMinAgeSec`, `checkpointGc.dryRun`, `reconciler.extraEnv`, `slack.extraEnv` | 값이 남아 있으면 migrate Job이 무시했다는 경고만 남긴다. 지우고 값은 콘솔 실행 설정에 둔다 |
 
 ## probe
@@ -251,8 +251,9 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
 
 | 키 | 읽는 구성요소 | 비고 |
 | --- | --- | --- |
-| `DATABASE_URL` | api, scheduler, reconciler, slack, migrate, GC, metrics, upgrade-check, archive | 필수 |
-| `EGRESS_AUTHORIZER_TOKEN` | api, egress-proxy | 최소 `32`자 동일 비밀 |
+| `DATABASE_URL` | migrate, upgrade-check | 필수. 표의 주인 role |
+| `APP_DATABASE_URL` | api, scheduler, reconciler, slack, GC, metrics, archive, purge, cut-turn hook(각자의 `DATABASE_URL`로), migrate(비밀번호) | 필수. role `werft_app`([DB 레퍼런스](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)) |
+| `EGRESS_AUTHORIZER_TOKEN` | api, egress-proxy | 최소 `32`자 동일 비밀. Compose 파일의 로컬 스택용 기본값이면 api가 시작을 거절한다(`INSTALLATION_PROFILE=test` 예외) |
 | `AWS_ACCESS_KEY_ID`, `AWS_SECRET_ACCESS_KEY` | api, checkpoint GC, session archive | `secrets.objectStoreKeys: true`일 때만(`false`면 IRSA) |
 | `PLATFORM_SECRET_KEY` / `PLATFORM_SECRET_KEY_FILE` | api, slack | 필수 `64`자 hex master key(둘 다 있으면 일치 필수) |
 
@@ -262,7 +263,6 @@ Helm chart([Kubernetes 설치](/run-server/self-hosting/kubernetes))가 values�
 | `secrets.objectStoreKeys: false`, `serviceAccounts.api.annotations` | 정적 키 대신 IRSA 사용(정적 키가 있으면 정적 키 우선) |
 | `secrets.externalSecret` | External Secrets Operator로 Secrets Manager 연동 |
 | `ingress` / `ingress.console.enabled` | `internal` ALB, `/readyz` healthcheck, SSE `300`초 idle timeout |
-| `config.egress.credentialAllowlist` | 기본값 대체(GitHub·S3·provider·레지스트리 모두 기재) |
 | `worker.storageClass`, `worker.nodeSelector`, `worker.tolerations` | worker 노드 그룹과 PVC StorageClass(`gp3`) |
 | `networkPolicy.enabled` | VPC CNI network policy agent 필요 |
 
@@ -314,11 +314,11 @@ API와 slack 역할(서비스 이름 `werft-slack` 고정)이 아래 키를 읽�
 OTEL_TRACES_EXPORTER=otlp
 OTEL_EXPORTER_OTLP_ENDPOINT=https://otel-collector.example.com:4318
 TRACE_INGEST_URL=http://api:4319
-EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 ```
 
-- **네트워크 경로**: worker는 수집기로 직접 나가지 않고 API ingest(`TRACE_INGEST_PORT`)를 거친다(수집기 host를 허용 주소에 넣으면 `400 trace_collector_host`). slack 컨테이너는 수집기로 직접 나가므로 NetworkPolicy가 `443` 외 포트를 막으면 별도 허용한다.
+- **네트워크 경로**: worker는 수집기로 직접 나가지 않고 API ingest(`TRACE_INGEST_PORT`)를 거친다(수집기 host를 허용 주소에 넣으면 `400 trace_collector_host`). egress proxy는 `TRACE_INGEST_URL`의 host와 포트를 API에 묻지 않고 연다. Compose와 chart(`api.extraEnv`)가 proxy에 같은 값을 넘긴다. slack 컨테이너는 수집기로 직접 나가므로 NetworkPolicy가 `443` 외 포트를 막으면 별도 허용한다.
 - **span 구조와 크기**: `/v1/**` 요청마다 `{METHOD} {route_template}` root span이, 세션 turn마다 `werft.turn`(`werft.turn.queue_wait_ms` 포함)이, Slack 처리마다 `werft.slack_event`·`werft.slack_delivery`가 생성된다. 수집기의 trace 최대 크기는 실행 설정의 `TRACE_MAX_BYTES_PER_TRACE`보다 크게 둔다.
+- **DB 쿼리 span**: API 요청 안의 쿼리마다 `SELECT`·`INSERT` 같은 CLIENT span이 생긴다(`BEGIN`·`COMMIT`은 실패할 때만). `db.query.text`는 `$1` 자리표 꼴 SQL만 싣고 값은 싣지 않으며, 256자에서 자른다. SQL 글에 적힌 상수는 따옴표로 묶인 것만 `?`로 가리고 숫자 상수는 가리지 않는다. 쿼리가 많은 route(`GET /v1/sessions/{id}`, `GET /v1/sessions/{id}/pending-requests`, `POST /v1/sessions`, worker `append-events`·`finalize`)는 쿼리 span 대신 요청 span에 `werft.db.query_count`·`werft.db.duration_ms`(쿼리 수·합계 ms)를 싣고, 실패한 쿼리만 `error.type`이 든 제 span을 낸다.
 
 ## 세션 제목 생성
 
@@ -335,7 +335,7 @@ EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 | 변수 | 읽는 곳 | 기본값 | 설명 |
 | --- | --- | --- | --- |
 | `CONVERSATION_RUNTIME_TOKEN` | api, 대화 런타임 | 없음 | 최소 `32`자 bearer(`/internal/conversation-runtime/*` 전용) |
-| `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | 없음 | 토큰 교체용 이전 bearer(교체 완료 후 제거) |
+| `CONVERSATION_RUNTIME_TOKEN_PREVIOUS` | api | 없음 | 토큰 교체용 이전 bearer(교체 완료 후 제거). api가 다시 뜨면 두 변수에서 뺀 값은 거절되고, 다시 넣고 띄우면 받는다 |
 | `CONVERSATION_TURN_SOCKET` | api | `/tmp/werft-conversation-turns.sock` | 운영자 CLI용 unix socket 경로 |
 | `CONVERSATION_TOPICS_DIR` | 대화 런타임 | `/conversation` | 주제별 임시 디렉터리 tmpfs 경로(필수) |
 | `CONVERSATION_STATUS_FILE` | 대화 런타임 | `/tmp/conversation-runtime-status.json` | healthcheck 상태 파일(`200`초 초과 시 unhealthy) |
@@ -348,5 +348,5 @@ EGRESS_PRIVATE_ALLOWLIST=api:3200,host.docker.internal:3200,api:4319
 모델 연결·저장소는 DB 행으로 관리하며 콘솔 또는 설정 문서(`{"version": 1, "connections": {…}, "repositories": {…}}`)로 일괄 다루며, 가져오기는 추가(`add`·`unchanged`·`inactive`·`needs_value`)만 수행하고 충돌 시 `409 REVISION_CONFLICT`(형식 오류는 `400 BAD_REQUEST`)로 아무것도 쓰지 않는다.
 
 - **Compose / Kubernetes CLI**: `bun run settings export > settings.json`, `bun run settings import --document - --dry-run < settings.json` (Kubernetes는 `bun run settings:k8s …`).
-- **API**: `GET /v1/installation/settings/export`, `POST /v1/installation/settings/import?dry_run=true` (admin 웹 세션 전용, API key `403`).
+- **API**: `GET /v1/installation/settings/export`, `POST /v1/installation/settings/import?dry_run=true` (admin 웹 세션 전용, API key `403`). 가져오기가 더하는 저장소는 git host가 지금 풀리는 주소로 network 칸(사설·공개)을 정한다. loopback이나 설치 자신의 주소면 `400 address_not_allowed`, 이름이 풀리지 않으면 `503`으로 아무것도 쓰지 않는다.
 - **제거된 레거시 설정**: `PLATFORM_CONFIG_DIR`·`PLATFORM_LEGACY_CONFIG_DIR`·`SESSION_CATALOG_JSON`·`SLACK_API_URL`·`SLACK_EVENTS_PUBLIC_URL`과 설정 문서의 `mcp_servers`·`profiles`는 사용하지 않는다(Slack 이벤트 입구 주소와 워크스페이스 MCP 서버는 콘솔에서 등록). `auth_kind: "github_app_explicit"` 행이 있는 DB는 이를 모르는 옛 이미지로 되돌리지 않는다.

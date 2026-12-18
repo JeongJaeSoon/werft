@@ -8,7 +8,10 @@ import {
   type ConversationTurnOrigin,
   conversationInputIdSchema,
 } from "@werft-ai/contracts";
-import type { QueuedConversationTurn } from "@werft-ai/platform";
+import type {
+  ConversationRuntimeToken,
+  QueuedConversationTurn,
+} from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { requestReplyJudgment } from "../conversations/conversation-judgments.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
@@ -98,6 +101,31 @@ export async function conversationTurnQueueFixture(db: Database) {
         input: { id: randomUUID(), text: "hello" },
         fresh_input: { id: randomUUID(), text: "context and hello" },
       };
+    },
+
+    /**
+     * A live runtime token of `seat`, its row in the table. The enrolled
+     * token the seat had is marked taken back and nothing else: its leases
+     * stand, which an enrolment would have ended.
+     */
+    async token(
+      seat: string,
+      origin: ConversationRuntimeToken["origin"],
+    ): Promise<ConversationRuntimeToken> {
+      const id = randomUUID();
+      const enrolled = origin === "enrolled";
+      if (enrolled) {
+        await db.execute(sql`
+          UPDATE conversation_runtime_tokens
+          SET revoked_at = now(), revoke_reason = 'reenrolled'
+          WHERE seat = ${seat} AND origin = 'enrolled' AND revoked_at IS NULL`);
+      }
+      await db.execute(sql`
+        INSERT INTO conversation_runtime_tokens (id, seat, token_hash, origin,
+          enrolled_via, runtime_id)
+        VALUES (${id}::uuid, ${seat}, decode(md5(${id}), 'hex'), ${origin},
+          ${enrolled ? "socket" : null}, ${enrolled ? randomUUID() : null}::uuid)`);
+      return { id, seat, origin };
     },
   };
 }

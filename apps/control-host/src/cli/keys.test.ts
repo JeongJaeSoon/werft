@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { join } from "node:path";
+import { UsageError } from "@werft-ai/platform";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
 import { type ApiKeyWriter, hashApiKey, issueApiKey } from "../api/keys.ts";
 import { type KeysCommand, parseKeysCommand } from "./keys.ts";
@@ -24,6 +25,7 @@ describe("API key issuance", () => {
     const writer: Pick<ApiKeyWriter, "create"> = {
       async create(input) {
         persisted.push(input);
+        return { expiresAt: null };
       },
     };
     const plaintext = "csp_generated_once";
@@ -53,6 +55,7 @@ describe("API key issuance", () => {
     const writer: Pick<ApiKeyWriter, "create"> = {
       async create(input) {
         persisted.push(input);
+        return { expiresAt: null };
       },
     };
     await issueApiKey(writer, {
@@ -82,6 +85,7 @@ describe("API key issuance", () => {
     const writer: Pick<ApiKeyWriter, "create"> = {
       async create() {
         writes += 1;
+        return { expiresAt: null };
       },
     };
     expect(
@@ -91,6 +95,48 @@ describe("API key issuance", () => {
       issueApiKey(writer, { ownerId: "owner-a", scopes: [] }),
     ).rejects.toThrow("at least one scope");
     expect(writes).toBe(0);
+  });
+
+  test("the days asked for go to the writer, whose expiry comes back; past the kind's maximum it is the operator's error", async () => {
+    const persisted: Parameters<ApiKeyWriter["create"]>[0][] = [];
+    const expiresAt = new Date();
+    const writer: Pick<ApiKeyWriter, "create"> = {
+      async create(input) {
+        persisted.push(input);
+        return input.expiresInDays === 400
+          ? { beyondMaxDays: 365 }
+          : { expiresAt };
+      },
+    };
+    const blank = await issueApiKey(writer, {
+      ownerId: "owner-a",
+      scopes: ["sessions:read"],
+    });
+    const asked = await issueApiKey(writer, {
+      ownerId: "owner-a",
+      scopes: ["sessions:read"],
+      expiresInDays: 30,
+    });
+    expect(blank.expiresAt).toBe(expiresAt);
+    expect(asked.expiresAt).toBe(expiresAt);
+    expect(persisted.map((input) => input.expiresInDays)).toEqual([
+      undefined,
+      30,
+    ]);
+
+    const refused = await issueApiKey(writer, {
+      workspaceId: WORKSPACE,
+      scopes: ["sessions:read"],
+      personalFor: USER,
+      expiresInDays: 400,
+    }).then(
+      () => null,
+      (error: unknown) => error,
+    );
+    expect(refused).toBeInstanceOf(UsageError);
+    expect((refused as Error).message).toBe(
+      "--expires-in-days is at most 365 for this kind of key",
+    );
   });
 });
 
@@ -574,6 +620,62 @@ describe("keys CLI arguments", () => {
       ownerId: WORKSPACE,
       scopes: ["sessions:read"],
     });
+  });
+
+  test("--expires-in-days takes a whole number of days on either create, and nothing on revoke", () => {
+    expect(
+      parseKeysCommand([
+        "create",
+        "owner-a",
+        "--scopes",
+        "sessions:read",
+        "--expires-in-days",
+        "30",
+      ]),
+    ).toEqual({
+      command: "create",
+      ownerId: "owner-a",
+      scopes: ["sessions:read"],
+      expiresInDays: 30,
+    });
+    expect(
+      parseKeysCommand([
+        "create",
+        "--workspace",
+        WORKSPACE,
+        "--personal",
+        USER,
+        "--scopes",
+        "sessions:read",
+        "--expires-in-days=365",
+      ]),
+    ).toEqual({
+      command: "create",
+      workspaceId: WORKSPACE,
+      scopes: ["sessions:read"],
+      personalFor: USER,
+      expiresInDays: 365,
+    });
+    // Without it the command names no expiry: the store fills the blank one.
+    expect(
+      parseKeysCommand(["create", "owner-a", "--scopes", "sessions:read"]),
+    ).not.toHaveProperty("expiresInDays");
+    for (const days of ["0", "-1", "1.5", "30d", "", " 30", "12345"]) {
+      expect(
+        () =>
+          parseKeysCommand([
+            "create",
+            "owner-a",
+            "--scopes",
+            "sessions:read",
+            `--expires-in-days=${days}`,
+          ]),
+        days,
+      ).toThrow(/^--expires-in-days must be a whole number of days\nUsage/);
+    }
+    expect(() =>
+      parseKeysCommand(["revoke", USER, "--expires-in-days", "30"]),
+    ).toThrow("Usage");
   });
 
   test("--scopes is required: no silent all-scope key", () => {
