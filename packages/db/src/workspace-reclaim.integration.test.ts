@@ -15,7 +15,7 @@ import {
 } from "@werft-ai/testkit/postgres";
 import { eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import { Pool } from "pg";
+import { Client, Pool } from "pg";
 import {
   createPostgresSchedulerStore,
   createPostgresSessionControl,
@@ -28,7 +28,9 @@ import {
   receipts,
   sessions,
   turns,
+  unassignedSessions,
 } from "./schema.ts";
+import { TEST_QUEUE } from "./testing/launches.ts";
 import { fixtureRelease, sessionPinColumns } from "./testing/spec-pins.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -494,5 +496,133 @@ integration("stopped workspace reclaim against resume on PostgreSQL", () => {
     const row = await sessionRow(session.id);
     expect(row.workspaceReclaimedAt).not.toBeNull();
     expect(row.dormantSince).not.toBeNull();
+  });
+
+  /**
+   * Active, no closing rules, its row last changed a day and a minute ago
+   * (its worker leaving), turn 1 run and checkpoint 1 taken at it.
+   */
+  async function detachedSession() {
+    const session = await expiredStoppedSession();
+    await db
+      .update(sessions)
+      .set({ admissionState: "active", status: "idle", checkpointRevision: 1 })
+      .where(eq(sessions.id, session.id));
+    const [turn] = await db
+      .insert(turns)
+      .values(ranTurn(session.id, 1, new Date(Date.now() - 2 * DAY_MS)))
+      .returning({ id: turns.id });
+    if (!turn) throw new Error("no turn");
+    await db.insert(checkpoints).values({
+      sessionId: session.id,
+      revision: 1,
+      manifestRef: `manifests/${session.id}/1`,
+      manifestSha256: createHash("sha256").update(session.id).digest("hex"),
+      turnId: turn.id,
+    });
+    return session;
+  }
+
+  test("(PostgreSQL) an active session no worker served for a day gives up its workspace; one whose checkpoint is short of its last turn keeps it", async () => {
+    const covered = await detachedSession();
+    const uncovered = await detachedSession();
+    await db
+      .insert(turns)
+      .values(ranTurn(uncovered.id, 2, new Date(Date.now() - 2 * DAY_MS)));
+    const volumes = new Map([
+      [covered.workspace, covered.id],
+      [uncovered.workspace, uncovered.id],
+    ]);
+    const removed: string[] = [];
+
+    // No detached TTL named: the pass's own day applies.
+    const summary = await reclaimWorkspaces({
+      backend: daemon(volumes, async (id) => {
+        removed.push(id);
+        return { outcome: "removed" };
+      }),
+      logger: quiet,
+      store: store(),
+      workspaceTtls: { stoppedTtlMs: DAY_MS, pausedTtlMs: DAY_MS },
+    });
+
+    expect(removed).toEqual([covered.workspace]);
+    expect(summary.workspacesReclaimed).toEqual([covered.workspace]);
+    expect(summary.workspacesFailed).toEqual([]);
+    const gone = await sessionRow(covered.id);
+    expect(gone.admissionState).toBe("active");
+    expect(gone.workspaceReclaimId).toBeNull();
+    expect(gone.workspaceReclaimedAt).not.toBeNull();
+    const kept = await sessionRow(uncovered.id);
+    expect(kept.workspaceReclaimId).toBeNull();
+    expect(kept.workspaceReclaimedAt).toBeNull();
+  });
+
+  test("(PostgreSQL) a launch that takes a detached session's row first keeps its workspace: the claim waits for it and backs off", async () => {
+    const session = await detachedSession();
+    await db.insert(unassignedSessions).values({ sessionId: session.id });
+    // Both queue behind a held lock on the session row, the launch first, so
+    // the claim is judged on the launch it waited for, never on a row read
+    // before it.
+    const holder = new Client({ connectionString: database.url });
+    await holder.connect();
+    const waiting = async (count: number) => {
+      for (let i = 0; i < 200; i += 1) {
+        const { rows } = await pool.query<{ n: number }>(
+          "SELECT count(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND wait_event_type = 'Lock'",
+        );
+        if ((rows[0]?.n ?? 0) >= count) return;
+        await Bun.sleep(25);
+      }
+      throw new Error(`fewer than ${count} waiting on the session row`);
+    };
+    try {
+      await holder.query("BEGIN");
+      await holder.query("SELECT 1 FROM sessions WHERE id = $1 FOR UPDATE", [
+        session.id,
+      ]);
+      const launch = store().reserveLaunch({
+        backend: "local_docker",
+        image: "sha256:worker",
+        now: new Date(),
+        queue: TEST_QUEUE,
+        resources: { cpus: 1, memoryBytes: 512 * 1024 * 1024, pidsLimit: 256 },
+        sessionId: session.id,
+        slotLimit: 1_000,
+      });
+      await waiting(1);
+      const claim = store().claimWorkspaceReclaim({
+        detachedTtlMs: DAY_MS,
+        sessionId: session.id,
+        workspaceId: session.workspace,
+      });
+      await waiting(2);
+      await holder.query("COMMIT");
+
+      expect(await launch).not.toBeNull();
+      expect(await claim).toEqual({ kind: "retained" });
+    } finally {
+      await holder.end();
+    }
+    const row = await sessionRow(session.id);
+    expect(row.executionId).not.toBeNull();
+    expect(row.workspaceReclaimId).toBeNull();
+  });
+
+  test("(PostgreSQL) more workspaces than a statement takes parameters are judged in one query", async () => {
+    const session = await detachedSession();
+    const recent = await detachedSession();
+    await db
+      .update(sessions)
+      .set({ updatedAt: new Date() })
+      .where(eq(sessions.id, recent.id));
+    const unknown = Array.from({ length: 70_000 }, () => crypto.randomUUID());
+
+    expect(
+      await store().filterRetainedSessions(
+        [...unknown, session.id, recent.id],
+        { detachedTtlMs: DAY_MS },
+      ),
+    ).toEqual([recent.id]);
   });
 });

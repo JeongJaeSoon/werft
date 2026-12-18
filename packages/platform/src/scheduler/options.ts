@@ -46,6 +46,20 @@ export const DEFAULT_STOPPED_WORKSPACE_TTL_MS = 24 * 60 * 60 * 1_000;
 export const DEFAULT_PAUSED_WORKSPACE_TTL_MS = 24 * 60 * 60 * 1_000;
 
 /**
+ * How long an active session keeps its workspace once no worker serves it.
+ * Past it, with a checkpoint that covers its last turn, the volume is only
+ * disk: its next input restores that checkpoint on a new one. Not a setting.
+ */
+export const DETACHED_WORKSPACE_TTL_MS = 24 * 60 * 60 * 1_000;
+
+/**
+ * Detached sessions one pass takes the workspace of. The first pass after an
+ * upgrade meets every volume kept until then, and each removal is a call to
+ * the provider inside the pass's time; the others go in later passes.
+ */
+export const DETACHED_RECLAIM_BATCH = 100;
+
+/**
  * How long a claimed resource on an older isolation contract is left to
  * finish its turn before it is replaced anyway. The control host
  * derives it from the installation's turn limit; this covers callers that

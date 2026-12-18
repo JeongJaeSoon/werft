@@ -205,6 +205,8 @@ const ADDED_COLUMNS: Record<string, string[]> = {
     "last_used_at",
     // 0163
     "name",
+    // 0575
+    "lifetime_applied_at",
   ],
   receipts: ["actor", "request_id"],
 };
