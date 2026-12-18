@@ -3244,10 +3244,10 @@
       "breakpoints": true
     },
     {
-      "idx": 582,
+      "idx": 586,
       "version": "7",
       "when": 1797579585282,
-      "tag": "0582_mcp_connection_auth_kinds",
+      "tag": "0586_mcp_connection_auth_kinds",
       "breakpoints": true
     }
   ]
