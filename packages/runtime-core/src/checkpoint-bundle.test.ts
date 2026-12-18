@@ -25,11 +25,52 @@ describe("checkpoint bundle refs", () => {
       refs: {
         branch: "refs/heads/main",
         head,
+        index: null,
         instructions: null,
         sources: [],
         upstream: null,
         worktree,
       },
+    });
+  });
+
+  test("reads the index commit, and refuses one that does not build on HEAD", () => {
+    const index = "3".repeat(40);
+    const refsOf = (parents?: readonly string[]) =>
+      checkpointBundleRefs(
+        [
+          ["refs/checkpoint/head", head],
+          ["refs/checkpoint/worktree", worktree],
+          ["refs/checkpoint/index", index],
+        ],
+        worktree,
+        parents,
+      );
+
+    expect(refsOf([head])).toMatchObject({
+      status: "valid",
+      refs: { head, index, worktree },
+    });
+    for (const parents of [undefined, [], [worktree], [head, worktree]]) {
+      expect(refsOf(parents)).toEqual({
+        status: "invalid",
+        reason:
+          "Checkpoint bundle's refs/checkpoint/index does not build on HEAD's commit",
+      });
+    }
+    expect(
+      checkpointBundleRefs(
+        [
+          ["refs/checkpoint/head", head],
+          ["refs/checkpoint/worktree", worktree],
+          ["refs/checkpoint/index", null],
+        ],
+        worktree,
+        [head],
+      ),
+    ).toEqual({
+      status: "invalid",
+      reason: "Checkpoint bundle's refs/checkpoint/index is not a commit",
     });
   });
 

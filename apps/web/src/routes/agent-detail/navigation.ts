@@ -9,18 +9,33 @@ import {
 
 export const AGENT_TABS = [
   "overview",
-  "conversations",
-  "proposals",
-  "routines",
-  "card",
-  "release",
-  "access",
+  "settings",
+  "permissions",
   "memory",
-  "admins",
+  "routines",
   "slack",
   "github",
+  "conversations",
+  "proposals",
 ] as const;
 export type AgentTab = (typeof AGENT_TABS)[number];
+
+/** The tabs settings and permissions took in, and where each one's address now opens. */
+const MOVED_TABS = {
+  card: { tab: "settings", section: "set-basic" },
+  release: { tab: "settings", section: "set-release" },
+  access: { tab: "settings", section: "set-mcp" },
+  admins: { tab: "permissions", section: "acc-people" },
+} as const satisfies Record<
+  string,
+  { readonly tab: AgentTab; readonly section: string }
+>;
+
+export function movedTab(tab: unknown) {
+  return typeof tab === "string" && Object.hasOwn(MOVED_TABS, tab)
+    ? MOVED_TABS[tab as keyof typeof MOVED_TABS]
+    : undefined;
+}
 
 export interface AgentSearch {
   readonly notice?: "created";
@@ -49,12 +64,12 @@ export function agentSearch(search: Record<string, unknown>): AgentSearch {
 /** The tab holding each section a result is placed in. */
 export const PLACE_TAB = {
   page: undefined,
-  card: "card",
-  workspaceMcp: "access",
-  skills: "access",
-  credentials: "access",
-  releases: "release",
-  admins: "admins",
+  card: "settings",
+  workspaceMcp: "settings",
+  skills: "settings",
+  credentials: "permissions",
+  releases: "settings",
+  admins: "permissions",
 } as const satisfies Record<Place, AgentTab | undefined>;
 
 /** Where the keyboard goes once `tab` is showing. */

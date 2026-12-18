@@ -80,7 +80,6 @@ import {
   lfsDownloadHref,
   type McpCall,
   mcpCallOf,
-  type Parse,
   pushNotice,
   REDIRECT_STATUSES,
   routeOf,
@@ -308,6 +307,7 @@ export type CredentialProxyOptions = {
    * a loaded runner gets round to it.
    */
   exchangeDeadline?: (timeoutMs: number) => AbortSignal;
+  goRetractionsTimeoutMs?: number;
   hostname?: string;
   /**
    * Bun's idle clock, in seconds, where nothing else sets it: before a
@@ -745,11 +745,11 @@ export function startCredentialProxy(
   const {
     listingForWorker,
     pypiForWorker,
-    releaseTimesAt,
+    registryReader,
     refusedYoung,
     manifestForWorker,
     datedForWorker,
-  } = createPackageReads({ logger, releaseTimes, reply, send });
+  } = createPackageReads({ logger, releaseTimes, reply, send }, options);
 
   async function exchange(
     request: Request,
@@ -1169,17 +1169,15 @@ export function startCredentialProxy(
       // Where a version's release time is read: the same registry, at the
       // address the request went to.
       const goBase = aged.registry === "go" ? aged.base : "";
+      const { at, retractionsOf } = registryReader(
+        upstream,
+        dialled,
+        base,
+        goBase,
+        grant,
+        signal,
+      );
       const timesOf = (version: string) => {
-        const at = (path: string, accept: string, parse: Parse) =>
-          releaseTimesAt(
-            upstream,
-            dialled,
-            `${base}${path}`,
-            accept,
-            parse,
-            grant,
-            signal,
-          );
         if (aged.registry === "npm") {
           return at(packumentPathOf(aged.name), "application/json", (body) =>
             releaseTimesOf(JSON.parse(new TextDecoder().decode(body))),
@@ -1205,6 +1203,7 @@ export function startCredentialProxy(
           bunClient,
           fields,
           timesOf,
+          retractionsOf,
         );
       }
       if (aged.kind === "dated" && request.method === "GET") {
