@@ -35,7 +35,7 @@ POST requests also carry an `Idempotency-Key` header. The examples make a new on
 scripts/local.sh up --fake-model
 KEY=$(scripts/local.sh demo-key \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)
-AGENT=$(scripts/local.sh demo-release release-notes)
+AGENT=$(scripts/local.sh demo-agent release-notes)
 # The receipt of a push request is read with a second key, not the key that opened the session.
 APPROVER_KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:approve)
 API=http://127.0.0.1:3000
@@ -116,20 +116,20 @@ To hand an agent some work, create a session. The first message becomes the firs
 First, list the agents this key can start and their ids.
 
 ```bash
-curl -sS "$API/v1/usable-agents" "${H[@]}" | jq '.items[] | {slug, active_release_id}'
+curl -sS "$API/v1/usable-agents" "${H[@]}" | jq '.items[] | {slug, id}'
 ```
 
-Create the session with the id you got. A session always runs the agent's current settings.
+Pass the `id` you got as `agent_id` to create the session. A session always runs the agent's current settings, the ones saved last.
 
 ```sh
 curl -sS "$API/v1/sessions" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
-  -d '{"agent_release_id":"<agent-release-id>","message":"Summarize the meeting notes in three lines."}'
+  -d '{"agent_id":"<agent-id>","message":"Summarize the meeting notes in three lines."}'
 ```
 
 {/*
 ```bash
 CREATE_BODY=$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-permission","steps":[{"tool":"Write","input":{"file_path":".claude/api-guide.txt","content":"guide\n"}}],"final":"wrote .claude/api-guide.txt"}' \
-  '{agent_release_id:$agent, repository_id:"sample-app", message:$message}')
+  '{agent_id:$agent, repository_id:"sample-app", message:$message}')
 created=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" --data "$CREATE_BODY")
 echo "$created" | jq -e '.status == "queued" and .turn_id == "1"'
@@ -141,6 +141,8 @@ SID=$(echo "$created" | jq -r .session_id)
 - With `repository_id`, the session works in that repository. Without it, an agent with GitHub settings starts with no repository ([Start a session](/sessions/start)).
 - With `model`, the session uses that model instead of the one on the agent's card.
 - When no worker is free, the session waits as `queued` instead of being refused.
+- An agent in another workspace, a private agent you may not use, and an agent not yet published all answer `404 NOT_FOUND`, the same as an agent that does not exist.
+- The old `agent_release_id` is still accepted for one release. A session created with it gets a `Deprecation: true` header on the `201` response, and the field goes away in the next release, so move to `agent_id`. Sending both fields, or neither, is `400 BAD_REQUEST`. Only a preview (`preview: true`) still names the release to try with `agent_release_id`.
 
 Common errors:
 
@@ -378,7 +380,7 @@ curl -sS "$API/v1/sessions/$SID/close" "${H[@]}" -H "Idempotency-Key: $(uuidgen)
 close_session=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-close","steps":[],"final":"work is done"}' \
-    '{agent_release_id:$agent, repository_id:"sample-app", message:$message}')")
+    '{agent_id:$agent, repository_id:"sample-app", message:$message}')")
 CSID=$(echo "$close_session" | jq -r .session_id)
 wait_for "/v1/sessions/$CSID/turns/1" .status completed
 CLOSE_KEY=$(uuidgen)

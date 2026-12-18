@@ -59,6 +59,9 @@ export function registerSessionRoutes(
         ...requestTraceContext(),
       }),
     );
+    if (body.agent_release_id !== undefined) {
+      context.header("Deprecation", "true");
+    }
     return jsonWithSchema(context, createSessionResponseSchema, created, 201);
   });
 
