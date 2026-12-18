@@ -8,8 +8,6 @@ import type {
   ListTeamsResponse,
   PutTeamBudgetLimitRequest,
   PutTeamBudgetLimitResponse,
-  SearchSlackChannelsQuery,
-  SearchSlackChannelsResponse,
   SetTeamManagingChannelRequest,
   SetTeamMemberRoleRequest,
   TeamBudgetLimitResponse,
@@ -19,7 +17,6 @@ import type {
   TeamView,
   UpdateTeamRequest,
 } from "@werft-ai/contracts";
-import { SLACK_BINDING_MESSAGES } from "@werft-ai/contracts";
 import type { AuthorizationPolicy, Caller } from "./policy.ts";
 import type {
   Team,
@@ -166,16 +163,6 @@ export function createTeamService(deps: {
   authorization: AuthorizationPolicy;
   store: TeamStore;
   newId?: () => string;
-  /**
-   * The public channels of the workspace's installed Slack app, for the
-   * picker of a team's managing channel; absent where Slack is not wired.
-   */
-  slackChannels?: {
-    searchPublic(
-      workspaceId: string,
-      query: SearchSlackChannelsQuery,
-    ): Promise<SearchSlackChannelsResponse>;
-  };
 }) {
   const { authorization, store } = deps;
   const newId = deps.newId ?? (() => crypto.randomUUID());
@@ -346,21 +333,14 @@ export function createTeamService(deps: {
       };
     },
 
-    // The channels a person may pick from are those they may name: the same
-    // rule, so the picker never offers what the PUT would refuse.
-    async searchSlackChannels(
-      caller: Caller,
-      teamId: string,
-      query: SearchSlackChannelsQuery,
-    ): Promise<SearchSlackChannelsResponse> {
-      await channelNamer(caller, teamId);
-      if (deps.slackChannels === undefined) {
-        throw new SessionServiceError(
-          "SLACK_NOT_INSTALLED",
-          SLACK_BINDING_MESSAGES.notInstalled,
-        );
-      }
-      return deps.slackChannels.searchPublic(caller.ownerId, query);
+    // Whoever may name the team's channel may search the channels to pick
+    // from: the same rule, so the picker never offers what the PUT would
+    // refuse. A team that is not there, or is another workspace's, is not
+    // found, as the PUT answers; the refusal for the role comes first, so a
+    // person who may not name it learns nothing of which teams exist.
+    async requireChannelSearch(caller: Caller, teamId: string): Promise<void> {
+      const { workspaceId } = await channelNamer(caller, teamId);
+      if (!(await store.get(workspaceId, teamId))) throw NOT_FOUND();
     },
 
     // The team's own members name it as well as the managers: they administer

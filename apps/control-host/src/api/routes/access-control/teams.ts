@@ -30,6 +30,7 @@ import {
   updateTeamRequestSchema,
 } from "@werft-ai/contracts";
 import type { AgentAdminService, TeamService } from "@werft-ai/platform";
+import type { SlackChannelSearchService } from "../../../wiring/chat-slack.ts";
 import {
   type ApiRouter,
   apiRoute,
@@ -42,6 +43,10 @@ export function registerTeamRoutes(
   router: ApiRouter,
   teams: TeamService,
   agentAdmins: AgentAdminService,
+  slackChannels: Pick<
+    SlackChannelSearchService,
+    "searchWorkspacePublicChannels"
+  >,
 ) {
   apiRoute(router, "createTeam", async (context) => {
     const body = await parseJsonBody(context, createTeamRequestSchema);
@@ -81,12 +86,19 @@ export function registerTeamRoutes(
   apiRoute(router, "searchTeamSlackChannels", async (context) => {
     const params = requireParams(context, teamIdParamsSchema);
     const query = requireQuery(context, searchSlackChannelsQuerySchema);
-    const found = await teams.searchSlackChannels(
-      context.get("caller"),
-      params.team_id,
+    const caller = context.get("caller");
+    await teams.requireChannelSearch(caller, params.team_id);
+    // Public channels only: a private one's name is not for everyone who may
+    // name the team's channel.
+    const found = await slackChannels.searchWorkspacePublicChannels(
+      caller.ownerId,
       query,
     );
-    return jsonWithSchema(context, searchSlackChannelsResponseSchema, found);
+    return jsonWithSchema(
+      context,
+      searchSlackChannelsResponseSchema,
+      found.page,
+    );
   });
 
   apiRoute(router, "setTeamManagingChannel", async (context) => {

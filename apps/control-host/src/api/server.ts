@@ -1371,11 +1371,6 @@ const shares = createSessionShareService({
 const teams = createTeamService({
   authorization,
   store: createPostgresTeamStore(db),
-  slackChannels: {
-    searchPublic: async (workspaceId, query) =>
-      (await slackChannels.searchWorkspacePublicChannels(workspaceId, query))
-        .page,
-  },
 });
 const judgeConnections = settingsJudgeConnections(catalogRegistry);
 const achievementRules = createAchievementRuleService({
@@ -2391,7 +2386,7 @@ const app = createApiApp({
     registerSlackInstallRoutes(router, { service: slackInstall, logger });
     registerSlackNoticeRoutes(router, slackNotices);
     registerApiKeyRoutes(router, apiKeys);
-    registerTeamRoutes(router, teams, agentAdmins);
+    registerTeamRoutes(router, teams, agentAdmins, slackChannels);
     registerAgentUsageRoutes(router, agentUsage);
     registerAgentCallerLimitsRoutes(router, agentCallerLimits);
     registerCredentialBindingRoutes(router, credentialBindingService);
