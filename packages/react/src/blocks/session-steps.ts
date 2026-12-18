@@ -4,9 +4,22 @@ import {
   type PendingRequest,
   type SessionDetail,
   TURN_RAN_LONG_REASON,
+  TURN_STORAGE_UNAVAILABLE_REASON,
+  TURN_WORKER_GONE_REASON,
   type TurnSummary,
 } from "@werft-ai/contracts";
 import type { SessionEventFrame } from "../sessions.ts";
+
+/** The words of a cut-off turn whose reason has its own; each view words the rest. */
+export function cutOffReasonWords(reason: string | null | undefined) {
+  if (reason === TURN_WORKER_GONE_REASON) {
+    return "session.event.workerGone" as const;
+  }
+  if (reason === TURN_STORAGE_UNAVAILABLE_REASON) {
+    return "session.event.storageUnavailable" as const;
+  }
+  return undefined;
+}
 
 /**
  * Where one turn of the session stands. A turn is a step: the API has no plan,

@@ -10,6 +10,8 @@ export type FakePlatformMcp = {
   readonly url: string;
   /** tools/call requests that reached the tool. */
   calls(): number;
+  /** tools/list requests answered. */
+  lists(): number;
   stop(): Promise<void>;
 };
 
@@ -29,8 +31,11 @@ export function startFakePlatformMcp(options: {
   handshakeDelayMs?: number;
   /** Nothing to serve: its instructions alone, no tool, resource or prompt. */
   bare?: boolean;
+  /** The `_meta` of `probe`'s entry in `tools/list`, read at each request. */
+  probeMeta?: () => Record<string, unknown> | undefined;
 }): FakePlatformMcp {
   let calls = 0;
+  let lists = 0;
   let refusals = options.refuseFirst ?? 0;
   const server = Bun.serve({
     hostname: "127.0.0.1",
@@ -43,14 +48,16 @@ export function startFakePlatformMcp(options: {
         refusals -= 1;
         return new Response("unavailable", { status: 503 });
       }
-      if (options.handshakeDelayMs !== undefined) {
-        const asked = (await request
-          .clone()
-          .json()
-          .catch(() => undefined)) as { method?: unknown } | undefined;
-        if (asked?.method === "initialize") {
-          await Bun.sleep(options.handshakeDelayMs);
-        }
+      const asked = (await request
+        .clone()
+        .json()
+        .catch(() => undefined)) as { method?: unknown } | undefined;
+      if (asked?.method === "tools/list") lists += 1;
+      if (
+        options.handshakeDelayMs !== undefined &&
+        asked?.method === "initialize"
+      ) {
+        await Bun.sleep(options.handshakeDelayMs);
       }
       const mcp = new McpServer(
         { name: "fake-platform", version: "1" },
@@ -66,9 +73,13 @@ export function startFakePlatformMcp(options: {
     },
   });
   function serve(mcp: McpServer) {
+    const meta = options.probeMeta?.();
     mcp.registerTool(
       "probe",
-      { description: "Says the platform server answered" },
+      {
+        description: "Says the platform server answered",
+        ...(meta === undefined ? {} : { _meta: meta }),
+      },
       async () => {
         calls += 1;
         return { content: [{ type: "text", text: "probe:ok" }] };
@@ -91,6 +102,7 @@ export function startFakePlatformMcp(options: {
   return {
     url: `http://127.0.0.1:${server.port}/mcp`,
     calls: () => calls,
+    lists: () => lists,
     stop: async () => {
       await server.stop(true);
     },

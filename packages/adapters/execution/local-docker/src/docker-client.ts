@@ -163,13 +163,18 @@ export type ContainerSummary = {
   Labels: Record<string, string> | null;
   Names: string[];
   /**
-   * Each network the container is on with its address there, empty while
-   * it is not running. A listing carries it; nothing here writes it.
+   * Each network the container is on, keyed by name, with its address and
+   * endpoint there; both empty while it is not running. A listing carries
+   * it; nothing here writes it.
    */
   NetworkSettings?: {
     Networks?: Record<
       string,
-      { GlobalIPv6Address?: string; IPAddress?: string } | null
+      {
+        EndpointID?: string;
+        GlobalIPv6Address?: string;
+        IPAddress?: string;
+      } | null
     > | null;
   } | null;
   State: string;

@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, test } from "bun:test";
 import { createHash, randomUUID } from "node:crypto";
 
-import { createLogger, MemoryLogSink } from "../index.ts";
+import { PGlite } from "@electric-sql/pglite";
+import { DrizzleQueryError, sql } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/pglite";
+import { createLogger, MemoryLogSink, PARAMS_WITHHELD } from "../index.ts";
 import { parseTracingSettings } from "./config.ts";
 import { createOtelTracer, type OtelTracer } from "./otel-tracer.ts";
 import { conversationTurnTraceId, turnTraceId } from "./trace-id.ts";
@@ -19,6 +22,8 @@ interface Received {
   readonly tenant: string | null;
   readonly auth: string | null;
   readonly bytes: number;
+  // The protobuf as UTF-8: its strings stay readable.
+  readonly text: string;
 }
 
 function startFakeCollector() {
@@ -33,6 +38,7 @@ function startFakeCollector() {
         tenant: request.headers.get("x-scope-orgid"),
         auth: request.headers.get("authorization"),
         bytes: body.byteLength,
+        text: new TextDecoder().decode(body),
       });
       return new Response(null, { status: 200 });
     },
@@ -296,6 +302,31 @@ describe("otel tracer", () => {
       auth: "Bearer t",
     });
     expect(collector.received[0]?.bytes).toBeGreaterThan(0);
+  });
+
+  test("a failed query's status keeps its statement, never a parameter's value", async () => {
+    const { collector, tracer } = setup();
+    const client = new PGlite();
+    const planted = `planted-${randomUUID()}`;
+    try {
+      await expect(
+        tracer.withSpan("slack.inbound", {}, async () => {
+          await drizzle(client).execute(
+            sql`select ${planted}::text, ${2 ** 31}::int4`,
+          );
+        }),
+      ).rejects.toBeInstanceOf(DrizzleQueryError);
+    } finally {
+      await client.close();
+    }
+    await tracer.shutdown();
+    expect(collector.received).toHaveLength(1);
+    // The status message is the only text the span carries from the error.
+    const exported = collector.received[0]?.text ?? "";
+    expect(exported).toContain(
+      `Failed query: select $1::text, $2::int4\nparams: ${PARAMS_WITHHELD}`,
+    );
+    expect(exported).not.toContain(planted);
   });
 
   test("the resource names the image's version as the log lines do", async () => {

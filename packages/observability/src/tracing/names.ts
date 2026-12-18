@@ -21,4 +21,26 @@ export const SPAN_ATTRIBUTES = {
   errorCode: "werft.error.code",
   errorCategory: "werft.error.category",
   errorRetryable: "werft.error.retryable",
+  // On a request span whose statements are summed rather than drawn.
+  dbQueryCount: "werft.db.query_count",
+  dbDurationMs: "werft.db.duration_ms",
 } as const;
+
+// A database span is named by the database convention: the statement's
+// leading word when it is one of these, the system's name otherwise. Never a
+// table: the name stays one of a fixed few.
+export const DB_SYSTEM = "postgresql";
+export const DB_OPERATIONS: ReadonlySet<string> = new Set([
+  "SELECT",
+  "INSERT",
+  "UPDATE",
+  "DELETE",
+  "WITH",
+  "BEGIN",
+  "COMMIT",
+  "ROLLBACK",
+  "SAVEPOINT",
+  "RELEASE",
+  "SET",
+  "LOCK",
+]);

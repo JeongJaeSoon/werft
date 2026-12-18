@@ -314,12 +314,11 @@ describe("담당 팀 구성원과 바깥 구성원", () => {
       screen.queryByRole("button", { name: "상세 설정 편집", hidden: true }),
     ).toBeNull();
     const user = await setupUser();
-    await user.click(screen.getByRole("tab", { name: "릴리스" }));
     await screen.findByRole("tabpanel");
     expect(
       screen.queryByRole("button", { name: "새 릴리스", hidden: true }),
     ).toBeNull();
-    await user.click(screen.getByRole("tab", { name: "관리자" }));
+    await user.click(screen.getByRole("tab", { name: "권한" }));
     expect(await screen.findByText("재무")).toBeDefined();
     expect(screen.queryByLabelText("담당 팀으로 정할 팀")).toBeNull();
     expect(
@@ -442,9 +441,7 @@ describe("새 에이전트의 담당 팀", () => {
       await screen.findByLabelText("모델"),
       "claude-sonnet-5",
     );
-    await user.click(
-      screen.getByRole("button", { name: "저장하고 미리 써 보기" }),
-    );
+    await user.click(screen.getByRole("button", { name: "저장하고 시험하기" }));
     await waitFor(() =>
       expect(
         (

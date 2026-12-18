@@ -16,6 +16,13 @@ outcome: "지원 창과 worker pin을 보존하며 chart를 교체한다"
 - [변경 기록](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)과 [단일 서버 업그레이드 릴리스별 작업](/run-server/self-hosting/upgrade-compose#릴리스별-작업)에서 현재 버전과 대상 버전 사이의 운영자 작업을 먼저 읽는다.
 - 설치별 values 파일, `jq`·`helm`·`kubectl`, 현재 deployed revision, `worker-previous.json`(단일 이미지 설치), DB·S3 백업을 준비한다.
 - [공통 실행 전 게이트](/run-server/self-hosting/upgrade-compose#실행-전-게이트)와 [Kubernetes 설치 준비물](/run-server/self-hosting/kubernetes#준비물)(context·namespace·fullname)을 확인한다.
+- Secret에 `APP_DATABASE_URL`이 없으면 먼저 아래 둘을 한다. 앱은 이 값으로 표의 행만 다루는 role `werft_app`에 붙는다. 이 값이 없으면 migrate Job이 `APP_DATABASE_URL is required`로 업그레이드를 멈추고, 앞선 release가 그대로 돈다.
+  1. DBA가 role `werft_app`을 만든다. SQL과 지킬 점은 [DB 레퍼런스](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)에 있다.
+  2. Secret을 만든 `0700` 디렉터리에 `APP_DATABASE_URL` 파일(`postgresql://werft_app:<app-password>@<host>:5432/<db>`)을 더하고 Secret을 다시 적용한다. External Secrets를 쓰면 저장소 항목에 같은 이름의 속성을 더한다.
+
+```bash
+kubectl -n werft create secret generic werft --from-file=<secret-dir> --dry-run=client -o yaml | kubectl apply -f -
+```
 
 배포 전 시험 설치에서 새 control-host + 직전 worker 조합으로 turn `1` 완료 → worker Pod 제거 → checkpoint에서 turn `2` 완료 및 API의 worker 요청 `400` 부재를 확인한다.
 
@@ -49,7 +56,7 @@ echo '{"images": {"worker": {"runtime": null}}}' > worker-reset.json
 echo '{"images": {"workerPrevious": {"runtime": null}}}' > worker-previous-reset.json
 ```
 
-2. 먼저 egress proxy만 대상 이미지로 교체한다(자체 이미지를 쓰는 설치는 설치 values의 `images.controlHost`·`images.egressProxy`를 먼저 대상 이미지로 갱신한다).
+2. 먼저 egress proxy만 대상 이미지로 교체한다(자체 이미지를 쓰는 설치는 설치 values의 `images.controlHost`·`images.egressProxy`를 먼저 대상 이미지로 갱신한다). egress proxy는 `WORKER_GATEWAY_URL` 없이 뜨지 않는다. chart가 scheduler와 같은 값을 넘기므로 `scheduler.extraEnv`·`config.limits`로 비워 두지 않는다. 옛 `config.egress.privateAllowlist`의 사설 주소는 `4`단계에서 api가 시작할 때 허용 주소로 옮겨지므로 그 전까지 거절된다([egress proxy가 forward 목록 둘을 버리는 릴리스](/run-server/self-hosting/upgrade-compose#egress-proxy가-forward-목록-둘을-버리는-릴리스)). 이 proxy는 credential 목록도 읽지 않으므로 옛 api가 표시 없이 준 credential grant도 `4`단계까지 거절된다([egress proxy가 credential 목록 둘을 버리는 릴리스](/run-server/self-hosting/upgrade-compose#egress-proxy가-credential-목록-둘을-버리는-릴리스)). chart는 `credentialAllowlist`를 api에 넘기지 않으므로, 두 목록에 같이 있던 host도 `4`단계에서 사설로 옮겨진다. 사설 주소로 풀리는 행만 옮겨지고 사설 주소 규칙으로 판단되므로 열리는 곳이 넓어지지 않는다.
 
 ```bash
 KNOWN='{}'
@@ -207,12 +214,52 @@ Helm migrate는 rollout보다 먼저 실행되며, worker 이미지 변경은 �
 | egress proxy 주소·credential 포트 | stale 판정 후 현재 turn 종료까지 drain(turn 시간 + `5`분 기한) | 마지막 checkpoint에서 새 Pod가 재개(기한 초과 turn은 `worker_gone`) |
 | 기타 격리 stamp(리전·용량·ServiceAccount 등) | stale 판정 후 기한 없이 현재 turn 종료까지 drain | 마지막 checkpoint에서 재개(격리 계약 버전 상승 시 `5`분 기한 적용) |
 | turn 시간·provider 재시도(실행 설정) | launch 고정값으로 현재 turn 완료 후 종료 | 다음 launch부터 새 실행 설정 값 적용 |
-| 노드 교체·Kubernetes 업그레이드 | Pod 소멸(SIGTERM drain 또는 lease 만료 회수) | 마지막 checkpoint에서 재개(진행 중 turn은 `worker_gone`, 누락 시 `CONTEXT_GAP`) |
+| cluster autoscaler·Karpenter 축소 | worker Pod가 있는 노드는 축소 대상에서 빠진다(Pod의 `cluster-autoscaler.kubernetes.io/safe-to-evict: "false"`·`karpenter.sh/do-not-disrupt: "true"`). worker가 모두 내려가면 그 노드를 치운다 | 끊기지 않는다 |
+| 노드 교체·Kubernetes 업그레이드의 노드 비우기(`kubectl drain`)(기본) | Pod 소멸(SIGTERM drain 또는 lease 만료 회수). worker Pod에는 컨트롤러가 없어 drain에 `--force`가 필요하다 | 마지막 checkpoint에서 재개(진행 중 turn은 `worker_gone`, 누락 시 `CONTEXT_GAP`) |
+| 같은 노드 비우기, `scheduler.workerDisruptionBudget.enabled=true` | 내보내지 않는다. `--force`를 붙여도 축출은 0이라 PDB가 막고, 그 노드의 worker가 스스로 내려갈 때까지 선다 | 끊기지 않는다. 손 순서는 표 아래 "노드를 비울 때 도는 turn 지키기" 절 |
+| 노드 고장·spot 회수·Pod 삭제 등 강제 종료 | Pod 소멸(SIGTERM drain 또는 lease 만료 회수) | 마지막 checkpoint에서 재개(진행 중 turn은 `worker_gone`, 누락 시 `CONTEXT_GAP`) |
 | checkpoint bucket(`config.checkpoints.bucket`) | stale로 교체 | 자동 이어지지 않음(미수거 checkpoint가 있는 동안 bucket 변경 금지) |
 
 scheduler는 worker가 내려간 지 24시간이 넘은 열린 세션의 작업 공간 PVC를 pass마다 100개까지 지우고, 그 세션의 다음 입력은 checkpoint에서 새 PVC로 되살린다(`.gitignore`가 뺀 파일은 다시 설치한다). 이 동작이 없던 판에서 올리면 그동안 쌓인 PVC가 여러 pass에 걸쳐 줄어든다([릴리스별 작업](/run-server/self-hosting/upgrade-compose#작업자가-떠난-지-24시간-지난-세션의-작업-공간을-지우는-릴리스)).
 
 세부 원리(지원 창·rolling update·checkpoint 복원 계약)는 [단일 서버 업그레이드의 업그레이드 호환성](/run-server/self-hosting/upgrade-compose#업그레이드-호환성), drain 규칙은 [실행 격리](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain), 비워진 bucket 기동 거부는 [체크포인트 버킷 준비](/run-server/self-hosting/prepare-storage#비워진-bucket) 및 [백업과 복원](/run-server/self-hosting/backup-and-restore#kubernetes-설치)을 본다.
+
+### 노드를 비울 때 도는 turn 지키기
+
+기본(`scheduler.workerDisruptionBudget.enabled: false`)에서는 chart가 worker용 PodDisruptionBudget을 만들지 않으므로 `kubectl drain`이 worker Pod를 내보내고(컨트롤러가 없는 Pod라 값과 상관없이 `--force`가 필요하다), 도는 turn은 위 표대로 마지막 checkpoint에서 재개된다. 도는 turn을 끊지 않으려면 값을 `true`로 올린다. chart가 worker Pod를 하나도 내보내지 않는 PodDisruptionBudget을 하나 더 그린다.
+
+worker Pod는 Deployment 같은 컨트롤러가 없는 Pod다. 이런 Pod의 PodDisruptionBudget에는 `minAvailable` 정수만 쓸 수 있어서, 켜면 축출이 모두 막힌다(동시에 몇 개까지는 정할 수 없다). 그래서 켠 뒤에는 이렇게 된다.
+
+- `kubectl drain`은 `--force`가 없으면 컨트롤러 없는 Pod 앞에서 아무것도 내보내지 않고 멈춘다. 이것은 값이 꺼져 있을 때도 같다. 켠 뒤의 차이는 `--force`를 붙여도 PDB가 축출을 막아 worker Pod가 그 노드의 worker가 스스로 내려갈 때까지 서 있다는 것이다.
+- PDB의 `disruptionsAllowed`가 늘 0이라, 켜 두는 동안 일부 클러스터 경보(PDB가 축출을 막는다는 경보)가 계속 울릴 수 있다.
+- `kubectl drain --disable-eviction`과 `kubectl delete pod`는 이 보호를 건너뛴다. 도는 turn이 끊긴다.
+- 관리형 노드 업그레이드가 기다림에 기한을 두면 기한 뒤 강제로 내보낸다. 그때 도는 turn은 값이 꺼져 있을 때와 같이 끊긴다.
+
+노드를 비우기 전 손 순서:
+
+1. `kubectl cordon <node>`로 노드를 막는다. 새 worker Pod는 다른 노드에 놓인다.
+2. 그 노드의 worker가 내려가기를 기다린다. `kubectl get pods -l app.kubernetes.io/component=worker --field-selector spec.nodeName=<node>`로 본다. 쉬는 worker는 쉬는 시간이 지나면 내려가고, 도는 turn은 끝나서 쉬게 된 뒤 쉬는 시간이 지나면 내려간다. 배경 명령을 기다리는 worker는 최대 약 32분 남는다.
+3. 남은 worker Pod를 `kubectl delete pod <Pod>`로 지운다. 지운 Pod의 session은 마지막 checkpoint에서 새 Pod가 재개한다.
+4. `kubectl drain <node> --force --ignore-daemonsets`로 나머지를 비운다.
+
+cluster autoscaler·Karpenter 축소는 이 값과 상관없이 worker가 있는 노드를 건드리지 않는다. 노드 고장·spot 회수는 축출이 아니므로 값이 `true`여도 worker가 끝난다.
+
+## worker namespace 옮기기
+
+worker namespace를 두기 전에 설치한 release는 업그레이드해도 worker를 release namespace에 둔다. 다만 그 업그레이드에서 scheduler Deployment에 worker namespace 값(`EXECUTION_K8S_NAMESPACE`)이 더해져 scheduler Pod가 한 번 다시 뜬다. 따로 둔 namespace로 옮기려면 값 하나를 정하고 업그레이드한다([worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)).
+
+```yaml
+worker:
+  namespace:
+    name: werft-workers
+```
+
+1. `imagePullSecrets`를 쓰면 같은 이름의 Secret을 새 namespace에 먼저 만든다. 이미 만든 namespace를 쓰면 `worker.namespace.create: false`도 정하고, release namespace의 Pod Security Admission 라벨(`pod-security.kubernetes.io/*`)을 그 namespace에 직접 단다. chart가 만드는 namespace에는 chart가 옮겨 단다.
+2. 위 단계대로 `helm upgrade`한다. 도는 세션은 workspace가 있는 옛 namespace에서 이어지고, 새 세션의 worker부터 새 namespace에 뜬다. 옮기는 동안 chart는 옛 namespace의 Role·ServiceAccount·NetworkPolicy를 남긴다.
+3. 옛 namespace에 이 설치의 worker Pod·workspace PVC가 남지 않으면 scheduler가 더 이상 그곳을 보지 않는다. `kubectl -n <old-namespace> get pods,pvc -l app.kubernetes.io/part-of=werft,werft.installation=<installationId>`가 비었으면 한 번 더 업그레이드해 옛 namespace의 권한을 지운다.
+   - isolation-check Pod(`<fullname>-isolation-check-…`)는 세지 않는다. 이 목록에 그 Pod만 남았으면 빈 것이다.
+
+옛 namespace가 비기 전에 이름을 다시 바꾸면 업그레이드가 이유를 보이고 멈춘다. 한 번에 한 곳으로만 옮긴다. `helm template`으로 그리는 GitOps 설치는 배포된 값을 읽지 못해 옛 namespace를 남기지 못하므로, 도는 세션을 모두 끝낸 뒤 옮기고 남은 worker Pod·workspace PVC를 지운다.
 
 ## 확인
 
@@ -249,6 +296,13 @@ fi
 ```
 
 3. Job 로그의 `verdict`, 기존 세션 재개·checkpoint context, 지표 규칙([지표 수집](/run-server/self-hosting/collect-metrics#4-기존-규칙-갱신))을 확인하고 열려 있던 콘솔 탭을 새로 고친다.
+
+worker가 사라져 끊긴 턴 가운데 밖에 닿은 흔적이 없는 턴을 플랫폼이 스스로 다시 돌리는 일([세션 수명주기](/sessions/lifecycle))은 `cut_turn_retry_since` 시각 뒤에 시작한 턴에만 일어난다. 값이 없으면 재시도는 돌지 않는다. 이 시각은 `helm upgrade`마다 hook Job `werft-cut-turn-retry-since`가 적는다. Job은 api, reconciler, egress-proxy와 켠 scheduler·slack·metrics Deployment의 rollout이 모두 끝나고 옛 Pod의 `terminationGracePeriodSeconds`가 지난 뒤에 적는다. `cutTurnRetrySince.waitSeconds`(기본 180초) 안에 rollout이 끝나지 않으면 적지 않고 `Cut-off turns are not run again by themselves yet` 로그 한 줄을 남기며, upgrade는 그대로 성공한다. 로그 줄의 `pending`에 끝나지 않은 Deployment 이름이 실린다. 이 경우 rollout이 끝난 뒤 명령을 손으로 부른다. 부르기 전에 control-host Deployment뿐 아니라 egress-proxy Deployment의 rollout도 끝났는지 본다.
+
+```bash
+kubectl -n werft logs job/werft-cut-turn-retry-since
+kubectl -n werft exec deploy/werft-api -- bun run apps/control-host/src/cli/cut-turn-retry-since.ts
+```
 
 ## 자주 막히는 곳
 

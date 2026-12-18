@@ -62,10 +62,11 @@ export async function agentAllowsSlackBot(
 }
 
 /**
- * Whether the routine is on now, as `agentId`'s in the workspace, posting
- * through the install that speaks for it. With `lock` its row is
- * share-locked: a stop that commits later waits for the caller's
- * transaction, and one that committed earlier is seen.
+ * The routine as it is on now, as `agentId`'s in the workspace, posting
+ * through the install that speaks for it: the channel it posts in, or null
+ * when it is not. With `lock` its row is share-locked: a stop that commits
+ * later waits for the caller's transaction, and one that committed earlier is
+ * seen.
  */
 export async function routineOnFor(
   db: Database,
@@ -76,16 +77,16 @@ export async function routineOnFor(
     routineId: string;
   },
   lock = false,
-): Promise<boolean> {
+): Promise<{ channelId: string } | null> {
   if (
     !UUID.test(run.installationId) ||
     !UUID.test(run.agentId) ||
     !UUID.test(run.routineId)
   ) {
-    return false;
+    return null;
   }
   const found = db
-    .select({ id: routines.id })
+    .select({ channelId: routines.channelId })
     .from(routines)
     .where(
       and(
@@ -98,7 +99,7 @@ export async function routineOnFor(
     )
     .limit(1);
   const [row] = await (lock ? found.for("share") : found);
-  return row !== undefined;
+  return row ?? null;
 }
 
 type LinkReading =
@@ -212,18 +213,20 @@ export function createDatabaseIdentityReader(db: Database): IdentityReader {
         surface.routine_id !== undefined &&
         surface.agent_id !== undefined
       ) {
-        return (await routineOnFor(db, {
+        const routine = await routineOnFor(db, {
           workspaceId: principal.workspace_id,
           installationId: principal.id,
           agentId: surface.agent_id,
           routineId: surface.routine_id,
-        }))
-          ? {
+        });
+        return routine === null
+          ? { status: "unlinked" }
+          : {
               status: "ok",
               principal,
               keyAgentId: surface.agent_id.toLowerCase(),
-            }
-          : { status: "unlinked" };
+              routineChannelId: routine.channelId,
+            };
       }
       if (principal.kind === "installation") return { status: "unlinked" };
       if (principal.kind === "user") {

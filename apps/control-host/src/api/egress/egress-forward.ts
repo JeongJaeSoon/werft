@@ -6,6 +6,7 @@ import {
   createPostgresEgressForwardMark,
   createPostgresEgressForwardRead,
   type Database,
+  recordEgressAccess,
   recordEgressDenial,
   SOURCE_ADDRESS_CHANGED,
 } from "@werft-ai/db";
@@ -14,6 +15,8 @@ import {
   createEgressForwardService,
   type EgressForwardMove,
   type EgressForwardService,
+  type EgressMarkedBy,
+  type EgressMarkRefusal,
   egressClientAddressOf,
   hashToken,
   type SecretKey,
@@ -21,7 +24,6 @@ import {
 } from "@werft-ai/platform";
 import { z } from "zod";
 import { listenerProblem } from "../listener-problem.ts";
-import type { WorkspaceMcpHosts } from "../routes/extensions/mcp/workspace-mcp.ts";
 import { egressCaStoreOf } from "./egress-ca.ts";
 import { egressCredentialRoutesOf } from "./egress-credential-route.ts";
 import {
@@ -35,7 +37,9 @@ import { createEgressLeafHandler, EGRESS_LEAF_PATH } from "./egress-leaf.ts";
  * Where the egress proxy asks about a destination off its lists: does the
  * workspace of the attempt whose `egress_report` token it read allow it; and
  * where it sends on a worker's bind of that token to the address it saw;
- * where the turn is marked before it dials a destination on its own lists;
+ * where it asks whose request a destination on its own lists is before it
+ * dials it, marking no turn, found by the token or, for a request without
+ * one, by the peer's address;
  * and whose attempt a token it let a connection through on is. On
  * the authorizer's listener, behind the proxy's bearer, beside the denial
  * reports.
@@ -79,11 +83,17 @@ const startSchema = z
   .object({ token: tokenSchema, client: clientSchema, start: z.literal(true) })
   .strict();
 
-// A destination on the proxy's own lists, marked on the attempt's open turn
-// before the proxy dials it. Answered `{ decision }`, as a question is.
+// A destination on the proxy's own lists, asked about before the proxy dials
+// it; no turn is marked. Answered `{ decision }`, as a question is, an allow
+// with whose request it was seen as (`marked`), for the audit line.
 const markSchema = questionSchema
   .omit({ features: true })
   .extend({ mark: z.literal(true) });
+
+// The same for a request that carried no token: every attempt bound to the
+// address it came from is seen as asking; nothing is marked. When more than
+// one is bound there, it is refused as `shared_address`.
+const addressMarkSchema = markSchema.omit({ token: true });
 
 // Whose attempt a connection the proxy let through is, for its log line.
 // Answered `{ identity }`, null when the token names no one from `client`.
@@ -196,7 +206,8 @@ export function createEgressForwardHandler(deps: {
   // Asked for every connection to a listed destination: only a refusal or a
   // failure writes a line.
   async function answerMark(
-    question: z.output<typeof markSchema>,
+    question: { host: string; port: number },
+    marking: () => Promise<EgressMarkedBy | EgressMarkRefusal>,
   ): Promise<Response> {
     const { host, port } = question;
     let timer: ReturnType<typeof setTimeout> | undefined;
@@ -207,18 +218,19 @@ export function createEgressForwardHandler(deps: {
       );
     });
     try {
-      const marked = await Promise.race([
-        deps.service.mark({
-          tokenHash: hashToken(question.token),
+      const marked = await Promise.race([marking(), late]);
+      // A shared address names no session, so its refusal is this line
+      // alone, on no session's denial list.
+      if (marked === "stale" || marked === "shared_address") {
+        deps.logger.info("Forward mark refused", {
           host,
           port,
-          client: question.client,
-        }),
-        late,
-      ]);
-      if (marked === "allow") return Response.json({ decision: "allow" });
-      deps.logger.info("Forward mark refused", { host, port, reason: marked });
-      return Response.json({ decision: "deny", reason: marked });
+          reason: marked,
+        });
+        return Response.json({ decision: "deny", reason: marked });
+      }
+      // Whose request it was seen as, for the proxy's "Egress allowed" line.
+      return Response.json({ decision: "allow", marked });
     } catch (error) {
       deps.logger.warn("Forward mark not written", {
         host,
@@ -263,7 +275,17 @@ export function createEgressForwardHandler(deps: {
     const who = whoSchema.safeParse(body);
     if (who.success) return answerWho(who.data);
     const mark = markSchema.safeParse(body);
-    if (mark.success) return answerMark(mark.data);
+    if (mark.success) {
+      const { token, host, port, client } = mark.data;
+      return answerMark(mark.data, () =>
+        deps.service.mark({ tokenHash: hashToken(token), host, port, client }),
+      );
+    }
+    const byAddress = addressMarkSchema.safeParse(body);
+    if (byAddress.success) {
+      const { client } = byAddress.data;
+      return answerMark(byAddress.data, () => deps.service.markAt({ client }));
+    }
     const parsed = questionSchema.safeParse(body);
     if (!parsed.success) {
       return problem(400, "BAD_REQUEST", "Not a forward question");
@@ -332,7 +354,8 @@ export function routeEgressReports(
     logger: StructuredLogger;
     token: string;
     installationHosts: () => Promise<readonly string[] | null>;
-    listed: WorkspaceMcpHosts | null;
+    /** Where the object store route sends; null with checkpoints off. */
+    objectStoreUrl: string | null;
     /** Left out, this process's master key (`egressCaStoreOf`). */
     secretKey?: SecretKey | undefined;
   },
@@ -341,12 +364,14 @@ export function routeEgressReports(
   const { db, logger, token } = deps;
   const record = (report: Parameters<typeof recordEgressDenial>[1]) =>
     recordEgressDenial(db, report);
-  const credential = egressCredentialRoutesOf(db, deps.listed);
+  const credential = egressCredentialRoutesOf(db, deps.objectStoreUrl);
   const forward = createEgressForwardHandler({
     service: createEgressForwardService({
       read: createPostgresEgressForwardRead(db),
       binding: createPostgresEgressForwardBinding(db),
       mark: createPostgresEgressForwardMark(db),
+      recordAccess: (access) =>
+        recordEgressAccess(db, { ...access, route: "forward", routeRef: null }),
       revoked: (move) => logger.warn(...egressTokenRevokedLine(move)),
       credentialRoute: credential.route,
       credentialHosts: credential.hosts,

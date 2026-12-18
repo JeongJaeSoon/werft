@@ -13,6 +13,7 @@ import type {
   AgentDetail,
   AuthMeResponse,
   CountAgentsResponse,
+  CountSessionsResponse,
   ListAdministeredAgentsResponse,
   ListAgentsResponse,
   ListAnswerablePendingRequestsResponse,
@@ -40,6 +41,7 @@ import type {
   UsageBreakdownResponse,
   UsageOutcomesResponse,
   UsagePeopleResponse,
+  UsageSeriesQuery,
   UsageSeriesResponse,
   UsageSummaryScope,
 } from "@werft-ai/contracts";
@@ -227,10 +229,18 @@ export function queryKeysOf(client: ApiClient) {
     connections: [s, "connections"] as const,
     team: (id: string) => [s, "teams", id] as const,
     sessions: [s, "sessions"] as const,
+    // The last console frame about each session; no read fills them. Not
+    // under "sessions", so no session list filter or read reaches them.
+    consoleFrames: [s, "console-frames"] as const,
+    consoleFrame: (sessionId: string) =>
+      [s, "console-frames", sessionId] as const,
     // An object segment, so it never reads as a session id.
     waitingSessions: [s, "sessions", { status: "needs_input" }] as const,
     waitingSessionsBy: (relation: SessionRelation) =>
       [s, "sessions", { status: "needs_input", relation }] as const,
+    startedSessions: (status: StartedSessionStatus | null) =>
+      [s, "sessions", { list: "started", status }] as const,
+    startedSessionCounts: [s, "sessions", { counts: "started" }] as const,
     // Every agent's list matches agentSessionLists, so a session change
     // refreshes them all without knowing which agent it belongs to.
     agentSessionLists: [s, "sessions", { list: "agent" }] as const,
@@ -265,7 +275,11 @@ export function queryKeysOf(client: ApiClient) {
       scope: UsageSummaryScope,
       since: string,
       until: string | null,
-    ) => [s, "usage-series", scope, since, until] as const,
+      bucket?: UsageSeriesQuery["bucket"],
+    ) =>
+      bucket === undefined
+        ? ([s, "usage-series", scope, since, until] as const)
+        : ([s, "usage-series", scope, since, until, bucket] as const),
     usageBreakdown: (
       scope: UsageSummaryScope,
       since: string,
@@ -765,6 +779,36 @@ export function apiKeysQuery(client: ApiClient) {
   });
 }
 
+/**
+ * Matches every read under "sessions" (each list, tab and page chain, and
+ * each session's detail), for a caller that picks the lists out by the data
+ * they hold.
+ */
+export function sessionListsFilter(client: ApiClient) {
+  return { queryKey: queryKeysOf(client).sessions } as const;
+}
+
+/**
+ * The status a session list's key filters on (`waitingSessions`: needs_input;
+ * the home screen's `[…, "sessions", "home", "running"]`: running).
+ */
+export function sessionListStatusOf(query: {
+  queryKey: readonly unknown[];
+}): string | undefined {
+  const [, segment, home, homeStatus] = query.queryKey;
+  if (
+    segment === "sessions" &&
+    home === "home" &&
+    typeof homeStatus === "string"
+  )
+    return homeStatus;
+  for (const part of query.queryKey) {
+    const status = (part as { status?: unknown } | null)?.status;
+    if (typeof status === "string") return status;
+  }
+  return undefined;
+}
+
 export function sessionsQuery(client: ApiClient) {
   return infiniteQueryOptions({
     queryKey: queryKeysOf(client).sessions,
@@ -811,6 +855,54 @@ export function waitingSessionsByQuery(
       ) as Promise<ListSessionsResponse>,
     refetchInterval: refetchWhilePending(),
     retry: false,
+  });
+}
+
+/** The statuses the sidebar reads the caller's own sessions by. */
+export type StartedSessionStatus = "needs_input" | "running";
+
+/** How many of the caller's sessions the sidebar lists at most. */
+export const SIDEBAR_SESSION_ROWS = 6;
+
+/**
+ * The first few sessions the caller started, newest first: those of
+ * `status`, or of any status. The sidebar puts the lists together.
+ */
+export function startedSessionsQuery(
+  client: ApiClient,
+  status: StartedSessionStatus | null,
+) {
+  return queryOptions({
+    queryKey: queryKeysOf(client).startedSessions(status),
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/sessions", {
+          params: {
+            query: {
+              relation: "started",
+              limit: SIDEBAR_SESSION_ROWS,
+              ...(status ? { status } : {}),
+            },
+          },
+        }),
+      ) as Promise<ListSessionsResponse>,
+    retry: false,
+    refetchInterval: refetchWhilePending(30_000),
+  });
+}
+
+/** How many sessions the caller started, by status and in all. */
+export function startedSessionCountsQuery(client: ApiClient) {
+  return queryOptions({
+    queryKey: queryKeysOf(client).startedSessionCounts,
+    queryFn: () =>
+      unwrap(
+        client.GET("/v1/sessions/counts", {
+          params: { query: { relation: "started" } },
+        }),
+      ) as Promise<CountSessionsResponse>,
+    retry: false,
+    refetchInterval: refetchWhilePending(30_000),
   });
 }
 
@@ -998,14 +1090,21 @@ export function usageSeriesQuery(
   scope: UsageSummaryScope,
   since: string,
   until: string | null = null,
+  /** Left out, the API reads days. */
+  bucket?: UsageSeriesQuery["bucket"],
 ) {
   return queryOptions({
-    queryKey: queryKeysOf(client).usageSeries(scope, since, until),
+    queryKey: queryKeysOf(client).usageSeries(scope, since, until, bucket),
     queryFn: () =>
       unwrap(
         client.GET("/v1/usage/series", {
           params: {
-            query: { scope, since, ...(until === null ? {} : { until }) },
+            query: {
+              scope,
+              since,
+              ...(until === null ? {} : { until }),
+              ...(bucket === undefined ? {} : { bucket }),
+            },
           },
         }),
       ) as Promise<UsageSeriesResponse>,
@@ -1107,4 +1206,33 @@ export function pendingRequestsQuery(client: ApiClient, id: string) {
     retry: false,
     refetchInterval: LIVE_REFETCH_MS,
   });
+}
+
+/**
+ * The lists an answer to one of the session's requests takes it out of: the
+ * session's own, the workspace's answerable ones, and the waiting sessions
+ * the badge counts.
+ */
+export function answerListKeys(client: ApiClient, sessionId: string) {
+  const keys = queryKeysOf(client);
+  return {
+    pending: keys.pendingRequests(sessionId),
+    answerable: keys.answerablePendingRequests,
+    waiting: keys.waitingSessions,
+  } as const;
+}
+
+/** Where the console keeps its last frame about each session. */
+export function consoleFramesKey(client: ApiClient) {
+  return queryKeysOf(client).consoleFrames;
+}
+
+/** Where the console keeps its last frame about a session. */
+export function consoleFrameKey(client: ApiClient, sessionId: string) {
+  return queryKeysOf(client).consoleFrame(sessionId);
+}
+
+/** Matches the console's last frame about a session, and nothing else. */
+export function consoleFrameFilter(client: ApiClient, sessionId: string) {
+  return { queryKey: consoleFrameKey(client, sessionId), exact: true } as const;
 }

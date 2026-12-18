@@ -150,7 +150,7 @@ export type ProxyRefusal =
 export function proxyRefusalText(refusal: ProxyRefusal): string {
   return refusal.kind === "unconfirmed"
     ? "the worker's bootstrap-claim was answered with HTTP 403 before it reached the gateway; if the egress proxy refused it, its Egress denied log line has the reason."
-    : `the egress proxy refused the worker's bootstrap-claim (${refusal.said}): its EGRESS_PRIVATE_ALLOWLIST must name the host and port of WORKER_GATEWAY_URL.`;
+    : `the egress proxy refused the worker's bootstrap-claim (${refusal.said}): its WORKER_GATEWAY_URL must name the same host and port as the scheduler's.`;
 }
 
 export type SchedulerOptions = {
@@ -351,6 +351,15 @@ export type SchedulerRunSummary = {
    */
   parksHastened: ExecutionRef[];
   /**
+   * Idle workers asked this pass to stop the background work their session
+   * left running, so a session a person waits on gets their slot. Each
+   * stops it at its next poll and goes once it has captured; one whose
+   * capture fails stays, and its session goes on there.
+   */
+  seatHandoversAsked: ExecutionRef[];
+  /** Workers asked on an earlier pass, not told yet, and let off on this one. */
+  seatHandoversWithdrawn: ExecutionRef[];
+  /**
    * Running turns asked this pass to stop before their next tool, so a
    * session of another owner gets their slot. Each goes on by itself in a
    * turn of its own.
@@ -448,6 +457,11 @@ export type SchedulerRunSummary = {
    * judgement, so the exit code carries it.
    */
   workspaceScanFailed: boolean;
+  /**
+   * Workspaces the backend listed, every one of them, young or not. The
+   * sessions of the old enough ones go to the store in one query.
+   */
+  workspacesScanned: number;
   /** Workspaces whose removal threw; neither reclaimed nor deliberately kept. */
   workspacesFailed: string[];
   /** Workspaces of finished sessions, reclaimed by this pass. */

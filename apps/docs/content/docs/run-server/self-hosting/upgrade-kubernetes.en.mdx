@@ -16,6 +16,13 @@ Preserve the previous worker pin and support window, review pre-upgrade check re
 - Read every operator action between the deployed version and the target version in the [changelog](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md) and [Single-server per-release tasks](/run-server/self-hosting/upgrade-compose#릴리스별-작업).
 - Prepare installation values files, `jq`, `helm`, `kubectl`, the current deployed revision, `worker-previous.json` (single-image installs), and database/S3 backups.
 - Check [Shared pre-upgrade gates](/run-server/self-hosting/upgrade-compose#실행-전-게이트) and [Kubernetes prerequisites](/run-server/self-hosting/kubernetes#준비물) (context, namespace, fullname).
+- If the Secret has no `APP_DATABASE_URL`, do these two first. With this value the apps connect as `werft_app`, a role that handles only table rows. Without it, the migrate Job stops the upgrade with `APP_DATABASE_URL is required` and the previous release keeps running.
+  1. The DBA creates the role `werft_app`. The SQL and what to keep off the role are in the [Database reference](/run-server/self-hosting/reference/database#앱이-db에-붙는-role).
+  2. Add an `APP_DATABASE_URL` file (`postgresql://werft_app:<app-password>@<host>:5432/<db>`) to the `0700` directory the Secret was made from, and apply the Secret again. With External Secrets, add a property of the same name to the store entry.
+
+```bash
+kubectl -n werft create secret generic werft --from-file=<secret-dir> --dry-run=client -o yaml | kubectl apply -f -
+```
 
 On a staging installation with new control-host + previous worker, confirm turn `1` completes → remove worker Pod → turn `2` completes from checkpoint with no `400` errors on worker API requests.
 
@@ -49,7 +56,7 @@ echo '{"images": {"worker": {"runtime": null}}}' > worker-reset.json
 echo '{"images": {"workerPrevious": {"runtime": null}}}' > worker-previous-reset.json
 ```
 
-2. Replace only the egress proxy image first (if your values set custom `images.controlHost` and `images.egressProxy`, update them to the target digests first).
+2. Replace only the egress proxy image first (if your values set custom `images.controlHost` and `images.egressProxy`, update them to the target digests first). The egress proxy does not start without `WORKER_GATEWAY_URL`. The chart passes it the scheduler's value, so do not leave it empty through `scheduler.extraEnv` or `config.limits`. The private addresses of the old `config.egress.privateAllowlist` are carried into the allowed addresses when the api starts in step `4`, and are refused until then ([Release where the egress proxy drops both forward lists](/run-server/self-hosting/upgrade-compose#egress-proxy가-forward-목록-둘을-버리는-릴리스)). This proxy reads no credential list either, so a credential grant the old api gives with no mark is refused until step `4` as well ([Release where the egress proxy drops both credential lists](/run-server/self-hosting/upgrade-compose#egress-proxy가-credential-목록-둘을-버리는-릴리스)). The chart does not pass `credentialAllowlist` to the api, so a host that was on both lists is also carried as private in step `4`. Only a row that resolves to private addresses is carried, and it is held to the private address rules, so nothing more is opened.
 
 ```bash
 KNOWN='{}'
@@ -207,12 +214,52 @@ Helm migrations run before rollouts, and changing the worker image does not imme
 | Egress proxy address or credential port | Marked stale; drain until turn end (turn time + `5`m deadline) | New Pod resumes from latest checkpoint (overdue turns end as `worker_gone`) |
 | Other isolation stamp fields (region, workspace size, ServiceAccount) | Marked stale; drain until turn end without deadline | Resumes from latest checkpoint (isolation contract bump adds `5`m deadline) |
 | Turn time or provider retries (execution settings) | Finish current turn with launch-pinned values | Next launch receives updated values |
-| Node replacement or Kubernetes upgrade | Pod disappears (SIGTERM drain or lease-expiry reclaim) | Resumes from latest checkpoint (in-flight turn becomes `worker_gone`; gap triggers `CONTEXT_GAP`) |
+| Cluster Autoscaler or Karpenter scale-down | A node with a worker Pod is left out of scale-down (the Pod's `cluster-autoscaler.kubernetes.io/safe-to-evict: "false"` and `karpenter.sh/do-not-disrupt: "true"`). Once its workers are gone the node can be removed | Uninterrupted |
+| Node drain (`kubectl drain`) for node replacement or Kubernetes upgrade (default) | Pod disappears (SIGTERM drain or lease-expiry reclaim). Worker Pods have no controller, so the drain needs `--force` | Resumes from latest checkpoint (in-flight turn becomes `worker_gone`; gap triggers `CONTEXT_GAP`) |
+| The same node drain with `scheduler.workerDisruptionBudget.enabled=true` | Not evicted. Even with `--force` the eviction count is 0, so the PDB blocks it and the drain waits until the node's workers stop on their own | Uninterrupted. For the manual sequence see the section "Keep running turns through a node drain" below the table |
+| Forced stop: node failure, spot reclaim, deleted Pod | Pod disappears (SIGTERM drain or lease-expiry reclaim) | Resumes from latest checkpoint (in-flight turn becomes `worker_gone`; gap triggers `CONTEXT_GAP`) |
 | Checkpoint bucket (`config.checkpoints.bucket`) | Replaced as stale | Not automatic (never change bucket while uncollected checkpoints exist) |
 
 The scheduler removes the workspace PVC of an open session whose worker ended more than 24 hours ago, up to 100 a pass, and the session's next input is restored from its checkpoint onto a new PVC (files `.gitignore` leaves out are installed again). Upgrading from a release without this, the PVCs kept until then go over several passes ([release-specific tasks](/run-server/self-hosting/upgrade-compose#작업자가-떠난-지-24시간-지난-세션의-작업-공간을-지우는-릴리스)).
 
 For shared support-window and restore principles see [Upgrade compatibility in Single-server upgrade](/run-server/self-hosting/upgrade-compose#업그레이드-호환성); for drain rules see [Execution isolation](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain); for empty-bucket startup checks see [Prepare checkpoint bucket](/run-server/self-hosting/prepare-storage#비워진-bucket) and [Backup and restore](/run-server/self-hosting/backup-and-restore#kubernetes-설치).
+
+### Keep running turns through a node drain [#노드를-비울-때-도는-turn-지키기]
+
+With the default (`scheduler.workerDisruptionBudget.enabled: false`) the chart creates no worker PodDisruptionBudget, so `kubectl drain` evicts worker Pods (they have no controller, so `--force` is needed whatever the value) and a running turn resumes from its latest checkpoint, as in the table above. To keep running turns uninterrupted, set the value to `true`. The chart then adds one PodDisruptionBudget that allows no worker Pod to be evicted.
+
+Worker Pods have no controller such as a Deployment. A PodDisruptionBudget for such Pods takes only a whole-number `minAvailable`, so turning it on blocks every eviction (you cannot allow "up to N at a time"). Once it is on:
+
+- `kubectl drain` without `--force` refuses to evict anything in front of a Pod that has no controller. That is the same when the value is off. What the value adds is that, even with `--force`, the PDB blocks the eviction and worker Pods stay until the node's workers stop on their own.
+- The PDB's `disruptionsAllowed` is always 0, so while it is on, some cluster alerts (a PDB is blocking eviction) can keep firing.
+- `kubectl drain --disable-eviction` and `kubectl delete pod` skip this protection and cut the running turn.
+- A managed node upgrade that bounds this wait evicts by force afterwards. A running turn is then cut, as when the value is off.
+
+Manual sequence before you empty a node:
+
+1. Block the node with `kubectl cordon <node>`. New worker Pods land on other nodes.
+2. Wait for the node's workers to stop. Watch with `kubectl get pods -l app.kubernetes.io/component=worker --field-selector spec.nodeName=<node>`. An idle worker stops once its idle time passes; a running turn finishes, the worker becomes idle, and it stops after the idle time. A worker waiting on a background command stays for up to about 32 minutes.
+3. Delete the remaining worker Pods with `kubectl delete pod <Pod>`. Each deleted Pod's session resumes on a new Pod from its latest checkpoint.
+4. Empty the rest with `kubectl drain <node> --force --ignore-daemonsets`.
+
+Cluster Autoscaler and Karpenter scale-down leave a node with workers alone whatever this value is. A node failure or spot reclaim is not an eviction, so workers end even when the value is `true`.
+
+## Move the worker namespace [#worker-namespace-옮기기]
+
+A release installed before the worker namespace keeps its workers in the release namespace when upgraded. That upgrade still adds the worker namespace value (`EXECUTION_K8S_NAMESPACE`) to the scheduler Deployment, so the scheduler Pod restarts once. To move them to a namespace of their own, set one value and upgrade ([Worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)).
+
+```yaml
+worker:
+  namespace:
+    name: werft-workers
+```
+
+1. If you use `imagePullSecrets`, create each Secret under the same name in the new namespace first. To use a namespace you created yourself, also set `worker.namespace.create: false`, and put the release namespace's Pod Security Admission labels (`pod-security.kubernetes.io/*`) on it yourself. On a namespace the chart creates, the chart copies them.
+2. Run `helm upgrade` as in the steps above. Running sessions continue in the old namespace, where their workspaces are, and workers of new sessions start in the new namespace. While workers move, the chart keeps the Role, ServiceAccount and NetworkPolicy in the old namespace.
+3. Once the old namespace holds no worker Pod or workspace PVC of this installation, the scheduler stops reading it. When `kubectl -n <old-namespace> get pods,pvc -l app.kubernetes.io/part-of=werft,werft.installation=<installationId>` is empty, upgrade once more to remove the permissions in the old namespace.
+   - The isolation-check Pod (`<fullname>-isolation-check-…`) does not count. If it is the only Pod listed, the namespace is empty.
+
+If you change the name again before the old namespace is empty, the upgrade stops with the reason. Move to one place at a time. A GitOps installation rendered with `helm template` cannot read the deployed values and so cannot keep the old namespace: end every running session before you move, then delete the worker Pods and workspace PVCs left there.
 
 ## Verify [#확인]
 
@@ -249,6 +296,13 @@ fi
 ```
 
 3. Record the Job `verdict`, confirm an existing session resumes with checkpoint context, update metric rules if renamed ([Collect metrics](/run-server/self-hosting/collect-metrics#4-기존-규칙-갱신)), and refresh open console tabs.
+
+The platform runs a turn cut off by a lost worker again by itself, when it left no trace of reaching outside ([session lifecycle](/sessions/lifecycle)), only for turns begun after the `cut_turn_retry_since` time. With no value, no turn is run again. Each `helm upgrade` writes this time through the hook Job `werft-cut-turn-retry-since`, once the api, reconciler and egress-proxy Deployments, and the scheduler, slack and metrics Deployments that are on, have all rolled out and the old Pods' `terminationGracePeriodSeconds` has passed. If the rollout is not over within `cutTurnRetrySince.waitSeconds` (180 seconds by default), the Job writes nothing, logs one `Cut-off turns are not run again by themselves yet` line, and the upgrade still succeeds. The line's `pending` names the Deployments not rolled out. In that case, run the command by hand once the rollout is over. Before running it, check that the egress-proxy Deployment has rolled out too, not only the control-host ones.
+
+```bash
+kubectl -n werft logs job/werft-cut-turn-retry-since
+kubectl -n werft exec deploy/werft-api -- bun run apps/control-host/src/cli/cut-turn-retry-since.ts
+```
 
 ## Troubleshooting [#자주-막히는-곳]
 

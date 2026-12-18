@@ -26,8 +26,8 @@ import {
   readStoredEvent,
   receiptReadSchema,
   receiptSchema,
+  SESSION_COUNT_EXACT_UP_TO,
   SESSION_STATUS_VALUES,
-  type SessionEventPayload,
   type SessionExtension,
   type SessionStatus,
   type SpecSource,
@@ -42,8 +42,6 @@ import {
   taskInterpretationSchema,
   turnStatusSchema,
   UNFINISHED_TURN_STATUSES,
-  type WorkspaceLimitMode,
-  workspaceLimitModeSchema,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
 import type {
@@ -66,7 +64,6 @@ import {
   type CallerLimit,
   callerLimitDigest,
   callerLimitRefusal,
-  IN_FLIGHT_STATUSES,
   InvalidCursorError,
   projectDurability,
   publicStatus,
@@ -81,50 +78,45 @@ import {
   desc,
   eq,
   gt,
-  gte,
   inArray,
   isNotNull,
   isNull,
   max,
   ne,
   not,
-  notExists,
   or,
+  type SQL,
   sql,
 } from "drizzle-orm";
 import {
   agentNamedInSession,
   agentReachable,
-} from "../access-control/administers.ts";
-import {
   inputRefusal,
-  lockCallerLimit,
-  pinnedLimitOf,
-  recordCallerLimited,
-  sessionReach,
-  startReach,
-} from "../access-control/agent-caller-limits.ts";
-import {
-  lockUnboundRefs,
-  recordUnboundRefusal,
-} from "../access-control/credential-bindings.ts";
-import {
   keyReaches,
   lockAgentUsage,
   lockAgentUse,
+  lockCallerLimit,
   lockPreviewManager,
   lockRequester,
   lockSessionReach,
+  lockUnboundRefs,
   NO_REQUESTER,
+  pinnedLimitOf,
   type Requester,
+  recordCallerLimited,
+  recordUnboundRefusal,
+  sessionReach,
+  sessionVisibilityBranches,
+  startReach,
+  writeStartShare,
 } from "../access-control/index.ts";
 import {
   pushFollowUpQueued,
   pushFollowUpRefusal,
   pushFollowUpRequester,
-} from "../action/push-follow-ups.ts";
-import { earlierInSecond, releaseLabel } from "../agents/release-labels.ts";
-import { workerRuntimeView } from "../checkpoints/checkpoint-runtime.ts";
+} from "../action/index.ts";
+import { earlierInSecond, releaseLabel } from "../agents/index.ts";
+import { workerRuntimeView } from "../checkpoints/index.ts";
 import {
   findIdempotent,
   type IdempotencyScope,
@@ -141,13 +133,13 @@ import {
   encodeTurnCursor,
   rethrowCursorCastError,
 } from "../cursors.ts";
-import { captureWorkspaceMcpStart } from "../extensions/mcp/agent-workspace-mcp.ts";
-import { captureGitHubPolicyStart } from "../github/github-settings.ts";
+import { captureWorkspaceMcpStart } from "../extensions/index.ts";
+import { captureGitHubPolicyStart } from "../github/index.ts";
 import {
   budgetAccountRefused,
+  readWorkspaceLimitMode,
   sessionLimitRefused,
-} from "../limits/exchange-budget.ts";
-import { readArchivedWorkspaceLimit } from "../limits/workspace-limit.ts";
+} from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -158,15 +150,14 @@ import {
   events,
   executions,
   idempotencyKeys,
-  pendingRequests,
   receipts,
   sessionEventArchives,
-  sessionShares,
   sessions,
   turns,
   users,
   workerLaunches,
 } from "../schema.ts";
+import { rowsOf } from "../statement-rows.ts";
 import {
   closeWithoutSurface,
   type SessionCloseParticipation,
@@ -198,14 +189,19 @@ import { readInputWaits } from "./pending-requests.ts";
 import {
   actionableOfSession,
   actionableOfTurn,
+  publicStatusOfSessionIs,
   READ_AT,
-  sessionNeedsInput,
 } from "./pending-status.ts";
 import { newTurnQueue, turnPersonFlags } from "./queue-keys.ts";
 import { insertAcceptance, principalReceipt } from "./receipt-writes.ts";
 import { startFreshAvailable } from "./recovery-control.ts";
 import { releaseStanding } from "./release-follow.ts";
 import { startupFailedAttention } from "./restore-failures.ts";
+import {
+  lockedNotRunnable,
+  workspaceStopRefusesInput,
+  workspaceStopRefusesStart,
+} from "./runnable-gates.ts";
 import {
   type ArchivedEventCache,
   type ArchivedEventSource,
@@ -216,7 +212,7 @@ import {
 } from "./session-event-archives.ts";
 import { recordStatus } from "./session-events.ts";
 import { sessionFilter } from "./session-fleet.ts";
-import { lockCopiedFork, openFork } from "./session-forks.ts";
+import { forkLinksOf, lockCopiedFork, openFork } from "./session-forks.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
 import {
   refuseWithoutSources,
@@ -227,7 +223,7 @@ import { writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
 import { turnContextOf, turnTimingOf } from "./turn-timing.ts";
 import { usageRecord } from "./usage-record.ts";
-import { withheldEventPayload } from "./withheld-events.ts";
+import { withheldEventPayload, withoutTitle } from "./withheld-events.ts";
 
 export const CREATE_SESSION = "create_session";
 export const APPEND_MESSAGE = "append_message";
@@ -420,29 +416,6 @@ async function insertQueuedTurn(
 }
 
 /**
- * Whether the release's agent is paused or archived, read under a share lock
- * on the agent row so a pause that commits later waits for this acceptance,
- * and one that committed earlier is seen. Approval is not read again: it is
- * recorded once and never withdrawn, so what the service saw cannot go stale.
- * An agent no one administers still starts: an admin names an admin
- * again from the console's ownerless list.
- */
-export async function lockedNotRunnable(
-  tx: Database,
-  releaseId: string,
-): Promise<"agent_inactive" | null> {
-  const [row] = await tx
-    .select({ status: agents.status })
-    .from(agentReleases)
-    .innerJoin(agents, eq(agents.id, agentReleases.agentId))
-    .where(eq(agentReleases.id, releaseId))
-    .limit(1)
-    .for("share", { of: agents });
-  if (row === undefined) return null;
-  return row.status !== "active" ? "agent_inactive" : null;
-}
-
-/**
  * The acceptance of a session's input. `participation` is the part the
  * surface an input came from has in it; left out, no surface takes part and
  * an input that brings anything from one is not accepted (withoutSurface).
@@ -561,6 +534,9 @@ export function createPostgresSessionUnitOfWork(
           }
         } else if (input.preview) {
           return { outcome: "preview_refused" };
+        }
+        if (await workspaceStopRefusesStart(tx, scope, workspaceId)) {
+          return { outcome: "not_runnable", reason: "workspace_stopped" };
         }
         if (input.notRunnableReason !== undefined) {
           return {
@@ -730,17 +706,13 @@ export function createPostgresSessionUnitOfWork(
                 taskClosing: taskClosingSchema.parse(input.task.closing),
               }),
         });
-        if (input.shareScope !== undefined) {
-          if (!actor?.workspaceId) {
-            throw new Error("a share scope needs the session's workspace");
-          }
-          await tx.insert(sessionShares).values({
-            sessionId,
-            ownerId: scope.principal,
-            workspaceId: actor.workspaceId,
-            scope: input.shareScope,
-          });
-        }
+        await writeStartShare(tx, {
+          sessionId,
+          ownerId: scope.principal,
+          actor,
+          scope: input.shareScope,
+          remember: input.rememberShareScope,
+        });
         await insertQueuedTurn(tx, {
           sessionId,
           sequence: 1,
@@ -1031,6 +1003,19 @@ export function createPostgresSessionUnitOfWork(
         // why, whether it is pausing, paused or stopped by now.
         if (session.sourceDeletedAt !== null) {
           return { outcome: "source_deleted", sessionStopped: true };
+        }
+        const stopReceipt = await workspaceStopRefusesInput(
+          tx,
+          scope,
+          sessionId,
+          session.workspaceId,
+        );
+        if (stopReceipt !== null) {
+          return {
+            outcome: "emergency_stopped",
+            workspaceStopped: true,
+            receiptId: stopReceipt,
+          };
         }
         // The session's surface holds it stopped: nothing goes in, a
         // continuation included, until it lets go.
@@ -1427,15 +1412,6 @@ function withheldTitle(
     : { title: row.title, title_deleted_at: null };
 }
 
-/** A status event without the title a withheld one would show. */
-function withoutTitle(payload: SessionEventPayload): SessionEventPayload {
-  if (payload.event !== "status" || payload.data.title === undefined) {
-    return payload;
-  }
-  const { title: _title, ...data } = payload.data;
-  return { event: "status", data };
-}
-
 const byteLength = (value: unknown) =>
   Buffer.byteLength(JSON.stringify(value) ?? "");
 
@@ -1607,39 +1583,8 @@ export function createPostgresSessionReader(
     return "unknown";
   }
 
-  // `?status=` filters on what the list shows, not on the stored column.
-  function publicStatusIs(status: SessionStatus) {
-    const waiting = actionableOfSession(db);
-    if (status === "needs_input") {
-      return and(
-        sessionNeedsInput(db),
-        // Implied by `sessionNeedsInput`, but uncorrelated: the plan can start
-        // from the few open requests instead of every session of the owner.
-        inArray(
-          sessions.id,
-          db
-            .select({ id: pendingRequests.sessionId })
-            .from(pendingRequests)
-            .where(
-              and(
-                isNull(pendingRequests.resolvedAt),
-                gt(pendingRequests.expiresAt, sql`statement_timestamp()`),
-              ),
-            ),
-        ),
-      );
-    }
-    if (status === "running") {
-      return and(
-        inArray(sessions.status, IN_FLIGHT_STATUSES),
-        notExists(waiting),
-      );
-    }
-    if (status === "idle") {
-      return and(eq(sessions.status, status), notExists(waiting));
-    }
-    return eq(sessions.status, status);
-  }
+  const publicStatusIs = (status: SessionStatus) =>
+    publicStatusOfSessionIs(db, status);
 
   // A list row says only which stage; the detail says what it waits on.
   function summaryWait(wait: InputWait | null) {
@@ -1832,6 +1777,7 @@ export function createPostgresSessionReader(
           .length,
         turn_time_ms: turnTimes.get(row.id) ?? 0,
         last_turn_cut_off: cutOff.has(row.id),
+        admin_termination: row.adminStop,
         parent_conversation_id:
           row.parentConversationId as ConversationId | null,
         // numeric(14, 6) read as a number: toFixed(6) gives back its digits.
@@ -1849,46 +1795,60 @@ export function createPostgresSessionReader(
       query: CountSessionsQuery,
       viewer: SessionViewer,
     ): Promise<CountSessionsResponse> {
-      const listed = db
-        .select({
-          status: sessions.status,
-          awaitingInput: sql<boolean>`exists (${actionableOfSession(db)})`.as(
-            "awaiting_input",
+      const listed = sessionFilter(db, sources, ownerId, query, viewer);
+      // Live sessions are few (in flight, or with an open request), so they
+      // are counted to the end from the in-flight index and the requests.
+      const all = (where: SQL | undefined) =>
+        sql`(SELECT count(*)::int FROM ${sessions} WHERE ${and(listed, where)})`;
+      // Ended and idle ones pile up: each branch reads one past the figure
+      // shown, so a count costs the same over a million sessions.
+      const branches = sessionVisibilityBranches(db, viewer);
+      const upTo = (where: SQL | undefined) =>
+        sql`(SELECT count(*)::int FROM (${sql.join(
+          branches.map(
+            (branch) =>
+              sql`(${db
+                .select({ id: sessions.id })
+                .from(sessions)
+                .where(and(listed, branch, where))
+                .limit(SESSION_COUNT_EXACT_UP_TO + 1)})`,
           ),
-          // Only an idle session is counted as cut off; the rest skip the read.
-          cutOff:
-            sql<boolean>`CASE WHEN ${sessions.status} = 'idle' THEN ${LAST_TURN_CUT_OFF} ELSE false END`.as(
-              "cut_off",
-            ),
-        })
-        .from(sessions)
-        .where(sessionFilter(db, sources, ownerId, query, viewer))
-        .as("listed");
+          sql` UNION `,
+        )}) AS counted)`;
+      const piled = (count: number) =>
+        Math.min(count, SESSION_COUNT_EXACT_UP_TO + 1);
       // The per-row visibility and input subqueries push the plan's cost past
       // jit_above_cost: over 50,000 sessions compiling took 296 of 331 ms and
       // the count itself 35 (P-LIST-SCALE), so JIT is off for this read.
-      const rows = await db.transaction(async (tx) => {
+      const [row] = await db.transaction(async (tx) => {
         await tx.execute(sql`SET LOCAL jit = off`);
-        return tx
-          .select({
-            status: listed.status,
-            awaitingInput: listed.awaitingInput,
-            cutOff: listed.cutOff,
-            count: sql<number>`count(*)::int`,
-          })
-          .from(listed)
-          .groupBy(listed.status, listed.awaitingInput, listed.cutOff);
+        return rowsOf<CountSessionsResponse["counts"]>(
+          await tx.execute(sql`SELECT
+            ${all(publicStatusIs("queued"))} AS queued,
+            ${all(publicStatusIs("running"))} AS running,
+            ${all(publicStatusIs("needs_input"))} AS needs_input,
+            ${upTo(and(publicStatusIs("idle"), not(LAST_TURN_CUT_OFF)))} AS idle,
+            ${upTo(and(publicStatusIs("idle"), LAST_TURN_CUT_OFF))} AS cut_off,
+            ${upTo(publicStatusIs("failed"))} AS failed,
+            ${upTo(publicStatusIs("stopped"))} AS stopped`),
+        );
       });
-      const counts = Object.fromEntries(
-        [...SESSION_STATUS_VALUES, "cut_off"].map((status) => [status, 0]),
-      ) as CountSessionsResponse["counts"];
-      let total = 0;
-      for (const row of rows) {
-        const status = publicStatus(row.status, row.awaitingInput);
-        counts[status] += row.count;
-        if (status === "idle" && row.cutOff) counts.cut_off += row.count;
-        total += row.count;
-      }
+      if (row === undefined) throw new Error("The session counts read no row");
+      const counts = {
+        queued: row.queued,
+        running: row.running,
+        needs_input: row.needs_input,
+        // Read as two parts, so the idle tab (idle less cut_off) stays above
+        // the figure shown when its own part is.
+        idle: piled(row.idle) + piled(row.cut_off),
+        cut_off: piled(row.cut_off),
+        failed: piled(row.failed),
+        stopped: piled(row.stopped),
+      } satisfies CountSessionsResponse["counts"];
+      const total = SESSION_STATUS_VALUES.reduce(
+        (sum, status) => sum + counts[status],
+        0,
+      );
       return { counts, total };
     },
 
@@ -2036,49 +1996,12 @@ export function createPostgresSessionReader(
             .where(eq(attempts.sessionId, sessionId))
             .orderBy(desc(attempts.leaseEpoch))
             .limit(1);
-          let workspaceLimitMode: WorkspaceLimitMode | undefined;
-          if (lastAttempt !== undefined) {
-            const [classification] = await tx
-              .select({ payload: events.payload })
-              .from(events)
-              .where(
-                and(
-                  eq(events.sessionId, sessionId),
-                  eq(events.attemptId, lastAttempt.id),
-                  eq(events.type, "system"),
-                  sql`${events.payload}->>'subtype' = 'workspace_limit_mode'`,
-                ),
-              )
-              .orderBy(desc(events.id))
-              .limit(1);
-            const parsed = workspaceLimitModeSchema.safeParse(
-              classification?.payload,
-            );
-            if (parsed.success) workspaceLimitMode = parsed.data;
-            else if (
-              classification === undefined &&
-              archiveCache !== undefined
-            ) {
-              const chunks = await tx
-                .select()
-                .from(sessionEventArchives)
-                .where(
-                  and(
-                    eq(sessionEventArchives.sessionId, sessionId),
-                    gte(
-                      sessionEventArchives.lastCreatedAt,
-                      lastAttempt.startedAt,
-                    ),
-                  ),
-                )
-                .orderBy(desc(sessionEventArchives.fromId));
-              workspaceLimitMode = await readArchivedWorkspaceLimit(
-                archiveCache,
-                chunks,
-                lastAttempt,
-              );
-            }
-          }
+          const workspaceLimitMode = await readWorkspaceLimitMode(
+            tx,
+            sessionId,
+            lastAttempt,
+            archiveCache,
+          );
           const currentExecutionId =
             row.executionId ?? lastAttempt?.executionId ?? null;
           const [execution] = await tx
@@ -2210,6 +2133,7 @@ export function createPostgresSessionReader(
               row.taskClosing === null
                 ? null
                 : await readSessionTask(tx, sessionId, closeParticipation),
+            ...(await forkLinksOf(tx, sources, row, viewer)),
           };
         },
         { isolationLevel: "repeatable read", accessMode: "read only" },

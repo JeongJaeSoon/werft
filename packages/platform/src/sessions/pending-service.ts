@@ -19,9 +19,10 @@ import {
 } from "../access-control/index.ts";
 import { payloadHash } from "../payload-hash.ts";
 import { mayAnswerRequest } from "./fleet.ts";
-import type {
-  PendingRequestOutcome,
-  PendingRequestStore,
+import {
+  type PendingRequestOutcome,
+  type PendingRequestStore,
+  REQUEST_CANCELLED_BY_AGENT_STOP,
 } from "./ports/pending-requests.ts";
 import { idempotencyConflict, selfApproval } from "./session-service.ts";
 
@@ -55,12 +56,21 @@ export function createPendingRequestService(deps: {
       const each = await Promise.all(
         items.map((request) => mayAnswer(actor, sessionId, request.request_id)),
       );
+      const cancelled = await store.listStopCancelled(actor.ownerId, sessionId);
       return {
         items: items.map((request, index) => ({
           ...request,
           answerable: each[index] === true,
         })),
         answerable,
+        ...(cancelled.length === 0
+          ? {}
+          : {
+              cancelled: cancelled.map((request) => ({
+                ...request,
+                answerable: false,
+              })),
+            }),
       };
     },
 
@@ -72,11 +82,42 @@ export function createPendingRequestService(deps: {
     async listAnswerable(
       actor: Caller,
     ): Promise<ListAnswerablePendingRequestsResponse> {
-      const open = await store.listOpenAcross(
-        actor.ownerId,
-        ANSWERABLE_PENDING_REQUESTS_MAX + 1,
-      );
-      const looked = open.slice(0, ANSWERABLE_PENDING_REQUESTS_MAX);
+      // Every open request judged at once where the store and policy can,
+      // so the count covers them all; else the oldest alone, one by one.
+      const open =
+        authorization.answerableAmong === undefined ||
+        actor.subject.surface.kind === "slack"
+          ? undefined
+          : await store.openPlacesAcross?.(actor.ownerId);
+      const judged =
+        open === undefined
+          ? null
+          : ((await authorization.answerableAmong?.(
+              actor.subject,
+              actor.ownerId,
+              open.map((ref) => ref.place),
+            )) ?? null);
+      const mine =
+        open === undefined || judged === null
+          ? null
+          : open.filter((_, index) => judged[index] === true);
+      const listed =
+        mine === null
+          ? await store.listOpenAcross(
+              actor.ownerId,
+              ANSWERABLE_PENDING_REQUESTS_MAX + 1,
+            )
+          : mine.length === 0
+            ? []
+            : await store.listOpenAcross(
+                actor.ownerId,
+                ANSWERABLE_PENDING_REQUESTS_MAX,
+                mine
+                  .slice(0, ANSWERABLE_PENDING_REQUESTS_MAX)
+                  .map((ref) => ref.requestId),
+              );
+      const looked = listed.slice(0, ANSWERABLE_PENDING_REQUESTS_MAX);
+      // What is drawn is judged again as its answer would be.
       const each = await Promise.all(
         looked.map((item) =>
           mayAnswer(actor, item.sessionId, item.request.request_id),
@@ -91,7 +132,12 @@ export function createPendingRequestService(deps: {
             agent_name: item.agentName,
             request: { ...item.request, answerable: true },
           })),
-        more: open.length > ANSWERABLE_PENDING_REQUESTS_MAX,
+        ...(mine === null
+          ? { more: listed.length > ANSWERABLE_PENDING_REQUESTS_MAX }
+          : {
+              more: mine.length > ANSWERABLE_PENDING_REQUESTS_MAX,
+              session_count: new Set(mine.map((ref) => ref.sessionId)).size,
+            }),
       };
     },
 
@@ -170,6 +216,15 @@ export function createPendingRequestService(deps: {
           throw new SessionServiceError(
             "REQUEST_STALE",
             "The attempt that asked no longer owns the session",
+          );
+        case "emergency_stopped":
+          throw new SessionServiceError(
+            "REQUEST_EXPIRED",
+            result.reason === REQUEST_CANCELLED_BY_AGENT_STOP
+              ? "An emergency stop of the agent cancelled this request; it takes no answer"
+              : "An emergency stop of the workspace cancelled this request; it takes no answer",
+            undefined,
+            { reason_code: result.reason },
           );
         case "invalid":
           throw new SessionServiceError(
