@@ -17,7 +17,6 @@ import {
   TURN_INTERRUPTED_BEFORE_INPUT_REASON,
   terminalTurnStatusSchema,
   UNFINISHED_TURN_STATUSES,
-  WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
   type WorkerEvent,
 } from "@werft-ai/contracts";
 import type { StructuredLogger } from "@werft-ai/observability";
@@ -252,7 +251,11 @@ import { hasRestorePoint, restoreBaseRevision } from "./pause-policy.ts";
 import { parkTurnRequests } from "./pending-requests.ts";
 import { awaitingInputAt } from "./pending-status.ts";
 import { followActiveRelease, leavesForRelease } from "./release-follow.ts";
-import { boundedReason, RESTORE_FAILURES_CLEARED } from "./restore-failures.ts";
+import {
+  boundedReason,
+  RESTORE_FAILURES_CLEARED,
+  recordUnrestoredPaths,
+} from "./restore-failures.ts";
 import { completeResume, failResume } from "./resume-control.ts";
 import { noteRetiredCatalogMcp } from "./retired-catalog-mcp-note.ts";
 import { wakeScheduler } from "./scheduler-wake.ts";
@@ -302,62 +305,6 @@ function expectFenced(rows: unknown[], what: string) {
 // millisecond instead.
 // The system event a restore that fell back to an earlier revision leaves.
 export const CHECKPOINT_RESTORE_FALLBACK = "checkpoint_restore_fallback";
-
-/**
- * The timeline line and the thread notice for paths a restore left out,
- * once per revision brought back: a ready report sent again, or another
- * attempt restoring the same checkpoint, finds the line already there.
- */
-async function recordUnrestoredPaths(
-  tx: Database,
-  notices: SessionThreadNotices,
-  input: {
-    sessionId: string;
-    attemptId: string;
-    restoredRevision: number;
-    unrestored: { paths: readonly string[]; count: number };
-    now: Date;
-  },
-): Promise<void> {
-  const unrestored = {
-    paths: [...input.unrestored.paths],
-    count: Math.max(input.unrestored.count, input.unrestored.paths.length),
-  };
-  const [told] = await tx
-    .select({ id: events.id })
-    .from(events)
-    .where(
-      and(
-        eq(events.sessionId, input.sessionId),
-        eq(events.type, "system"),
-        sql`${events.payload}->>'subtype' = ${WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE}`,
-        sql`${events.payload}->>'restored_revision' = ${String(input.restoredRevision)}`,
-      ),
-    )
-    .limit(1);
-  if (told === undefined) {
-    // The attempt goes in the payload, as with a fallback: the event's own
-    // attempt column numbers the worker's sourced stream.
-    await recordEvent(tx, {
-      sessionId: input.sessionId,
-      type: "system",
-      payload: {
-        type: "system",
-        subtype: WORKSPACE_PATHS_NOT_RESTORED_SUBTYPE,
-        attempt_id: input.attemptId,
-        restored_revision: input.restoredRevision,
-        ...unrestored,
-      },
-      turnRowId: null,
-      now: input.now,
-    });
-  }
-  await notices.enqueueCheckpointUnrestoredNotices(tx, {
-    sessionId: input.sessionId,
-    restoredRevision: input.restoredRevision,
-    unrestored,
-  });
-}
 
 /**
  * The turn an event for no turn belongs to: the last this attempt ended,
