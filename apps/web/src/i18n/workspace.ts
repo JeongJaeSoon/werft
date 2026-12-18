@@ -422,7 +422,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.retentionUnit": "日",
   "workspace.retentionHint":
     "監査ログの画面に、許可・拒否されたリクエストをこの期間だけ表示します。記録は削除しません。",
-  "workspace.retentionFoot": "最短 30 日です。変更できるのはアドミンのみです。",
+  "workspace.retentionFoot": "最短 30 日です。変更できるのは管理者のみです。",
   "workspace.retentionFloor":
     "監査ログの画面には 30 日分以上を表示する必要があります。30〜3650 の数値を入力してください。",
   "workspace.retentionCeiling":
@@ -436,13 +436,13 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.guestOn": "オン",
   "workspace.guestOff": "オフ",
   "workspace.guestHint":
-    "オンの場合でも、ゲストは先に Web で Slack アカウントを連携する必要があります。Slack コネクトで参加したほかの組織の人は、エージェントを利用できません。変更できるのはアドミンです。",
+    "オンの場合でも、ゲストは先に Web で Slack アカウントを連携する必要があります。Slack コネクトで参加したほかの組織の人は、エージェントを利用できません。変更できるのは管理者です。",
   "workspace.guestSavedOn":
     "Slack ゲストがエージェントを利用できるようになりました。",
   "workspace.guestSavedOff":
     "Slack ゲストはエージェントを利用できなくなりました。",
   "workspace.readOnly":
-    "現在の設定です。変更するには、ワークスペースのアドミンに依頼してください。",
+    "現在の設定です。変更するには、ワークスペースの管理者に依頼してください。",
   "workspace.retentionValue": "監査ログの画面に {days} 日分を表示します。",
   "workspace.guestValueOn": "Slack ゲストはエージェントを利用できます。",
   "workspace.guestValueOff": "Slack ゲストはエージェントを利用できません。",
@@ -462,7 +462,7 @@ export const workspaceJa: Record<keyof typeof workspaceKo, string> = {
   "workspace.personalReviewLabel":
     "個人アカウントで得た結果はすべて確認してから投稿",
   "workspace.personalReviewHint":
-    "オンの場合、チャンネルで自分のアカウントを接続した MCP サーバーを使った結果は、本人が確認してからでないとスレッドに投稿されず、質問カードに[許可]が表示されません。DM と自分だけが見られるセッションは変わりません。変更できるのはアドミンです。",
+    "オンの場合、チャンネルで自分のアカウントを接続した MCP サーバーを使った結果は、本人が確認してからでないとスレッドに投稿されず、質問カードに[許可]が表示されません。DM と自分だけが見られるセッションは変わりません。変更できるのは管理者です。",
   "workspace.personalReviewSavedOn":
     "個人アカウントで得た結果は、すべて本人が確認してから投稿されるようになりました。",
   "workspace.personalReviewSavedOff":
