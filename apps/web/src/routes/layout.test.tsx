@@ -921,6 +921,19 @@ describe("folding the sidebar", () => {
     expect(screen.queryByRole("button", { name: /^메뉴/ })).toBeNull();
   });
 
+  // The phone's lines are left out of the document from md, not hidden: the
+  // tabs would repeat the sidebar's rows by name.
+  for (const width of [768, 1023]) {
+    test(`at ${width} wide the phone's header and tab line are not in the document`, async () => {
+      setViewport({ width, height: 900 });
+      renderAt("/", signedIn);
+      await screen.findByRole("navigation", { name: "주요 메뉴" });
+      expect(document.querySelector('[data-slot="phone-header"]')).toBeNull();
+      expect(document.querySelector('[data-slot="phone-tab-bar"]')).toBeNull();
+      expect(screen.queryByRole("navigation", { name: "탭 메뉴" })).toBeNull();
+    });
+  }
+
   // A write can be refused (a full or blocked store) while the old choice
   // still reads back: the button must not go dead.
   test("a choice the browser refuses to keep still folds this page", async () => {
