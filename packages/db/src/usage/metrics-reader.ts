@@ -59,13 +59,11 @@ import {
   actionableOfSession,
   INSTALLATION_STORAGE_SCOPE,
   readSchedulerPassTotals,
+  readWorkerStartupTotals,
   type SchedulerPassTotals,
   SETTLED_TURN_STATUSES,
-} from "../sessions/index.ts";
-import {
-  readWorkerStartupTotals,
   type WorkerStartupTotals,
-} from "../sessions/worker-startup-totals.ts";
+} from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
 // A tally only grows, and its row stays while its agent's does.
