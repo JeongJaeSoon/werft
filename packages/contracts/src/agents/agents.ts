@@ -1103,6 +1103,7 @@ export const AGENT_SLACK_ACTION_VALUES = [
   "reinstall",
   "home_unset",
   "channel_pending",
+  "managing_channel_unset",
 ] as const;
 export type AgentSlackAction = (typeof AGENT_SLACK_ACTION_VALUES)[number];
 
@@ -1180,6 +1181,8 @@ export const agentSummarySchema = z
      * Request URL sent, the bot has no home channel, Slack refused the URL.
      * `channel_pending` is no longer sent (`pending_channel_count` counts
      * those channels); an older server sent it last in that order.
+     * `managing_channel_unset` comes after those: the agent is live and its
+     * managing team has no Slack channel for its announcements yet.
      */
     slack_action: z.enum(AGENT_SLACK_ACTION_VALUES).nullable(),
     /**

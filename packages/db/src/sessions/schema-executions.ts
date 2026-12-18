@@ -793,7 +793,8 @@ export const workerCredentials = pgTable(
 // A destination the forward proxy refused an attempt's engine, reported with
 // its `egress_report` token: host and port only (no path seen in a tunnel),
 // one row per turn (null outside one) and host:port, EGRESS_DENIALS_PER_ATTEMPT
-// at most, kept past the attempt for audit retention (expireEgressDenials).
+// at most, kept past the attempt and past audit retention: nothing deletes a
+// row, and the apps' role may not.
 export const egressDenials = pgTable(
   "egress_denials",
   {

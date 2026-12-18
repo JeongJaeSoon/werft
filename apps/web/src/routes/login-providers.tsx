@@ -63,6 +63,7 @@ import { StatusScreen } from "../components/status-screen.tsx";
 import { isMessageKey, type Translate, useI18n } from "../i18n/i18n.tsx";
 import { useLeave } from "../services.tsx";
 import {
+  CredentialLifetimeSettings,
   loginSettingsKey,
   loginSettingsQuery,
   PasswordLoginSettings,
@@ -273,6 +274,8 @@ export function LoginProvidersScreen() {
             ))}
           </GridTable>
         )}
+        {/* Ahead of the password section, whose danger zone ends the page. */}
+        <CredentialLifetimeSettings />
         <PasswordLoginSettings />
       </div>
       <AddProvider open={adding} onOpenChange={setAdding} opener={opener} />

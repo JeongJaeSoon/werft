@@ -1,7 +1,7 @@
 // Test fixtures only: an agent row needs a managing team, so a test that
 // inserts one directly takes the workspace's fixture team from here.
 import { randomUUID } from "node:crypto";
-import { and, eq, isNull } from "drizzle-orm";
+import { and, eq, isNull, sql } from "drizzle-orm";
 import type { Database } from "../queries.ts";
 import { memberTeamMembers, memberTeams } from "../schema.ts";
 
@@ -12,10 +12,14 @@ export async function fixtureTeam(
   db: Database,
   workspaceId: string,
 ): Promise<string> {
-  await db
-    .insert(memberTeams)
-    .values({ id: randomUUID(), workspaceId, name: FIXTURE_TEAM_NAME })
-    .onConflictDoNothing();
+  // Named columns, not a drizzle insert: that names every column of today's
+  // schema, and a test on a database migrated only part way has not got the
+  // newest ones.
+  await db.execute(
+    sql`INSERT INTO member_teams (id, workspace_id, name)
+        VALUES (${randomUUID()}, ${workspaceId}, ${FIXTURE_TEAM_NAME})
+        ON CONFLICT DO NOTHING`,
+  );
   const [team] = await db
     .select({ id: memberTeams.id })
     .from(memberTeams)
