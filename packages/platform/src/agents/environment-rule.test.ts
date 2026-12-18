@@ -212,6 +212,19 @@ describe("the environment's hash", () => {
     ).not.toBe(base);
   });
 
+  test.each([
+    ["prepare", "first_start"],
+    ["prepare", "revival"],
+    ["launch", "first_start"],
+    ["launch", "revival"],
+  ] as const)("flipping only the %s × %s slot changes it", (kind, moment) => {
+    const flipped: Environment = {
+      ...web,
+      slots: { [kind]: { [moment]: !DEFAULT_ENVIRONMENT_SLOTS[kind][moment] } },
+    };
+    expect(environmentHash(flipped)).not.toBe(environmentHash(web));
+  });
+
   test("setting a slot to its default is not an edit", () => {
     expect(
       environmentHash({ ...web, slots: { launch: { first_start: false } } }),
@@ -244,6 +257,23 @@ describe("stopping after the same failure three times", () => {
     expect(environmentStopped([bad, ran(web, "revival"), bad, bad], hash)).toBe(
       false,
     );
+  });
+
+  test("runs that went through never stop it, however many in a row", () => {
+    const hash = environmentHash(web);
+    const ok = ran(web, "revival");
+    expect(environmentStopped([ok, ok, ok], hash)).toBe(false);
+    expect(environmentStopped([ok, ok, ok, ok], hash)).toBe(false);
+  });
+
+  test("failures under different environments never make one shape, even when the current one comes back", () => {
+    const other: Environment = { ...web, prepare: ["npm install"] };
+    const hashWeb = environmentHash(web);
+    const hashOther = environmentHash(other);
+    const inWeb = failed(web, "revival", "command_failed");
+    const inOther = failed(other, "revival", "command_failed");
+    expect(environmentStopped([inOther, inWeb, inWeb], hashOther)).toBe(false);
+    expect(environmentStopped([inWeb, inOther, inWeb], hashWeb)).toBe(false);
   });
 
   test("a different reason or a different moment is a different shape", () => {
