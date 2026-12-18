@@ -589,21 +589,15 @@ const SNAPSHOT_WRITES = {
 };
 
 /**
- * Whether a table names `model`, or the name past its first `/`. The
- * tiered table's names are route-specific, so a name the snapshot prices as
- * it came is not looked up past its `/`, as a call is priced: a route no
- * page confirmed does not borrow another route's card.
+ * Whether a table names `model` exactly as it is spelled. A name past a
+ * prefix (`azure/claude-…`) is a route no page confirmed: its calls are
+ * priced as the snapshot does, so migrate carries that price.
  */
-function namedByTables(model: string, lookup: SnapshotLookup): boolean {
-  const cardNamed = (name: string) =>
-    Object.hasOwn(CLAUDE_CARDS, name) || openAiNames(name);
-  if (cardNamed(model) || tieredNames(model)) return true;
-  const slash = model.indexOf("/");
-  if (slash <= 0) return false;
-  const past = model.slice(slash + 1);
+function namedByTables(model: string): boolean {
   return (
-    cardNamed(past) ||
-    (tieredNames(past) && lookup(model, 0, SNAPSHOT_WRITES) === undefined)
+    Object.hasOwn(CLAUDE_CARDS, model) ||
+    openAiNames(model) ||
+    tieredNames(model)
   );
 }
 
@@ -618,21 +612,24 @@ const RATE_PARTS = [
 /**
  * The snapshot's rates for `model`, every part filled, by the name, else
  * by the name past its first `/`, as a call is priced. None for a model a
- * table names, whatever the snapshot says: without the snapshot its calls
- * go to the table. `prompt_tiers` when the rates change with the prompt's
- * length, which an operator's rates cannot say.
+ * table names as spelled, whatever the snapshot says: without the snapshot
+ * its calls go to the table. A name the snapshot has no row for, whose rest
+ * a table names, is priced by that table, not the snapshot's row for the
+ * rest. `prompt_tiers` when the rates change with the prompt's length,
+ * which an operator's rates cannot say.
  */
 function snapshotRatesOf(
   model: string,
   lookup: SnapshotLookup,
 ): LiteLlmRates | "prompt_tiers" | undefined {
-  if (namedByTables(model, lookup)) return undefined;
+  if (namedByTables(model)) return undefined;
   const slash = model.indexOf("/");
+  const past = slash > 0 ? model.slice(slash + 1) : undefined;
   const at = (promptTokens: number) =>
     lookup(model, promptTokens, SNAPSHOT_WRITES) ??
-    (slash > 0
-      ? lookup(model.slice(slash + 1), promptTokens, SNAPSHOT_WRITES)
-      : undefined);
+    (past === undefined || namedByTables(past)
+      ? undefined
+      : lookup(past, promptTokens, SNAPSHOT_WRITES));
   const shortest = at(0);
   const longest = at(Number.MAX_SAFE_INTEGER);
   if (shortest === undefined || longest === undefined) return undefined;
@@ -691,7 +688,7 @@ export function snapshotCarryFor(
   const carry: SnapshotCarry = { rates: {}, notCarried: [] };
   if (connection.billing === "none") return carry;
   for (const model of new Set(connection.models)) {
-    if (connection.set.has(model) || namedByTables(model, lookup)) continue;
+    if (connection.set.has(model) || namedByTables(model)) continue;
     const own = snapshotRatesOf(model, lookup);
     const found =
       own === undefined
