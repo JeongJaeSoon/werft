@@ -12,7 +12,7 @@
 -- change, and the changes add up.
 --
 -- The backfill reads every turn under a lock that holds turn writes back
--- until the migration commits (3.6 s at 1.5 million turns on PGlite); a
+-- until the migration commits (1.3 to 1.6 s at 1.5 million turns on PGlite); a
 -- lock it cannot take within the timeout fails the migration, which then
 -- runs again. The previous release writes turns as it did and the triggers
 -- count them. To go back for good: drop the four triggers, the three

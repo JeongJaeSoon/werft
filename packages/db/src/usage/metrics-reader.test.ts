@@ -22,15 +22,15 @@ import { migrate } from "../migrate.ts";
 import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { MAX_SESSION_COST_USD } from "../schema.ts";
-import {
-  actionableOfSession,
-  recordSchedulerPass,
-} from "../sessions/index.ts";
+import { actionableOfSession, recordSchedulerPass } from "../sessions/index.ts";
 import {
   RELEASE_SPEC_SQL_COLUMNS,
   releaseSpecSqlValues,
 } from "../testing/spec-pins.ts";
-import { readPlatformMetrics } from "./metrics-reader.ts";
+import {
+  readPlatformMetrics,
+  type SettledTurnStatus,
+} from "./metrics-reader.ts";
 import { createPostgresUsageReader } from "./usage-reader.ts";
 
 const BUDGET = { costUsd: 25, tokens: null };
@@ -321,7 +321,7 @@ describe("sessions", () => {
       })
       .from(schema.sessions)
       .groupBy(sql`1, 2, 3, 4`);
-    const order = (rows: typeof old) =>
+    const order = <T>(rows: T[]) =>
       [...rows].sort((a, b) =>
         JSON.stringify(a).localeCompare(JSON.stringify(b)),
       );
@@ -520,7 +520,7 @@ describe("settled turns read from their totals, as a count over every turn", () 
         sql`count(*) FILTER (WHERE ${timed} AND ${seconds} <= ${bound})::int`,
     );
     const result = await db.execute<{
-      status: string;
+      status: SettledTurnStatus;
       count: number;
       timed: number;
       seconds: number;

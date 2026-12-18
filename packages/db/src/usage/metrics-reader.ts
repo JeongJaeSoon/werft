@@ -61,7 +61,7 @@ import {
   INSTALLATION_STORAGE_SCOPE,
   readSchedulerPassTotals,
   type SchedulerPassTotals,
-  SETTLED_TURN_STATUSES,
+  type SETTLED_TURN_STATUSES,
 } from "../sessions/index.ts";
 import { rowsOf } from "../statement-rows.ts";
 
