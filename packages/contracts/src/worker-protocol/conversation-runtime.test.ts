@@ -114,11 +114,11 @@ describe("an introduce decision", () => {
     done_when: "it is written up in the channel",
   });
   const introduce = {
-    tool: "introduce",
+    tool: "introduce" as const,
     body: "Hi, I help this team with its deploys.",
     proposals: [task("Triage failing deploys")],
     reason: "a deploys channel",
-  } as const;
+  };
 
   test("takes its words and one to three tasks, each with its title, goal and end", () => {
     expect(conversationDecisionSchema.parse(introduce)).toEqual(introduce);
