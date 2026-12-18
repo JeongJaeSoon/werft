@@ -16,7 +16,7 @@
 export const SESSION_TABLES_ON_PURGE = {
   achievement_judgments: "keep",
   // What a session waited for and how it ended. The note, its one text, is
-  // emptied when the wait ends, and a session's waits end when it closes.
+  // empty once the wait has ended, and a session that is purged is long closed.
   agent_waits: "keep",
   approval_checkpoint_voids: "purge",
   approval_checkpoints: "purge",
