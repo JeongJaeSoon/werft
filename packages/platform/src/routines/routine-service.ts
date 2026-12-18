@@ -155,8 +155,9 @@ function routineView(routine: RoutineRecord, readable: boolean): Routine {
  * person who made it, who need no channel; turning one on again and deleting
  * it are for those with `routine.manage` and the person who made it. Reading,
  * instructions included, is for whoever sees the agent. A look-around
- * routine watches only what the agent may read when it is made: a repository
- * its GitHub settings turn on, a workspace MCP server it has on.
+ * routine is made only by whoever also sees the agent, and watches only what
+ * the agent may read when it is made: a repository its GitHub settings turn
+ * on, a workspace MCP server it has on.
  */
 export function createRoutineService(deps: {
   authorization: AuthorizationPolicy;
@@ -188,10 +189,10 @@ export function createRoutineService(deps: {
     routines: readonly RoutineRecord[],
     adding?: { schedule: RoutineSchedule; timeZone: RoutineTimeZone },
   ): RoutineCounts => {
+    // A look-around routine has no runs yet, so it adds none to the counts.
+    const tasks = routines.filter((routine) => routine.kind === "task");
     const counted = routineCounts(
-      adding === undefined
-        ? routines
-        : [...routines, { state: "on", ...adding }],
+      adding === undefined ? tasks : [...tasks, { state: "on", ...adding }],
       now(),
     );
     return { on_count: counted.on, runs_within_day: counted.runsWithinDay };
@@ -421,6 +422,14 @@ export function createRoutineService(deps: {
       const agentId = rawAgentId.toLowerCase();
       const { body } = input;
       const place = await channelOf(caller, agentId, body.binding_id);
+      if (body.kind === "look_around") {
+        // Its places are for those who see the agent: refused before they
+        // are judged, no refusal tells anyone else what the agent may read.
+        await requirePermitted(authorization, caller, "agent.read", {
+          kind: "agent",
+          id: agentId,
+        });
+      }
       if (body.thread_ts !== null) {
         const thread = await deps.threads.find({
           workspaceId: caller.ownerId,

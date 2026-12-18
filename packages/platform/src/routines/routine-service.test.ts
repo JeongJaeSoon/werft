@@ -351,6 +351,29 @@ describe("routine counts where a routine is made", () => {
     expect([listed.on_count, listed.runs_within_day]).toEqual([2, 1 + 4]);
   });
 
+  test("a look-around routine, which does not run yet, is in neither the list's counts nor the preview's", async () => {
+    const watching = routine({
+      kind: "look_around",
+      sources: [{ id: crypto.randomUUID(), kind: "past_tasks" }],
+    });
+    const { service } = world(
+      [readAgent(READER), startIn(BINDING, READER)],
+      [routine(), watching],
+    );
+    const listed = await service.list(person(READER), AGENT);
+    const counts = await service.preview(person(READER), AGENT, {
+      binding_id: BINDING,
+      schedule: { kind: "daily", time: "11:00" },
+      time_zone: "Asia/Seoul",
+    });
+    expect(listed.items.map((item) => item.kind)).toEqual([
+      "task",
+      "look_around",
+    ]);
+    expect([listed.on_count, listed.runs_within_day]).toEqual([1, 1]);
+    expect(counts).toEqual({ on_count: 2, runs_within_day: 2 });
+  });
+
   test("the preview counts the routine being made in, and saves nothing", async () => {
     const { service, created } = world([startIn(BINDING, MAKER)], [routine()]);
     const counts = await service.preview(person(MAKER), AGENT, {
@@ -630,7 +653,11 @@ describe("making a look-around routine", () => {
 
   test("is refused with no place, in a thread, in a channel another organization shares, or naming one place twice; a task routine is refused places", async () => {
     const { service, created } = world(
-      [startIn(BINDING, MAKER), startIn(SHARED_BINDING, MAKER)],
+      [
+        startIn(BINDING, MAKER),
+        startIn(SHARED_BINDING, MAKER),
+        readAgent(MAKER),
+      ],
       [],
       { "C1/1700000000.000100": "found" },
     );
@@ -669,7 +696,7 @@ describe("making a look-around routine", () => {
   test("watches only what the agent may read now: a repository its GitHub settings turn on while GitHub is on, a workspace server it has on", async () => {
     const made = async (reach: Reach, source: unknown) => {
       const { service, created } = world(
-        [startIn(BINDING, MAKER)],
+        [startIn(BINDING, MAKER), readAgent(MAKER)],
         [],
         {},
         reach,
@@ -701,6 +728,35 @@ describe("making a look-around routine", () => {
       "BAD_REQUEST source_unreadable 0",
       "BAD_REQUEST source_unreadable 0",
     ]);
+  });
+
+  test("someone who may start work in its channel but not read the agent is refused one alike, before any place or thread is judged", async () => {
+    const { service, created, threadAsks } = world([startIn(BINDING, MAKER)]);
+    const made = (sources: unknown[], overrides = {}) =>
+      outcome(
+        service.create(person(MAKER), AGENT, {
+          idempotencyKey: "k",
+          body: lookAround(sources, overrides),
+        }),
+      );
+    const code = { kind: "code", repository_id: REPO };
+    const refusals = [
+      await made([code]),
+      await made([{ kind: "issues", repository_id: "repo-elsewhere" }]),
+      await made([{ kind: "connector", server_id: SERVER }]),
+      await made([{ kind: "connector", server_id: crypto.randomUUID() }]),
+      await made([code, code]),
+      await made([code], { thread_ts: "1700000000.000100" }),
+    ];
+    expect(refusals).toEqual(Array(refusals.length).fill("NOT_FOUND"));
+    expect([created, threadAsks]).toEqual([[], []]);
+    const task = await outcome(
+      service.create(person(MAKER), AGENT, {
+        idempotencyKey: "t",
+        body: createBody(),
+      }),
+    );
+    expect([task, created.length]).toEqual(["ok", 1]);
   });
 
   test("its places are shown to whoever may read the agent, like its instructions, and to no one else", async () => {

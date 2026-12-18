@@ -138,6 +138,10 @@ describe("POST /v1/agents/{id}/routines", () => {
       ]),
       watching([{ kind: "slack_channel" }]),
       watching([{ kind: "code", server_id: server }]),
+      watching([{ kind: "code", repository_id: "repo-a", server_id: server }]),
+      watching([
+        { kind: "connector", server_id: server, repository_id: "repo-a" },
+      ]),
       watching([{ kind: "issues" }]),
       watching([{ kind: "connector", server_id: "tracker" }]),
       watching([{ kind: "past_tasks", repository_id: "repo-a" }]),
@@ -159,7 +163,7 @@ describe("POST /v1/agents/{id}/routines", () => {
       statuses.push(response.status);
     }
     expect(statuses).toEqual([
-      201, 400, 400, 400, 400, 400, 400, 400, 400, 400, 413, 201,
+      201, 400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 400, 413, 201,
     ]);
     expect(asked).toEqual([
       [
