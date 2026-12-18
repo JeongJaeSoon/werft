@@ -339,6 +339,15 @@ describe("the typecheck pool", () => {
     expect(lines.at(-1)).toStartWith("1 failed: bad in ");
   });
 
+  test("names every failed target in the summary", async () => {
+    const { code, lines } = await runPool(
+      [sh("x", "exit 2"), sh("ok", "true"), sh("y", "exit 3")],
+      1,
+    );
+    expect(code).toBe(1);
+    expect(lines.at(-1)).toStartWith("2 failed: x, y in ");
+  });
+
   test("exits 1 when a target is killed by a signal", async () => {
     const { code, lines } = await runPool([
       sh("killed", "kill -9 $$"),
