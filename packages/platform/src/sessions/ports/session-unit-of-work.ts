@@ -185,7 +185,8 @@ export type AcceptSessionResult =
   | { outcome: "preview_refused" }
   | {
       outcome: "not_runnable";
-      reason: "agent_inactive" | "release_unapproved";
+      /** `workspace_stopped`: the whole workspace is emergency-stopped. */
+      reason: "agent_inactive" | "release_unapproved" | "workspace_stopped";
     }
   | { outcome: "credential_unbound"; receiptId: string }
   /** A source the input came from was deleted; no session was created. */
@@ -193,6 +194,15 @@ export type AcceptSessionResult =
   /** An admin emergency-stopped the agent where the input came from. */
   | { outcome: "emergency_stopped" }
   | InputLimitRefusal;
+
+/**
+ * An emergency stop holds the session: one of its Slack channel or its
+ * agent, or, with `workspaceStopped`, one of its whole workspace, whose
+ * refusal left the failed receipt `receiptId`.
+ */
+export type EmergencyStoppedRefusal =
+  | { outcome: "emergency_stopped"; workspaceStopped?: undefined }
+  | { outcome: "emergency_stopped"; workspaceStopped: true; receiptId: string };
 
 export type AppendMessageInput = {
   principal: Principal;
@@ -254,8 +264,9 @@ export type AppendMessageResult =
   // `reason` is the stored text, which may be one a newer build recorded.
   | { outcome: "checkpoint_unavailable"; reason: string }
   | { outcome: "awaiting_takeover" }
-  // An admin emergency-stopped the agent where the session came from.
-  | { outcome: "emergency_stopped" }
+  // An admin emergency-stopped the agent where the session came from, or
+  // its whole workspace.
+  | EmergencyStoppedRefusal
   | { outcome: "actor_inactive" }
   | { outcome: "credential_unbound"; agentId: string; receiptId: string }
   // The input would revive a failed session that has no spec pin on its own

@@ -1,4 +1,6 @@
 import type {
+  ApplyCredentialLifetimesResponse,
+  CredentialLifetimeApplyPreview,
   CredentialLifetimes,
   UpdateCredentialLifetimesRequest,
 } from "@werft-ai/contracts";
@@ -96,4 +98,18 @@ export interface LoginSettingsStore {
     change: UpdateCredentialLifetimesRequest;
     audit: LoginSettingsAudit;
   }): Promise<CredentialLifetimes>;
+  /** What `applyCredentialLifetimes` would move in this workspace now. */
+  previewCredentialLifetimeApply(
+    workspaceId: string,
+  ): Promise<CredentialLifetimeApplyPreview>;
+  /**
+   * Gives every live personal and agent key of the audit's workspace that
+   * has no expiry one API_KEY_APPLY_GRACE_DAYS out, and marks it applied, for
+   * each kind that has a maximum. Keys with an expiry, revoked keys and key
+   * CLI keys stay as they are. The `apply_credential_lifetimes` receipt
+   * commits with it when a key moved.
+   */
+  applyCredentialLifetimes(
+    audit: LoginSettingsAudit,
+  ): Promise<ApplyCredentialLifetimesResponse>;
 }

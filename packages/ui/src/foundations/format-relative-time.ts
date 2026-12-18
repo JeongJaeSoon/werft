@@ -121,6 +121,34 @@ function seoulFields(date: Date): SeoulFields {
   };
 }
 
+// The table cell's clock: en is 12-hour, ko and ja are 24-hour.
+function tableClock(
+  { hour, minute }: SeoulFields,
+  locale: TimestampLocale,
+): string {
+  const h = Number(hour);
+  if (locale === "en")
+    return `${h % 12 || 12}:${minute} ${h < 12 ? "AM" : "PM"}`;
+  return locale === "ja" ? `${h}:${minute}` : `${hour}:${minute}`;
+}
+
+// The table cell's date, in the cell's own wording; a year only when it differs.
+function tableDate(
+  { year, month, day }: SeoulFields,
+  thisYear: number,
+  locale: TimestampLocale,
+): string {
+  const other = year !== thisYear;
+  switch (locale) {
+    case "en":
+      return `${MONTHS[month - 1]?.slice(0, 3)} ${day}${other ? `, ${year}` : ""}`;
+    case "ja":
+      return `${other ? `${year}年` : ""}${month}月${day}日`;
+    default:
+      return `${other ? `${year}년 ` : ""}${month}월 ${day}일`;
+  }
+}
+
 function calendarDay({ year, month, day }: SeoulFields): number {
   return Date.UTC(year, month - 1, day) / 86_400_000;
 }
@@ -147,9 +175,16 @@ export function formatRelativeTime(
   options: {
     readonly future?: boolean | undefined;
     readonly inSentence?: boolean | undefined;
+    readonly tableForm?: boolean | undefined;
   } = {},
 ): string {
-  const phrase = relativePhrase(value, locale, now, options.future);
+  const phrase = relativePhrase(
+    value,
+    locale,
+    now,
+    options.future,
+    options.tableForm,
+  );
   const parsed = !Number.isNaN(toDate(value).getTime());
   return options.inSentence && locale === "en" && parsed
     ? phrase.charAt(0).toLowerCase() + phrase.slice(1)
@@ -161,6 +196,7 @@ function relativePhrase(
   locale: TimestampLocale,
   now: number | Date,
   allowFuture: boolean | undefined,
+  tableForm: boolean | undefined,
 ): string {
   const date = toDate(value);
   if (Number.isNaN(date.getTime())) return String(value);
@@ -183,9 +219,12 @@ function relativePhrase(
     const hours = Math.floor(elapsed / HOUR);
     return future ? phrases.inHours(hours) : phrases.hours(hours);
   }
-  const time = `${then.hour}:${then.minute}`;
+  const time = tableForm
+    ? tableClock(then, locale)
+    : `${then.hour}:${then.minute}`;
   if (days === 1) return phrases.yesterday(time);
   if (days === -1) return phrases.tomorrow(time);
+  if (tableForm) return tableDate(then, today.year, locale);
   if (then.year === today.year) return `${then.month}/${then.day}`;
   return `${then.year}/${then.month}/${then.day}`;
 }

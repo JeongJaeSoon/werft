@@ -220,7 +220,13 @@ Helm migrations run before rollouts, and changing the worker image does not imme
 | Forced stop: node failure, spot reclaim, deleted Pod | Pod disappears (SIGTERM drain or lease-expiry reclaim) | Resumes from latest checkpoint (in-flight turn becomes `worker_gone`; gap triggers `CONTEXT_GAP`) |
 | Checkpoint bucket (`config.checkpoints.bucket`) | Replaced as stale | Not automatic (never change bucket while uncollected checkpoints exist) |
 
+The scheduler removes the workspace PVC of an open session whose worker ended more than 24 hours ago, up to 100 a pass, and the session's next input is restored from its checkpoint onto a new PVC (files `.gitignore` leaves out are installed again). Upgrading from a release without this, the PVCs kept until then go over several passes ([release-specific tasks](/run-server/self-hosting/upgrade-compose#작업자가-떠난-지-24시간-지난-세션의-작업-공간을-지우는-릴리스)).
+
 For shared support-window and restore principles see [Upgrade compatibility in Single-server upgrade](/run-server/self-hosting/upgrade-compose#업그레이드-호환성); for drain rules see [Execution isolation](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain); for empty-bucket startup checks see [Prepare checkpoint bucket](/run-server/self-hosting/prepare-storage#비워진-bucket) and [Backup and restore](/run-server/self-hosting/backup-and-restore#kubernetes-설치).
+
+### Release that does not delete audit rows [#감사-기록을-지우지-않는-릴리스]
+
+From `v0.6.15` authorization decisions, tool call audits and refused addresses are not deleted after their retention passes (see [the release's section of the single-server upgrade](/run-server/self-hosting/upgrade-compose#감사-기록을-보존-기간-뒤에도-지우지-않는-릴리스)). Once the migrate Job finishes, the reconciler of the previous release gets a permission error (`42501`) deleting refused addresses and ends that pass as failed, so it is unhealthy, and when three in a row fail the container exits and restarts. Meanwhile cleanup such as deleting web sessions, clearing copied session variable values, session cleanup and exchange and budget settling waits. Nothing is lost; the new reconciler picks it up. So finish the control plane rollout (the reconciler included) right after the migrate Job. The audit tables are not deleted from, so watch the size of the database and its backups.
 
 ### Keep running turns through a node drain [#노드를-비울-때-도는-turn-지키기]
 

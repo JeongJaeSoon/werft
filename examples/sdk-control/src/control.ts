@@ -12,9 +12,9 @@ import {
 
 const client = new Werft();
 const signal = AbortSignal.timeout(10 * 60_000);
-const agent_release_id = process.env.WERFT_AGENT_RELEASE_ID ?? "";
-if (!agent_release_id) {
-  throw new Error("set WERFT_AGENT_RELEASE_ID to the agent release to run");
+const agent_id = process.env.WERFT_AGENT_ID ?? "";
+if (!agent_id) {
+  throw new Error("set WERFT_AGENT_ID to the agent to run");
 }
 
 const script = (id: string, final: string, finalDelayMs?: number) =>
@@ -40,7 +40,7 @@ async function settled(accepted: { receipt_id: string }): Promise<Receipt> {
 
 async function run(): Promise<void> {
   const created = await client.sessions.create(
-    { agent_release_id, message: script("ctl1", "ready") },
+    { agent_id, message: script("ctl1", "ready") },
     { signal },
   );
   const id: SessionId = created.session_id;

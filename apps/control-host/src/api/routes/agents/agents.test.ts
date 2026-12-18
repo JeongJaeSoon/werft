@@ -205,6 +205,7 @@ type Routed = Omit<
   AgentService,
   | "resolveRelease"
   | "activeReleaseOf"
+  | "activeReleaseOfAgent"
   | "notRunnableReason"
   | "rolloutRelease"
   | "migrateModel"
@@ -454,6 +455,7 @@ describe("GET /v1/agents", () => {
         expiresAt: null,
         revokedAt: null,
         lastUsedAt: null,
+        lifetimeAppliedAt: null,
       }),
     });
     const service = (kind: "agent" | "personal") =>
@@ -545,6 +547,7 @@ describe("GET /v1/agents", () => {
           expiresAt: null,
           revokedAt: null,
           lastUsedAt: null,
+          lifetimeAppliedAt: null,
         }),
       },
       runtimes: TEST_RUNTIMES,
