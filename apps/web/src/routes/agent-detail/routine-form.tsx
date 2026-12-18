@@ -260,6 +260,8 @@ export function RoutineFormDialog({
       instructions: values.instructions,
       thread_ts: null,
       run_token_max: tokenMax === "" ? null : Number(tokenMax),
+      kind: "task",
+      sources: null,
     });
   };
   const problem = (

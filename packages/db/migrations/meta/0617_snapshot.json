@@ -1,6 +1,6 @@
 {
   "id": "c917fe24-b247-4a0b-9104-5dc2d0d99d75",
-  "prevId": "bd01780d-876d-4182-98b2-3358a499f417",
+  "prevId": "ca30b45d-60e2-42b9-a5ff-e6d77470253f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -925,6 +925,62 @@
         "auth_attempt_windows_refusals_check": {
           "name": "auth_attempt_windows_refusals_check",
           "value": "\"auth_attempt_windows\".\"refusals\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.authz_decision_repeats": {
+      "name": "authz_decision_repeats",
+      "schema": "",
+      "columns": {
+        "decision_id": {
+          "name": "decision_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "read_key": {
+          "name": "read_key",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "window_start": {
+          "name": "window_start",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 1
+        },
+        "last_at": {
+          "name": "last_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "authz_decision_repeats_window_key": {
+          "name": "authz_decision_repeats_window_key",
+          "nullsNotDistinct": false,
+          "columns": ["read_key", "window_start"]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "authz_decision_repeats_count_check": {
+          "name": "authz_decision_repeats_count_check",
+          "value": "\"authz_decision_repeats\".\"count\" >= 1"
         }
       },
       "isRLSEnabled": false
@@ -15927,6 +15983,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'task'"
+        },
+        "sources": {
+          "name": "sources",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "state": {
           "name": "state",
           "type": "text",
@@ -16041,6 +16110,10 @@
         "routines_value_check": {
           "name": "routines_value_check",
           "value": "\"routines\".\"name\" <> '' AND \"routines\".\"instructions\" <> '' AND \"routines\".\"time_zone\" <> '' AND \"routines\".\"schedule\"->>'kind' IN ('once','daily','weekdays','weekly','monthly','every_hours') AND \"routines\".\"channel_id\" ~ '^[A-Za-z0-9_-]{1,64}$' AND (\"routines\".\"thread_ts\" IS NULL OR \"routines\".\"thread_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$') AND \"routines\".\"consecutive_misses\" >= 0"
+        },
+        "routines_kind_check": {
+          "name": "routines_kind_check",
+          "value": "\"routines\".\"kind\" IN ('task','look_around') AND CASE WHEN \"routines\".\"kind\" = 'look_around' THEN \"routines\".\"thread_ts\" IS NULL AND \"routines\".\"sources\" IS NOT NULL AND CASE WHEN jsonb_typeof(\"routines\".\"sources\") = 'array' THEN jsonb_array_length(\"routines\".\"sources\") >= 1 ELSE false END ELSE \"routines\".\"sources\" IS NULL END"
         },
         "routines_run_token_max_check": {
           "name": "routines_run_token_max_check",
@@ -23526,13 +23599,6 @@
           "primaryKey": false,
           "notNull": false
         },
-        "host_truncated": {
-          "name": "host_truncated",
-          "type": "boolean",
-          "primaryKey": false,
-          "notNull": true,
-          "default": false
-        },
         "count": {
           "name": "count",
           "type": "integer",
@@ -23551,6 +23617,13 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "host_truncated": {
+          "name": "host_truncated",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -30012,62 +30085,6 @@
       "uniqueConstraints": {},
       "policies": {},
       "checkConstraints": {},
-      "isRLSEnabled": false
-    },
-    "public.authz_decision_repeats": {
-      "name": "authz_decision_repeats",
-      "schema": "",
-      "columns": {
-        "decision_id": {
-          "name": "decision_id",
-          "type": "uuid",
-          "primaryKey": true,
-          "notNull": true
-        },
-        "read_key": {
-          "name": "read_key",
-          "type": "bytea",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "window_start": {
-          "name": "window_start",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true
-        },
-        "count": {
-          "name": "count",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "default": 1
-        },
-        "last_at": {
-          "name": "last_at",
-          "type": "timestamp with time zone",
-          "primaryKey": false,
-          "notNull": true,
-          "default": "now()"
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {},
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {
-        "authz_decision_repeats_window_key": {
-          "name": "authz_decision_repeats_window_key",
-          "nullsNotDistinct": false,
-          "columns": ["read_key", "window_start"]
-        }
-      },
-      "policies": {},
-      "checkConstraints": {
-        "authz_decision_repeats_count_check": {
-          "name": "authz_decision_repeats_count_check",
-          "value": "\"authz_decision_repeats\".\"count\" >= 1"
-        }
-      },
       "isRLSEnabled": false
     }
   },

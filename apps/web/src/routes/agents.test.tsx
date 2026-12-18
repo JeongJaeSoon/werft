@@ -3087,7 +3087,13 @@ describe("게시 전 에이전트", () => {
 
   describe("게시 확인창의 관리 채널", () => {
     // The team as the server holds it: the channel it has now.
-    function withTeam(channel: string | null, put?: () => Response) {
+    // `publicChannels`: the public channels of the installed Slack app; null
+    // when no app is installed.
+    function withTeam(
+      channel: string | null,
+      put?: () => Response,
+      publicChannels: Readonly<Record<string, string>> | null = null,
+    ) {
       const server = agentServer();
       let held = channel;
       const team = () => ({
@@ -3112,6 +3118,24 @@ describe("게시 전 에이전트", () => {
               },
             ],
           }),
+        [`GET /v1/teams/${TEAM_ID}/slack-channels`]: (request: Request) => {
+          if (publicChannels === null)
+            return apiError(409, "SLACK_NOT_INSTALLED", "No Slack app");
+          const q = new URL(request.url).searchParams.get("q") ?? "";
+          return json(200, {
+            items: Object.entries(publicChannels)
+              .filter(([, name]) => name.includes(q.replace(/^#/, "")))
+              .map(([id, name]) => ({
+                id,
+                name,
+                is_private: false,
+                is_member: true,
+              })),
+            next_cursor: null,
+            truncated: false,
+            stale: false,
+          });
+        },
         [`PUT /v1/teams/${TEAM_ID}/managing-slack-channel`]: async (
           request: Request,
         ) => {
@@ -3141,23 +3165,31 @@ describe("게시 전 에이전트", () => {
           c.path === `/v1/teams/${TEAM_ID}/managing-slack-channel`,
       )?.body;
 
-    test("담당 팀에 관리 채널이 없으면 채널을 정할 때까지 게시할 수 없고, 정하면 팀에 저장한 뒤 게시한다", async () => {
+    test("앱이 없으면 채널 ID나 링크를 붙여 넣을 때까지 게시할 수 없고, 정하면 팀에 저장한 뒤 게시한다", async () => {
       const { server, routes } = withTeam(null);
       const { api, user, confirm } = await openPublish(routes);
       await confirm.findByLabelText("관리 Slack 채널");
       const publish = publishButton(confirm);
       expect(publish.disabled).toBe(true);
+      // Until the app turns out to be missing, the dialog offers the search.
+      expect(
+        confirm.getByText("공개 채널은 이름 일부를 입력해 찾아 고릅니다."),
+      ).toBeDefined();
       // A name, a direct message and a half id are no channel.
       for (const wrong of ["general", "#general", "D0123ABCD", "C01"]) {
         await user.clear(confirm.getByLabelText("관리 Slack 채널"));
         await user.type(confirm.getByLabelText("관리 Slack 채널"), wrong);
         expect(publish.disabled).toBe(true);
         expect(
-          confirm.getByText(
-            "채널 ID나 채널 링크가 아닙니다. 채널 이름이 아니라 ID나 링크를 붙여 넣으세요.",
+          await confirm.findByText(
+            "이 워크스페이스에 설치된 Slack 앱이 없어 이름으로 찾을 수 없습니다. 채널 ID나 채널 링크를 붙여 넣으세요.",
           ),
         ).toBeDefined();
       }
+      // With no app there is nothing to search: the search guidance is gone.
+      expect(
+        confirm.queryByText("공개 채널은 이름 일부를 입력해 찾아 고릅니다."),
+      ).toBeNull();
       // A link Slack's "Copy link" gives holds the id.
       await user.clear(confirm.getByLabelText("관리 Slack 채널"));
       await user.type(
@@ -3176,6 +3208,44 @@ describe("게시 전 에이전트", () => {
         order.indexOf(`PUT /v1/teams/${TEAM_ID}/managing-slack-channel`),
       ).toBeLessThan(order.indexOf(`POST /v1/agents/${AGENT_ID}/activate`));
       expect(server.detail().agent.active_release_id).not.toBeNull();
+    });
+
+    test("설치된 Slack 앱이 있으면 공개 채널을 이름으로 찾아 골라야 게시할 수 있다", async () => {
+      const { server, routes } = withTeam(null, undefined, {
+        C0PAY0001: "payments",
+        C0PAY0002: "payments-alerts",
+      });
+      const { api, user, confirm } = await openPublish(routes);
+      const input = await confirm.findByLabelText("관리 Slack 채널");
+      const publish = publishButton(confirm);
+      await user.type(input, "pay");
+      const results = within(
+        await confirm.findByRole("list", { name: "찾은 공개 채널" }),
+      );
+      // Typed text that is only a name is no pick yet.
+      expect(publish.disabled).toBe(true);
+      await user.click(results.getByRole("button", { name: "#payments" }));
+      await waitFor(() => expect(publish.disabled).toBe(false));
+      await user.click(publish);
+      await atStep("채널 연결");
+      expect(putOf(api)).toEqual({ channel_id: "C0PAY0001" });
+      expect(server.detail().agent.active_release_id).not.toBeNull();
+    });
+
+    test("찾는 공개 채널이 없으면 까닭을 알리고 게시하지 않는다", async () => {
+      const { routes } = withTeam(null, undefined, { C0PAY0001: "payments" });
+      const { api, user, confirm } = await openPublish(routes);
+      await user.type(
+        await confirm.findByLabelText("관리 Slack 채널"),
+        "nowhere",
+      );
+      expect(
+        await confirm.findByText(
+          "찾은 공개 채널이 없고, 채널 ID나 채널 링크도 아닙니다. 비공개 채널은 이름으로 찾을 수 없으니 ID나 링크를 붙여 넣으세요.",
+        ),
+      ).toBeDefined();
+      expect(publishButton(confirm).disabled).toBe(true);
+      expect(calls(api)).not.toContain(`POST /v1/agents/${AGENT_ID}/activate`);
     });
 
     test("관리 채널을 저장하지 못하면 게시하지 않고 까닭을 보인다", async () => {

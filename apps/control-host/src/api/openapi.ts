@@ -1392,6 +1392,8 @@ const EXAMPLE_ROUTINE = {
   channel_id: "C0123456789",
   thread_ts: null,
   run_token_max: 200000,
+  kind: "task",
+  sources: null,
   state: "on",
   paused_reason: null,
   next_run_at: "2026-12-15T00:00:00.000Z",
@@ -1400,7 +1402,7 @@ const EXAMPLE_ROUTINE = {
   created_at: "2026-12-14T02:10:00.000Z",
 };
 const ROUTINE_WHO_SEES =
-  "Whoever may read the agent sees its routines, instructions included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` null in the answer to stopping or making one.";
+  "Whoever may read the agent sees its routines, instructions and watched places included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one.";
 const VARIABLES_RETIRED =
   "Retired with user variables: nothing registers or reads one, a new session runs without them, and a card's `capabilities.env` is stored but no longer used. Answered 410 ENDPOINT_RETIRED with `details.reason_code` `user_variables_retired`, whatever is sent, and nothing is read or stored; the checks the protected `/v1` routes share come first. The route will be removed in a later release.";
 const VARIABLE_DELETE_ONLY =
@@ -9291,7 +9293,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "listAgentRoutines",
     tag: "Agents",
     summary: "The agent's routines",
-    description: `The agent's routines that are on or paused, newest first, with \`on_count\`, how many are on, and \`runs_within_day\`, how many runs those have in the next 24 hours. The counts are only shown: no number of routines or runs is refused. ${ROUTINE_WHO_SEES} Signed in; API keys are refused. It changes nothing.`,
+    description: `The agent's routines that are on or paused, newest first, with \`on_count\`, how many are on, and \`runs_within_day\`, how many runs those have in the next 24 hours. A \`look_around\` routine does not run yet and is not counted. The counts are only shown: no number of routines or runs is refused. ${ROUTINE_WHO_SEES} Signed in; API keys are refused. It changes nothing.`,
     auth: "session",
     success: {
       status: 200,
@@ -9308,7 +9310,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "The counts the agent would show with one more routine",
     description:
-      "`on_count` and `runs_within_day` as the agent's routine list would show them with this routine on, counted in. Nothing is saved and nothing is refused for its count. Judged as making it: whoever may start work through the binding (`session.submit` on it). The binding must be the agent's and live, in a Slack channel; a DM binding is 400 `binding_not_channel`. A time zone not known here, a date not on the calendar, or a schedule that can never run is 400 with `details.reason_code`. Signed in; API keys are refused.",
+      "`on_count` and `runs_within_day` as the agent's routine list would show them with this routine on, counted in; a `look_around` routine is not counted. Nothing is saved and nothing is refused for its count. Judged as making it: whoever may start work through the binding (`session.submit` on it). The binding must be the agent's and live, in a Slack channel; a DM binding is 400 `binding_not_channel`. A time zone not known here, a date not on the calendar, or a schedule that can never run is 400 with `details.reason_code`. Signed in; API keys are refused.",
     auth: "session",
     body: "PreviewRoutineRequest",
     requestExample: {
@@ -9332,7 +9334,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Agents",
     summary: "Make a routine: the agent's task on a schedule in a channel",
     description:
-      "Turns a routine on: at each scheduled time the agent is asked `instructions` in the binding's Slack channel, in a new thread under a notice each run, or in `thread_ts` when given. A `thread_ts` is asked of Slack with the agent's app: one that is not a message of the channel is 400 `thread_not_found`, and 503 when Slack could not be asked. `run_token_max` (default null: none) is the tokens one run may use before its session pauses; it must be a whole number above zero. Judged as a start through the binding (`session.submit` on it); the binding must be the agent's and live, in a Slack channel (a DM binding is 400 `binding_not_channel`). However many routines the agent has, making one is not refused. A one-time routine whose time is past is 400 `no_run_left`; a time zone, date or schedule that cannot run is 400 with `details.reason_code`. Writes a `create_routine` receipt. A replayed Idempotency-Key answers the routine it made with 200. Signed in; API keys are refused.",
+      "Turns a routine on: at each scheduled time the agent is asked `instructions` in the binding's Slack channel, in a new thread under a notice each run, or in `thread_ts` when given. A `thread_ts` is asked of Slack with the agent's app: one that is not a message of the channel is 400 `thread_not_found`, and 503 when Slack could not be asked. `run_token_max` (default null: none) is the tokens one run may use before its session pauses; it must be a whole number above zero. Judged as a start through the binding (`session.submit` on it); the binding must be the agent's and live, in a Slack channel (a DM binding is 400 `binding_not_channel`). However many routines the agent has, making one is not refused. A one-time routine whose time is past is 400 `no_run_left`; a time zone, date or schedule that cannot run is 400 with `details.reason_code`. `kind` `look_around` (default `task`) makes one whose runs only read the places in `sources`, each given an `id`; such runs do not start yet. Only whoever may also read the agent makes one; anyone else is 404 before its places are looked at. It is made in a channel, not a thread (400 `look_around_in_thread`), never one another organization shares (400 `look_around_shared_channel`), with one place or more (400 `no_sources`), none named twice (400 `source_repeated`), and each one the agent may read now: a repository its GitHub settings turn on while GitHub is on, or a workspace MCP server it has on (400 `source_unreadable`). A `task` routine takes no `sources` (400 `sources_not_look_around`). Writes a `create_routine` receipt. A replayed Idempotency-Key answers the routine it made with 200. Signed in; API keys are refused.",
     auth: "session",
     body: "CreateRoutineRequest",
     requestExample: {
@@ -10651,6 +10653,44 @@ export const API_ROUTE_DECLARATIONS = [
     errors: [400, 401, 403, 404, 409, 413, 503],
     errorCodes: { 409: ["ALREADY_EXISTS"] },
     idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/teams/{team_id}/slack-channels",
+    operationId: "searchTeamSlackChannels",
+    tag: "Teams",
+    summary: "Search the public Slack channels for a team's managing channel",
+    description:
+      "For the picker of the team's managing channel (`PUT /v1/teams/{team_id}/managing-slack-channel`), open to whoever may name it: a workspace admin or a live member of the team. Channels whose name starts with `q` (any case, a leading `#` ignored), `limit` per page (default 20, at most 50), read with the bot of an agent app of the workspace that is installed. Only public channels are listed: a private channel's name is not shown to everyone who may name the team's, so a private channel is named by its id or link. `is_member` says whether that bot is in the channel. When no agent's Slack app is installed the answer is 409 SLACK_NOT_INSTALLED and the id is pasted instead. Pages and cursors work as in `GET /v1/agents/{id}/slack/channels`.",
+    auth: "session",
+    query: "SearchSlackChannelsQuery",
+    success: {
+      status: 200,
+      schema: "SearchSlackChannelsResponse",
+      description: "One page of matching public channels.",
+      example: {
+        items: [
+          {
+            id: "C0DEPLOY1",
+            name: "deploy",
+            is_private: false,
+            is_member: true,
+          },
+        ],
+        next_cursor: null,
+        truncated: false,
+        stale: false,
+      },
+    },
+    errors: [400, 401, 403, 404, 409, 503],
+    errorCodes: {
+      400: ["BAD_REQUEST", "CURSOR_EXPIRED"],
+      409: ["SLACK_NOT_INSTALLED"],
+    },
+    errorNotes: {
+      BACKEND_UNAVAILABLE:
+        "Also when Slack is rate limiting with no list read yet (`Retry-After` is Slack's), or when Slack does not answer.",
+    },
   },
   {
     method: "put",

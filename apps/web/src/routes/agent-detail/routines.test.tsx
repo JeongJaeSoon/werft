@@ -55,6 +55,8 @@ function routine(over: Partial<Routine> = {}): Routine {
     channel_id: "C0DEPLOY",
     thread_ts: null,
     run_token_max: null,
+    kind: "task",
+    sources: null,
     state: "on",
     paused_reason: null,
     next_run_at: NEXT,
@@ -328,6 +330,8 @@ describe("에이전트 상세의 정해진 시간 실행 탭", () => {
       binding_id: BINDING_ID,
       thread_ts: null,
       run_token_max: null,
+      kind: "task",
+      sources: null,
       schedule: { kind: "every_hours", hours: 8, time: "09:00" },
     });
     expect(

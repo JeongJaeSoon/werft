@@ -3300,10 +3300,17 @@
       "breakpoints": true
     },
     {
-      "idx": 608,
+      "idx": 612,
       "version": "7",
-      "when": 1797590508937,
-      "tag": "0608_conversation_shadow_day",
+      "when": 1797596069289,
+      "tag": "0612_routine_look_around",
+      "breakpoints": true
+    },
+    {
+      "idx": 617,
+      "version": "7",
+      "when": 1797596200000,
+      "tag": "0617_conversation_shadow_day",
       "breakpoints": true
     }
   ]
