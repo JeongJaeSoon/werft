@@ -2205,6 +2205,23 @@ describe("PostgresSchedulerStore", () => {
     ]);
     expect(await store.filterRetainedSessions([], DAY)).toEqual([]);
   });
+
+  test("seventy thousand listed sessions are judged in one call", async () => {
+    // A statement's values are counted in 16 bits (PGlite reads them as
+    // signed, so it already fails past 32,767); one value per id would make
+    // this call throw and the whole GC step reclaim nothing.
+    const kept = await insertUnassigned({ admissionState: "stopped" });
+    const closed = await insertUnassigned({ admissionState: "closed" });
+    const unlisted = Array.from({ length: 70_000 }, () => crypto.randomUUID());
+
+    expect(
+      await store.filterRetainedSessions(
+        [...unlisted, kept, closed, "not-a-uuid"],
+        DAY,
+      ),
+    ).toEqual(["not-a-uuid", kept]);
+  });
+
   test("a stopped session is kept for its TTL and is a candidate after it", async () => {
     const recent = await insertUnassigned({ admissionState: "stopped" });
     const old = await insertUnassigned({
