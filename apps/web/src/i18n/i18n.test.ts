@@ -30,6 +30,7 @@ import {
 } from "./achievements.ts";
 import { agentAccessEn, agentAccessJa, agentAccessKo } from "./agent-access.ts";
 import { agentAdminsEn, agentAdminsJa, agentAdminsKo } from "./agent-admins.ts";
+import { agentBudgetEn, agentBudgetJa, agentBudgetKo } from "./agent-budget.ts";
 import {
   agentConversationsEn,
   agentConversationsJa,
@@ -511,6 +512,7 @@ describe("i18n", () => {
         agentCredentialsKo,
         agentOverviewKo,
         agentAdminsKo,
+        agentBudgetKo,
         modelsKo,
         sessionsKo,
         sessionListKo,
@@ -573,6 +575,7 @@ describe("i18n", () => {
         agentCredentialsJa,
         agentOverviewJa,
         agentAdminsJa,
+        agentBudgetJa,
         modelsJa,
         sessionsJa,
         sessionListJa,
@@ -635,6 +638,7 @@ describe("i18n", () => {
         agentCredentialsEn,
         agentOverviewEn,
         agentAdminsEn,
+        agentBudgetEn,
         modelsEn,
         sessionsEn,
         sessionListEn,

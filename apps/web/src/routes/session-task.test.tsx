@@ -81,7 +81,7 @@ describe("a task's closing rules and closed reason", () => {
     });
     const box = await screen.findByRole("region", { name: "닫는 조건" });
     expect(box.textContent).toContain(
-      "마지막 활동 기준으로 12월 13일 오후 03:00쯤 작업 공간을 내려 둡니다.",
+      "마지막 활동 기준으로 12월 13일 15:00쯤 작업 공간을 내려 둡니다.",
     );
     // The task's own days, not today's defaults.
     expect(box.textContent).toContain(
@@ -124,7 +124,7 @@ describe("a task's closing rules and closed reason", () => {
     });
     const box = await screen.findByRole("region", { name: "닫는 조건" });
     expect(box.textContent).toContain(
-      "마지막 활동 기준으로 12월 13일 오후 03:00쯤 닫힙니다.",
+      "마지막 활동 기준으로 12월 13일 15:00쯤 닫힙니다.",
     );
     expect(box.textContent).toContain("활동 없이 14일이 지나면 닫힙니다.");
     expect(box.textContent).not.toContain("내려 둡니다");

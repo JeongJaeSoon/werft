@@ -1169,7 +1169,7 @@ describe("sessions list", () => {
       "",
       "작업 상태: 작업 중",
       // The absolute time, then its relative hover text.
-      expect.stringMatching(/^\d+월 \d+일 오[전후] \d\d:\d\d./),
+      expect.stringMatching(/^10월 11일 17:14./),
       "진행 중",
     ]);
     expect(
@@ -3536,8 +3536,11 @@ describe("session detail", () => {
         "이 세션을 찾을 수 없습니다. 지워졌거나 볼 권한이 없는 세션입니다.",
       ),
     ).toBeTruthy();
+    // The sidebar's count of the person's own sessions is no read of this one.
     expect(
-      api.calls.filter((call) => call.path.startsWith("/v1/sessions/")),
+      api.calls.filter((call) =>
+        call.path.startsWith(`/v1/sessions/${OTHER_ID}`),
+      ),
     ).toHaveLength(1);
     expect(stream.requests).toHaveLength(0);
   });
@@ -6323,9 +6326,10 @@ describe("세션 상세 레이아웃", () => {
 });
 
 describe("sessionSearch", () => {
-  test("keeps only the outputs tab; the chat and anything else read as no tab", async () => {
+  test("keeps only the outputs and details tabs; the chat and anything else read as no tab", async () => {
     const { sessionSearch } = await import("./sessions.tsx");
     expect(sessionSearch({ tab: "outputs" })).toEqual({ tab: "outputs" });
+    expect(sessionSearch({ tab: "info" })).toEqual({ tab: "info" });
     expect(sessionSearch({ tab: "chat" })).toEqual({});
     expect(sessionSearch({ tab: "nope", other: "x" })).toEqual({});
     expect(sessionSearch({})).toEqual({});

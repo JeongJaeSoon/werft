@@ -5,6 +5,7 @@ export * from "./slack-audience.ts";
 export * from "./slack-bot-token.ts";
 export * from "./slack-card-settle.ts";
 export * from "./slack-channel-conversion.ts";
+export * from "./slack-channel-guests.ts";
 export * from "./slack-channel-join.ts";
 export * from "./slack-channel-lifecycle.ts";
 export * from "./slack-channel-members.ts";
