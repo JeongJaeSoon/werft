@@ -29,6 +29,8 @@ export {
   BarChartLegend,
   type BarChartLegendProps,
   type BarChartProps,
+  ChartXAxis,
+  niceMax,
 } from "./bar-chart.tsx";
 export {
   type BrandMarkProps,
@@ -51,6 +53,11 @@ export {
   type ComboboxOption,
   type ComboboxProps,
 } from "./combobox.tsx";
+export {
+  CommandSearch,
+  type CommandSearchItem,
+  type CommandSearchProps,
+} from "./command-search.tsx";
 export {
   CompactList,
   CompactRow,

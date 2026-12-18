@@ -45,6 +45,7 @@ import {
 } from "./routes/dm.tsx";
 import { ExecutionLimitsScreen } from "./routes/execution-limits.tsx";
 import { HomeScreen } from "./routes/home.tsx";
+import { InboxScreen } from "./routes/inbox.tsx";
 import { InviteScreen } from "./routes/invite.tsx";
 import { AuthedError, AuthedLayout, RootLayout } from "./routes/layout.tsx";
 import {
@@ -199,6 +200,12 @@ const home = createRoute({
   component: HomeScreen,
 });
 
+const inbox = createRoute({
+  getParentRoute: () => authed,
+  path: "/inbox",
+  component: InboxScreen,
+});
+
 // 구성원 and 팀 are tabs of one page; a team opens inside the 팀 tab.
 const members = createRoute({
   getParentRoute: () => authed,
@@ -247,6 +254,20 @@ const session = createRoute({
   validateSearch: (search: Record<string, unknown>): SessionSearch =>
     sessionSearch(search),
   component: SessionDetailScreen,
+});
+
+// The work side's own list of the sessions the person started has no screen
+// yet; until it has, its address shows that list here.
+const mySessions = createRoute({
+  getParentRoute: () => authed,
+  path: "/my-sessions",
+  beforeLoad: () => {
+    throw redirect({
+      to: "/sessions",
+      search: { relation: "started" },
+      replace: true,
+    });
+  },
 });
 
 const dm = createRoute({
@@ -571,12 +592,14 @@ const routeTree = root.addChildren([
   invite,
   authed.addChildren([
     home,
+    inbox,
     members.addChildren([memberList, teams, team, invites]),
     agents,
     newAgent,
     agent,
     sessions,
     session,
+    mySessions,
     dm,
     dmAgent,
     linkedAccounts,

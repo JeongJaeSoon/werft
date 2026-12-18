@@ -14,6 +14,7 @@ export {
   endWaitingDmTries,
   stopAgentConversationTurns,
   stopChannelConversationTurns,
+  stopWorkspaceConversationTurns,
 } from "./channel-turn-stops.ts";
 export {
   insertTurnPermitIn,

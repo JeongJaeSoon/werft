@@ -832,6 +832,7 @@ export type SurfaceCardRendered =
   | "expired"
   | "closed"
   | "stopped"
+  | "workspaceStopped"
   | "done"
   | "started";
 
