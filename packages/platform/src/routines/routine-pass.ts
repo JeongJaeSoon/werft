@@ -11,7 +11,6 @@ import {
 import { type Caller, SessionServiceError } from "../access-control/index.ts";
 import {
   RETRYABLE_SESSION_CODES,
-  shareScopeOf,
   type ThreadRoute,
   type ThreadSessionRouter,
 } from "../conversations/index.ts";
@@ -35,6 +34,7 @@ import {
 } from "./routine-run-queue.ts";
 import type { RoutineThreadFinder } from "./routine-service.ts";
 import { routineTick } from "./routine-tick.ts";
+import { joinOrOpenThreadTask } from "./thread-task.ts";
 
 // The pass that opens a routine's runs: holds each routine whose time has
 // come, records a run or why there is none, posts the run's line, queues the
@@ -563,52 +563,25 @@ export async function runRoutinePass(
     }
     let session: Omit<RoutineRunSession, "noticeTs">;
     try {
-      if (choice.kind === "route") {
-        const before = await deps.store.joinedSession(choice.sessionId);
-        if (before === null) {
-          await deps.turns.settle(turnId, "failed");
-          return fail(run, "session_gone");
-        }
+      const joined = await joinOrOpenThreadTask(deps, {
+        caller,
+        choice,
+        link,
+        route,
+        channel,
+        agent: routine,
+        place,
+        // Named as its routine: every run's message starts the same.
+        title: routine.name,
         // Keyed by the run: a pass that stopped here adds no second turn.
-        const added = await deps.threads.append(caller, choice.sessionId, {
-          idempotencyKey: run.id,
-          body: { message: await message(), mode: "enqueue" },
-        });
-        session = {
-          sessionId: choice.sessionId,
-          sessionTokensAtStart: before.providerTokens,
-          turnSequence: Number(added.turn_id),
-        };
-      } else {
-        if (link === null || route === null) {
-          throw new Error("a task the run opens has its own link");
-        }
-        const own = link;
-        // As a message in the channel opens one: a private channel's
-        // session is its members', under the channel's conversation.
-        const parent = await deps.threads.conversationOf(
-          channel,
-          place.teamId,
-          routine,
-        );
-        session = {
-          sessionId:
-            route.sessionId ??
-            (await deps.threads.open(caller, own, {
-              message: await message(),
-              // Named as its routine: every run's message starts the same.
-              title: routine.name,
-              shareScope: shareScopeOf({
-                dm: false,
-                channelKind: place.channelKind,
-              }),
-              parent: parent === null ? null : { conversationId: parent.id },
-            })),
-          // A session the run opened: nothing spent before it, its first turn.
-          sessionTokensAtStart: 0,
-          turnSequence: 1,
-        };
+        idempotencyKey: run.id,
+        message,
+      });
+      if (joined === "session_gone") {
+        await deps.turns.settle(turnId, "failed");
+        return fail(run, "session_gone");
       }
+      session = joined;
     } catch (error) {
       if (!(error instanceof SessionServiceError)) throw error;
       // What waiting may clear is tried again by the next pass.
