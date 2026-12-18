@@ -39,10 +39,12 @@ let requests: ReturnType<typeof createEgressAllowRequestService>;
 const ws = { a: "", b: "" };
 const people = { admin: "", agentAdmin: "", member: "", adminB: "" };
 const agentsOf = { a1: "", a2: "", b1: "" };
+let a1Release = "";
 /** What the address judgment answers; a test changes it before deciding. */
 const judgment = {
   network: "public" as "public" | "private",
   credentialHosts: new Set<string>(),
+  redirectHosts: [] as string[],
 };
 
 function caller(
@@ -105,11 +107,14 @@ async function agentIn(workspaceId: string) {
   return { agentId, releaseId };
 }
 
-/** One session of the release refused each host:port once per turn. */
+/**
+ * One session of the release refused each host:port once per turn; with a
+ * method, as the proxy refuses a request it read for that method.
+ */
 async function refused(
   workspaceId: string,
   releaseId: string,
-  refusals: [host: string, port: number, minute: number][],
+  refusals: [host: string, port: number, minute: number, method?: string][],
 ) {
   const sessionId = crypto.randomUUID();
   await pool.query(
@@ -122,14 +127,14 @@ async function refused(
     [attemptId, sessionId],
   );
   let sequence = 0;
-  for (const [host, port, minute] of refusals) {
+  for (const [host, port, minute, method] of refusals) {
     sequence += 1;
     const { rows } = await pool.query<{ id: number }>(
       "INSERT INTO turns (session_id, sequence, message, status, attempt_id) VALUES ($1, $2, 'hi', 'completed', $3) RETURNING id",
       [sessionId, sequence, attemptId],
     );
     await pool.query(
-      "INSERT INTO egress_denials (id, session_id, attempt_id, turn_id, host, port, created_at) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+      "INSERT INTO egress_denials (id, session_id, attempt_id, turn_id, host, port, created_at, reason, method) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)",
       [
         crypto.randomUUID(),
         sessionId,
@@ -138,6 +143,8 @@ async function refused(
         host,
         port,
         at(minute),
+        method === undefined ? null : "method",
+        method ?? null,
       ],
     );
   }
@@ -198,6 +205,7 @@ beforeEach(async () => {
   const a2 = await agentIn(ws.a);
   const b1 = await agentIn(ws.b);
   agentsOf.a1 = a1.agentId;
+  a1Release = a1.releaseId;
   agentsOf.a2 = a2.agentId;
   agentsOf.b1 = b1.agentId;
   for (const [who, workspaceId, role] of [
@@ -233,6 +241,7 @@ beforeEach(async () => {
 
   judgment.network = "public";
   judgment.credentialHosts = new Set();
+  judgment.redirectHosts = [];
   const authorization = createAuthorizationPolicy({
     identity: createDatabaseIdentityReader(db),
     agents: createDatabaseAgentAuthority(db),
@@ -245,6 +254,7 @@ beforeEach(async () => {
     credentialRoute: async (_workspace, host) =>
       judgment.credentialHosts.has(host),
     credentialHosts: async () => [],
+    redirectHosts: async () => judgment.redirectHosts,
     resolve: async () => [],
   });
   requests = createEgressAllowRequestService({
@@ -310,6 +320,112 @@ describe("asking to allow a refused address", () => {
     expect(await receiptActors("request_egress_destination")).toEqual([
       { owner_id: ws.a, actor_user_id: people.agentAdmin },
     ]);
+  });
+
+  test("asked on refusals the proxy read: the ask keeps the methods refused, each once, by name, and a list reads them back", async () => {
+    await refused(ws.a, a1Release, [
+      ["git.example.com", 443, 6, "POST"],
+      ["git.example.com", 443, 7, "DELETE"],
+      ["git.example.com", 443, 8, "POST"],
+      ["git.example.com", 443, 9],
+    ]);
+    const made = await ask(agentAdmin(), agentsOf.a1, "git.example.com");
+    expect(made.outcome).toBe("created");
+    expect(made.request.agents).toEqual([
+      {
+        agent_id: agentsOf.a1,
+        requested_by: {
+          user_id: people.agentAdmin,
+          display_name: "agentAdmin",
+        },
+        note: null,
+        first_denied_at: at(6),
+        last_denied_at: at(9),
+        recorded_denied_turns: 4,
+        denied_methods: ["DELETE", "POST"],
+        requested_at: made.request.agents[0]?.requested_at ?? "",
+      },
+    ]);
+    const open = await requests.list(admin(), { state: "open", limit: 50 });
+    expect(open.items[0]?.agents[0]?.denied_methods).toEqual([
+      "DELETE",
+      "POST",
+    ]);
+  });
+
+  test("an ask from before the methods were kept, and one on refusals no method was read for, read with no methods at all", async () => {
+    await refused(ws.a, a1Release, [["git.example.com", 443, 6, "POST"]]);
+    const old = await ask(agentAdmin(), agentsOf.a1, "git.example.com");
+    // As the column reads on a row an older image wrote.
+    await pool.query(
+      "UPDATE egress_allow_request_agents SET denied_methods = NULL WHERE request_id = $1",
+      [old.request.id],
+    );
+    const none = await ask(agentAdmin(), agentsOf.a1);
+    const open = await requests.list(admin(), { state: "open", limit: 50 });
+    expect(
+      open.items.map((item) => [item.host, Object.keys(item.agents[0] ?? {})]),
+    ).toEqual([
+      [
+        "api.example.com",
+        [
+          "agent_id",
+          "requested_by",
+          "note",
+          "first_denied_at",
+          "last_denied_at",
+          "recorded_denied_turns",
+          "requested_at",
+        ],
+      ],
+      [
+        "git.example.com",
+        [
+          "agent_id",
+          "requested_by",
+          "note",
+          "first_denied_at",
+          "last_denied_at",
+          "recorded_denied_turns",
+          "requested_at",
+        ],
+      ],
+    ]);
+    expect(none.request.agents[0]).not.toHaveProperty("denied_methods");
+  });
+
+  test("an ask an older image writes, naming no denied_methods column, reads with no methods: the column has no default", async () => {
+    await refused(ws.a, a1Release, [["git.example.com", 443, 6, "POST"]]);
+    const asked = await ask(agentAdmin(), agentsOf.a1, "git.example.com");
+    const COLUMNS = `workspace_id, agent_id, requested_by_user_id, note,
+      first_denied_at, last_denied_at, recorded_denied_turns, created_at`;
+    const gone = await pool.query<Record<string, unknown>>(
+      `DELETE FROM egress_allow_request_agents WHERE request_id = $1
+       RETURNING ${COLUMNS}`,
+      [asked.request.id],
+    );
+    const row = gone.rows[0];
+    if (row === undefined) throw new Error("no ask row");
+    // The insert an image from before the column makes.
+    await pool.query(
+      `INSERT INTO egress_allow_request_agents (request_id, ${COLUMNS})
+       VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+      [
+        asked.request.id,
+        row.workspace_id,
+        row.agent_id,
+        row.requested_by_user_id,
+        row.note,
+        row.first_denied_at,
+        row.last_denied_at,
+        row.recorded_denied_turns,
+        row.created_at,
+      ],
+    );
+    const open = await requests.list(admin(), { state: "open", limit: 50 });
+    const read = open.items.find((item) => item.id === asked.request.id);
+    expect(read?.agents.map((agent) => agent.agent_id)).toEqual([agentsOf.a1]);
+    expect(read?.agents[0]).not.toHaveProperty("denied_methods");
   });
 
   test("[보안] an API key and the API surface are refused, so are a member who does not manage the agent and an agent's admin on another agent", async () => {
@@ -402,6 +518,21 @@ describe("asking to allow a refused address", () => {
       await refusal(ask(agentAdmin(), agentsOf.a1, "*.example.com")),
     ).toEqual({ code: "BAD_REQUEST", reason: "host_invalid" });
   });
+
+  test("an address allowed for some methods or paths only is not already allowed: what it refuses can still be asked for", async () => {
+    await fixtureEgressEntry(db, {
+      workspaceId: ws.a,
+      host: "api.example.com",
+      methods: ["GET"],
+    });
+    await fixtureEgressEntry(db, {
+      workspaceId: ws.a,
+      agentId: agentsOf.a1,
+      host: "api.example.com",
+      pathPatterns: ["^/v1/"],
+    });
+    expect((await ask(agentAdmin(), agentsOf.a1)).outcome).toBe("created");
+  });
 });
 
 describe("deciding a request", () => {
@@ -458,6 +589,45 @@ describe("deciding a request", () => {
       { owner_id: ws.a, actor_user_id: people.admin },
     ]);
     expect(await receipts("allow_egress_destination")).toHaveLength(1);
+  });
+
+  test("allowed for the methods named: each agent's row keeps them once, in the kept order, and both receipts say so; none named is every method", async () => {
+    const methodsOf = async () =>
+      (
+        await pool.query<{ methods: string[] | null; paths: string[] }>(
+          "SELECT methods, path_patterns AS paths FROM egress_bundle_entries ORDER BY methods NULLS LAST",
+        )
+      ).rows;
+    const { request } = await ask(agentAdmin(), agentsOf.a1);
+    await requests.decide(admin(), request.id, {
+      decision: "allow",
+      scope: "agent",
+      methods: ["HEAD", "GET", "HEAD"],
+    });
+    expect(await methodsOf()).toEqual([
+      { methods: ["GET", "HEAD"], paths: [] },
+    ]);
+    expect(
+      (await receipts("decide_egress_request")).map((one) => one.methods),
+    ).toEqual([["GET", "HEAD"]]);
+    expect(
+      (await receipts("allow_egress_destination")).map((one) => [
+        one.methods,
+        one.path_patterns,
+      ]),
+    ).toEqual([[["GET", "HEAD"], []]]);
+    // What the row refuses is asked for again, and allowed whole.
+    const { request: next } = await ask(agentAdmin(), agentsOf.a1);
+    await requests.decide(admin(), next.id, allowAll);
+    expect(await methodsOf()).toEqual([
+      { methods: ["GET", "HEAD"], paths: [] },
+      { methods: null, paths: [] },
+    ]);
+    const decided = (await receipts("decide_egress_request")).map(
+      (one) => one.methods,
+    );
+    expect(decided).toHaveLength(2);
+    expect(decided).toContainEqual(null);
   });
 
   test("for the agents that asked: one row for each, none for the whole workspace", async () => {
@@ -549,8 +719,59 @@ describe("deciding a request", () => {
     expect(await rows()).toEqual([]);
   });
 
-  test("[보안] an address on the internal network is allowed only once acknowledged", async () => {
+  test("[보안] judged again when allowed: one of the package download hosts is refused and the request stays open", async () => {
     const { request } = await ask(agentAdmin(), agentsOf.a1);
+    judgment.redirectHosts = ["API.example.com:443"];
+    expect(
+      await refusal(requests.decide(admin(), request.id, allowAll)),
+    ).toEqual({
+      code: "BAD_REQUEST",
+      reason: "packages_redirect_host",
+    });
+    expect(await states()).toEqual([{ workspace_id: ws.a, state: "open" }]);
+    expect(await rows()).toEqual([]);
+  });
+
+  test("[보안] a package download host saved after the judge read the list is refused by the store under its lock, and the request stays open", async () => {
+    const { request } = await ask(agentAdmin(), agentsOf.a1);
+    await pool.query(
+      "INSERT INTO installation_config (key, value) VALUES ('packages_redirect_hosts', $1)",
+      [JSON.stringify(["api.example.com:443"])],
+    );
+    expect(
+      await refusal(requests.decide(admin(), request.id, allowAll)),
+    ).toEqual({
+      code: "BAD_REQUEST",
+      reason: "packages_redirect_host",
+    });
+    expect(await states()).toEqual([{ workspace_id: ws.a, state: "open" }]);
+    expect(await rows()).toEqual([]);
+  });
+
+  test("[보안] a name that the network judgment finds private is refused (resolves_to_private), acknowledged or not, and the request stays open", async () => {
+    const { request } = await ask(agentAdmin(), agentsOf.a1);
+    judgment.network = "private";
+    for (const acknowledge_private of [false, true]) {
+      expect(
+        await refusal(
+          requests.decide(admin(), request.id, {
+            ...allowAll,
+            acknowledge_private,
+          }),
+        ),
+      ).toEqual({ code: "BAD_REQUEST", reason: "resolves_to_private" });
+    }
+    expect(await states()).toEqual([{ workspace_id: ws.a, state: "open" }]);
+    expect(await rows()).toEqual([]);
+  });
+
+  test("[보안] an IP address on the internal network is allowed only once acknowledged", async () => {
+    const { rows: releases } = await pool.query<{ id: string }>(
+      "SELECT id FROM agent_releases WHERE agent_id = $1",
+      [agentsOf.a1],
+    );
+    await refused(ws.a, releases[0]?.id ?? "", [["10.0.3.15", 5432, 4]]);
+    const { request } = await ask(agentAdmin(), agentsOf.a1, "10.0.3.15", 5432);
     judgment.network = "private";
     expect(
       await refusal(requests.decide(admin(), request.id, allowAll)),
@@ -626,6 +847,7 @@ describe("deciding a request", () => {
         ...change,
         scope: "workspace",
         network: "public",
+        methods: null,
         newId: () => {
           throw new Error("no address is added");
         },

@@ -1,8 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import {
   apiErrorResponseSchema,
+  CREDENTIAL_LIFETIME_DEFAULT_DAYS,
+  credentialLifetimesResponseSchema,
   type LoginSettingsView,
   loginSettingsResponseSchema,
+  updateCredentialLifetimesResponseSchema,
   updateLoginSettingsResponseSchema,
 } from "@werft-ai/contracts";
 import { SessionServiceError } from "@werft-ai/platform";
@@ -41,11 +44,12 @@ function request(
   admin: Partial<LoginSettingsAdmin>,
   method: "GET" | "PATCH",
   body?: unknown,
+  path = PATH,
 ) {
   return createApiApp({
     registerRoutes: (router) =>
       registerLoginSettingsRoutes(router, admin as LoginSettingsAdmin),
-  }).request(PATH, {
+  }).request(path, {
     method,
     headers: {
       Authorization: bearerFor(WORKSPACE),
@@ -163,6 +167,110 @@ describe("sign-in settings routes", () => {
       expect(error.code).toBe("REVISION_CONFLICT");
       // What tells the screen which refusal this is travels with it.
       expect(error.details).toMatchObject({ reason_code: reason });
+    });
+  }
+});
+
+describe("credential lifetime routes", () => {
+  const LIFETIMES_PATH = "/v1/credential-lifetimes";
+  const LIFETIMES = { ...CREDENTIAL_LIFETIME_DEFAULT_DAYS };
+  const RECEIPT = crypto.randomUUID();
+
+  test("GET answers the lifetimes the service reads for the caller", async () => {
+    const callers: unknown[] = [];
+    const response = await request(
+      {
+        readLifetimes: async (caller) => {
+          callers.push(caller.ownerId);
+          return { lifetimes: { ...LIFETIMES, agent_key_max_days: null } };
+        },
+      },
+      "GET",
+      undefined,
+      LIFETIMES_PATH,
+    );
+    expect(response.status).toBe(200);
+    expect(
+      credentialLifetimesResponseSchema.parse(await response.json()),
+    ).toEqual({ lifetimes: { ...LIFETIMES, agent_key_max_days: null } });
+    expect(callers).toEqual([WORKSPACE]);
+  });
+
+  test("PATCH hands the service the kinds named and answers every kind with the receipt", async () => {
+    for (const change of [
+      { web_session_max_days: 30 },
+      { personal_key_max_days: null, operator_key_max_days: 1 },
+      {
+        web_session_max_days: 365,
+        personal_key_max_days: 365,
+        agent_key_max_days: null,
+        operator_key_max_days: null,
+        org_admin_key_max_days: 1,
+      },
+    ]) {
+      const asked: unknown[] = [];
+      const answer = { lifetimes: LIFETIMES, receipt_id: RECEIPT };
+      const response = await request(
+        {
+          changeLifetimes: async (_caller, body) => {
+            asked.push(body);
+            return answer;
+          },
+        },
+        "PATCH",
+        change,
+        LIFETIMES_PATH,
+      );
+      expect(response.status).toBe(200);
+      expect(
+        updateCredentialLifetimesResponseSchema.parse(await response.json()),
+      ).toEqual(answer);
+      expect(asked).toEqual([change]);
+    }
+  });
+
+  for (const invalid of [
+    {},
+    // The key that calls the admin API on no person's behalf always ends.
+    { org_admin_key_max_days: null },
+    { web_session_max_days: 0 },
+    { agent_key_max_days: 366 },
+    { personal_key_max_days: 1.5 },
+    { operator_key_max_days: "90" },
+    { web_session_max_days: 30, extra: 1 },
+  ]) {
+    test(`PATCH refuses ${JSON.stringify(invalid)} before the service`, async () => {
+      let called = false;
+      const response = await request(
+        {
+          changeLifetimes: async () => {
+            called = true;
+            return { lifetimes: LIFETIMES, receipt_id: RECEIPT };
+          },
+        },
+        "PATCH",
+        invalid,
+        LIFETIMES_PATH,
+      );
+      expect(response.status).toBe(400);
+      expect(called).toBe(false);
+    });
+  }
+
+  for (const [method, service] of [
+    ["GET", "readLifetimes"],
+    ["PATCH", "changeLifetimes"],
+  ] as const) {
+    test(`${method} answers 403 when the service refuses the caller`, async () => {
+      const response = await request(
+        { [service]: refusing("FORBIDDEN", { reason_code: "role" }) },
+        method,
+        method === "PATCH" ? { web_session_max_days: 30 } : undefined,
+        LIFETIMES_PATH,
+      );
+      expect(response.status).toBe(403);
+      const { error } = apiErrorResponseSchema.parse(await response.json());
+      expect(error.code).toBe("FORBIDDEN");
     });
   }
 });

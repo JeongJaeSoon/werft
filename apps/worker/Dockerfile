@@ -93,9 +93,9 @@ FROM --platform=$BUILDPLATFORM ${BUN_IMAGE} AS git-lfs
 ARG GIT_LFS_VERSION=3.8.1
 # The commit v3.8.1 tags; `git lfs version` reports it.
 ARG GIT_LFS_COMMIT=a662a6dbfedf706cfa9fc7a5b7bcc7ba2e2c8a65
-ARG GIT_LFS_X_NET=0.62.0
+ARG GIT_LFS_X_NET=0.64.0
 ARG GIT_LFS_COMPRESS=1.20.2
-ARG GIT_LFS_GO=1.27.4
+ARG GIT_LFS_GO=1.27.5
 ARG BUILDARCH
 ARG TARGETARCH
 RUN --mount=type=bind,source=scripts/fetch-pinned.ts,target=/tmp/fetch-pinned.ts \
@@ -104,10 +104,10 @@ RUN --mount=type=bind,source=scripts/fetch-pinned.ts,target=/tmp/fetch-pinned.ts
   1939307bef808580f7c8954ede7072889d7e76721f5d6fdc4ab110bf907330ab \
   /tmp/git-lfs-src.tar.gz \
   https://api.github.com/repos/git-lfs/git-lfs/releases/assets/666389036
-ADD --checksum=sha256:7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840 \
+ADD --checksum=sha256:174b28eaedab04ef98bf14ee72d24122d14f66fcde618c76028b61d9f88fff91 \
   https://dl.google.com/go/go${GIT_LFS_GO}.linux-amd64.tar.gz \
   /tmp/go-amd64.tar.gz
-ADD --checksum=sha256:3392582988a273a87ab5043ee1b2c9c17a2c3c00580bf9326c47a2e0aaaeac92 \
+ADD --checksum=sha256:6646f0fca41f88090aef3ebbfc2b93a80b33c329f16f8a140302809eea0ebbdb \
   https://dl.google.com/go/go${GIT_LFS_GO}.linux-arm64.tar.gz \
   /tmp/go-arm64.tar.gz
 # The base has no CA roots; Go needs them to reach the module proxy. Trixie's
@@ -130,37 +130,46 @@ RUN tar -xzf "/tmp/go-${BUILDARCH}.tar.gz" -C /usr/local \
   && tar -xzf /tmp/git-lfs-src.tar.gz --strip-components=1 \
   && export PATH="/usr/local/go/bin:${PATH}" GOTOOLCHAIN=local \
   && go get "golang.org/x/net@v${GIT_LFS_X_NET}" "github.com/klauspost/compress@v${GIT_LFS_COMPRESS}" \
-  && echo "5e9ffd420b23b3a013d9be80d7a11376c7d7a932ac9a13d11ecb2e994ce520fa  go.mod" | sha256sum -c - \
-  && echo "654c608e1f9f9e0f9e67d55e5973d5beee8cb4a9be9c542bf0e241fe20ea8173  go.sum" | sha256sum -c - \
+  && echo "bff3639b67b505b375674137efd4e2b06e22d527e13dbfb32ee4fb93c4b0ec08  go.mod" | sha256sum -c - \
+  && echo "184d78b77a32d072afbc66e5bf0c0484475cec8dafadc28494a07c26e1dc6895  go.sum" | sha256sum -c - \
   && CGO_ENABLED=0 GOOS=linux GOARCH="$TARGETARCH" go build -trimpath \
     -ldflags="-s -w -X github.com/git-lfs/git-lfs/v3/config.GitCommit=${GIT_LFS_COMMIT}" \
     -o /tmp/git-lfs . \
   && cp LICENSE.md /tmp/git-lfs-LICENSE.md
 
-# Release browser URLs can persistently return an error document. The official
-# asset API is an independent route to the exact same SHA-pinned archive.
-# GitHub CLI, upstream's release binary pinned by version and per-arch sha256
-# (the release's checksums file). Only the binary and its license reach the
-# runtime stage. Bumped by hand with GH_VERSION in
-# scripts/third-party-notices.ts; tests/images.test.ts keeps them equal.
-FROM --platform=$BUILDPLATFORM ${BUN_IMAGE} AS gh
-ARG GH_VERSION=2.103.3
+# GitHub CLI, built from upstream's tag source rather than taken as its
+# release binary: the latest release links a golang.org/x/net the image scan
+# fails on. The same shape as the git-lfs stage, and on it for that stage's
+# pinned Go and CA roots: the build moves x/net to GH_X_NET; go.mod and go.sum
+# must then hash to the pins below. Only the binary and its license reach the
+# runtime stage. Bumped by hand with GH_* in scripts/third-party-notices.ts;
+# tests/images.test.ts keeps them equal.
+FROM git-lfs AS gh
+ARG GH_VERSION=2.107.0
+ARG GH_X_NET=0.64.0
 ARG TARGETARCH
+# The release has no source asset: GitHub's archive of the tag (its embedded
+# commit is the tag's, 402901daf95f1035868ff9b3ca73ed4e5a9c9e5c), and
+# codeload, the host behind that URL, as the second route.
 RUN --mount=type=bind,source=scripts/fetch-pinned.ts,target=/tmp/fetch-pinned.ts \
   bun /tmp/fetch-pinned.ts \
-  https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_amd64.tar.gz \
-  4c806978ffce1cec70853302a56d70ac6da4f19bae7adca4e1a8ab00633dd91d \
-  /tmp/gh-amd64.tar.gz \
-  https://api.github.com/repos/cli/cli/releases/assets/679195621
-RUN --mount=type=bind,source=scripts/fetch-pinned.ts,target=/tmp/fetch-pinned.ts \
-  bun /tmp/fetch-pinned.ts \
-  https://github.com/cli/cli/releases/download/v${GH_VERSION}/gh_${GH_VERSION}_linux_arm64.tar.gz \
-  ee32df2323c8847f5fac6cb6b4b69ca75828e9329a8f22f677021f7b3306ce63 \
-  /tmp/gh-arm64.tar.gz \
-  https://api.github.com/repos/cli/cli/releases/assets/679195636
-RUN mkdir /tmp/gh \
-  && tar -xzf "/tmp/gh-${TARGETARCH}.tar.gz" -C /tmp/gh --strip-components=1 \
-    --no-same-owner
+  https://github.com/cli/cli/archive/refs/tags/v${GH_VERSION}.tar.gz \
+  ad3c9d7e9c307940753d0c7121563e33e5c1f7d5912f3a6cdba97c2cbce9b2b6 \
+  /tmp/gh-src.tar.gz \
+  https://codeload.github.com/cli/cli/tar.gz/refs/tags/v${GH_VERSION}
+WORKDIR /tmp/gh-src
+# The version flag is upstream's (.goreleaser.yml), so `gh --version` reports
+# it; the image smoke checks it.
+RUN mkdir -p /tmp/gh/bin \
+  && tar -xzf /tmp/gh-src.tar.gz --strip-components=1 \
+  && export PATH="/usr/local/go/bin:${PATH}" GOTOOLCHAIN=local \
+  && go get "golang.org/x/net@v${GH_X_NET}" \
+  && echo "1fbab92b037ead8aaacc5c6adce236e886354a19ed4c6c01e88547058cb6f495  go.mod" | sha256sum -c - \
+  && echo "d27f9e265b60cc5f308ed88f028f0fadf6242b09b4de71a597f3b4a60f1a6745  go.sum" | sha256sum -c - \
+  && CGO_ENABLED=0 GOOS=linux GOARCH="$TARGETARCH" go build -trimpath \
+    -ldflags="-s -w -X github.com/cli/cli/v2/internal/build.Version=${GH_VERSION}" \
+    -o /tmp/gh/bin/gh ./cmd/gh \
+  && cp LICENSE /tmp/gh/LICENSE
 
 FROM ${BUN_IMAGE} AS runtime
 # git: workspace checkout, bundles and the tools Claude Code shells out to.

@@ -15,7 +15,10 @@ import {
   taskProposalSkip,
 } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
-import { createPostgresTaskProposalStore } from "../conversations/index.ts";
+import {
+  createPostgresTaskProposalStore,
+  followUpSourceOfTurn,
+} from "../conversations/index.ts";
 import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { noticeLocale } from "./notice-locale.ts";
@@ -72,9 +75,11 @@ export function createPostgresConversationProposals(
                   AND sa.agent_id = t.agent_id) AS slack_app_id,
               tp.slack_channel_id AS channel_id,
               tp.slack_thread_ts AS thread_ts,
-              -- The post the turn was made of, as its judgment named it.
-              (SELECT j.target_ts FROM conversation_judgments j
-                WHERE j.turn_id = t.id) AS source_ts,
+              -- The post the turn was made of, as its judgment named it; of
+              -- a turn a follow-up woke, the post the follow-up rests on.
+              COALESCE((SELECT j.target_ts FROM conversation_judgments j
+                WHERE j.turn_id = t.id),
+                ${followUpSourceOfTurn(sql`t.id`)}) AS source_ts,
               (SELECT a.conversation_rollout FROM agents a
                 WHERE a.id = t.agent_id) AS rollout,
               ${noticeLocale(

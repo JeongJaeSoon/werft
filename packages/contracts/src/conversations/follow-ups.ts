@@ -23,6 +23,9 @@ export const FOLLOW_UP_SET_REFUSAL_VALUES = [
   ...SLACK_UNHEARD_REASON_VALUES,
   "budget_refused",
   "waits_for_person",
+  // A person cancelled the follow-up that woke the turn: their cancel ends
+  // the chain.
+  "cancelled_by_person",
 ] as const;
 export type FollowUpSetRefusal = (typeof FOLLOW_UP_SET_REFUSAL_VALUES)[number];
 

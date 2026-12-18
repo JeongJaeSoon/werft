@@ -70,17 +70,17 @@ admin이 [콘솔 연결과 모델 목록](/run-server/self-hosting/model-connect
 
 ### 6. 에이전트 만들기
 
-새 설치에는 팀이 없고 에이전트에는 담당 팀이 필요하므로 팀부터 만든다. 에이전트와 release 개념은 [에이전트 만들기](/agents/create)를 본다.
+새 설치에는 팀이 없고 에이전트에는 담당 팀이 필요하므로 팀부터 만든다. 에이전트의 저장한 설정과 지금 설정 개념은 [에이전트 만들기](/agents/create)를 본다.
 
 1. **구성원 > 팀**에서 **팀 만들기**로 팀을 하나 만든다(팀이 없으면 새 에이전트 화면의 **팀으로** 버튼에서도 같은 화면이 열린다).
 2. **에이전트**에서 **새 에이전트**를 누르고 이름과 담당 팀을 정한다.
-3. **하는 일** 단계에서 4단계에 등록한 연결과 모델을 고르고 **저장하고 미리 써 보기**를 누른다. 에이전트와 첫 release가 저장되지만 아직 켜지지는 않는다.
-4. **미리 써 보기** 단계에서 메시지를 **보내기**로 보내 4단계의 key로 모델이 답하는지 확인한다.
-5. **게시**를 누르고 확인 창에서 다시 **게시**를 누른다. release가 켜지고 **채널 연결** 단계가 열리면 다음 단계로 넘어간다.
+3. **하는 일** 단계에서 4단계에 등록한 연결과 모델을 고르고 **저장하고 시험하기**를 누른다. 에이전트와 첫 설정이 저장되지만 아직 켜지지는 않는다.
+4. **시험** 단계에서 메시지를 **보내기**로 보내 4단계의 key로 모델이 답하는지 확인한다.
+5. **게시**를 누르고 확인 창에서 다시 **게시**를 누른다. 첫 설정이 지금 설정이 되고 **채널 연결** 단계가 열리면 다음 단계로 넘어간다.
 
 ### 7. Slack 앱 설치와 홈 채널
 
-**채널 연결** 단계나 에이전트 상세의 **Slack** 탭에서 [콘솔에서 Slack 연결](/integrations/slack-console)의 1~3번을 따른다.
+**채널 연결** 단계나 에이전트 상세의 **Slack** 탭에서 [콘솔에서 Slack 연결](/integrations/slack)의 1~3번을 따른다.
 
 1. **Slack 앱 만들고 설치**를 누르고 Slack 동의 화면에서 앱을 설치한다.
 2. 돌아온 화면의 **홈 채널 고르기**에서 에이전트가 답할 공개 채널을 고른다.
@@ -114,7 +114,7 @@ admin이 [콘솔 연결과 모델 목록](/run-server/self-hosting/model-connect
 
 ## 되돌리기
 
-Slack 연동만 되돌리려면 에이전트 **Slack** 탭의 **위험 구역**에서 연결을 해제하거나 앱을 삭제한다([콘솔에서 Slack 연결](/integrations/slack-console)). 서버를 내리거나 제거하려면 단일 서버는 [Compose 중지·재시작·제거](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거), Kubernetes는 [Kubernetes 중지·제거](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거)를 따른다.
+Slack 연동만 되돌리려면 에이전트 **Slack** 탭의 **위험 구역**에서 연결을 해제하거나 앱을 삭제한다([콘솔에서 Slack 연결](/integrations/slack)). 서버를 내리거나 제거하려면 단일 서버는 [Compose 중지·재시작·제거](/run-server/self-hosting/stop-and-remove#1-compose-중지재시작제거), Kubernetes는 [Kubernetes 중지·제거](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거)를 따른다.
 
 ## 다음에 읽을 곳
 

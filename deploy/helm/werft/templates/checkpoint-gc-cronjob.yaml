@@ -34,13 +34,7 @@ spec:
               imagePullPolicy: {{ .Values.images.pullPolicy }}
               args: ["bun", "run", "apps/control-host/src/cli/checkpoint-gc.ts"]
               env:
-                {{- include "ap.secretEnv" (dict "root" . "key" "DATABASE_URL") | nindent 16 }}
-                {{- /* Read only by the job of the release before, which a
-                rollback starts; this one reads the console's value. */}}
-                {{- if not (kindIs "invalid" .Values.checkpointGc.dryRun) }}
-                - name: CHECKPOINT_GC_DRY_RUN
-                  value: {{ .Values.checkpointGc.dryRun | toString | quote }}
-                {{- end }}
+                {{- include "ap.appDatabaseEnv" . | nindent 16 }}
                 - name: LOG_LEVEL
                   value: {{ .Values.config.logLevel | quote }}
                 {{- include "ap.checkpointEnv" . | nindent 16 }}

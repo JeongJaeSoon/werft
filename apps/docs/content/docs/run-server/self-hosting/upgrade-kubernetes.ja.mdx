@@ -1,145 +1,39 @@
 ---
-title: "Kubernetes アップグレード"
-description: "サポート範囲と worker pin を保持して chart を更新します"
+title: "Kubernetes のアップグレード"
+description: "サポート範囲と worker pin を保ちつつ chart を入れ替える"
 pageId: "P12"
 docType: "作業"
-audience: "クラスタ運用者"
-outcome: "サポート範囲と worker pin を保持して chart を更新します"
+audience: "クラスター運用者"
+outcome: "サポート範囲と worker pin を保ちつつ chart を入れ替える"
 ---
 
-<a id="무엇을-하게-되나" />
-## 作業内容
+## 作業内容 [#무엇을-하게-되나]
 
-直前の worker pin とサポート範囲を保持し、アップグレード検査結果を読んでから公開 chart を更新します。
+クラスター運用者が直前 worker pin とサポート窓口を保ち、アップグレード前検査の結果を確認したうえで、公開 Helm chart を新版へ入れ替えます。
 
-<a id="준비물" />
-## 準備
+## 準備 [#준비물]
 
-[変更履歴](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)で対象バージョンの運用者向け作業を先に読みます。
-
-環境ごとの values、jq・helm・kubectl、現在の deployed revision と worker-previous.json、DB・S3 バックアップが必要です。
-
-[共通の実行前ゲート](/run-server/self-hosting/upgrade-compose#실행-전-게이트)の有効化順序と rollback の下限を先に照合します。Compose 専用の検査コマンドの代わりに、下記の Helm hook と直接検査を使います。
-
-[設置環境の context・namespace・fullname](/run-server/self-hosting/kubernetes#준비물)を確認します。新 control-host・直前 worker の組み合わせは、試験環境で turn 1 完了 → worker Pod 削除 → checkpoint から turn 2 完了、および API の worker 要求に 400 がないことを確認します。まず turn 1 が完了するかを見ます。直前の worker が新しい API の応答を読めない場合、API は 400 を返さず、worker は起動直後に終了し、セッションは `STARTUP_FAILED` で停止します。プロファイル削除リリースはこの組み合わせをサポートしないため、そのリリースへ更新するときは新しい control-host と新しい worker で turn 1 の完了を確認します（[プロファイル削除リリースのアップグレード順序](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)）。
-
-<a id="단계" />
-## 手順
-
-<a id="1-대상-chart로-egress-proxy-제어-영역-순서로-교체" />
-### 1. 対象 chart で egress proxy、制御領域の順に更新
-
-`VERSION` は正確な対象 chart バージョンです。`--reuse-values` を使わず、環境ごとの values だけを渡します。イメージは egress proxy、control-host、worker の順に変えます（[Compose 文書の `v0.6.11` 以前の順序](/run-server/self-hosting/upgrade-compose#2-control-host--egress-proxy--worker-순서)）。この手順では `helm upgrade` を二回実行し（egress proxy、次に制御領域）、worker は手順 2 で変えます。`v0.6.12` へ上げるとき、Compose 文書は control-host を先に変えますが、この手順はまだ egress proxy を先に変えます。二回の `helm upgrade` の間は新しい proxy が以前の api に当たるため判定呼び出しが `503` で止まり、制御領域を変えた後に 1 分、5 分、30 分間隔の再試行で続きます。二回の `helm upgrade` の間を長く空けません。chart の手順はこの順序で検証用の環境では測っていません。`v0.5.0` より前の環境は、先に [`v0.5.0` のアップグレード文書](https://github.com/JeongJaeSoon/werft/tree/v0.5.0)のとおり `v0.5.0` まで更新します。
-
-プロファイル削除リリースへ更新するときは、この手順を行いません。そのリリースの control-host の応答を以前の worker が読めないため、手順 1 と手順 2 の間は新しいセッションが一つも起動しません。手順 2 で control-host と worker を一つの upgrade で一緒に更新します（[プロファイル削除リリースのアップグレード順序](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)）。
-
-env で指していた資格情報を DB へ移すリリース（migration `0285_credential_carried_auth`）へ更新するときは、制御領域を更新する `helm upgrade` の前に `kubectl -n werft scale deploy/werft-api --replicas=0` で以前の api をすべて止め、`kubectl -n werft wait --for=delete pod -l app.kubernetes.io/instance=werft,app.kubernetes.io/component=api --timeout=120s` で Pod の終了を待ちます。`kubectl -n werft get pods -l app.kubernetes.io/instance=werft,app.kubernetes.io/component=api -o name` が何も出力しなくなったら、その `helm upgrade` に `--set api.replicas=1` を加えて実行します。scale は終了を待たず、終了中の api も要求を処理し終えるまで（最大 35 秒）push 実行器を動かします。chart の既定の api replica は複数で、まだ移したことを読んでいない replica が、移した push 要求を `catalog_changed` で失敗させたり、トークン再発行を拒否したりすることがあります。api のログで移した行（`… took its credential from …`）を確かめたあと、手順 2 が replica 数を values のとおりに戻します（[env で指していた資格情報は DB へ一度移す](/run-server/self-hosting/upgrade-compose#env로-가리키던-자격-증명은-db로-한-번-옮긴다)）。
-
-現在デプロイしているバージョンより新しいバージョンの項目をすべて実行します。各バージョンの変更と、ここに書いていない小さな作業は、[変更履歴](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)のそのバージョンの節にあります。migration が表や列を追加する作業は migrate Job が行います。長く動く書き込み transaction がないときに更新し、ロックを取れずに migrate Job が失敗したら Job をもう一度実行します。コンソールは api Pod が配信するので、api Pod を一つずつ入れ替えるときは、すべて新しいバージョンになってからコンソールを開くか再読み込みします。
-
-**`v0.6.13` へ更新するとき**
-
-- 更新の順序と運用者の作業は、[変更履歴](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)の `v0.6.13` の節を先頭から読みます。Helm の環境は、`extraEnv` と values から削除する名前、reconciler の IRSA annotation、`conversationRuntime.terminationGracePeriodSeconds`（既定 165 秒）の行を見ます。
-- `EGRESS_ALLOWLIST` を許可アドレスへ移すリリースは、values をそのまま渡すと migrate Job がすべてのワークスペースの許可アドレスへ一度移します。trace 収集先のアドレスは移しません。egress proxy はこのリリースでも `config.egress.allowlist` を読み、次のリリースでは読まないので、その前に values から削除します（[`EGRESS_ALLOWLIST` を許可アドレスへ移すリリース](/run-server/self-hosting/upgrade-compose#egress_allowlist를-허용-주소로-옮기는-릴리스)）。
-
-**`v0.6.11` へ更新するとき**
-
-- 上げる前に Postgres の `max_connections` を 120 以上に上げます。役割ごとに DB 接続が 1 本ずつ増え、Helm の既定値で常に開いている可能性のある接続が 53、すべてを有効にした環境の最悪合計が 95 になります。マネージド DB は、インスタンスサイズに応じた値と比べます（[データベース](/run-server/self-hosting/reference/database)）。
-- 上げる前に、動いているターンが終わるのを待ちます。切れたターンをつなぐ方法は下の `v0.6.10` と同じです。
-- このページの 1 段階目（egress proxy、制御領域）と 2 段階目（最終 worker）の順序に従いますが、api を web コンソールと conversation runtime より先に上げ、api と scheduler は一緒に上げます。egress proxy と api はどちらが先でも構いません。
-- api は `EXECUTION_SLOT_LIMIT` をもう読みません。`api.extraEnv` だけで渡していた環境は、scheduler にも同じ値を渡します。自分の manifest で egress proxy を起動する環境は、scheduler と同じ `WORKER_GATEWAY_URL` を proxy にも渡します。chart を使うなら作業はありません。
-- values で `egressProxy.resources.limits.memory` を自分で決めている場合は、2048 MiB を足します。chart の既定値は `3072Mi` から `5120Mi` になりました。そのままにすると、本文が集中したときに proxy Pod がメモリ上限に達して再起動することがあります。
-- 二つの環境のうち一方だけで DM をオフにしていたエージェントは、更新後に個人の会話がオフになるので、その設定を確認します。更新の間は DM のオン・オフを変えません。
-
-**`v0.6.10` へ更新するとき**
-
-- 上げる前に、動いているターンが終わるのを待ちます。更新が切ったターンは `outcome_unknown` になり、そのセッションは `recovery_required` になります。そのようなセッションは `abandon` の後に resume でつなぎます。最初のターンの途中で切れて、コミットされた checkpoint がないセッションは、resume が 409 `CHECKPOINT_UNAVAILABLE` になるので `start_fresh` でつなぎます（[セッションの復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)）。
-- 接続の使用するモデルから外したモデルで動いているエージェントがある場合は、上げる前にそのモデルをオンに戻すか、エージェントのモデルを一覧にあるモデルに変えて保存します。このバージョンから、そのセッションは別のモデルへ移らずに止まります。
-- このページの 1 段階目（egress proxy、制御領域）と 2 段階目（最終 worker）の順序に従います。egress proxy と api はどちらが先でも構いません。egress proxy だけが `v0.6.9` のままだと、モデル提供元の 429 がエンジンに渡り、エンジンが再試行を使い切るとそのターンは失敗します。
-- Slack の会話が落ち着いているときに更新します。`v0.6.9` の slack Pod が混ざって動いている間は、エージェントが入ったスレッドの人の返信が 2 分後に判断なしで捨てられることがあり、古い slack replica が受けたメンションは、3 回試したという失敗文言で終わることがあります。
-
-**`v0.6.8`・`v0.6.9` へ更新するとき**
-
-- このページの 1 段階目と 2 段階目の順序に従いますが、制御領域と worker は同じバージョンへ一緒に上げ、二つの段階の間に長くとどまりません。`v0.6.9` は egress proxy も同じバージョンへ上げます。古い egress proxy が残っている間は、予算の拒否とターン停止の拒否が原因コードのない 403 で返り、無人のセッションがターン上限で失敗することがあります。
-- `v0.6.8` へ更新するときは、下の「Codex の整理をなくしたリリース」の確認も行います。
-
-**`v0.6.7` へ更新するとき**
-
-- このページの 1 段階目（制御領域）と 2 段階目（最終 worker）の順序にそのまま従います。古い control-host に新しい worker がつながっている間は、二つのセッションが一緒に直したメモリファイルを、後に渡した方で上書きします。
-- chart の ingress は `/v1` と `/docs` を一緒に開きます。chart の外の前段 proxy が `/docs` だけを開き `/v1/openapi.json` を止めていると、API リファレンス画面の仕様が空に見えるので、両方を開きます。
-
-**`v0.6.6` へ更新するとき**
-
-- このページの 1 段階目（制御領域）と 2 段階目（最終 worker）の順序にそのまま従います。control-host を worker より先に上げます。古い api に新しい worker がつながると、モデルが NUL や対になっていないサロゲートを出したターンで worker のイベント報告が 500 で拒否され、そのセッションが `recovery_required` になります。slack を別に古いイメージに固定しません（[Slack チャンネルの共有をターンごとに確認し直すリリース](/run-server/self-hosting/upgrade-compose#slack-채널-공유를-turn마다-다시-묻는-릴리스)）。
-- chart とイメージは一緒に上げ、一緒に戻します。chart が API に渡す `INSTALLATION_REPORTING_HOSTS` の形が変わり、混ざると API が起動しません。
-- 2 段階目のコマンドが渡す `worker-previous.json`（`images.workerPrevious`）が、`v0.6.5` の worker イメージを直前のイメージとして残さないと、一時停止したセッションが続きません。このバージョンの worker（Claude Agent SDK 0.3.334）は、`v0.6.5` の worker が残した checkpoint を復元しません。そのファイルなしで worker の digest を変えると、[アップグレード前検査](#3-검사-결과와-예외)が `refused` で止まります。`v0.6.5` へ戻すと、`v0.6.6` で作った release のセッションが `Session needs runtime version 0.3.334` を残して `recovery_required` になることがあります（[前の worker の checkpoint を直前のイメージでだけ続けるリリース](/run-server/self-hosting/upgrade-compose#앞선-worker의-checkpoint를-직전-이미지로만-이어-가는-릴리스)）。
-- untracked ファイルの上限が checkpoint 一つあたり 10 GiB になりました。10 GiB を使うには `worker.workspace.quotaMb`（既定 4096）もそれだけ必要で、小さいと先に quota に達します。値を変えると既存の PVC のセッションは launch が拒否されるので、進行中のセッションがないときに変えます（[worker の作業領域](/run-server/self-hosting/reference/storage)）。
-
-**`v0.6.5` へ更新するとき**
-
-- 上げる前に、`v0.6.4` で park した要求のセッションを、セッション終了で閉じます。すでに作られた続きのターンは判定し直されず、更新の間に古い worker がそのターンを引き受けると、その worker は許可を判定し直さずに使うからです。control-host を先に、または worker と一緒に上げ、worker も同じ upgrade で最後まで上げます。このページの 1 段階目と 2 段階目の順序がそうなっています（[park したターンの許可を判定し直すリリース](/run-server/self-hosting/upgrade-compose#멈춘-턴의-허용을-다시-판정하는-릴리스)）。
-- `helm upgrade` の前に、環境ごとの values から `codexSandbox` を丸ごと削除するか、`codexSandbox.provider` を `disabled` にします。`provider` が `installer` か `external` だと render が止まります。古いキー `codexSandbox.localhostProfile` や `codexSandbox.installer.enabled` が残っていると、`provider` に関係なく止まるので、`codexSandbox` を丸ごと削除します。
-- `provider: installer` だった環境では、この upgrade が installer の DaemonSet、ConfigMap、ServiceAccount、ClusterRole と ClusterRoleBinding、ValidatingAdmissionPolicy と Binding を削除します。ノードのラベル `werft.codex-seccomp-profile=installed` と、kubelet の seccomp ディレクトリの `werft/codex-sandbox.json` ファイルは残ります。そのプロファイルを使っていた環境がそのノードからすべて移った後にだけ（どの環境の `worker.nodeSelector` もそのラベルを書いていないとき）、そのノードでラベル（`kubectl label node <node> werft.codex-seccomp-profile-`）とファイルを削除します。
-- values の worker イメージに `runtime.engine` が `codex` のものがあると（撤回された項目を含む）、render が止まります。直す場所は、上げ方によって違います。
-  - **このページのコマンドで更新するとき。** 環境の values の後に渡すファイルが worker イメージを決め、`next_workers` が Codex イメージを除くので（下の `v0.6.4`）、そのファイルが上書きする箇所は直す必要がありません。2 段階目の単一イメージのコマンドが直前のイメージのファイルを一つも渡さない場合（worker の digest が同じで `worker-previous.json` がないとき）は、環境の values の `images.workerPrevious` がそのまま render に渡るので、その値が Codex イメージなら下のように直します。
-  - **環境の values を自分で render するとき**（上のファイルなしで `helm upgrade` や `helm template` を実行するとき）。render がその設定と作業を示して止まるので、そのとおりに直します。`images.workers` では、Codex の項目を撤回の有無に関係なくすべて削除し、撤回されていない Claude イメージが残らなければ、対象リリースの `files/release-images.json` にある Claude イメージを入れます。単一イメージの環境は `images.worker` を空にせず、対象リリースの `files/release-images.json` にある Claude イメージで `repository`・`digest`・`runtime` を一緒に変えます。`images.workerPrevious` は、Claude イメージで三つの値を一緒に変えるか、空にします（`digest: ""`、`runtime: null`）。前の values ファイルがその `runtime` を書いていた場合は、そのファイルと新しいイメージの間に、その runtime を空にするファイルを置いて、古いキーが混ざらないようにします。下の関数と一緒に作る入れ子の JSON ファイル `worker-reset.json`・`worker-previous-reset.json` がそのファイルです（[1 段階目](#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)）。
-
-**`v0.6.4` へ更新するとき**
-
-- Codex エンジンを削除したバージョンです。上げる前に DB をバックアップし、アクティブな release が Codex の release であるエージェントには、別の接続の release を置きます。新しい API は、起動時とその後 10 分ごとに、保存済みの Codex の記録（`openai_responses` 接続とそのキー、`codex_app_server` runtime の release、その release を指すセッションとそれに付く記録、有効化の記録）を削除します。元に戻せず、[アップグレード前検査](#3-검사-결과와-예외)の承認とも関係ありません。削除した件数は api ログの `Stored Codex rows deleted` の行に残ります。`upgrade-check` が `affected` に上げたセッションすべての影響を見て、受け入れられるならその `sessionId` をすべて承認します。
-- このページのコマンドで更新すると、`next_workers` は control と final の両方の段階で、デプロイ済みの一覧から Codex イメージを除き、除いたイメージを stderr に `next-workers: left out …` と書きます。デプロイ済みの worker イメージが Codex だけだと、control の段階が `helm upgrade` の前に止まります（`next-workers: every deployed image runs the codex engine, which no control host installs any more: skip the control phase and upgrade with the final phase, which lists the target release's images`、単一イメージの環境は `next-workers: images.worker … runs the codex engine, which no control host installs any more: …`）。そのときは、対象 chart を取得して関数と reset ファイルを作る前のコマンドは実行し、`next_workers control` を使うこの段階の二つの upgrade コマンドのブロックは丸ごと飛ばして、[2. 最終的な worker の更新](#2-최종-worker-교체)へ進みます。一覧の環境は、2 段階目の `next_workers final` が一覧に対象リリースの Claude イメージを入れます（[イメージ一覧の環境の upgrade](#이미지-목록-설치의-upgrade)）。単一イメージの環境は、2 段階目の単一イメージのコマンドで Claude イメージに変えます（2 段階目の `ENGINE` の段落）。この停止は、Codex イメージの runtime（`engine: codex`）がデプロイ済みの values か `KNOWN` に書かれているときだけ起きます（[Codex エンジンを削除したリリース](/run-server/self-hosting/upgrade-compose#codex-엔진을-지운-릴리스)）。
-- 会話スイッチを `on` に上げられるリリースは、slack ロールを api より先に、または同じ upgrade で入れ替えます。制御領域の `helm upgrade` が api と slack を一緒に入れ替えるので、slack を別に古いイメージに固定しなければ構いません。すべての slack Pod が新しいイメージで ready になるまでは、スイッチを `on` から下げません（[会話スイッチを `on` に上げられるリリース](/run-server/self-hosting/upgrade-compose#대화-스위치를-on으로-올리는-릴리스)）。
-
-**`v0.4.0` へ更新するとき**
-
-- 外部の資格情報の出所をなくしたリリース（migration `0288_remove_external_credentials`）は、values から `secrets.catalogEnv` と `config.aws.secretsManagerEndpointUrl` を削除します。残っていると render が止まります。Secret のモデル key は api に渡らなくなるので、上げる前にコンソールで入力します。無効にした行と `needs_value` は [外部の資格情報の出所をなくしたリリース](/run-server/self-hosting/upgrade-compose#외부-자격-증명-출처를-없앤-릴리스)に従います。
-- 最初の admin を一回限りの設定リンクで作るリリースは、values から `secrets.bootstrapToken` を、Secret から `BOOTSTRAP_TOKEN` を削除します。残っていると render が止まります。生きている admin をすべて失ったときの復旧も同じ設定リンク（[最初の admin を作る](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기)の `admin bootstrap-owner`）で行います。
-- 実行の上限、セッション記録の保管、作業領域の保持の設定、あわせて十二個を Web へ移したリリースは、環境ごとの values をそのまま渡します。migrate Job のログの `note: … was carried into Settings > Workspace > Execution limits` の行を確認してから、values のそのキーを削除します。範囲外の値は `note: … was not carried in` と表示されて移されず、そのキーが止まるので、コンソールで保存します（[Web に移した実行の上限](/run-server/self-hosting/upgrade-compose#웹으로-옮긴-실행-한도)）。
-
-**Codex の整理をなくしたリリース。** `v0.6.4` から `v0.6.7` までの api は、起動時とその後 10 分ごとに保存済みの Codex の記録(接続とそのキー、release、セッションとそれに付く記録、有効化の記録)を削除していた。このリリースの api にはその整理がない。そのため上げる前に整理が終わったことを確かめる。
-
-1. `v0.6.4` より前のリリースから上げる場合は、まず `v0.6.4` から `v0.6.7` までのリリースに上げる。
-2. すべての control-host の役割(api、scheduler、slack など)がそのリリースで動いていることを確かめる。以前のイメージが一緒に動いていると、整理が終わった後も Codex の記録を書くことがある。
-3. 運用者の DB クライアントで下の三つの数がすべて 0 であることを確かめる。これが基準である。0 でなければ api を一度起動し直す（`kubectl -n werft rollout restart deploy/werft-api`）か 10 分待ってから、もう一度確かめる。api のログの最後の `Stored Codex rows deleted` の行の `failed` が 0 でなければ残りがあるので、その行の `failures` を見る。
-4. 三つの数がすべて 0 になったら、このリリースに上げる。0 でないまま上げると、残った Codex の記録は二度と削除されない。その記録から動くものはないが、接続のキーとセッションの記録が DB に残る。
-
-```sql
-SELECT
-  (SELECT count(*) FROM provider_connections
-    WHERE definition->>'kind' = 'openai_responses') AS codex_connections,
-  (SELECT count(*) FROM agent_releases
-    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server') AS codex_releases,
-  (SELECT count(*) FROM sessions
-    WHERE runtime_spec->'runtime'->>'kind' = 'codex_app_server'
-      OR runtime_engine = 'codex') AS codex_sessions;
-```
-
-object store の設定を一か所からだけ受け取るリリースへ更新するときは、どの role の `extraEnv`・`config.limits`・`secrets.catalogEnv` に `AWS_` か `CHECKPOINT_OBJECT_` で始まる名前があってもレンダーが止まります（`… must not be set through extraEnv, config.limits or secrets.catalogEnv`）。hook は動かず、Deployment も変わりません。以前の chart は `extraEnv` をその role にだけ入れていました。そのため `api.extraEnv` の値は api でだけ優先し、checkpoint GC・セッション記録の保管の CronJob と scheduler は chart の値で動いていました。値は次のように移します。`S3_BUCKET` → `config.checkpoints.bucket`、`CHECKPOINT_OBJECT_STORE` → `config.checkpoints.objectStore`（`s3`・`disabled`）、`CHECKPOINT_OBJECT_PROTECTION` → `config.checkpoints.protection`、`CHECKPOINT_OBJECT_ENCRYPTION_CHECK` → `config.checkpoints.encryptionCheck`（`enforce`・`warn`）、`AWS_REGION` → `config.aws.region`、`AWS_ENDPOINT_URL` → `config.aws.endpointUrl`、`AWS_ENDPOINT_URL_SECRETS_MANAGER` → `config.aws.secretsManagerEndpointUrl`（外部の資格情報の出所をなくしたリリースからは削除します）、二つの静的キー → `secrets.objectStoreKeys` と Secret の同じ名前。それ以外の `AWS_` の名前（`AWS_ENDPOINT_URL_S3`、`AWS_ROLE_ARN`、`AWS_PROFILE` など）は chart から入れる手段がないので削除します。IRSA role は api ServiceAccount の annotation で与えます。二つの CronJob もその ServiceAccount を使います。名前を移しても Pod が受け取る値が同じなら、作業はそれだけです。
-
-移す前に、以前の chart が動いている間に設定が分かれていなかったかを確かめます。values の `api.extraEnv` に上の名前があり、その値が chart の値（`config.*`、既定値を含む）と違えば、セッション記録の保管 job は api が読まない保存先へイベントを移し、DB の行を削除したかもしれません。保管の記録は object key と version だけを持ち、bucket は持ちません。そのため設定を一つに揃えると、そのイベントはもう読めません。bucket をコピーしても version ID が変わるので代わりになりません。残す値は api の値です。checkpoint は api がその保存先に書きました。`scheduler.extraEnv` の `S3_BUCKET`・`AWS_REGION` が api の値と違っていた場合、揃えるとその値を含む隔離 stamp が変わり、worker が一度ずつ置き換わります（[アップグレードの互換性](/run-server/self-hosting/explanation/compatibility)）。更新の前に次を行います。
-
-1. 保管の CronJob を止めます: `kubectl -n werft patch cronjob werft-session-archive -p '{"spec":{"suspend":true}}'`。`suspend` はすでに作られた Job を止めません。止めたあと、下のコマンドが何も出力しなくなるまで待ちます。この CronJob が作った Job のうち `Complete` でも `Failed` でもないもの（Pod がまだ `Pending` の Job も）を出力します。CronJob の `status.active` は、controller が Job を作った直後に記録できないとその Job が漏れるので使いません。それより前に一覧を取ると、まだ終わっていない Job がその後に保管したセッションが漏れます。
+- [変更履歴](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)と[単一サーバーアップグレードのリリースごとの作業](/run-server/self-hosting/upgrade-compose#릴리스별-작업)で現在版から対象版までの運用者作業を先に確認します。
+- 環境別 values ファイル、`jq`・`helm`・`kubectl`、現行 deployed revision、`worker-previous.json`（単一イメージ設置）、DB・S3 バックアップを用意します。
+- [共通の実行前ゲート](/run-server/self-hosting/upgrade-compose#실행-전-게이트)と[Kubernetes 設置の準備](/run-server/self-hosting/kubernetes#준비물)（context・namespace・fullname）を確認します。
+- Secret に `APP_DATABASE_URL` がなければ、先に次の二つを行います。アプリはこの値で、表の行だけを扱う role `werft_app` に接続します。この値がないと、migrate Job が `APP_DATABASE_URL is required` でアップグレードを止め、前の release がそのまま動きます。
+  1. DBA が role `werft_app` を作ります。SQL と守る点は [DB リファレンス](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)にあります。
+  2. Secret を作った `0700` ディレクトリに `APP_DATABASE_URL` ファイル（`postgresql://werft_app:<app-password>@<host>:5432/<db>`）を加え、Secret を適用し直します。External Secrets を使う場合は、ストアの項目に同じ名前のプロパティを加えます。
 
 ```bash
-UID_=$(kubectl -n werft get cronjob werft-session-archive -o jsonpath='{.metadata.uid}')
-kubectl -n werft get jobs -o json | jq -r --arg uid "$UID_" '.items[]
-  | select(any(.metadata.ownerReferences[]?; .uid == $uid))
-  | select(any(.status.conditions[]?; (.type == "Complete" or .type == "Failed") and .status == "True") | not)
-  | .metadata.name'
+kubectl -n werft create secret generic werft --from-file=<secret-dir> --dry-run=client -o yaml | kubectl apply -f -
 ```
 
-2. 運用者の DB クライアントで `SELECT DISTINCT session_id FROM session_event_archives;` を実行し、保管されたセッションを得ます。行がなければ 4 へ進みます。
-3. セッションごとに、以前の chart の CronJob から restore Job を作ります。CronJob と同じ保存先の設定で動きます。すべての Job が成功し、ログに `Session archive restored` が出ることを確かめます。その後 `SELECT count(*) FROM session_event_archives;` が `0` であることを確かめます（restore はその行を削除します）。0 でなければ 4 へ進みません。
+本番適用前の試験環境で新 control-host + 直前 worker の組み合わせにより turn `1` 完了 → worker Pod 削除 → checkpoint から turn `2` 完了および API の worker 要求 `400` なしを確認します。
 
-```bash
-kubectl -n werft create job "werft-archive-restore-$N" --from=cronjob/werft-session-archive --dry-run=client -o json \
-  | jq --arg id "$SESSION_ID" '.spec.template.spec.containers[0].args += ["restore", $id]' \
-  | kubectl -n werft apply -f -
-```
+## 手順 [#단계]
 
-4. values の名前を上のとおり移し、この手順の `helm upgrade` を実行します。その後 `kubectl -n werft patch cronjob werft-session-archive -p '{"spec":{"suspend":false}}'` で CronJob を再開します。Helm は `suspend` を扱わないため、更新後も止まったままです。戻したイベントは次の保管の実行が api の保存先へ再び移します。
+<a id="1-대상-chart와-제어-영역-우선-교체" />
+### 1. 対象 chart で egress proxy、制御領域の順に交換 [#1-대상-chart로-egress-proxy-제어-영역-순서로-교체]
 
-対象 chart を取得し、手順 2 まで使う二つの関数を定義します。対象リリースの worker イメージの項目（Claude イメージ一つ）は chart の `files/release-images.json` に、次の values ファイルを作るプログラムは `files/next-workers.jq` にあります。
+`VERSION` には正確な対象 chart バージョンを指定し、`--reuse-values` は使わず環境別 values のみを渡します。この手順では `helm upgrade` を二回（egress proxy → 制御領域）実行し、worker イメージは手順 `2` で差し替えます。二回の `helm upgrade` の間隔を空けすぎないでください。長時間書き込みトランザクションがないときに実施し、全 `api` Pod が新版へ切り替わってからコンソールを再読み込みします。
+
+1. 対象 chart を取得し、手順 `2` まで使う `deployed_values`・`next_workers` 関数と runtime リセットファイルを作成します。
 
 ```bash
 VERSION=<new-version>
@@ -162,7 +56,7 @@ echo '{"images": {"worker": {"runtime": null}}}' > worker-reset.json
 echo '{"images": {"workerPrevious": {"runtime": null}}}' > worker-previous-reset.json
 ```
 
-まず egress proxy だけを更新します。デプロイ済みの control-host と worker のイメージはそのままにし、egress proxy には対象 chart のイメージが適用されるようにします。独自イメージを使うために環境の values で `images.controlHost`・`images.egressProxy` を指定している環境は、このコマンドの前に二つの値を対象イメージに変えます。最初の upgrade の control-host は `proxy-phase.json` がデプロイ済みの値で上書きします。
+2. まず egress proxy のみ対象イメージへ入れ替えます（独自イメージを使う場合は先に環境別 values の `images.controlHost`・`images.egressProxy` を対象 digest へ更新します）。egress proxy は `WORKER_GATEWAY_URL` がないと起動しません。chart が scheduler と同じ値を渡すため、`scheduler.extraEnv`・`config.limits` で空にしないでください。古い `config.egress.privateAllowlist` のプライベートアドレスは `4` で api が起動するときに許可するアドレスへ移るため、それまでは拒否されます（[egress proxy が forward 一覧の二つを捨てるリリース](/run-server/self-hosting/upgrade-compose#egress-proxy가-forward-목록-둘을-버리는-릴리스)）。この proxy は credential 一覧も読まないため、古い api が表示なしで出した credential grant も `4` まで拒否されます（[egress proxy が credential 一覧の二つを捨てるリリース](/run-server/self-hosting/upgrade-compose#egress-proxy가-credential-목록-둘을-버리는-릴리스)）。chart は `credentialAllowlist` を api に渡さないため、二つの一覧の両方にあった host も `4` でプライベートとして移ります。プライベートアドレスに解決される行だけが移り、プライベートアドレスの規則で判定されるため、開く先は広がりません。
 
 ```bash
 KNOWN='{}'
@@ -177,14 +71,14 @@ deployed_values && next_workers control > control-phase.json \
   && kubectl -n werft rollout status deploy/werft-egress-proxy --timeout=600s
 ```
 
-次に制御領域を更新します。会話ランタイムを使う環境（`conversationRuntime.enabled`、既定は無効）は、先に下のコマンドでランタイムを停止し、Pod の終了を待ちます。ランタイムは実行中のターンを最後まで終えてから停止するため、最大 165 秒かかります。
+3. 会話ランタイム（`conversationRuntime.enabled`）が有効な場合は、制御領域更新前に停止して終了を待ちます（最大 `165` 秒）。
 
 ```bash
 kubectl -n werft scale deploy/werft-conversation-runtime --replicas=0 \
   && kubectl -n werft wait --for=delete pod -l app.kubernetes.io/instance=werft,app.kubernetes.io/component=conversation-runtime --timeout=180s
 ```
 
-そのうえで制御領域のコマンドに `--set conversationRuntime.enabled=false` を加え、この upgrade がランタイムを起動し直さないようにします。手順 2 のコマンドは、環境の values のとおり新しい worker イメージでランタイムを起動し直します。
+4. 制御領域を更新します（会話ランタイム有効時は `--set conversationRuntime.enabled=false` を付け、手順 `2` で新 worker イメージにより再起動します）。
 
 ```bash
 KNOWN='{}'
@@ -196,16 +90,11 @@ deployed_values && next_workers control > control-phase.json \
   && kubectl -n werft rollout status deploy/werft-api --timeout=600s
 ```
 
-どちらの upgrade も chart を丸ごと適用し、まだ変えていないのはイメージだけです。最初の upgrade では現在の control-host が新しい chart の設定の下で動き、`upgrade-check` と migrate の hook も現在の control-host イメージで動きます。egress proxy の設定（allowlist はその Deployment の env です）と NetworkPolicy は最初の upgrade から新 chart の値になります。`config.egress.privateAllowlist` を自分で設定している環境は、先に [worker gateway を 3200 番ポートへ移したリリース](/run-server/self-hosting/upgrade-compose#worker-gateway를-3200-포트로-옮긴-릴리스)を読みます。二回目の upgrade の後、migration、**すべての** API の更新、ready を確認してから次に進みます。起動済み worker はイメージ変更だけでは交代せず、次の launch から新イメージを使います。
+`next_workers control` は現行の worker イメージを維持します（単一イメージ設置では `images.workers: []` を併記して既定一覧の上書きを防ぎます）。migration と全 `api` Pod の交換完了後に手順 `2` へ進みます。
 
-`next_workers control` はデプロイ済みの worker イメージと egress proxy をそのまま書きます。Codex イメージだけは外すか空にします（下の[イメージ一覧の環境の upgrade](#이미지-목록-설치의-upgrade)の v0.6.3 の段落）。単一イメージの環境には、デプロイ済みの `images.worker`・`images.workerPrevious` と `images.workers: []` を書きます。公開 chart の既定値は対象リリースのイメージの一覧なので、`images.workers: []` がないとこの upgrade が worker イメージまで変えます。対象 chart の `images.worker.runtime` は空なので、デプロイ済みの runtime はそのまま残り、runtime なしでデプロイした環境は runtime なしのままです。一覧の環境にはデプロイ済みの一覧を書きます（[イメージ一覧の環境の upgrade](#이미지-목록-설치의-upgrade)）。コマンドは `&&` でつながっており、chart を取得できない、またはデプロイ済みの値を読めない場合、`helm upgrade` は実行されません。
+### 2. 最終 worker の交換 [#2-최종-worker-교체]
 
-この順序では egress proxy が先に変わるため、ワークスペース MCP サーバーをアドレスで検査するリリースの `egress_proxy_outdated` の 403 の期間は生じません（[Compose 文書の同じ節](/run-server/self-hosting/upgrade-compose#워크스페이스-mcp-서버를-주소로-검사하는-릴리스)）。
-
-<a id="2-최종-worker-교체" />
-### 2. 最終的な worker の更新
-
-公開 chart は既定値として対象リリースの Claude イメージを `images.workers` に含み、`images.worker` と `images.workerPrevious` は空です。単一イメージの環境は、対象リリースの `files/release-images.json` からその項目を `images.worker` として取り出し、`images.workers: []` と一緒に渡します（`worker.json`）。直前のイメージは環境ごとに違い、chart は判断できません。worker digest が変わる upgrade は、対象の `images.workerPrevious` が現在デプロイ済みのイメージでなければ `refused` で止まり、承認でも続行できません（[アップグレード前検査](/run-server/self-hosting/upgrade-kubernetes#3-검사-결과와-예외)）。そのため現在のイメージをファイルに保存して一緒に渡します。現在のイメージが Codex なら例外です。対象に Codex イメージがないので検査はそのエンジンを外れたエンジンとして判定し、空にした直前イメージを渡します（下の `ENGINE` の段落）。プロファイル削除リリースへ更新するときも、このファイルをそのまま渡します。ファイルのイメージ（プロファイル削除前にビルドした worker）はサポート範囲に入りませんが、そのイメージで起動するセッションはありません（[プロファイル削除リリースのアップグレード順序](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)）。
+単一イメージ設置（`images.worker`）では対象 chart の `files/release-images.json` から Claude イメージを `worker.json` へ抽出し、digest が変わるときのみ現行イメージを `worker-previous.json` 候補へ保存して渡します。
 
 ```bash
 ENGINE=claude
@@ -237,26 +126,14 @@ if deployed_values \
 fi
 ```
 
-`ENGINE` は `claude` のままにします。対象 chart の `files/release-images.json` には Claude イメージが一つだけあります。Codex イメージを `images.worker` としてデプロイした環境は 1 段階目の二つの upgrade を飛ばし（`next_workers control` が止まります。対象 chart を取得し、関数と reset ファイルを作るその前のコマンドはそのまま実行します。）、このコマンドで worker を Claude イメージに変えます。そのとき直前イメージのファイルには、Codex イメージの代わりに空にした `images.workerPrevious` が入ります。api と scheduler は Codex イメージがあると起動しないためです。この手順は、デプロイ済みの values がその Codex イメージの runtime（`engine: codex`）を書いているときのものです。`next_workers` は values の runtime と `KNOWN` で、このコマンドはデプロイ済みの values の runtime で Codex イメージを見分けます。以前の chart は `images.worker.runtime` が空でも render するため、runtime なしで Codex イメージをデプロイした環境がありえます。その環境では、`next_workers control` がそのイメージを runtime なしでそのまま渡し、止まりません。エンジンが書かれていないので、その upgrade で起動した api と scheduler も起動します。このコマンドは現在のイメージを runtime のない直前イメージとして書くため render が `images.workerPrevious.runtime is required with images.workerPrevious.digest: set the runtime images.yml recorded for it` で止まり、その runtime を書くと、chart が Codex の値を拒否するリリース（`v0.6.5`）からは `images.workerPrevious.runtime.engine is codex, which no control host installs any more: … or empty it (digest: "", runtime: null); …` で止まり、それより前の chart では render は通っても api と scheduler が起動しません。直前イメージを空にしても、[アップグレード前検査](#3-검사-결과와-예외)は runtime のないデプロイ済みイメージを同じ digest だけが復元すると見るため、セッションがなくても承認で通せない `refused` で止まります。そのためこの環境は、まず今デプロイ済みの chart のバージョンで、worker digest はそのままにして `images.worker.runtime` にそのイメージの Codex の runtime（images.yml が記録した値、リリースのイメージならそのリリースの manifest の `workerCodexRuntime`）を書き、一度 upgrade します。会話ランタイムを有効にした環境（`conversationRuntime.enabled`）は、この upgrade に `--set conversationRuntime.enabled=false` を加えます。そのままだと render が `conversationRuntime.enabled needs a Claude worker image: images.worker.runtime.engine is not claude` で止まります。ランタイムは手順 2 のコマンドが設置の values のとおり Claude イメージで再び起動します。イメージはそのままなので、その検査は承認一覧を空にすれば通ります。その後は scheduler とデプロイ済みの values に runtime が書かれているので、上のとおり手順 1 を飛ばしてこのコマンドで更新します。検査は Codex を外れたエンジンとして判定します。同じ理由で、今のイメージが Claude でも、設置の values の `images.workerPrevious` が Codex イメージなら、upgrade の前に Claude イメージで三つの値を一緒に置き換えるか空にします（`digest: ""`、`runtime: null`）。直前イメージのファイルを渡さない upgrade では、その値がそのまま render に渡ります。設置の values の `images.worker` は `worker.json` が上書きします。Codex のセッションは[アップグレード前検査](#3-검사-결과와-예외)が判定します。`deployed_values` は deployed revision の値を読みます。revision を省くと、失敗した upgrade がある場合、その revision の値、つまり更新候補のイメージが返ります。worker digest が違えば現在のイメージを候補ファイルに書き、upgrade 成功後だけ `worker-previous.json` をそのファイルで置き換えます。失敗した upgrade は保存ファイルを変更しません。digest が同じなら既存ファイルをそのまま渡します。そのファイルが Codex イメージを書いていれば、空にした `images.workerPrevious` を候補ファイルに書きます。初回設置後、worker が変わらない upgrade にはまだファイルがなくても問題ありません。前のコマンドが一つでも失敗すると `helm upgrade` は実行されません。Helm は values ファイルの runtime を前のファイルの runtime とキーごとに統合します。そのため、イメージのファイルの前にその runtime を空にするファイル（`worker-reset.json`、`worker-previous-reset.json`）を渡します。渡さないと、環境の values に残った前のイメージの `restorableSchemes` などのキーが新しいイメージに付きます。すると新しいイメージが、復元できない checkpoint を復元できると伝えることになります。
+- 最終 upgrade には `proxy-phase.json`・`control-phase.json` を渡しません。
+- `worker-reset.json`・`worker-previous-reset.json` をイメージファイルより前に置き、Helm のマージで旧 runtime キーが残るのを防ぎます。
+- `worker-previous.json` は upgrade 成功後にのみ上書きし、次回 upgrade 用に環境横へ保管します。
+- `--reuse-values` や `helm get values --all` の出力全体は values ファイルとして渡さないでください。
 
-- `worker.json` なしで upgrade すると、公開 chart のイメージの一覧が適用されます。values に `images.worker` を書いた環境は render で失敗します（`set images.workers: [] to deploy images.worker alone`）。書いていない環境は一覧の環境に変わり、現在のイメージを直前のイメージとして残しません。現在のイメージの checkpoint を対象一覧のイメージが復元できない場合（エンジン・SDK・CLI が違う、または runtime なしでデプロイしたイメージ）、アップグレード前検査は承認できない `refused` で停止します。
-- `worker-previous.json` は設置環境とともに保管し、次の upgrade にも渡します。worker digest が同じ upgrade で省くと、デプロイ済みの直前イメージが失われます。その場合、事前検査はセッションを比較し、対象イメージ（現在、および存在すれば直前）のどちらとも組み合わせが合わない、または組み合わせ未記録のセッションがあれば `refused` で停止します（承認可能）。誤って省いたなら承認せず、ファイルを追加して再実行します。選択セッションがなく `upgrade.approvedSessions` が空なら通過します（前回承認が残っていれば `refused`）。見えないセッションについては下記「検査対象外」を参照してください。同日にマージされた `main` chart は worker digest が同じ場合があります。
-- `--reuse-values` は使いません。以前の chart の値を既定にするため、新 chart でもイメージが以前のまま残ります。
-- `helm get values --all` 全体を values ファイルとして渡しません。以前の digest が新 chart の値を上書きします。`.images.worker` だけを取り出します。
-- `v*` タグで公開した chart も同じ手順です。
+#### イメージ一覧設置の upgrade [#이미지-목록-설치의-upgrade]
 
-最終 upgrade には proxy-phase.json と control-phase.json を渡しません。worker-previous.json は成功後だけ置き換え、以後の upgrade 用にも保持します。承認一覧は毎 upgrade で空にし、新しい affected 一覧を確認します。
-
-<a id="이미지-목록-설치의-upgrade" />
-#### イメージ一覧の環境の upgrade
-
-`images.workers` で worker イメージを渡す環境（公開 chart の既定値で設置した環境を含む）は、上の `worker.json` の代わりに `next_workers final` で values ファイルを作ります。単一イメージの環境を初めて一覧に切り替えるときもこの手順を使います。Helm は一覧を統合せず丸ごと置き換えるため、環境の values や前回の upgrade の一覧に新しいリリースのイメージは自動では入りません。リリースごとにこの手順で一覧を作ります。`files/next-workers.jq` と `files/release-images.json` がない chart（この手順ができる前のリリース）では一覧の環境を upgrade しません。
-
-v0.6.3 chart の既定値で設置した場合、アップグレードで Codex worker イメージが一覧から外れます。この chart の control host は Codex エンジンを組み込まず、api と scheduler は Codex イメージがあると起動しません。そのため `next_workers` は control と final の両方の段階で、デプロイ済みの Codex イメージを撤回したものも含めて外し、外したイメージを stderr に `next-workers: left out …` として一行ずつ書きます。デプロイ済みの一覧に Codex イメージしかなければ、control の段階は止まります。その場合は 1 段階目の二つの upgrade を飛ばして 2 段階目に進みます。egress proxy と制御領域は worker と一緒に変わります。Codex イメージのセッションは[アップグレード前検査](#3-검사-결과와-예외)が判定します。Codex の worker が slot を持っていれば承認で通せない `refused` なので、その worker が終わってから再度実行します。開いている Codex のセッションは affected 一覧に載り、承認すると通ります。承認したセッションも、新しい API が起動すると削除されます（手順 1 の Codex の記録の段落）。1 段階目のコマンドでも、承認はそのコマンドの `--set-json 'upgrade.approvedSessions=[]'` を確認した一覧に置き換えて再実行します。設置の values に書いた Codex イメージ（`images.worker`、`images.workerPrevious`、`images.workers`）は、このコマンドのファイルが上書きします。設置の values を自分で render するときの直し方は[手順 1](#1-대상-chart로-egress-proxy-제어-영역-순서로-교체)にあります。
-
-**1 段階目（egress proxy と制御領域）。** 上の手順 1 をそのまま行います。一覧の環境では、`next_workers control` がデプロイ済みの一覧を渡し、`images.worker` と `images.workerPrevious` の digest・runtime を空にします。環境の values が単一の値を書いていても、chart は一覧の横の単一の値を拒否するためです。単一イメージの環境を初めて一覧に切り替えるときは、この段階では単一イメージが維持されます。
-
-**2 段階目（最終の一覧）。** 対象リリースのイメージを、デプロイ済みのイメージに加えます。一覧の環境ではデプロイ済みの一覧が、単一イメージの環境ではデプロイ済みの `images.worker` と（あれば）`images.workerPrevious` がデプロイ済みのイメージです。`worker-previous.json` は渡しません。直前のイメージはデプロイ済みの値から読みます。
+公開 chart 既定の `images.workers` 一覧設置（または単一イメージから一覧設置へ初回移行する場合）は、`worker.json` の代わりに `next_workers final` で `workers.json` を生成して適用します。
 
 ```bash
 deployed_values && next_workers final > workers.json \
@@ -265,7 +142,7 @@ deployed_values && next_workers final > workers.json \
     --set-json 'upgrade.approvedSessions=[]' --timeout 10m
 ```
 
-単一イメージの環境を初めて切り替えるときは、`KNOWN` にデプロイ済みのイメージごとの `releasedAt` を、runtime なしでデプロイしていれば runtime も digest で書きます。デプロイ済みの単一の values の `images.worker.releasedAt` はプログラムが読みません。そのキーは以前の chart の既定値で環境が決めた digest と合わないことがあり、この chart の `images.worker` にはありません。値はデプロイしたリリースの manifest から得ます。`releasedAt` はそのリリースの commit の committer 時刻です。Codex イメージを `images.worker` としてデプロイした環境はこの手順を使いません。プログラムが止まるので、上の単一イメージの手順で Claude イメージに変えます。`images.workerPrevious` があれば、そのリリースの manifest で同じ項目をもう一つ作って合わせます。
+単一イメージから一覧設置へ初回移行する際は、配備済みリリースの manifest から `releasedAt`（リリース commit 時刻）と `runtime` を `KNOWN` に設定します。
 
 ```bash
 TAG=<the deployed release, e.g. v0.2.0>
@@ -276,73 +153,37 @@ mkdir -p "$TAG" && curl -fsSL -o "$TAG/release-manifest.json" \
   && KNOWN="$(jq -c --arg at "$AT" --arg i "$IMAGE" --arg r "$RUNTIME" --arg t "$RELEASED" '{(.images[$i].digest): {runtime: .[$r], releasedAt: (.[$t] // $at)}}' "$TAG/release-manifest.json")"
 ```
 
-プログラムは次のように一覧を作ります。
+`next_workers final` はエンジンごとに未撤回の最新イメージを最大二つ残し、撤回済みイメージは残る最古のイメージより新しいもののみ保持します。配備済みイメージに `runtime`・`releasedAt` がない場合や時刻が逆転・重複している場合はファイルを作らず失敗します。
 
-- エンジンごとに `releasedAt` の新しいイメージから書き、撤回されていないイメージを二つまで残します。三つ目からは外れます。外れたイメージを必要とするセッションは[アップグレード前検査](#3-검사-결과와-예외)が判定します。そのイメージで slot を持つ launch の checkpoint を残ったイメージが復元できなければ、承認できない `refused` です。checkpoint だけが残るセッションは affected 一覧に載ります。runtime なしでデプロイした単一イメージで始まった launch には runtime の記録がありません。検査はそうした launch を、デプロイ済みの一覧が同じ digest に宣言した runtime で判定します。一覧に切り替えるときに `KNOWN` に書いた値です。そのため、そのイメージが外れる upgrade（たいてい一覧に切り替えた次の upgrade）も、同じ runtime の再ビルドが対象にあれば、その launch が slot を持ったまま通ります。デプロイ済みの一覧にその digest の runtime がないか、同じ digest の宣言が食い違っていれば、そのイメージ自身しか復元しないとみなし、その launch が slot を手放すまで `refused` です。宣言した runtime がそのイメージが実際に載せる値と違うかどうかは、検査にはわかりません。
-- 同じ digest は一度だけ書きます。デプロイ済みのイメージが撤回されていれば、対象リリースが同じ digest を書いても撤回されたままにします。撤回されたイメージは、残したイメージのうち最も古いものより新しいときだけ残します。撤回されていないイメージが一つもないエンジンは、撤回されたイメージをすべて残します（一覧からエンジンが外れるのとは違います）。古い撤回イメージが外れると、その組み合わせの checkpoint は `runtime_retired` ではなく `incompatible_checkpoint` で止まります。
-- 次の場合は values ファイルを作らずに失敗します。デプロイ済みのイメージ（Codex イメージはこの検査の前に外れます）に runtime か `releasedAt` がないとき、対象イメージがデプロイ済みの同じエンジンのどのイメージよりも新しくないとき、同じ digest が別の runtime・時刻・repository で書かれているとき、同じエンジンの二つのイメージが同じ時刻のときです。`releasedAt` は commit 時刻なので、公開の順序と違うことがあります。デプロイ済みのイメージより古い commit に付けたタグの chart と、main が公開済みの commit をタグ push で再ビルドした chart（digest は違い、時刻は同じ）がここで止まります。その場合はより新しいリリースの chart で upgrade します。
+### 3. 検査結果と例外 [#3-검사-결과와-예외]
 
-コマンドは `&&` でつながっているため、プログラムが失敗すれば `helm upgrade` は実行されません。upgrade が失敗しても、もう一度実行すれば同じ deployed revision から同じファイルができるため、別に保管するファイルはありません。承認一覧は上のとおり毎回空にします。使わないエンジンは `workers.json` からそのエンジンの項目を消して渡してもかまいません。デプロイ済みのイメージにあったエンジンを消すと、その upgrade はエンジンを外す upgrade と判定されます（下の「エンジンを外す upgrade」）。
+#### アップグレード前検査 [#업그레이드-전-검사]
 
-<a id="3-검사-결과와-예외" />
-### 3. 検査結果と例外
-
-<a id="업그레이드-전-검사" />
-#### アップグレード前検査
-
-`helm upgrade` は migrate より先に（hook weight -5）、`upgrade-check` Job を対象リリースの api イメージで実行します。Job は未回収 checkpoint のあるセッションごとにポインターの組み合わせを読み、対象の `images.worker`・`images.workerPrevious` のどちらでも再開できないセッションを選びます。組み合わせを記録する前に commit されたポインターも選びます。まだ slot を持つ launch（claim 前を含む）が使うイメージも読みます。worker が claim してまだ slot を持つ launch のセッションも読み、この upgrade で終了する worker を選びます（下の「この upgrade で終了する worker」）。結果は Job ログの JSON 一行です。登録済みのユーザー変数や、その値をコピーして持つ未終了のセッションがあれば、同じ行の `userVariables` にその数（`registered`、`openSessionsWithValues`）が出ます。ユーザー変数は廃止され、すべてのセッションが変数なしで開始します。値をコピーして持つ未終了のセッションもその値なしで開始し、コピーはセッションの終了時に消されます。この数は知らせるだけで判定を変えず、名前と値は出ません。
+`helm upgrade` は migrate より先（hook weight `-5`）に `upgrade-check` Job を実行し、未回収 checkpoint ポインターと slot を持つ launch を検査して JSON 一行を出力します。
 
 ```bash
 kubectl -n werft logs job/werft-upgrade-check
 ```
 
-| `verdict` | exit | upgrade | 意味 |
-|---|---|---|---|
-| `proceed` | 0 | 続行 | `upgrade.approvedSessions` が `affected` の `sessionId` と完全一致します。選択セッションがない場合、worker イメージが同じでデプロイ済みイメージがすべて同じ runtime のまま残る場合、またはデプロイ歴がない場合は、承認一覧が空である必要があります。`worker_ends` で選んだセッションは、worker イメージが同じでも一覧に入ります |
-| `refused` | 2 | 停止 | 承認一覧が一つでも異なります（以前の承認が values に残る場合を含む）。worker イメージが同じでも、デプロイ済み直前イメージが対象から外れるか変更されるとセッションを比較します。対象イメージ（現在、および存在すれば直前）のどちらとも組み合わせが合わない、または未記録のセッションが一覧に入ります。または現在デプロイ済みの worker イメージや slot を持つ launch が封印する checkpoint を、対象イメージのどれも復元できません（組み合わせが同じ再ビルドは復元できます。runtime なしでデプロイされたイメージは、同じ digest が対象に必要です。runtime なしで予約された launch は、デプロイ済みの一覧が同じ digest に宣言した runtime で見て、宣言がないか食い違っていれば同じ digest が対象に必要です）。後者は承認で続行できません。撤回した対象イメージは復元するイメージとして数えません。撤回するイメージで launch が slot を持っているときは、組み合わせが同じ修正イメージを一緒に入れるか、その slot が空いてから upgrade します |
-| `check_failed` | 1 | 停止 | DB を読めない、イメージの組み合わせが読めないか下表で必要なのにない、デプロイ済み worker イメージが不明な場合です。デプロイ済み worker があるのに `UPGRADE_DEPLOYED_WORKER_IMAGE_PREVIOUS` がない場合も該当します（直前イメージがなければ空値を渡します）。scheduler Deployment がないのに DB にセッションや一部 schema がある場合も同様です。デプロイ済み worker があるのに gateway アドレス `WORKER_GATEWAY_URL`・`UPGRADE_DEPLOYED_WORKER_GATEWAY_URL` のどちらかがない、または URL でない場合も該当します。迂回する設定はありません |
+| `verdict` | exit | 結果 | 要約条件 |
+| --- | --- | --- | --- |
+| `proceed` | `0` | 続行 | `upgrade.approvedSessions` が `affected` 一覧と完全一致（該当なしなら空配列） |
+| `refused` | `2` | 停止 | 承認一覧の不一致、または現行配備イメージ・slot 保有 launch の checkpoint を対象イメージが復元不可 |
+| `check_failed` | `1` | 停止 | DB 読取失敗、必須 runtime・gateway URL 欠落、または配備済み worker イメージ判別不可 |
 
-`images.worker.runtime` は初回設置時にはなくてもかまいません。upgrade 時に必要かは、デプロイ状態と対象値によります。
-
-| デプロイ状態 | 対象 | runtime 不在時 |
-|---|---|---|
-| scheduler Deployment なし、DB が空またはセッションなし（初回設置の再試行） | 任意の worker イメージ、`images.workerPrevious` なし | `proceed` |
-| worker イメージ一つ、runtime・直前イメージなし | 同じ worker イメージ、`images.workerPrevious` なし | `proceed` |
-| worker イメージ一つ、runtime・直前イメージなし | 異なる worker イメージ | `check_failed`。対象に `images.worker.runtime` と現在のイメージを含む `images.workerPrevious` を設定します |
-| runtime または直前イメージあり | `images.worker.runtime` を省いた値 | `check_failed`。組み合わせなしではセッションを検査できません |
-
-runtime の取得方法は[設定レファレンスの API 設定](/run-server/self-hosting/reference/configuration)にあります。最小 values での設置は runtime なしで開始し、初めて worker イメージを変える upgrade で両イメージの runtime を入れます。
-
-`images.worker` を維持し、デプロイ済みの `images.workerPrevious` を外すか変える upgrade はセッションを比較します。対象イメージ（現在、および存在すれば直前）のどちらとも組み合わせが合わない、または未記録のセッションがあれば `refused` となり、その一覧を承認すると通過します。未記録セッションはいずれの場合もイメージ変更 upgrade と同じように選びます。デプロイ済み直前イメージがなかった、または同じ runtime のまま同じならセッションは比較せず、承認一覧が空なら `proceed` です（残った承認は `refused`）。同じ digest でも runtime を変えて書くと、外したイメージと同じようにセッションを比較します。イメージだけ違って組み合わせが同じ再ビルドでは、直前イメージを外しても現在のイメージで再開できるため一覧に入りません。
-
-選んだセッションが再開できなくてもよい場合、その一覧をそのまま values に入れて同じ upgrade を再実行します。承認はセッション状態を変えません。`no_image` で選んだセッションは再開時に worker を起動せず `recovery_required` で止まります。セッションの `attention` が `RESTORE_FAILED`、`incompatible_checkpoint` を示すので、承認したセッションを resume した後はセッションの `admission_state` と `attention` を確認します。`unrecorded` で選んだセッションは新イメージで起動し、復元時の判定で継続するか `recovery_required` で止まります。
+- **承認できる `refused` とできない `refused`**: サポート窓口外の `no_image`・`unrecorded`・`worker_ends`・`no_engine_image` セッションは `affected` の正確な `sessionId` 配列を渡して承認できます。現行配備 worker イメージや slot 保有 launch が封じる checkpoint を対象未撤回イメージが復元できない場合は承認で越えられません。
+- **承認付き再実行**: 影響セッションが再開できなくても構わない場合は下のように承認一覧を渡して再実行し、次回 upgrade では必ず `[]` に戻します。
 
 ```bash
 helm upgrade --install ... --set-json 'upgrade.approvedSessions=["<sessionId>", ...]'
 ```
 
-承認一覧は release values に残ります。次の upgrade ごとに `--set-json 'upgrade.approvedSessions=[]'` で空にし、その upgrade の一覧を読み直して承認します。残った一覧が今回の `affected` と違えば `refused` で止まりますが、同じでサポート範囲の条件も合えばそのまま通過します。
+- **`images.worker.runtime` の必須条件**: 初回設置や runtime・直前イメージなしで同一 digest を維持する upgrade では省略できますが、worker digest 初回変更時および runtime・`workerPrevious` 設定後は必須です（[設定リファレンス](/run-server/self-hosting/reference/configuration)）。
+- **gateway URL 変更（`worker_ends`）**: `WORKER_GATEWAY_URL` が変わると claim 済み worker が heartbeat 拒否で終了するため、worker イメージ不変でも該当セッションが `worker_ends` に載ります（[セッション復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)）。
+- **エンジン除外（`no_engine_image`）**: 対象一覧から特定エンジンのイメージをすべて除くと未終了セッションが `no_engine_image` となり、slot 保有 launch が残っていると承認不可の `refused` です。
+- **検査が見ない範囲**: `upgrade-check` Job は chart の `lookup` が渡す `UPGRADE_APPROVED_SESSIONS`・`UPGRADE_DEPLOYED_STATE`（`absent`・`unpinned`）とポインターの runtime 組み合わせ・`restorableRuntimes` 宣言を信頼し、対象イメージを実行しません。`helm template` と `--dry-run` はクラスター `lookup`・hook を走らせないため実検査の代わりになりません。
 
-**この upgrade で終了する worker。** worker は作られたときに受け取った gateway アドレス（`WORKER_GATEWAY_URL`）しか知りません。対象リリースの scheduler が worker に渡すアドレスが、現在の scheduler が渡すアドレスと違うと、動いていた worker は upgrade の後に古いアドレスで heartbeat を拒否され、lease を手放して終了します。このとき検査は、worker が claim してまだ slot を持つ launch のセッションをすべて `worker_ends` として選びます。待機中の worker も、turn を実行中の worker も選びます。worker イメージが同じ upgrade でも選びます。アドレスが同じなら選びません。claim 前の launch は選びません。その launch は新しい scheduler が新しいアドレスで作り直します。checkpoint の判定ですでに載ったセッションは、その理由だけで載ります。これらのセッションも同じ承認一覧に入ります。slot が解放された後（セッションを閉じた後、または待機中の worker が停止した後）に再実行すると一覧から外れます。終了してもよい場合は、一覧をそのまま承認します。承認したセッションの worker は upgrade の後に終了します。待機中だった worker のセッションは次の入力で新しい worker で起動し、実行中だった turn は途切れます（[セッションの復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)）。
-
-**エンジンごとに判定します。** イメージ一覧で Claude と Codex を一緒に動かすインストールのように、デプロイ済みのイメージと対象のイメージに二つ以上のエンジンがあると、上の判定をエンジンごとに行います。対象があるエンジンのイメージを一つでも書けば（撤回したものだけでも）、そのエンジンは残ります。そのエンジンのデプロイ済みの最新イメージが封印する checkpoint を対象のイメージが復元できなければ、承認で通せない `refused` です。エンジンが一つだけのデプロイと、runtime なしでデプロイしたイメージがあるデプロイは、エンジンを分けずにこれまでどおり判定します。
-
-**エンジンを外す upgrade。** 対象があるエンジンのイメージを一つも書かなければ、そのエンジンを外す upgrade です。このとき検査はそのエンジンの最新イメージを保護しません。代わりに、閉じていないそのエンジンのセッションを、checkpoint がなくても `no_engine_image` として選びます。runtime kind をこのホストが知らない、または kind がない開いたセッションも `no_engine_image` です。checkpoint があるセッションは checkpoint の判定が先なので、`no_image` か `unrecorded` として載ります。一つのセッションは一つの理由だけで載ります。そのエンジンの launch が slot を握っていれば（claim 前も含む）、承認で通せない `refused` です。その slot が解放されてから再実行します。承認したセッションは次のようになります。
-
-- checkpoint がないセッションは slot を使わずに待ちます。API では attention `CATALOG_MISMATCH` として見えます。
-- 記録された checkpoint があるセッションは launch 前に `recovery_required` で止まります（attention `RESTORE_FAILED`、reason `incompatible_checkpoint`）。
-- runtime が記録されていない checkpoint のセッションは待ちます。
-- そのエンジンの新しいセッションは、API からも Slack からも作れません（`UNSUPPORTED_CAPABILITY`）。撤回したイメージだけを残したエンジンは外したことにならないので、この拒否は起きません。
-
-エンジンを外すこと自体は、セッションも restore point も消しません。ただし通常の保持規則（checkpoint GC、止まったセッションの workspace TTL など）はそのまま適用されます。Codex エンジンを削除したリリースは違います。そのリリースの API が、承認と関係なく Codex のセッションとそれに付く記録を削除します（手順 1 の Codex の記録の段落）。
-
-**検査と rollout の間の競合。** 検査は、実行した時点で slot を握っている launch だけを見ます。検査の後 rollout の前に、古い scheduler が外したエンジンの launch を予約することがあります。その worker は新しい control-host で claim するセッションを見つけられずに終了します。scheduler はこの終了を launch 失敗として数えず、その launch を作り直さずに返します（撤回したイメージの launch も同じです）。その後、セッションは上のとおり slot なしで待つか止まります。検査の後に claim してすでに動いている worker は、この設定だけでは止まりません。
-
-**戻し方。** 外したエンジンのセッションをまた動かすには、そのエンジンの撤回していないイメージを一覧に戻す upgrade をします。そのイメージはセッションの runtime バージョンを載せている必要があります。承認一覧は空にします。すると待っていたセッションは次の pass でそのイメージで起動します。`incompatible_checkpoint` で止まったセッションは `retry_restore` で再試行します。
-
-Job は承認一覧を `UPGRADE_APPROVED_SESSIONS`（JSON 配列）、デプロイ済み worker を `UPGRADE_DEPLOYED_WORKER_IMAGE`、デプロイ済み直前イメージを `UPGRADE_DEPLOYED_WORKER_IMAGE_PREVIOUS`（なければ空値）、それぞれの runtime を `UPGRADE_DEPLOYED_WORKER_IMAGE_RUNTIME`・`UPGRADE_DEPLOYED_WORKER_IMAGE_PREVIOUS_RUNTIME` で受け取ります。デプロイ済み scheduler がイメージ一覧（`WORKER_IMAGES`）で動いていれば、その一覧を `UPGRADE_DEPLOYED_WORKER_IMAGES` で受け取ります。chart が現在の scheduler Deployment のこれらの値を `lookup` で読み、名前の前に `UPGRADE_DEPLOYED_` を付けて渡します。現在の scheduler が worker に渡す gateway アドレスも同じ方法で `UPGRADE_DEPLOYED_WORKER_GATEWAY_URL` として渡し、対象の scheduler が渡すアドレスは `WORKER_GATEWAY_URL` として渡します。デプロイ済み runtime がなければ、そのイメージは digest だけで比較します。runtime 表の例外を開けるのは、chart が一緒に渡す `UPGRADE_DEPLOYED_STATE` だけです。`absent` は scheduler Deployment がなく、namespace の `default` ServiceAccount は読めたことを意味します（この経路にはその ServiceAccount の `get` 権限が必要）。`unpinned` は Deployment が runtime・直前イメージなしで動く状態です。`helm template` とクライアント `--dry-run` では `lookup` が何も読まずデプロイ済みの値がすべて空なので、その render で実行した Job は `check_failed` になります。`--dry-run=server` はクラスタを読みますが hook を実行しないため判定の代わりにはなりません。検査は `DATABASE_URL` が今回の DB であることを信頼します。別の空 DB を指すと `absent` 経路が通過します。初回設置（`pre-install`）と `scheduler.enabled: false` では Job を作りません。Job と scheduler に同じイメージを渡すため、`WORKER_IMAGE`・`WORKER_IMAGE_PREVIOUS`・`WORKER_IMAGE_RUNTIME`・`WORKER_IMAGE_PREVIOUS_RUNTIME` は `*.extraEnv`、`config.limits` で渡せません。渡すと render が失敗します。`images.worker` と `images.workerPrevious` で指定します。
-
-**`helm rollback` の前に。** rollback は hook を実行しないため、同じコマンドを api Pod で直接実行します。値は戻す revision のもの（`helm get values --revision <revision>`）を指定します。
+`helm rollback` は hook を実行しないため、戻す前に `api` Pod 内で対象 revision の値（`helm get manifest --revision <revision>`）を使って `upgrade-check.ts` を直接実行します。
 
 ```bash
 kubectl -n werft exec deploy/werft-api -- env \
@@ -357,19 +198,70 @@ kubectl -n werft exec deploy/werft-api -- env \
   bun run apps/control-host/src/cli/upgrade-check.ts
 ```
 
-二つの gateway アドレスは、scheduler Deployment の `WORKER_GATEWAY_URL` です。戻す revision の値は `helm get manifest --revision <revision>` にあります。二つが違うと、slot を持つ worker のセッションが `worker_ends` として載ります。デプロイ済み scheduler がイメージ一覧で動いている場合は、`UPGRADE_DEPLOYED_WORKER_IMAGE` で始まる四つの値の代わりに、その scheduler の `WORKER_IMAGES` を `UPGRADE_DEPLOYED_WORKER_IMAGES` として渡します。その環境の api Pod も `WORKER_IMAGES` を持つため、単一イメージの revision に戻す検査は `env -u WORKER_IMAGES` でその値を外して実行します。外さないと `WORKER_IMAGES replaces WORKER_IMAGE` で `check_failed` です。戻す revision を runtime なしでデプロイしていた場合、`WORKER_IMAGE_RUNTIME` はそのリリースの manifest の `workerRuntime` から得ます（[イメージ一覧の環境の upgrade](#이미지-목록-설치의-upgrade) の `KNOWN` と同じです）。空にすると `check_failed` です。戻す revision も一覧なら、`WORKER_IMAGE` で始まる四つの値の代わりに、その revision の scheduler が受け取った `WORKER_IMAGES` を渡します（`helm get manifest --revision <revision>` にあります）。
+イメージ一覧設置では `UPGRADE_DEPLOYED_WORKER_IMAGES`・`WORKER_IMAGES` を使い、一覧から単一イメージ revision へ戻す検査では `env -u WORKER_IMAGES` で既存の一覧 env を外します。
 
-通常の worker イメージを戻す rollback は `refused` です。現在のイメージが新 SDK・CLI を含む場合、戻す revision のどのイメージも現在のイメージが封印する checkpoint を復元できないためです。組み合わせが同じ再ビルドに戻す rollback はセッションを比較します。設定や DB を読めなければ `check_failed` です。現在のイメージで動く worker は rollback 後も終了までその組み合わせの checkpoint を残しますが、検査には見えません。出力の `affected` は検査時点で既に選んだセッションです。roll-forward を優先します。それでも戻すと、再開時に scheduler が組み合わせでイメージを選びます。戻した revision の worker と直前イメージ（存在する場合）のどちらとも合わないセッション（現在のイメージが新 SDK・CLI を含む場合、rollback 中に現在のイメージで checkpoint を残したセッション）は `recovery_required` で止まります。`images.worker` を維持する rollback は、現在デプロイ済み直前イメージが戻す revision にも同じまま含まれれば、承認一覧が空のとき `proceed` です（残った承認は `refused`）。外れるか変われば、このページの upgrade 検査と同じようにセッションを比較します。このコマンドは hook ではなく、rollback を止めてはくれません。`refused` なら `affected` を読み、戻すかを判断します。デプロイ済み worker があるのに `UPGRADE_DEPLOYED_WORKER_IMAGE_PREVIOUS` を省くと `check_failed` です。
+### 4. ファイルカタログ設置からの移行 [#4-파일-카탈로그-설치에서-오는-경우]
 
-**検査対象外。** 単一サーバーの[アップグレード検査](/run-server/self-hosting/upgrade-compose)と異なり、この検査は対象イメージを実行しません。ポインターに記録された組み合わせ（engine・SDK・CLI・profile digest 方式）だけを比較し、実際の profile digest は復元時に判定します。検査後に writer を停止して再検査することもありません。代わりに、現在デプロイ済みの worker イメージと、検査時点で slot を持つ launch が使うイメージが封印する checkpoint を対象イメージが復元できる場合だけ通過するため、その worker が検査後に残す checkpoint は対象のサポート範囲内です。最初の checkpoint 前のセッションも、launch が slot を持っていればここに含まれます。検査後にデプロイ済み scheduler が直前イメージで新しく起動する launch は見えません。そのため直前イメージを外すか変える前は、そのイメージで動く launch がないときに実行します。デプロイ済みイメージでも復元できない古いイメージの worker は、この upgrade のせいで閉じ込められるわけではないため止めません。そのセッションは、ポインターが既にその組み合わせなら一覧に入り、最初の checkpoint 前なら入りません。対象イメージを registry から取得できるかも検査しません。取得できなければ launch 失敗として現れます。`images.worker.runtime` がそのイメージ自身の出力する値かどうかも検査しません。誤っていても upgrade は通過します。engine・SDK・CLI・profile digest 方式のいずれかが worker の claim に書く値と異なると、そのイメージの worker が最初に起動したときに scheduler がイメージを拒否します（[よくある問題](/run-server/self-hosting/upgrade-kubernetes#자주-막히는-곳)）。`restorableSchemes` がそのイメージの実際の復元能力と一致するかは、このときも比較しません。`restorableRuntimes`（そのイメージが引き継ぐ以前の SDK・CLI の組み合わせ）も同じです。リリース CI は、前の版のイメージが封印した checkpoint を新しいイメージで引き継ぐ試験に通った組み合わせだけを載せ、検査と scheduler はその一覧を信頼して、その組み合わせの checkpoint をそのイメージが復元できるものとみなします。引き継いだ会話は新しいエンジンで動きますが、モデルが見るシステムプロンプト本文とツール定義は会話を始めた版のものです（billing header の `cc_version` だけが変わります）。新しい版の案内文とツール説明は、新しく始めた会話から使われます。worker が終了する場合のうち、検査が読むのは gateway アドレスが変わる場合だけです。新しい scheduler が、隔離契約（`werft.isolation` label）の変わった worker を実行中の turn の後に停止して作り直す場合と、対象が撤回したイメージで動く worker を turn の後に停止する場合は、`worker_ends` として載りません。
+現行 chart は旧 `catalog` ConfigMap を取り込まず migrate Job も seed を行いません。ファイルカタログ設置は先に旧リリースへ上げて設定を DB へ移行してからアップグレードします（[設定ドキュメントのインポート・エクスポート](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기)）。`api.extraEnv` に残った `PLATFORM_CONFIG_DIR` は無視されるため整理時に削除してください。
 
-<a id="4-파일-카탈로그-설치에서-오는-경우" />
-### 4. ファイル catalog の環境から移行する場合
+## アップグレード互換性 [#업그레이드-호환성]
 
-現在の chart は以前の `catalog` ConfigMap を取り込まず、migrate Job は seed を実行しません。ファイル catalog のままの環境は、まずこのリリースより前の release に上げて設定を DB に移してから上げます([設定文書のインポートとエクスポート](/run-server/self-hosting/reference/configuration#설정-문서-가져오기내보내기))。`api.extraEnv` に残った `PLATFORM_CONFIG_DIR` は読まないため、起動を止めません。整理する場合は削除します。
+Helm migrate は rollout より先に実行され、worker イメージ変更で実行中 Pod を即座には終了しません。変更項目ごとの実行中 Pod の動作とセッション継続規則は次のとおりです。
 
-<a id="확인" />
-## 確認
+| 変更項目 | 実行中の worker Pod | セッション継続性 |
+| --- | --- | --- |
+| worker イメージ（`images.worker`・`images.workers`） | 終了まで旧イメージで実行 | 次回 launch が現在 → 直前の順で互換イメージを選択（不一致時は `recovery_required`） |
+| egress proxy アドレス・credential ポート | stale 判定後、現行 turn 終了まで drain（turn の時間 + `5` 分期限） | 最新 checkpoint から新 Pod で再開（期限超過 turn は `worker_gone`） |
+| その他の隔離 stamp（リージョン・容量・ServiceAccount 等） | stale 判定後、期限なしで現行 turn 終了まで drain | 最新 checkpoint から再開（隔離契約バージョン上昇時は `5` 分期限） |
+| turn 時間・provider 再試行（実行設定） | launch 固定値で現行 turn 完了後に終了 | 次回 launch から新しい実行設定値を適用 |
+| Cluster Autoscaler・Karpenter の縮小 | worker Pod があるノードは縮小対象から外れる（Pod の `cluster-autoscaler.kubernetes.io/safe-to-evict: "false"`・`karpenter.sh/do-not-disrupt: "true"`）。worker がなくなればそのノードを片付ける | 途切れない |
+| ノード交換・Kubernetes アップグレードのノード退避（`kubectl drain`）（既定） | Pod 消失（SIGTERM drain または lease 満了で回収）。worker Pod にはコントローラがないため、drain には `--force` が必要 | 最新 checkpoint から再開（実行中 turn は `worker_gone`、欠落時は `CONTEXT_GAP`） |
+| 同じノード退避、`scheduler.workerDisruptionBudget.enabled=true` | 退避させない。`--force` を付けても退避数は 0 なので PDB が止め、そのノードの worker が自ら終了するまで待つ | 途切れない。手順は表の下の「ノードを空にするときに実行中の turn を守る」節 |
+| ノード障害・spot 回収・Pod 削除などの強制終了 | Pod 消失（SIGTERM drain または lease 満了で回収） | 最新 checkpoint から再開（実行中 turn は `worker_gone`、欠落時は `CONTEXT_GAP`） |
+| checkpoint bucket（`config.checkpoints.bucket`） | stale として交換 | 自動継続不可（未回収 checkpoint がある間は bucket 変更禁止） |
+
+サポート窓口・ローリング更新・checkpoint 復元契約の詳細は[単一サーバーアップグレードのアップグレード互換性](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)、drain 規則は[実行隔離](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)、空 bucket の起動拒否は[checkpoint bucket 準備](/run-server/self-hosting/prepare-storage#비워진-bucket)と[バックアップと復元](/run-server/self-hosting/backup-and-restore#kubernetes-설치)を参照してください。
+
+### ノードを空にするときに実行中の turn を守る [#노드를-비울-때-도는-turn-지키기]
+
+既定（`scheduler.workerDisruptionBudget.enabled: false`）では chart は worker 用の PodDisruptionBudget を作らないため、`kubectl drain` は worker Pod を退避させ（コントローラのない Pod なので、値にかかわらず `--force` が必要です）、実行中の turn は上の表のとおり最新 checkpoint から再開します。実行中の turn を途切れさせたくないときは値を `true` にします。chart が、worker Pod を一つも退避させない PodDisruptionBudget を一つ追加します。
+
+worker Pod は Deployment のようなコントローラを持たない Pod です。このような Pod の PodDisruptionBudget には整数の `minAvailable` しか使えないため、有効にすると退避がすべて止まります（「同時に N 個まで」は指定できません）。有効にしたあとは次のとおりです。
+
+- `kubectl drain` は `--force` がないと、コントローラのない Pod の手前で何も退避させずに止まります。これは値が無効のときも同じです。有効にして変わるのは、`--force` を付けても PDB が退避を止め、worker Pod がそのノードの worker が自ら終了するまで残ることです。
+- PDB の `disruptionsAllowed` は常に 0 なので、有効にしている間は、一部のクラスタ警告（PDB が退避を止めているという警告）が鳴り続けることがあります。
+- `kubectl drain --disable-eviction` と `kubectl delete pod` はこの保護を迂回し、実行中の turn が途切れます。
+- 待ち時間に期限を設けたマネージドノードアップグレードは、期限後に強制退避します。そのとき実行中の turn は、値が無効のときと同じく途切れます。
+
+ノードを空にする前の手順:
+
+1. `kubectl cordon <node>` でノードを塞ぎます。新しい worker Pod は別のノードに置かれます。
+2. そのノードの worker が終了するのを待ちます。`kubectl get pods -l app.kubernetes.io/component=worker --field-selector spec.nodeName=<node>` で確認します。待機中の worker は待機時間を過ぎると終了し、実行中の turn は終わって待機状態になってから待機時間を過ぎると終了します。バックグラウンドコマンドを待つ worker は最長で約 32 分残ります。
+3. 残った worker Pod を `kubectl delete pod <Pod>` で削除します。削除した Pod の session は最新 checkpoint から新しい Pod が再開します。
+4. `kubectl drain <node> --force --ignore-daemonsets` で残りを空にします。
+
+Cluster Autoscaler・Karpenter の縮小は、この値にかかわらず worker があるノードに手を付けません。ノード障害や spot 回収は退避ではないため、値が `true` でも worker は終了します。
+
+## worker namespace の移動 [#worker-namespace-옮기기]
+
+worker namespace を置く前に設置した release は、アップグレードしても worker を release namespace に置きます。ただしそのアップグレードで scheduler Deployment に worker namespace の値（`EXECUTION_K8S_NAMESPACE`）が加わり、scheduler Pod が一度再起動します。専用の namespace に移すには、値を一つ決めてアップグレードします（[worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)）。
+
+```yaml
+worker:
+  namespace:
+    name: werft-workers
+```
+
+1. `imagePullSecrets` を使う場合は、同じ名前の Secret を先に新しい namespace に作成します。作成済みの namespace を使うときは `worker.namespace.create: false` も決め、release namespace の Pod Security Admission ラベル（`pod-security.kubernetes.io/*`）をその namespace に直接付けます。chart が作る namespace には chart が移します。
+2. 上の手順どおり `helm upgrade` します。実行中の session は workspace がある旧 namespace で続き、新しい session の worker から新しい namespace に起動します。移動中、chart は旧 namespace の Role・ServiceAccount・NetworkPolicy を残します。
+3. 旧 namespace にこの設置の worker Pod・workspace PVC が残らなくなると、scheduler はそこを見なくなります。`kubectl -n <old-namespace> get pods,pvc -l app.kubernetes.io/part-of=werft,werft.installation=<installationId>` が空になったら、もう一度アップグレードして旧 namespace の権限を削除します。
+   - isolation-check Pod（`<fullname>-isolation-check-…`）は数えません。この一覧にその Pod だけが残っていれば空です。
+
+旧 namespace が空になる前に名前を再び変えると、アップグレードは理由を示して止まります。一度に一か所へだけ移します。`helm template` で描く GitOps 設置はデプロイ済みの値を読めず旧 namespace を残せないため、実行中の session をすべて終えてから移し、残った worker Pod・workspace PVC を削除します。
+
+## 確認 [#확인]
+
+1. migrate Job と制御領域 Deployment の rollout 完了を確認します。
 
 ```bash
 kubectl -n werft get job werft-migrate
@@ -377,6 +269,8 @@ for d in api egress-proxy reconciler scheduler; do
   kubectl -n werft rollout status deploy/werft-$d --timeout=600s
 done
 ```
+
+2. `/readyz` と `/docs` の応答を確認します。
 
 ```bash
 kubectl -n werft port-forward svc/werft-api 13000:3000 &
@@ -399,39 +293,37 @@ else
 fi
 ```
 
-Job ログの実際の verdict、rollout、ready 応答を記録します。既存セッションの再開と checkpoint context は別途確認します。メトリクス名が変わる場合は[コレクターとルール](/run-server/self-hosting/collect-metrics#4-기존-규칙-갱신)を更新します。
+3. Job ログの `verdict`、既存セッション再開と checkpoint context、メトリクス規則（[指標収集](/run-server/self-hosting/collect-metrics#4-기존-규칙-갱신)）を確認し、開いていたコンソールタブを再読み込みします。
 
-upgrade 後は、開いたままのコンソールのタブを再読み込みします。再読み込みするまで、タブは以前のバージョンの画面のままです。
+worker がいなくなって途切れたターンのうち外に届いた痕跡のないものをプラットフォームが自動で再実行するのは([セッションのライフサイクル](/sessions/lifecycle))、`cut_turn_retry_since` の時刻より後に始まったターンだけです。値がなければ再試行は行われません。この時刻は `helm upgrade` のたびに hook Job `werft-cut-turn-retry-since` が書きます。Job は api、reconciler、egress-proxy と、有効にした scheduler・slack・metrics の Deployment の rollout がすべて終わり、古い Pod の `terminationGracePeriodSeconds` が過ぎてから書きます。`cutTurnRetrySince.waitSeconds`(既定 180 秒)のうちに rollout が終わらなければ何も書かずに `Cut-off turns are not run again by themselves yet` のログを一行残し、upgrade はそのまま成功します。ログ行の `pending` に終わっていない Deployment の名前が載ります。この場合は rollout が終わった後にコマンドを手で実行します。実行する前に、control-host の Deployment だけでなく egress-proxy の Deployment の rollout も終わったか確かめます。
 
-<a id="자주-막히는-곳" />
-## よくある問題
+```bash
+kubectl -n werft logs job/werft-cut-turn-retry-since
+kubectl -n werft exec deploy/werft-api -- bun run apps/control-host/src/cli/cut-turn-retry-since.ts
+```
 
-workerPrevious が現在デプロイ済みのイメージでなければ、承認で続行できない refused です。helm get values の revision を省くと、失敗した upgrade の候補値が返る場合があります。lookup のない helm template や client dry-run は実際の upgrade 検査を代替しません。
+## よくある問題 [#자주-막히는-곳]
 
-upgrade 後に新しいセッションが `queued` のままで、scheduler ログに `Worker image refused: a worker on it claimed under another runtime than configured` が出る場合、`images.worker.runtime` がその worker イメージの値ではありません。runtime を再び外す upgrade は `check_failed`（`WORKER_IMAGE_RUNTIME is not set`）で止まります。そのイメージが出力する runtime（[設定リファレンスの API 設定](/run-server/self-hosting/reference/configuration)）を `images.worker.runtime` にそのまま入れ、再度 upgrade します。単一イメージ手順の `worker.json` は、この値を対象リリースの `files/release-images.json` から取ります。待っていたセッションはその後に launch されます。
+- **承認で越えられない `refused`**: `images.workerPrevious` が現行配備イメージと一致しません。`helm get values` に `--revision` を付けないと失敗 revision の候補値が読まれることがあります。
+- **upgrade 後に新規セッションが `queued` のまま `Worker image refused` が出る**: `images.worker.runtime` が実イメージの出力と異なります。`files/release-images.json` の正確な runtime を入れて再 upgrade してください（[設定リファレンス](/run-server/self-hosting/reference/configuration)）。
+- **失敗の繰り返しで戻す revision が消える**: `refused`・`check_failed` で止まった upgrade も Helm 履歴（既定 `10` 件）を消費します。必要に応じて `--history-max` を増やします（`0` はすべて保持）。
 
-`refused` や `check_failed` で止まった upgrade も Helm revision を一つ使います。Helm は既定で revision を 10 個だけ残すため、何度も止まると戻したい revision が history から消えます。history から消えた revision には `helm rollback` できず、値を別に保存していても同じです。何度も試す見込みなら `helm upgrade` に大きめの `--history-max` を渡します（`0` は無制限）。
-
-<a id="되돌리기" />
-## 元に戻す
+## 元に戻す [#되돌리기]
 
 ```bash
 helm -n werft history werft
 helm -n werft rollback werft <revision> --wait --timeout 10m
 ```
 
-rollback は migrate hook を実行しません（`pre-rollback` ではありません）。DB は新 schema に残り、以前のビルドは自分より先の schema でも ready になります（`/readyz` の schema 検査は、自分の migration 一覧が適用済み一覧の先頭部分と一致するかだけを見ます）。[変更履歴](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)が戻せないと書いたリリースより前には rollback しません（[実行前ゲート](/run-server/self-hosting/upgrade-compose#실행-전-게이트)）。
+ロールバックでは migrate hook が走らず DB は新 schema のまま残ります。[実行前ゲート](/run-server/self-hosting/upgrade-compose#실행-전-게이트)のロールバック下限と手順 `3` の手動 `upgrade-check.ts` 結果を確認した後にのみ戻してください。ロールフォワードを優先します。
 
-リンクした共通の実行前ゲートと直接検査で rollback 可能と確認してからだけ戻します。hook がないため、rollback コマンドが自動検査で止めてはくれません。roll-forward を優先します。
+## 旧 worker イメージの削除 [#옛-worker-이미지-지우기]
 
-<a id="옛-worker-이미지-지우기" />
-## 古い worker イメージを削除する
+脆弱性のため即座に使用を止める場合は、registry から消す前に一覧で[撤回](/run-server/self-hosting/reference/configuration)します。registry からイメージを削除する前に次の三点を確認します。
 
-セッションはイメージではなくランタイムの組み合わせで再開します。そのため registry の古い worker イメージは、以下を順に確認してから削除できます。削除は registry で行い、werft はイメージを削除しません。再ビルドで直せない脆弱性のように、そのイメージでもう起動してはならないときは、削除する前に一覧で[撤回](/run-server/self-hosting/reference/configuration)します。
-
-1. 一覧から外します。一覧の環境（`images.workers`、`WORKER_IMAGES`）では、[イメージ一覧の環境の upgrade](#이미지-목록-설치의-upgrade) のプログラムがエンジンごとに撤回されていないイメージを二つまで残すため、そのエンジンのより新しいリリース二つへ upgrade すれば、そのイメージは自然に外れます。撤回したイメージは、残した撤回されていないイメージのうち最も古いものより古ければ外れ、撤回されていないイメージがないエンジンでは外れません。それより早く外すには、生成した `workers.json` からその要素を削除して渡します。プログラムは配備済みの一覧に対象 chart の `release-images.json` を加えるため、外したイメージは、対象 chart がその digest を含まない限り次の upgrade で戻りません。含む場合は、その upgrade の `workers.json` からも削除します。単一の値の環境では `images.worker` と `images.workerPrevious` のどちらにも置かず、上の手順どおり upgrade します。外したイメージを必要とするセッションがあれば、その upgrade は[アップグレード前検査](#3-검사-결과와-예외)が判定します。それ以降、新しい launch はそのイメージを選びません。同じ組み合わせのイメージが一覧に残らないセッションがどうなるかは、[設定リファレンス](/run-server/self-hosting/reference/configuration)のイメージ一覧を見ます。
-2. `werft_sessions_by_worker_image{image="<repository>@sha256:<digest>"}` の series がなくなるまで待ちます。この指標は終わっていないセッションを、最後の launch のイメージ別に数えます（[指標リファレンス](/run-server/self-hosting/reference/metrics)、[指標の収集](/run-server/self-hosting/collect-metrics)）。series があれば、そのイメージで最後に launch したセッションがまだ開いています。休んでいる開いたセッションも series に残るため、そうしたセッションが終わるか、別のイメージで launch し直すまで待ちます。この指標は `stopped` のセッションを数えないため、series がなくても手順 3 を飛ばしません。
-3. そのイメージでスロットを持つ launch がないことを DB で確認します。運用者の DB クライアントで下の問い合わせを実行し、行が一つもない必要があります。この行には、scheduler が管理するそのイメージの worker と、worker が付く前に作り直されるときに保存されたイメージ（つまり削除しようとしているイメージ）で作り直される launch の両方が含まれます。スロットは、scheduler がリソースの消えたことを確認してから解放されます。記録から外れ、scheduler が別に片付ける orphan Pod はここに出ません。orphan は作り直されず、ノードがすでに取得したイメージで動くため、registry から削除してもその Pod には影響しません。
+1. **一覧から除外**: `images.workers`（または `images.worker`・`images.workerPrevious`）から対象イメージを除いて upgrade します。
+2. **メトリクス確認**: `werft_sessions_by_worker_image{image="<repository>@sha256:<digest>"}` series が消えるのを待ちます（[指標リファレンス](/run-server/self-hosting/reference/metrics)、[指標収集](/run-server/self-hosting/collect-metrics)）。
+3. **DB スロット確認**: 下のクエリ結果が `0` 行であることを確認します。
 
 ```sql
 SELECT session_id, generation, claimed_attempt_id IS NOT NULL AS claimed
@@ -440,9 +332,10 @@ WHERE image = '<repository>@sha256:<digest>'
   AND slot_released_at IS NULL;
 ```
 
-三つがすべて満たされたら registry から削除します。削除したあと、そのイメージを一覧に含む Helm revision へ rollback すると、その revision の scheduler がそのイメージで launch するとき、イメージがキャッシュされていないノードでは pull に失敗します（worker Pod は `IfNotPresent` で取得します）。戻せるように残しておく revision が含むイメージは削除しません。
+ロールバック用に残している Helm revision が参照するイメージは削除しないでください（worker Pod は `IfNotPresent` のためキャッシュのないノードで pull に失敗します）。
 
-<a id="다음에-읽을-곳" />
-## 次に読む
+## 次に読む [#다음에-읽을-곳]
 
-[アップグレードの互換性](/run-server/self-hosting/explanation/compatibility)、[Kubernetes のライフサイクル](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거)、[セッション復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)。
+- [単一サーバーのアップグレード](/run-server/self-hosting/upgrade-compose#업그레이드-호환성): 共通互換性ルール・実行前ゲート・リリースごとの作業
+- [Kubernetes の停止・削除](/run-server/self-hosting/stop-and-remove#2-kubernetes-중지와-제거): chart 削除とリソース整理
+- [セッション復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구): 停止セッションの復旧判断

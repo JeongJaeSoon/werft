@@ -12,6 +12,7 @@ import {
   type Attempt,
   type CallKind,
   call,
+  isTransient,
   type RetryPolicy,
 } from "./request.ts";
 
@@ -81,8 +82,8 @@ describe("retry policy", () => {
     expect(result.attempts).toBe(2);
   });
 
-  test("retries a 502 or 504 that a proxy answered", async () => {
-    for (const status of [502, 504]) {
+  test("retries a 502, 503 or 504 that a proxy answered", async () => {
+    for (const status of [502, 503, 504]) {
       const result = await outcome([
         new Response("<html>bad gateway</html>", { status }),
         json(202, ACCEPTED),
@@ -132,7 +133,7 @@ describe("retry policy", () => {
     for (const answer of [
       apiError(400, "BAD_REQUEST"),
       apiError(403, "FORBIDDEN"),
-      new Response("down", { status: 503 }),
+      apiError(503, "BACKEND_UNAVAILABLE"),
     ]) {
       const result = await outcome([answer, json(202, ACCEPTED)]);
       expect(result.attempts).toBe(1);
@@ -199,6 +200,113 @@ describe("retry policy", () => {
     expect(error).toBeInstanceOf(TimeoutError);
     expect((error as TimeoutError).code).toBe("TIMEOUT");
     expect(attempts).toBe(2);
+  });
+});
+
+describe("a busy server (503, 429)", () => {
+  const busy = (headers: Record<string, string> = {}) =>
+    apiError(503, "BACKEND_UNAVAILABLE", { retryable: true }, headers);
+
+  test("a 503 with Retry-After 1 then a 200 succeeds after waiting 1 s", async () => {
+    for (const kind of ["read", "keyed"] as const) {
+      const result = await outcome(
+        [busy({ "retry-after": "1" }), json(200, ACCEPTED)],
+        kind,
+      );
+      expect(result.error).toBeUndefined();
+      expect(result.data).toEqual(ACCEPTED);
+      expect(result.waits).toEqual([1_000]);
+    }
+  });
+
+  test("an unkeyed command is sent once, whatever the answer says", async () => {
+    for (const answer of [
+      busy({ "retry-after": "1" }),
+      apiError(
+        429,
+        "RATE_LIMITED",
+        { retryable: true },
+        { "retry-after": "1" },
+      ),
+      new Response("<html>bad gateway</html>", { status: 503 }),
+    ]) {
+      const result = await outcome([answer, json(200, ACCEPTED)], "unkeyed");
+      expect(result.attempts).toBe(1);
+      expect(result.waits).toEqual([]);
+      expect((result.error as APIError).status).toBe(answer.status);
+    }
+    const api = fakeApi(() => busy());
+    const error = await werft(api.fetch, { maxRetryDelayMs: 0 })
+      .sessions.pushRequests.openPullRequest("s1", "pr1")
+      .catch((e: unknown) => e);
+    expect(isApiError(error, "BACKEND_UNAVAILABLE")).toBe(true);
+    expect(api.seen).toHaveLength(1);
+  });
+
+  test("commentPullRequest is sent once on a retryable 503 and on a proxy 503 without a body", async () => {
+    for (const answer of [
+      () => busy(),
+      () => new Response(null, { status: 503 }),
+    ]) {
+      const api = fakeApi(answer);
+      const error = await werft(api.fetch, { maxRetryDelayMs: 0 })
+        .sessions.pushRequests.commentPullRequest("s1", "pr1", { body: "c" })
+        .catch((e: unknown) => e);
+      expect((error as APIError).status).toBe(503);
+      expect(api.seen).toHaveLength(1);
+      expect(api.seen[0]?.headers.has("idempotency-key")).toBe(false);
+    }
+  });
+
+  test("a proxy 503 without the API's error body reads as transient", async () => {
+    const result = await outcome(
+      [new Response(null, { status: 503 })],
+      "read",
+      {
+        maxRetries: 0,
+      },
+    );
+    expect((result.error as APIError).code).toBe("UNKNOWN");
+    expect(isTransient(result.error)).toBe(true);
+  });
+
+  test("maxRetries 0 turns retrying off", async () => {
+    const api = fakeApi(() => busy());
+    const error = await werft(api.fetch, { maxRetries: 0 })
+      .sessions.get("s1")
+      .catch((e: unknown) => e);
+    expect(isApiError(error, "BACKEND_UNAVAILABLE")).toBe(true);
+    expect((error as APIError).attempts).toBe(1);
+    expect(api.seen).toHaveLength(1);
+  });
+
+  test("a resent command carries the same Idempotency-Key", async () => {
+    let calls = 0;
+    const api = fakeApi(() =>
+      ++calls === 1 ? busy() : json(202, { turn_id: "t1" }),
+    );
+    await werft(api.fetch, { maxRetryDelayMs: 0 }).sessions.messages.send(
+      "s1",
+      { message: "m" },
+    );
+    const keys = api.seen.map((r) => r.headers.get("idempotency-key"));
+    expect(keys).toHaveLength(2);
+    expect(keys[0]).toBeTruthy();
+    expect(keys[1]).toBe(keys[0]);
+  });
+
+  test("by default three retries, then the server's error as before", async () => {
+    const api = fakeApi(() => busy());
+    const error = await werft(api.fetch, { maxRetryDelayMs: 0 })
+      .sessions.get("s1")
+      .catch((e: unknown) => e);
+    expect(api.seen).toHaveLength(4);
+    expect(error).toBeInstanceOf(APIError);
+    const failure = error as APIError;
+    expect(failure.status).toBe(503);
+    expect(failure.code).toBe("BACKEND_UNAVAILABLE");
+    expect(failure.retryable).toBe(true);
+    expect(failure.attempts).toBe(4);
   });
 });
 

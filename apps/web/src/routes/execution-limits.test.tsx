@@ -1,5 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import type { InstallationConfig } from "@werft-ai/contracts";
+import {
+  INSTALLATION_CONFIG,
+  type InstallationConfig,
+  type InstallationConfigKey,
+} from "@werft-ai/contracts";
+import { formatTimestamp } from "@werft-ai/ui";
 import { setupUser } from "@werft-ai/ui/test-support/dom";
 import {
   executionLimitsEn,
@@ -36,6 +41,8 @@ const RECEIPT = "019a0000-0000-7000-8000-0000000000e1";
 const LABEL = "응답 대기 시간 (초)";
 const INVALID = "1부터 604,800까지의 정수(초)를 적으세요.";
 
+const IDLE_DEFAULT = INSTALLATION_CONFIG.worker_idle_sec.default;
+
 const entry = <T,>(value: T, saved = false, blocked = false) => ({
   value,
   default: value,
@@ -51,7 +58,7 @@ const DEFAULTS: InstallationConfig = {
   workspace_enforce: entry("warn" as const),
   max_turn_seconds: entry(3600),
   provider_max_retries: entry(2),
-  worker_idle_sec: entry(1800),
+  worker_idle_sec: entry(IDLE_DEFAULT),
   session_archive_after_days: entry(180),
   session_archive_dry_run: entry(true),
   session_cleanup_after_days: entry(0),
@@ -87,6 +94,7 @@ const DEFAULTS: InstallationConfig = {
   slack_input_hold_sec: entry(3600),
   slack_task_reply_wait_sec: entry(30),
   packages_min_release_age_days: entry(7),
+  budget_time_zone: entry("UTC"),
   session_archive: { available: true, reason: null },
 };
 
@@ -445,7 +453,7 @@ describe("설정 › 실행 설정의 작업자 한도", () => {
             ...current,
             worker_idle_sec: {
               ...entry(body.worker_idle_sec, true),
-              default: 1800,
+              default: IDLE_DEFAULT,
             },
           };
         }
@@ -455,7 +463,7 @@ describe("설정 › 실행 설정의 작업자 한도", () => {
     const user = await setupUser();
     const idle = await sectionOf("쉬는 작업자");
     const idleField = () => field(idle, "쉬는 작업자 대기 시간 (초)");
-    await waitFor(() => expect(idleField().value).toBe("1800"));
+    await waitFor(() => expect(idleField().value).toBe(String(IDLE_DEFAULT)));
     expect(idle.textContent).toContain(
       "저장하면 다음에 뜨는 작업자부터 적용됩니다.",
     );
@@ -485,7 +493,7 @@ describe("설정 › 실행 설정의 작업자 한도", () => {
       PAGE,
       routes(() => ({
         ...DEFAULTS,
-        worker_idle_sec: entry(1800, false, true),
+        worker_idle_sec: entry(IDLE_DEFAULT, false, true),
       })),
     );
     const area = await sectionOf("쉬는 작업자");
@@ -528,6 +536,71 @@ describe("설정 › 실행 설정의 작업 공간 용량", () => {
     });
     expect(select.value).toBe("fail");
     within(area).getByRole("button", { name: "기본값으로" });
+  });
+});
+
+describe("설정 › 실행 설정의 예산의 달 시간대", () => {
+  test("고른 시간대를 그 키만 보내 저장하고, 다음 달 1일부터라는 것과 그때까지의 기준을 보인다", async () => {
+    let current = DEFAULTS;
+    const { api } = renderAt(PAGE, {
+      ...routes(() => current),
+      [`PATCH ${API}`]: () => {
+        current = {
+          ...DEFAULTS,
+          budget_time_zone: { ...entry("Asia/Seoul", true), default: "UTC" },
+          budget_time_zone_change: {
+            previous: "UTC",
+            applies_from: "2027-01-01T00:00:00.000Z",
+          },
+        };
+        return json(200, { ...current, receipt_id: RECEIPT });
+      },
+    });
+    const user = await setupUser();
+    const area = await sectionOf("예산의 달 시간대");
+    const select = within(area).getByRole("combobox", {
+      name: "예산의 달을 나누는 시간대",
+    }) as HTMLSelectElement;
+    expect(select.value).toBe("UTC");
+    expect(area.textContent).toContain(
+      "바꾸면 다음 달 1일부터 적용됩니다. 이번 달은 지금 경계 그대로 셉니다.",
+    );
+    expect(area.textContent).not.toContain("그 전까지는");
+    await user.selectOptions(select, "Asia/Seoul");
+    await user.click(saveButton());
+    await screen.findByText("예산의 달 시간대를 저장했습니다.");
+    expect(api.calls.find((call) => call.method === "PATCH")?.body).toEqual({
+      budget_time_zone: "Asia/Seoul",
+    });
+    expect(select.value).toBe("Asia/Seoul");
+    expect(area.textContent).toContain(
+      `Asia/Seoul은 ${formatTimestamp("2027-01-01T00:00:00.000Z", "ko")}부터 달을 나눕니다. 그 전까지는 UTC 기준입니다.`,
+    );
+  });
+
+  test("서버가 시간대를 거절하면 그 칸에 까닭을 적고 아무것도 바뀌지 않는다", async () => {
+    const { api } = renderAt(PAGE, {
+      ...routes(() => DEFAULTS),
+      [`PATCH ${API}`]: () =>
+        apiError(400, "BAD_REQUEST", "unknown", false, {
+          reason_code: "unknown_time_zone",
+          issues: [{ path: "budget_time_zone", message: "unknown" }],
+        }),
+    });
+    const user = await setupUser();
+    const area = await sectionOf("예산의 달 시간대");
+    const select = within(area).getByRole("combobox", {
+      name: "예산의 달을 나누는 시간대",
+    }) as HTMLSelectElement;
+    await user.selectOptions(select, "Asia/Seoul");
+    await user.click(saveButton());
+    expect(
+      await within(area).findByText(
+        "이 서버가 아는 IANA 시간대 이름을 골라 주세요.",
+      ),
+    ).toBeDefined();
+    expect(select.getAttribute("aria-invalid")).toBe("true");
+    expect(api.calls.filter((call) => call.method === "PATCH")).toHaveLength(1);
   });
 });
 
@@ -1833,6 +1906,134 @@ describe("설정 › 실행 설정의 패키지 다운로드 주소", () => {
     expect(patches(api)).toEqual([{ packages_redirect_hosts: [] }]);
   });
 
+  test("워크스페이스 허용 주소와 겹쳐 거절되면 이 칸에만 겹친 주소를 두고 칸으로 돌아간다", async () => {
+    const LONG_TURN = "긴 턴 시간 (초)";
+    renderAt(PAGE, {
+      ...routes(() => withHosts([])),
+      [`PATCH ${API}`]: () =>
+        apiError(400, "BAD_REQUEST", "overlap", false, {
+          reason_code: "allowed_address_overlap",
+          issues: [{ path: "packages_redirect_hosts", message: "overlap" }],
+          hosts: ["cdn.example.com:443", "[fd00::1]:8443"],
+        }),
+    });
+    const user = await setupUser();
+    const area = await hostsSection();
+    const longTurn = await sectionOf("긴 턴 시간");
+    await user.clear(field(longTurn, LONG_TURN));
+    await user.type(field(longTurn, LONG_TURN), "400");
+    await user.type(hosts(area), "cdn.example.com:443");
+    await user.click(saveButton());
+    await waitFor(() =>
+      expect(area.textContent).toContain(
+        "워크스페이스의 허용 주소에도 있는 주소입니다: cdn.example.com:443, [fd00::1]:8443. 그 워크스페이스의 허용 주소에서 지우거나 이 목록에서 빼세요.",
+      ),
+    );
+    expect(area.textContent).not.toContain("256개까지 적으세요");
+    expect(longTurn.textContent).not.toContain("워크스페이스의 허용 주소");
+    expect(document.activeElement === hosts(area)).toBe(true);
+  });
+
+  test("이미 겹쳐 저장된 주소가 있으면 칸에 경고 한 줄을 두고 칸의 설명으로 잇는다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => ({
+        ...withHosts(["cdn.example.com:443", "free.example.com:443"]),
+        packages_redirect_overlaps: ["cdn.example.com:443"],
+      })),
+    );
+    const area = await hostsSection();
+    const warning =
+      "워크스페이스의 허용 주소에도 있는 주소가 저장되어 있습니다: cdn.example.com:443. 에이전트가 이 주소에 바로 닿습니다. 두 목록 중 한쪽에서 지우세요.";
+    expect(within(area).getByRole("status").textContent).toBe(warning);
+    const described = (hosts(area).getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent);
+    expect(described).toContain(warning);
+  });
+
+  test("[보안] 콘솔이 지금은 받지 않을 허용 주소가 저장되어 있으면 까닭과 함께 경고 한 줄을 두고, 겹침 줄은 그 안에 든다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => ({
+        ...withHosts(["cdn.example.com:443"]),
+        packages_redirect_overlaps: ["cdn.example.com:443"],
+        allowed_address_refusals: [
+          { host: "cdn.example.com:443", reason: "packages_redirect_host" },
+          { host: "github.com:443", reason: "credential_route_host" },
+          { host: "db.corp:5432", reason: "resolves_to_private" },
+        ],
+      })),
+    );
+    const area = await hostsSection();
+    const warning =
+      "지금은 허용 주소로 받지 않는 주소가 워크스페이스의 허용 주소에 저장되어 있습니다: cdn.example.com:443 (패키지 다운로드 주소), github.com:443 (자격 증명이 실려 가는 주소), db.corp:5432 (사설 주소로 풀리는 이름, IP 주소로 다시 더하세요). 예전 목록에서 옮겨졌거나 그렇게 되기 전에 더한 주소라 그대로 남아 있습니다. 그 워크스페이스의 허용 주소에서 지우세요. 패키지 다운로드 주소는 이 목록에서 빼도 됩니다.";
+    expect(within(area).getByRole("status").textContent).toBe(warning);
+    expect(area.textContent).not.toContain("두 목록 중 한쪽에서 지우세요");
+    const described = (hosts(area).getAttribute("aria-describedby") ?? "")
+      .split(" ")
+      .map((id) => document.getElementById(id)?.textContent);
+    expect(described).toContain(warning);
+  });
+
+  test("콘솔이 받지 않을 저장 주소가 없다고 답하면 경고가 없다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => ({
+        ...withHosts(["cdn.example.com:443"]),
+        packages_redirect_overlaps: [],
+        allowed_address_refusals: [],
+      })),
+    );
+    const area = await hostsSection();
+    expect(within(area).queryByRole("status")).toBe(null);
+  });
+
+  test("[보안] 계약에 없는 까닭이 와도 화면은 서 있고 경고 줄에 주소와 까닭 글자가 그대로 보인다", async () => {
+    renderAt(
+      PAGE,
+      routes(
+        () =>
+          ({
+            ...withHosts(["cdn.example.com:443"]),
+            allowed_address_refusals: [
+              { host: "c.example.com:443", reason: "trace_collector_host" },
+              { host: "d.example.com:443", reason: "toString" },
+            ],
+          }) as unknown as InstallationConfig,
+      ),
+      "ko",
+      "warn",
+    );
+    const area = await hostsSection();
+    const warning = within(area).getByRole("status").textContent ?? "";
+    expect(warning).toContain("c.example.com:443 (trace_collector_host)");
+    expect(warning).toContain("d.example.com:443 (toString)");
+  });
+
+  test("겹친 주소가 없으면 경고가 없다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => ({
+        ...withHosts(["cdn.example.com:443"]),
+        packages_redirect_overlaps: [],
+      })),
+    );
+    const area = await hostsSection();
+    expect(area.textContent).not.toContain("워크스페이스의 허용 주소");
+    expect(within(area).queryByRole("status")).toBe(null);
+  });
+
+  test("옛 API가 겹친 주소 필드 없이 답해도 칸은 그대로다", async () => {
+    renderAt(
+      PAGE,
+      routes(() => withHosts(["cdn.example.com:443"])),
+    );
+    const area = await hostsSection();
+    expect(hosts(area)).toHaveProperty("value", "cdn.example.com:443");
+    expect(area.textContent).not.toContain("워크스페이스의 허용 주소");
+  });
+
   test("옛 API가 키 없이 답하면 칸이 없다", async () => {
     const { packages_redirect_hosts: _, ...older } = DEFAULTS;
     renderAt(
@@ -1962,10 +2163,13 @@ describe("limitValueOf", () => {
 
   test("each range and variable name equals the contract's", async () => {
     const {
-      INSTALLATION_CONFIG,
       INSTALLATION_CONFIG_KEYS,
       installationConfigEnvOf,
+      installationConfigRemovedEnvOf,
     } = await import("@werft-ai/contracts");
+    // A row blocked by a carry still names its variable, carried or no more.
+    const nameOf = (key: InstallationConfigKey) =>
+      installationConfigEnvOf(key) ?? installationConfigRemovedEnvOf(key);
     expect(
       [
         ...NUMBER_LIMITS.map((limit) => limit.key),
@@ -1977,6 +2181,7 @@ describe("limitValueOf", () => {
         "turn_yield_enabled",
         "packages_redirect_hosts",
         "trace_content_mode",
+        "budget_time_zone",
         // Taken and read by nothing: off this screen, dropped two releases on.
         "queue_long_session_sec",
         "turn_yield_after_sec",
@@ -2000,9 +2205,11 @@ describe("limitValueOf", () => {
       );
     }
     const archive = INSTALLATION_CONFIG.session_archive_after_days;
-    expect(ARCHIVE_DAYS.env).toBe(archive.env);
-    expect(ARCHIVE_DRY_RUN_ENV).toBe(
-      INSTALLATION_CONFIG.session_archive_dry_run.env,
+    expect<string | undefined>(ARCHIVE_DAYS.env).toBe(
+      nameOf("session_archive_after_days"),
+    );
+    expect<string | undefined>(ARCHIVE_DRY_RUN_ENV).toBe(
+      nameOf("session_archive_dry_run"),
     );
     for (const probe of [
       0,
@@ -2055,9 +2262,7 @@ describe("limitValueOf", () => {
     }
     for (const limit of NUMBER_LIMITS) {
       const rule = INSTALLATION_CONFIG[limit.key];
-      expect<string | undefined>(limit.env).toBe(
-        installationConfigEnvOf(limit.key),
-      );
+      expect<string | undefined>(limit.env).toBe(nameOf(limit.key));
       const probes = [
         limit.min - 1,
         limit.min,
@@ -2078,9 +2283,7 @@ describe("limitValueOf", () => {
       }
     }
     for (const setting of SWITCH_SETTINGS) {
-      expect<string | undefined>(setting.env).toBe(
-        installationConfigEnvOf(setting.key),
-      );
+      expect<string | undefined>(setting.env).toBe(nameOf(setting.key));
       const rule = INSTALLATION_CONFIG[setting.key].schema;
       expect([true, false].map((on) => rule.safeParse(on).success)).toEqual([
         true,
@@ -2088,7 +2291,7 @@ describe("limitValueOf", () => {
       ]);
     }
     const enforce = INSTALLATION_CONFIG.workspace_enforce;
-    expect(ENFORCE_ENV).toBe(enforce.env);
+    expect<string | undefined>(ENFORCE_ENV).toBe(nameOf("workspace_enforce"));
     for (const value of ENFORCE_VALUES) {
       expect(enforce.schema.safeParse(value).success).toBe(true);
     }

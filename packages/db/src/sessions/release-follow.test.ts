@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import { createHash, randomUUID } from "node:crypto";
+import { randomUUID } from "node:crypto";
 import type { PGlite } from "@electric-sql/pglite";
 import {
   GITHUB_FEATURES_NONE,
@@ -22,21 +22,30 @@ import { createPostgresSessionReader } from "../index.ts";
 import * as schema from "../schema.ts";
 import { fixtureTeam, joinFixtureTeam } from "../testing/fixture-team.ts";
 import {
+  checkpointOf,
+  finishTurn,
+  runNextTurn,
   type TestWorker,
   testWorkerGateway,
-  workerOf,
 } from "../testing/gateway.ts";
 import { confirmExecutionGone, launchSession } from "../testing/launches.ts";
 import { person } from "../testing/people.ts";
 import { fixtureSessionThread } from "../testing/session-thread.ts";
 import {
+  sampleAppCatalog as catalogOf,
+  claimLaunch,
+  queuedSession as queued,
+  releaseMoves,
+  sendInput,
+} from "../testing/sessions.ts";
+import {
+  activatedRelease,
+  activateRelease,
   makeFixtureRelease,
-  releaseSpecColumns,
+  releaseAgent,
   TEST_MODEL,
   TEST_RUNTIME_VERSION,
-  testSessionCatalog,
 } from "../testing/spec-pins.ts";
-import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
 
 /**
  * A session runs its agent's settings as they are when each turn starts: the
@@ -47,25 +56,8 @@ import { createPostgresSessionUnitOfWork } from "./postgres-unit-of-work.ts";
  */
 
 const OWNER = testCaller(randomUUID());
-const LIMITS = { storageLimitBytes: 1e15 };
 const OPUS = "claude-opus-5";
 const HAIKU = "claude-haiku-5";
-// Past any generation the database holds: only a host that has read the
-// settings gives a session up.
-const READ = { settings_generation: Number.MAX_SAFE_INTEGER };
-
-const catalogOf = (models: string[]) =>
-  testSessionCatalog({
-    models,
-    repositories: {
-      "sample-app": {
-        url: "https://example.invalid/app.git",
-        branch: "main",
-        auth: { kind: "github_app", registered: true },
-      },
-    },
-    ...READ,
-  });
 
 let client: PGlite;
 let db: PgliteDatabase<typeof schema>;
@@ -82,129 +74,27 @@ afterEach(async () => {
   await client.close();
 });
 
-async function queuedSession(
-  agentReleaseId: string,
-  model = TEST_MODEL,
-): Promise<string> {
-  const accepted = await createPostgresSessionUnitOfWork(db).acceptInputAtomic({
-    limits: LIMITS,
-    principal: OWNER,
-    idempotencyKey: randomUUID(),
-    payloadHash: randomUUID(),
-    agentReleaseId,
-    model,
-    repository: {
-      id: "sample-app",
-      url: "https://example.invalid/app.git",
-      branch: "main",
-    },
-    message: "first input",
-  });
-  if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
-  return accepted.response.session_id;
-}
-
-async function send(sessionId: string, message: string): Promise<void> {
-  const appended = await createPostgresSessionUnitOfWork(db).appendInputAtomic({
-    principal: OWNER,
-    sessionId,
-    idempotencyKey: randomUUID(),
-    payloadHash: randomUUID(),
-    message,
-    limits: LIMITS,
-  });
-  if (appended.outcome !== "accepted") throw new Error(appended.outcome);
-}
-
-/**
- * Another release of the agent `earlier` belongs to, made active: what an
- * admin's save does. `columns` replace what the spec gives the row.
- */
-async function activated(
+const queuedSession = (agentReleaseId: string, model = TEST_MODEL) =>
+  queued(db, { principal: OWNER, agentReleaseId, model });
+const send = (sessionId: string, message: string) =>
+  sendInput(db, OWNER, sessionId, message);
+const activated = (
   earlier: string,
   spec: Partial<SpecSource>,
-  columns: Partial<typeof schema.agentReleases.$inferInsert> = {},
-): Promise<string> {
-  const [row] = await db
-    .select()
-    .from(schema.agentReleases)
-    .where(eq(schema.agentReleases.id, earlier));
-  if (!row) throw new Error("release vanished");
-  const id = `sha256:${createHash("sha256").update(randomUUID()).digest("hex")}`;
-  await db.insert(schema.agentReleases).values({
-    ...row,
-    id,
-    ...releaseSpecColumns(spec),
-    ...columns,
-  });
-  await activate(id);
-  return id;
-}
-
-/** Makes a release its agent's active one, as a revert does an earlier one. */
-async function activate(releaseId: string): Promise<void> {
-  const [row] = await db
-    .select({ agentId: schema.agentReleases.agentId })
-    .from(schema.agentReleases)
-    .where(eq(schema.agentReleases.id, releaseId));
-  if (!row) throw new Error("release vanished");
-  await db
-    .update(schema.agents)
-    .set({ activeReleaseId: releaseId })
-    .where(eq(schema.agents.id, row.agentId));
-}
-
-async function claim(
+  columns?: Partial<typeof schema.agentReleases.$inferInsert>,
+) => activatedRelease(db, earlier, spec, columns);
+const activate = (releaseId: string) => activateRelease(db, releaseId);
+const claim = (
   sessionId: string,
   through = gateway,
   capabilities?: WorkerCapabilities,
-) {
-  const launch = await launchSession(db, { sessionId });
-  const claimed = await through.bootstrapClaim(
-    { kind: "bootstrap" },
-    {
-      execution_id: launch.executionId,
-      execution_generation: launch.generation,
-      credential: { kind: "launch_nonce", nonce: launch.nonce },
-      ...(capabilities === undefined ? {} : { capabilities }),
-    },
-  );
-  return { claimed, worker: workerOf(claimed, launch.executionId) };
-}
-
+) => claimLaunch(db, through, sessionId, capabilities);
 const poll = (worker: TestWorker, through = gateway) =>
   through.nextInput(worker.principal, worker.scope);
-
-const checkpointOf = (sessionId: string, revision: number) => ({
-  revision,
-  manifest_ref: `manifests/${sessionId}/${revision}`,
-  manifest_sha256: createHash("sha256")
-    .update(`${sessionId}:${revision}`)
-    .digest("hex"),
-});
-
-/** The worker ends the turn it holds, each with the session's next checkpoint. */
-async function finish(worker: TestWorker, turnId: string, checkpointed = true) {
-  await gateway.finalize(worker.principal, {
-    ...worker.scope,
-    turn_id: turnId,
-    finalize_key: `${worker.scope.attempt_id}:${turnId}`,
-    final_source_sequence: 0,
-    terminal: { status: "completed", reason: null, result: null, usage: null },
-    checkpoint: checkpointed
-      ? checkpointOf(worker.scope.session_id, Number(turnId) - 1)
-      : null,
-  });
-}
-
-/** The worker takes the turn first in line and ends it. */
-async function runTurn(worker: TestWorker, checkpointed = true) {
-  const held = await poll(worker);
-  const turnId = held.input?.turn_id;
-  if (turnId === undefined) throw new Error("no turn handed over");
-  await finish(worker, turnId, checkpointed);
-  return turnId;
-}
+const finish = (worker: TestWorker, turnId: string) =>
+  finishTurn(gateway, worker, turnId);
+const runTurn = (worker: TestWorker, checkpointed = true) =>
+  runNextTurn(gateway, worker, checkpointed);
 
 /** What the session is pinned to, and what it could not be pinned to. */
 async function pinned(sessionId: string) {
@@ -235,18 +125,20 @@ async function turnsOf(sessionId: string) {
 }
 
 /** The stream's record of each pin move, oldest first. */
-async function moves(sessionId: string) {
-  return (
-    await db
-      .select({ payload: schema.events.payload })
-      .from(schema.events)
-      .where(eq(schema.events.sessionId, sessionId))
-      .orderBy(asc(schema.events.id))
-  )
-    .map((event) => event.payload as Record<string, unknown>)
-    .filter((payload) => payload.subtype === "agent_release_changed")
-    .map(({ from, to }) => ({ from, to }));
-}
+const moves = async (sessionId: string) =>
+  (await releaseMoves(db, sessionId)).map(({ payload: { from, to } }) => ({
+    from,
+    to,
+  }));
+
+/** The models each pin move records, oldest first; `{}` when it names none. */
+const movedModels = async (sessionId: string) =>
+  (await releaseMoves(db, sessionId)).map(
+    ({ payload: { from_model, to_model } }) =>
+      from_model === undefined && to_model === undefined
+        ? {}
+        : { from_model, to_model },
+  );
 
 /** The dedupe key of every notice in the session's thread, oldest first. */
 async function told(sessionId: string) {
@@ -281,6 +173,9 @@ describe("a session whose agent's settings changed while its worker ran a turn",
       reason: null,
     });
     expect(await moves(sessionId)).toEqual([{ from: relA, to: relB }]);
+    expect(await movedModels(sessionId)).toEqual([
+      { from_model: "claude-sonnet-5", to_model: "claude-opus-5" },
+    ]);
 
     await confirmExecutionGone(db, first.worker.executionId);
     const second = await claim(sessionId);
@@ -293,6 +188,19 @@ describe("a session whose agent's settings changed while its worker ran a turn",
     ]);
     // Pinned once: the claim found nothing left to follow.
     expect(await moves(sessionId)).toEqual([{ from: relA, to: relB }]);
+  });
+
+  test("records no models on a move to a release of the same model", async () => {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA);
+    const first = await claim(sessionId);
+    await runTurn(first.worker);
+    const relB = await activated(relA, {});
+    await send(sessionId, "second input");
+    expect(await poll(first.worker)).toMatchObject(DRAINING);
+
+    expect(await moves(sessionId)).toEqual([{ from: relA, to: relB }]);
+    expect(await movedModels(sessionId)).toEqual([{}]);
   });
 
   test("hands the worker the turn it already holds again, and leaves the pin as it is", async () => {
@@ -411,6 +319,33 @@ describe("a session with no worker when its agent's settings changed", () => {
     const { claimed } = await claim(sessionId, withoutHeldModel);
     expect(claimed.session_id).toBe(sessionId);
     expect(claimed.runtime_config.model).toBe("claude-opus-5");
+    expect(await pinned(sessionId)).toMatchObject({ release: relB });
+  });
+
+  test("stopped because its model left the list, runs from the message that waited on the model its agent was saved with, once one more message is sent", async () => {
+    const relA = await makeFixtureRelease(db);
+    const sessionId = await queuedSession(relA);
+    const withoutHeldModel = testWorkerGateway(db, catalogOf([OPUS]));
+    const refused = await launchSession(db, { sessionId });
+    await expect(
+      withoutHeldModel.bootstrapClaim(
+        { kind: "bootstrap" },
+        {
+          execution_id: refused.executionId,
+          execution_generation: refused.generation,
+          credential: { kind: "launch_nonce", nonce: refused.nonce },
+        },
+      ),
+    ).rejects.toMatchObject({ code: "CATALOG_MISMATCH" });
+    await confirmExecutionGone(db, refused.executionId);
+
+    const relB = await activated(relA, { model: OPUS });
+    await send(sessionId, "second input");
+    const { claimed, worker } = await claim(sessionId, withoutHeldModel);
+    expect(claimed.runtime_config.model).toBe("claude-opus-5");
+    expect((await poll(worker, withoutHeldModel)).input?.message).toBe(
+      "first input",
+    );
     expect(await pinned(sessionId)).toMatchObject({ release: relB });
   });
 
@@ -576,54 +511,40 @@ describe("the MCP servers a session ran with, kept with its config when its pin 
     const relA =
       Object.keys(held).length === 0 ? made : await activated(made, {}, held);
     const by = await person(db, workspaceId, "admin");
-    const uow = createPostgresSessionUnitOfWork(db);
-    const accepted = await uow.acceptInputAtomic({
-      limits: LIMITS,
+    // A server of the workspace, which every session of its agents takes at
+    // its start, and again at each turn boundary.
+    if (servers.wiki) {
+      await db.insert(schema.workspaceMcpServers).values({
+        id: randomUUID(),
+        workspaceId,
+        name: "wiki",
+        url: "https://wiki.example.invalid/mcp",
+        authKind: "none",
+        toolDefault: "allow_all",
+        tools: [
+          { name: "read", description: null },
+          { name: "search", description: null },
+        ],
+      });
+    }
+    const sessionId = await queued(db, {
       principal: by,
-      idempotencyKey: randomUUID(),
-      payloadHash: randomUUID(),
       agentReleaseId: relA,
-      model: TEST_MODEL,
       repository: "none",
-      message: "first input",
     });
-    if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
-    const sessionId = accepted.response.session_id;
-    await db
-      .update(schema.sessions)
-      .set({
-        ...(servers.wiki
-          ? {
-              workspaceMcpStart: {
-                servers: [
-                  {
-                    id: randomUUID(),
-                    name: "wiki",
-                    url: "https://wiki.example.invalid/mcp",
-                    tools: WIKI_TOOLS,
-                  },
-                ],
-              },
-            }
-          : {}),
-        // The agent's own GitHub settings: the built-in server with its
-        // fixed tools, whatever the release pins.
-        ...(servers.github ? { githubPolicySource: "agent" } : {}),
-      })
-      .where(eq(schema.sessions.id, sessionId));
+    // The agent's own GitHub settings: the built-in server with its fixed
+    // tools, whatever the release pins.
+    if (servers.github) {
+      await db
+        .update(schema.sessions)
+        .set({ githubPolicySource: "agent" })
+        .where(eq(schema.sessions.id, sessionId));
+    }
     const first = await claim(sessionId, gateway, carries);
     await runTurn(first.worker);
     await confirmExecutionGone(db, first.worker.executionId);
     await activated(relA, { model: OPUS }, next);
-    const appended = await uow.appendInputAtomic({
-      principal: by,
-      sessionId,
-      idempotencyKey: randomUUID(),
-      payloadHash: randomUUID(),
-      message: "second input",
-      limits: LIMITS,
-    });
-    if (appended.outcome !== "accepted") throw new Error(appended.outcome);
+    await sendInput(db, by, sessionId, "second input");
     return { sessionId, first };
   }
 
@@ -1148,11 +1069,7 @@ describe("a session that cannot run its agent's active release", () => {
     const sessionId = await queuedSession(relA);
     const { worker } = await claim(sessionId);
     await runTurn(worker);
-    const [held] = await db
-      .select()
-      .from(schema.agentReleases)
-      .where(eq(schema.agentReleases.id, relA));
-    if (!held) throw new Error("release vanished");
+    const held = await releaseAgent(db, relA);
     const versionId = randomUUID();
     await db.insert(schema.agentVersions).values({
       id: versionId,
@@ -1205,38 +1122,17 @@ describe("a session that cannot run its agent's active release", () => {
       spec: { tools: ["Read", "Edit"] },
     });
     const by = await person(db, workspaceId, "admin");
-    const uow = createPostgresSessionUnitOfWork(db);
-    const accepted = await uow.acceptInputAtomic({
-      limits: LIMITS,
+    const sessionId = await queued(db, {
       principal: by,
-      idempotencyKey: randomUUID(),
-      payloadHash: randomUUID(),
       agentReleaseId: relA,
-      model: TEST_MODEL,
       repository: "none",
-      message: "first input",
     });
-    if (accepted.outcome !== "accepted") throw new Error(accepted.outcome);
-    const sessionId = accepted.response.session_id;
-    const send = async (message: string, as: Caller = by) => {
-      const appended = await uow.appendInputAtomic({
-        principal: as,
-        sessionId,
-        idempotencyKey: randomUUID(),
-        payloadHash: randomUUID(),
-        message,
-        limits: LIMITS,
-      });
-      if (appended.outcome !== "accepted") throw new Error(appended.outcome);
-    };
+    const send = (message: string, as: Caller = by) =>
+      sendInput(db, as, sessionId, message);
     const thread = await fixtureSessionThread(db, sessionId);
     const { worker } = await claim(sessionId);
     await runTurn(worker);
-    const [release] = await db
-      .select({ agentId: schema.agentReleases.agentId })
-      .from(schema.agentReleases)
-      .where(eq(schema.agentReleases.id, relA));
-    const agentId = release?.agentId ?? "";
+    const { agentId } = await releaseAgent(db, relA);
     await db
       .insert(schema.agentUsage)
       .values({ agentId, workspaceId })

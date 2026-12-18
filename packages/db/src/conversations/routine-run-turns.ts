@@ -17,6 +17,8 @@ import type { Database } from "../queries.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
   CONVERSATION_TURN_QUEUE_CHANNEL,
+  CONVERSATION_TURN_QUEUE_KEY_USE,
+  conversationTurnQueueAad,
   lockTurnTopic,
 } from "./conversation-turn-queue.ts";
 
@@ -40,7 +42,7 @@ export function createPostgresRoutineRunTurns(
   db: Database,
   secretKey: SecretKey,
 ): RoutineRunTurns {
-  const key = derivedSecretKey(secretKey, "conversation-turn-queue");
+  const key = derivedSecretKey(secretKey, CONVERSATION_TURN_QUEUE_KEY_USE);
 
   // Under the queue's shared lock and the topic's, as the queue changes its
   // rows.
@@ -129,7 +131,7 @@ export function createPostgresRoutineRunTurns(
         // Sealed as the queue seals a turn, under its own row alone.
         const sealed = sealWithKey(
           key,
-          Buffer.from(`conversation_turn_queue|${turnId}`, "utf8"),
+          conversationTurnQueueAad(turnId),
           JSON.stringify({ input: { id: input.runId, text: input.message } }),
         );
         const now = new Date(input.now).toISOString();

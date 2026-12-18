@@ -233,6 +233,9 @@ export function undecidedMessage(reasonCode: string | undefined): string {
   if (reasonCode === UNREACHABLE.reasonCode) {
     return `${reasonCode}: egress authorizer unreachable, so the call was not sent; retry in a few seconds`;
   }
+  if (reasonCode === "object_store_unjudged") {
+    return "object_store_unjudged: the installation has not judged the object store's address yet, so the call was not sent; retry in a few seconds";
+  }
   // Said apart from the provider's own failures: the call never left.
   return reasonCode?.startsWith("provider_line_")
     ? "provider_line: the model provider is holding calls on this connection back, so the call was not sent; retry in a few seconds"

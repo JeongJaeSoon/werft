@@ -189,6 +189,7 @@ integration("audit log reader on PostgreSQL", () => {
         outcome: "accepted",
         reason_code: null,
         surface: null,
+        mcp: null,
       },
       {
         kind: "decision",
@@ -206,6 +207,7 @@ integration("audit log reader on PostgreSQL", () => {
         outcome: "allow",
         reason_code: "ok",
         surface: "web",
+        mcp: null,
       },
     ]);
   });

@@ -1,5 +1,8 @@
 import { randomUUID } from "node:crypto";
-import type { SkillDefaultInstallStore } from "@werft-ai/platform";
+import {
+  type SkillDefaultInstallStore,
+  WORKSPACE_MCP_WORKSPACE_REF,
+} from "@werft-ai/platform";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import { lockedRole } from "../../access-control/index.ts";
 import { UUID } from "../../control-shared.ts";
@@ -44,7 +47,7 @@ export async function installDefaultsForNewAgent(
       workspaceMcpConnections,
       and(
         eq(workspaceMcpConnections.serverId, workspaceMcpServers.id),
-        eq(workspaceMcpConnections.subject, "workspace"),
+        eq(workspaceMcpConnections.subject, WORKSPACE_MCP_WORKSPACE_REF),
       ),
     )
     .where(

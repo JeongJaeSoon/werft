@@ -97,6 +97,9 @@ export const RECEIPT_AGENT_REFS: Partial<Record<ReceiptOperation, AgentRefs>> =
     delete_slack_app: { agents: ["agent_id"] },
     revoke_slack_notice: { target: "agent", agents: ["agent_id"] },
     set_conversation_rollout: { target: "agent", agents: ["agent_id"] },
+    emergency_stop_agent: { target: "agent" },
+    reenable_agent: { target: "agent" },
+    set_agent_budget_limit: { target: "agent" },
     // An allowed address of the workspace; its agent, null for the whole one.
     allow_egress_destination: { agents: ["agent_id"] },
     remove_egress_destination: { agents: ["agent_id"] },

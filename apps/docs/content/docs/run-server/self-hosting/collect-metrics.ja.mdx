@@ -47,7 +47,7 @@ chart のリソースは `<fullname>-metrics` です。release 名に werft が�
 | Datadog Agent（Helm） | Autodiscovery の `openmetrics` チェックを使います。`metrics.podAnnotations` に `ad.datadoghq.com/metrics.checks` を入れます。Datadog に保存する名前（ドット表記など）はコレクター側の設定です |
 | OpenTelemetry Collector | `prometheus` receiver で同じ endpoint を scrape し、OTLP で送信します |
 
-プラットフォームから OTLP でメトリクスを送信することはありません。pull endpoint を一つ設けることで、コレクターの種類によらず同じ定義を読み取れ、アプリにコレクターのアドレスや SDK の設定も不要です。セッショントレースは設定すると OTLP で export します(デフォルトはオフ)。[可観測性（OTel）](/observability)を参照してください。
+プラットフォームから OTLP でメトリクスを送信することはありません。pull endpoint を一つ設けることで、コレクターの種類によらず同じ定義を読み取れ、アプリにコレクターのアドレスや SDK の設定も不要です。セッショントレースは設定すると OTLP で export します(デフォルトはオフ)。[可観測性（OTel）](/run-server/self-hosting/observability)を参照してください。
 
 <a id="3-endpoint-확인" />
 ### 3. endpoint の確認
@@ -105,6 +105,22 @@ groups:
             / sum(rate(werft_slack_event_responses_total[10m])) > 0.05
         for: 10m
 ```
+
+セキュリティ上の異常は次の三つのルールで知らせます。一つのセッションのブロック先が 10 分で 20 件を超えたとき、ツールの拒否が 10 分で 20 回を超えたとき、egress 判定器の 401 と 409 がそれぞれ 10 分で 5 回を超えたときです。しきい値は初期値なので、最初の一週間の値を見てインストールに合わせます。判定器のメトリクスは api Pod が出すため、上の Slack メトリクスと同じく `api.metrics.enabled` を有効にします。
+
+```yaml
+groups:
+  - name: werft-security
+    rules:
+      - alert: WerftSessionBlockedDestinations
+        expr: werft_egress_denials_top_session_last_10m > 20
+      - alert: WerftToolRefusals
+        expr: sum(werft_tool_denials_last_10m) > 20
+      - alert: WerftEgressAuthorizerRefusals
+        expr: sum by (code) (increase(werft_egress_authorizer_refusals_total[10m])) > 5
+```
+
+アラートが出ても、プラットフォームはセッションを切断したり隔離したりしません。アラートが出たら、ブロック先の記録とツール監査記録からセッションを探します。どこで探すかは[メトリクス契約](/run-server/self-hosting/reference/metrics)の「ブロックされた接続と拒否」にあります。そのセッションを止めるかどうかは人が決めます。Compose の Datadog overlay には同じ意味の monitor が三つ `infra/datadog/definitions/monitors.json` にあります。そちらのブロック先の monitor は、セッションではなく実行の試行一つの最大値を見ます。
 
 <a id="확인" />
 ## 確認

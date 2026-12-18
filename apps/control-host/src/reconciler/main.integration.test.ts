@@ -80,9 +80,6 @@ integration("reconciler process on PostgreSQL", () => {
     extra: Record<string, string>,
     args: readonly string[] = [],
   ) {
-    // HEARTBEAT_TTL_SEC comes only from `extra`: whatever the shell running
-    // the suite holds must not decide which case this is.
-    const { HEARTBEAT_TTL_SEC: _inherited, ...inherited } = process.env;
     const child = Bun.spawn(
       [
         process.execPath,
@@ -94,7 +91,7 @@ integration("reconciler process on PostgreSQL", () => {
       ],
       {
         env: {
-          ...inherited,
+          ...process.env,
           DATABASE_URL: database.url,
           ...extra,
         },
@@ -123,13 +120,6 @@ integration("reconciler process on PostgreSQL", () => {
       .where(eq(sessions.id, staleEnvSessionId));
     return stale?.snapshot;
   }
-
-  test("a HEARTBEAT_TTL_SEC of its own stops the process before it touches a row", async () => {
-    const { exitCode, stderr } = await runChild({ HEARTBEAT_TTL_SEC: "1" });
-    expect(exitCode).not.toBe(0);
-    expect(stderr).toContain("HEARTBEAT_TTL_SEC is read by the API only");
-    expect(JSON.stringify(await staleSnapshot())).toContain("stale-value");
-  });
 
   test("--dry-run purges nothing though the console says write, and the old variable no longer decides", async () => {
     const { exitCode, stdout, stderr } = await runChild(
@@ -169,7 +159,10 @@ integration("reconciler process on PostgreSQL", () => {
   });
 
   test("runs the lease pass and the purges once, and exits zero", async () => {
-    const { exitCode, stdout, stderr } = await runChild({});
+    // The lease length is a code value: one left set no longer stops a pass.
+    const { exitCode, stdout, stderr } = await runChild({
+      HEARTBEAT_TTL_SEC: "1",
+    });
 
     expect(exitCode, stderr).toBe(0);
     expect(stdout).toContain("Expired lease reconciliation completed");

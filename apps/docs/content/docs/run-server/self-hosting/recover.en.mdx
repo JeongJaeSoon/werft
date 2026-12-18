@@ -15,6 +15,7 @@ Diagnose stalled sessions (restore failures, startup failures, or unknown turn o
 
 - **Session recovery**: Session details, worker/scheduler/reconciler logs, an API key with `sessions:recover` (`abandon` and `start_fresh` are also allowed for users with `sessions:write`), and verification of the latest checkpoint and external tool side effects. Even after storage recovers, Werft never auto-retries an `outcome_unknown` turn.
 - **Sign-in recovery**: Permission to exec into the API container (uses only `DATABASE_URL`; `PLATFORM_SECRET_KEY` and IdP config are not needed) and the target admin email if issuing a reset token.
+- **Changing the master key**: The current key you backed up, a maintenance window in which the api and slack can be stopped, and permission to exec into the `maintenance` container (Compose) or the reconciler Pod (Kubernetes).
 
 ## Steps [#단계]
 
@@ -45,7 +46,7 @@ If a worker exits before reporting ready or requesting input, the scheduler retr
 | `incompatible_checkpoint` | Current runtime/config cannot restore the checkpoint (stops after 1 failure) | Restore compatible runtime and `retry_restore`, or choose `start_fresh` / `close` |
 | `runtime_retired` | The only compatible worker image was retired ([Configuration reference](/run-server/self-hosting/reference/configuration)) | Register a patched image and `retry_restore`, or choose `start_fresh` / `close` |
 | `STARTUP_FAILED` | Repository URL/branch/credentials or proxy configuration error | Fix root cause, then send `start_fresh` or `close` |
-| `worker_ownership_lost` / `worker_gone` | Worker exited on lease loss (exit 75), OOM, or node loss | Session returns to `idle`. Verify external effects, then resume or send a new message |
+| `worker_ownership_lost` / `worker_gone` | Worker exited on lease loss (exit 75), OOM, or node loss | A turn with no trace of reaching outside runs again by itself after 30 s, then 60 s, up to 3 runs in all (session `queued`). With a trace, or once the third run is cut off too, the session returns to `idle`. Verify external effects, then resume or send a new message |
 
 Non-transient 404/`NoSuchKey`, 401/403, or checksum mismatches map to `CHECKPOINT_UNAVAILABLE` and log `worker.checkpoint.restore_refused`. After fixing the cause, `retry_restore` resets the failure count to 0 and re-signals queued input (sessions not at the limit return `409 REQUEST_STALE`).
 
@@ -57,7 +58,7 @@ curl -X POST "$API/v1/sessions/$SESSION/recovery-decisions" \
   -d '{"decision":"retry_restore","expected_revision":<revision>,"reason":"proxy fixed"}'
 ```
 
-Upgrade the control host (`API_IMAGE`) before changing `WORKER_IMAGE` so new worker fields are not rejected by an older API ([Upgrade order for the profile-removal release](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)). While a worker lease is still live, the scheduler waits up to `HEARTBEAT_TTL_SEC` for expiry. If a worker disappears during terminate, close, grant revocation, or an unresolved interrupt, the turn becomes `outcome_unknown`.
+Upgrade the control host (`API_IMAGE`) before changing `WORKER_IMAGE` so new worker fields are not rejected by an older API ([Upgrade order for the profile-removal release](/run-server/self-hosting/upgrade-compose#프로필-제거-릴리스의-업그레이드-순서)). While a worker lease is still live, the scheduler waits up to the lease length (`30` seconds) for expiry. If a worker disappears during terminate, close, grant revocation, or an unresolved interrupt, the turn becomes `outcome_unknown`.
 
 #### Sessions waiting for room [#서버에-빈-곳을-기다리는-세션]
 
@@ -151,10 +152,99 @@ unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 
 5. Sign in, fix the IdP configuration, and re-enable it after test sign-in passes. To close password sign-in again, follow [Configure SSO sign-in](/run-server/self-hosting/sso#10-비밀번호-로그인-닫기와-비상-관리자).
 
+### 3. Change the master key [#3-마스터-키-바꾸기]
+
+Change `PLATFORM_SECRET_KEY` when it leaked or may have leaked. `master-key-rewrap.ts` seals again under the new key what the old key sealed in the database: stored integration secrets (`secret_values`), the installation CA's private keys (`egress_cas`), and turns waiting in the conversation queue (`conversation_turn_queue`). The key version does not change.
+
+Changing the key also starts these over. Console sessions already signed in do not depend on the key and stay.
+
+- An SSO sign-in or a Slack or GitHub account link in progress has to start again.
+- The sign-in failure windows start again.
+
+1. **Confirm the api and slack are stopped.** An api or slack holding the old key that writes while the command runs loses what it wrote. Take a backup first (`scripts/test-ops.sh backup`), stop the api and slack, and check neither is running.
+
+```bash
+docker stop '<api-container>' '<slack-container>'
+docker ps --format '{{.Names}}' | grep -E -- '-(api|slack)-[0-9]+$' || echo 'api and slack stopped'
+```
+
+```bash
+kubectl -n werft get deploy werft-api werft-slack   # note READY before scaling down
+kubectl -n werft scale deploy/werft-api deploy/werft-slack --replicas=0
+kubectl -n werft get pods -l 'app.kubernetes.io/component in (api,slack)'   # expect no pods
+```
+
+On an installation with `slack.enabled: false`, leave slack out and stop the api alone. The api's HorizontalPodAutoscaler does not scale a Deployment at 0 replicas back up.
+
+2. Put the old key and the new key each in a file of its own (64 hex characters, one trailing newline allowed). Keys are never taken as command-line arguments. The old key is the current key you backed up.
+
+```bash
+(umask 077; openssl rand -hex 32 > new-master-key)
+```
+
+3. Copy both files into a container that holds no key (`maintenance` on Compose, the reconciler on Kubernetes), run the command, and delete them right after.
+
+```bash
+MAINTENANCE='<maintenance-container>'
+docker exec -i "$MAINTENANCE" sh -c 'umask 077; cat > /tmp/old-master-key' < old-master-key
+docker exec -i "$MAINTENANCE" sh -c 'umask 077; cat > /tmp/new-master-key' < new-master-key
+docker exec "$MAINTENANCE" bun run apps/control-host/src/cli/master-key-rewrap.ts \
+  --old-key-file /tmp/old-master-key --new-key-file /tmp/new-master-key
+docker exec "$MAINTENANCE" rm -f /tmp/old-master-key /tmp/new-master-key
+```
+
+```bash
+kubectl -n werft exec -i deploy/werft-reconciler -- sh -c 'umask 077; cat > /tmp/old-master-key' < old-master-key
+kubectl -n werft exec -i deploy/werft-reconciler -- sh -c 'umask 077; cat > /tmp/new-master-key' < new-master-key
+kubectl -n werft exec deploy/werft-reconciler -- bun run apps/control-host/src/cli/master-key-rewrap.ts \
+  --old-key-file /tmp/old-master-key --new-key-file /tmp/new-master-key
+kubectl -n werft exec deploy/werft-reconciler -- rm -f /tmp/old-master-key /tmp/new-master-key
+```
+
+stdout gets one line of JSON: `at` (when it ended), per table `rewrapped`, `already_new` and `skipped`, `skipped_turn_ids`, and `stopped`. No key, key file path or value is printed. **Keep this line in the incident record.**
+
+- Each row is written in a transaction of its own, and a row the new key already opens is left. If a run was cut off, run the same command again and it goes on with the rows left.
+- At a stored secret or CA key that neither the old nor the new key opens, it stops and exits 1. `stopped` names the table and the row id alone. Rows before it are under the new key, rows after it under the old. Fix it in this order:
+  1. Run the same command with the two keys swapped, as in [Roll back](#되돌리기). The rows before go back to the old key, and it stops at the same broken row with exit code 1.
+  2. Every row is now under the old key, so start the api and slack with the old key.
+  3. Fix the broken row in the console or through the API.
+     - For a stored integration secret, enter it again or delete it.
+     - For a CA key, issue a new CA with `POST /v1/workspace/egress-ca/rotate` ([Allowed addresses](/agents/network-access)) and `mode: "now"`. If the broken row is the `next` CA, that rotation only promotes it to `current`, so the broken key becomes `current`. Rotate with `now` once more to delete that key. If the broken row is the `current` CA, one rotation deletes it.
+     - A Slack app's secrets cannot be entered with the [Slack operator CLI](/run-server/self-hosting/users-and-keys#9-slack-운영자-cli) (`slack-app.ts`). It has no command that takes a secret, and `create` writes nothing when the app already exists. Fix them by the kind of app:
+       - An app made by hand (`manual`): enter the secret again with `PUT /v1/workspaces/{id}/slack/apps/{app_id}/secrets/{purpose}`.
+       - An app the platform created: the API refuses to write its secrets with `403 server_managed_secret`. If the bot token is broken, install the app again from the agent's Slack page (the install writes a new bot token). If the signing secret or client secret is broken, delete the app in the console, create it again in the console or with `slack-app.ts create`, and install it again.
+       - If a platform app's bot token and its signing secret or client secret are broken together, the delete still finishes. It discards the bot token it cannot open along with the other secrets, so the app does not stay in `deleting`. Slack has not revoked that bot token, so revoke it yourself in the Slack app settings (OAuth & Permissions at api.slack.com/apps), then create the app again in the console or with `slack-app.ts create` and install it again.
+  4. Stop the api and slack again (check neither is running, as in step 1 of the outer list, "Confirm the api and slack are stopped").
+  5. Run the rewrap again from the start.
+- Stored integration secrets (`secret_values`) and installation CA private keys that were not sealed again cannot be read with the new key. If it stopped at one as above, the rows after it are still under the old key, so do not change the installation's key until you fix the cause and run it again to exit code 0.
+- A conversation queue turn that neither key opens is skipped, and only its count and turn id are written. It could not be opened before the change either, so the api ends it without running it. A turn that was sealed again opens under the new key and, unless it ended as below, runs in order once the api is back.
+- While the api is stopped for the change, the following turns can end without running. Send them again. Apart from a skipped turn, it depends on whether the api was stopped longer than each time below.
+  - A turn skipped because neither key opens it (`skipped_turn_ids`)
+  - A turn past the time it can be used (column `usable_until`)
+  - A turn that ended `not_taken` because nothing took it in time. A turn a person sent waits 30 minutes; an overheard, operator, follow-up or routine turn waits 30 seconds.
+  - A turn that was running and ended `lease_expired` when its lease ran out
+- At the end it checks again that every row opens under the new key (skipped queue turns aside). If one does not, `stopped.reason` is `does_not_open_with_new_key` and the exit code is 1. Usually the api or slack was running.
+
+| `master-key-rewrap.ts` exit code | Meaning |
+| --- | --- |
+| 0 | Every row opens under the new key |
+| 1 | Stopped at a row that does not open, or an unexpected error (database connection, etc.) |
+| 2 | Usage error, a key file that cannot be read or holds no valid key, the same key twice, or missing `DATABASE_URL` |
+
+4. Only after exit code 0, change the installation's `PLATFORM_SECRET_KEY` to the new key and start the api and slack again. On Compose, edit the env file (or the file `PLATFORM_SECRET_KEY_FILE` names) and run `scripts/test-ops.sh start`. On Kubernetes, change `PLATFORM_SECRET_KEY` in the Secret `werft` (at its source if you use External Secrets), then scale back to the counts noted in step 1.
+
+```bash
+kubectl -n werft scale deploy/werft-api --replicas=<api-replicas>
+kubectl -n werft scale deploy/werft-slack --replicas=<slack-replicas>
+```
+
+5. In the console, check the integrations (Slack app, GitHub App, model connections) still work. The other queue turns open under the new key and get their answers in order. The turns listed in step 3 that ended without running are not answered; send them again. Then delete the old and new key files. Keep the new key apart, with the database backup.
+
 ## Verify [#확인]
 
 - **Session recovery**: Check the decision receipt along with session `revision`, `admission_state`, and `resumable`, then verify the next turn actually resumed checkpoint context.
 - **Sign-in recovery**: Re-run `login-recovery.ts status` to confirm `password_login`, `emergency_admin.eligible`, and provider `enabled` flags. CLI changes are recorded in DB `receipts` (`operator_cli`).
+- **Changing the master key**: In the JSON line from `master-key-rewrap.ts`, check `done` is `true`, `stopped` is `null`, and `tables` has all three tables: `egress_cas`, `secret_values` and `conversation_turn_queue`. If `skipped` for `conversation_turn_queue` is not 0, the turns in `skipped_turn_ids` could not be opened before the change either; put them in the incident record too.
 
 | `login-recovery.ts` exit code | Meaning |
 | --- | --- |
@@ -177,7 +267,8 @@ unset WERFT_RESET_TOKEN WERFT_NEW_PASSWORD
 
 - **Session recovery**: External file writes, pushes, and tool calls are not undone by recovery decisions, and `close` is irreversible. Fix the root cause before issuing further decisions.
 - **Sign-in recovery**: A provider disabled without edits can be re-enabled directly; edited providers require a passing test sign-in first. Unused reset tokens expire after 60 minutes, and issuing a new token for the same admin invalidates the previous one.
+- **Changing the master key**: Until `PLATFORM_SECRET_KEY` is changed, do not start the api and slack again with the old key: rows already sealed again open under the new key only. Once going back has finished, you may start them with the old key. To go back to the old key, run the same command with the new key in `--old-key-file` and the old key in `--new-key-file`. If a row opens under neither key, going back stops at the same row with exit code 1 too.
 
 ## Next steps [#다음에-읽을-곳]
 
-[Storage and limits](/run-server/self-hosting/reference/storage), [Upgrade compatibility](/run-server/self-hosting/explanation/compatibility), [Configure SSO sign-in](/run-server/self-hosting/sso), [SSO provider values and reason codes](/run-server/self-hosting/reference/sso-providers).
+[Storage and limits](/run-server/self-hosting/reference/storage), [Upgrade compatibility](/run-server/self-hosting/upgrade-compose#업그레이드-호환성), [Configure SSO sign-in](/run-server/self-hosting/sso), [SSO provider values and reason codes](/run-server/self-hosting/reference/sso-providers).

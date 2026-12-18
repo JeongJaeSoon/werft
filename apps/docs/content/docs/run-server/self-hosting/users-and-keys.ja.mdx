@@ -10,7 +10,7 @@ outcome: "利用者ごとの認証手段と実行権限を発行します"
 <a id="무엇을-하게-되나" />
 ## 作業内容
 
-最初の admin と workspace を作成し、利用者ごとに API key を発行します。API key の廃止とセッション実行権限の取り消しを区別します。
+最初の admin と workspace を作成し、利用者ごとに API key を発行します。API key の廃止、セッション実行権限の取り消し、Slack 運用者 CLI コマンドを扱います。
 
 <a id="준비물" />
 ## 準備
@@ -137,9 +137,9 @@ KEY="$(scripts/test-ops.sh key create <owner_id> \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)"
 ```
 
-`<owner_id>` は、この key のセッションをまとめる名前です。利用者ごとに異なる値を決めます。Web コンソールのアカウントとは別であり、workspace id は使いません。
+`<owner_id>` は、この key のセッションをまとめる名前です。利用者ごとに異なる値を決めます。Webコンソールのアカウントとは別であり、workspace id は使いません。
 
-SDK と HTTP API はこのサーバーアドレスと key で接続します（[SDK のインストール](/getting-started/quickstart)）。
+SDK と HTTP API はこのサーバーアドレスと key で接続します（[SDK インストールから初回セッションまで](/getting-started/quickstart)）。
 
 Kubernetes では次を使います。
 
@@ -151,7 +151,9 @@ kubectl -n werft exec deploy/werft-api -c api -- \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover
 ```
 
-stdout には平文 key が一度だけ、stderr には key id が出力されます。平文は公開ログに保存せず、対象の利用者へ安全に渡します。利用者ごとの key 所有者識別子と Web コンソールのアカウントは別です。API key の scope は作業に必要な範囲に絞ります。
+stdout には平文 key が一度だけ、stderr には key id と有効期限（`expires_at`）が出力されます。平文は公開ログに保存せず、対象の利用者へ安全に渡します。利用者ごとの key 所有者識別子と Webコンソールのアカウントは別です。API key の scope は作業に必要な範囲に絞ります。
+
+key は発行から 90 日後に期限切れになります。別の長さは `--expires-in-days <days>` で指定し、その種類の key の最大有効期間（管理者が変えていなければ 365 日）まで受け付けます。最大有効期間を超えると、コマンドは key を作らず 1 で終了します。[ログインとキーの最大有効期間](#로그인과-키의-최대-수명)を参照してください。
 
 <a id="3-폐기-연락과-실행-권한" />
 ### 3. 廃止時の連絡と実行権限
@@ -173,10 +175,14 @@ API_CONTAINER は、この環境の status と Docker project label で確認し
 | grants revoke | 指定セッションの実行権限と資格情報を取り消し、実行の終了を要求します |
 | grants restore | execution が存在しないことの確認後に実行権限を戻します。廃止した API key は復活させません |
 
+workspace admin はコンテナに入らず、Web のログインセッションで同じ取り消しと復元ができます。`POST /v1/admin/sessions/{id}/execution-revocation` と `POST /v1/admin/sessions/{id}/execution-restore` に `{"reason": "<text>"}` を送ります。その workspace のセッションだけが対象で、セッション id を知っている場合にだけ使えます。共有範囲や非公開チャンネルに関係なく使え、応答と記録にはセッションの内容が入りません。API key からは呼べません。
+
+ホストの運用者が `grants revoke` で取り消したセッションは、運用者だけが `grants restore` で復元できます。admin が復元を呼ぶと 409 `REQUEST_STALE`（`details.reason_code` は `operator_revoked`）で拒否され、何も変わりません。誰が取り消したかの記録がない取り消しも運用者の取り消しとして扱います。`reason` はセッションのイベントに残り、そのセッションを見られる人（member を含む）が読めます。
+
 <a id="4-개인-key" />
 ### 4. 個人 key
 
-`keys create <owner_id>` で作った key は運用者 key です。Web コンソールの workspace の外で、その owner をまとまりとして使います。メンバーが Web で作ったセッションを API でも同じ一覧で見るには、そのメンバーの個人 key を作ります。
+`keys create <owner_id>` で作った key は運用者 key です。Webコンソールの workspace の外で、その owner をまとまりとして使います。メンバーが Web で作ったセッションを API でも同じ一覧で見るには、そのメンバーの個人 key を作ります。
 
 ```bash
 scripts/test-ops.sh key create --workspace <workspace_id> --personal <user_id> \
@@ -195,14 +201,14 @@ admin がログインセッションで `POST /v1/members/{user_id}/disable`（�
 - その人がリクエストした閉じていないセッションは引き継ぎ待ちになります。実行中の turn だけを終え、新しいメッセージは `409 TAKEOVER_REQUIRED` で拒否されます。admin が `GET /v1/takeovers` で一覧を見て `POST /v1/sessions/{id}/takeover` で引き継ぐと、その admin がリクエスト者になります。
 - `POST /v1/members/{user_id}/enable` は membership だけを戻します。失効したログインセッション、個人 key、Slack 連携は戻らないため、再ログインして key を新しく受け取ります。まだ誰も引き継いでいないセッションはその人に戻ります。
 - アカウント全体を止めるには `POST /v1/users/{user_id}/disable`・`/enable` を使います。対象が、呼び出した人が admin である workspace にだけ属するときに許可されます。
-- 外部ディレクトリ（SCIM）とは同期しません。社内 SSO から人を外してもここには反映されないため、この API を別途呼びます。
+- 外部ディレクトリ（SCIM）とは同期しません。社内 SSO から人を外してもここには反映されないため、この API を別途呼びます。呼ぶまでの間、その人のログインは[ログインの最大有効期間](#로그인과-키의-최대-수명)までしか続かず、Slack 連携はそのまま使えます。
 
 <a id="6-감사-기록과-보존-기간" />
 ### 6. 監査記録と保持期間
 
 権限判定は、拒否と、管理操作・承認・Slack 入力の許可を監査記録に残します。記録は変更できません。行の `request_id` は応答の `X-Request-Id` で、そのリクエストが残した receipt と同じです。
 
-- **読み取り.** admin はコンソールの設定 > ワークスペース > 監査記録で、期間・種類・人で絞り込み、同じリクエストの行をつなげて見て、NDJSON ファイルにエクスポートします。同じ内容をログインセッションで `GET /v1/audit/events`（`limit` 既定 50、最大 200）で読みます。member と API key は `403` です。
+- **読み取り.** admin はコンソールの設定 > ワークスペース > 監査記録で、期間・種類・人・エージェントで絞り込み、同じリクエストの行をつなげて見て、NDJSON ファイルにエクスポートします。MCP 呼び出しの行にはサーバーとツールが表示されます。絞り込みはアドレスにも載せられます（`?agent_id=`、`action=`、`period=day|week|month`、`kind=`、`actor_user_id=`）。同じ内容をログインセッションで `GET /v1/audit/events`（`limit` 既定 50、最大 200）で読みます。member と API key は `403` です。
 - **エクスポート.** `Accept: application/x-ndjson` を付けると、絞り込んだ行すべてを一行ずつ送り、最後の行は `{"kind":"end","rows":N}` です。行数やかかった時間で打ち切らず、ページごとに読んで合う行を最後まで送ります。API プロセスごとに一つの workspace で同時に一つだけ動き、同じプロセスに来た二つ目は拒否せず順番を待ちます。待っている間、その応答には `{"kind":"waiting","ahead":N}` の行だけが来ます（`N` は先に進むエクスポートの数で、変わったときと 15 秒ごとに送ります）。終わりの行がないファイルは完全ではないため、受け取った最後の行の `cursor` で呼び直します。
 - **保持期間.** 既定 90 日です。admin がログインセッションで `POST /v1/workspaces/{id}/audit-retention`（`{"audit_retention_days": …}`、30〜3650）で変えます。現在の値は `GET /v1/auth/me` の `workspace.settings` にあります。期間を過ぎた判定行は reconciler が削除します。receipt は削除しませんが、監査記録には保持期間内のものだけが出ます。
 
@@ -213,7 +219,7 @@ admin でも、共有範囲外のセッションは一覧・詳細・turn に表
 
 - **管理一覧.** `GET /v1/admin/sessions` で、admin は範囲に関係なく workspace のセッションを新しい順に見ます。項目は作成者、agent release、状態、共有範囲などのメタデータだけで、メッセージ・タイトル・要約はありません。
 - **監査閲覧.** `POST /v1/sessions/{id}/audit-read`（`{"justification": "…"}`）はセッション詳細と turn の 1 ページ（`cursor`・`limit`）を返し、読むたびに監査記録が一つ残ります。読むだけなので、その後もメッセージ・回答・終了は `404` です。
-- **管理終了.** `POST /v1/admin/sessions/{id}/terminate`（`{"expected_revision": …, "justification": "…"}`）で、admin は範囲に関係なくセッションを止めます。理由が停止理由になります。
+- **管理終了.** `POST /v1/admin/sessions/{id}/terminate`（`{"expected_revision": …, "justification": "…"}`）で、admin は範囲に関係なくセッションを止めます。理由が停止理由になり、依頼者のセッション画面にも表示されます。こうして止めたセッションの再開と `start_fresh` は `403`（`reason_code: admin_terminated`）なので、依頼者は新しいセッションを開いて続けます。コンソールのセッション一覧に表示される開いたセッションは、行の末尾の **管理者による終了** で同じことができます。
 - **管理復旧.** `POST /v1/admin/sessions/{id}/recovery-decisions` で、admin だけが範囲に関係なく復旧の決定を出します。本文は[セッションの復旧](/run-server/self-hosting/recover#1-멈춘-세션-복구)の復旧決定と同じで、その `reason` が理由です。
 - **引き継ぎ.** 離れたメンバーのセッションが引き継ぐ人に見えない範囲なら、`POST /v1/sessions/{id}/takeover` に `{"justification": "…"}` を渡します。なければ `403`（`reason_code: justification_required`）です。
 - **プライベートチャンネルのセッションの引き継ぎ.** `private_channel` セッションは、そのチャンネルの現在のメンバーでセッションに書き込める人が同じ経路で引き継ぎ、理由は求めません。admin もチャンネルのメンバーでなければ `404` です。
@@ -225,8 +231,140 @@ admin でも、共有範囲外のセッションは一覧・詳細・turn に表
 
 - `GET /v1/auth/me/login-sessions` は有効な自分のログインを示します。リクエストしたログインは `current: true` です。
 - `DELETE /v1/auth/me/login-sessions/{id}` はそのログイン一つを、`POST /v1/auth/me/login-sessions/revoke-others` はリクエストしたログイン以外をすべて切ります。リクエストしたログインを切ると、そのブラウザーの cookie も消します。
-- 切られたログインは次のリクエストから `401` です。この版から、そのログインで開いていたセッション画面（イベントストリーム）は切った時点ですぐに閉じ、切った後の新しいイベントを受け取りません。ログアウト、パスワード再設定、admin の復旧で切られたログインも同じです。
+- 切られたログインは次のリクエストから `401` です。そのログインで開いていたセッション画面（イベントストリーム）は切った時点ですぐに閉じ、切った後の新しいイベントを受け取りません。ログアウト、パスワード再設定、admin の復旧で切られたログインも同じです。
 - 本人が切らなくても終わるログインがほかにもあり、すべて同じです。メンバーやアカウントの無効化、SSO をオフ、ログイン手段の解除、パスワードログインを閉じることで切られたログインと、一人あたり 10 件を超えて新しいログインに押し出される最も古いログインです。
+
+<a id="로그인과-키의-최대-수명" />
+#### ログインとキーの最大有効期間
+
+インストールには、ログインと API key の種類ごとに日数で決めた最大有効期間があります。admin が自分のログインセッションから `GET`・`PATCH /v1/credential-lifetimes` で読み、変更します。API key ではできません（`403`）。環境変数では設定しません。
+
+| 種類 | フィールド | 既定値 | 指定できる値 |
+| --- | --- | --- | --- |
+| ログイン（cookie） | `web_session_max_days` | 90 | 1〜365、または `null`（上限なし） |
+| 個人 key | `personal_key_max_days` | 365 | 1〜365、または `null` |
+| エージェント key | `agent_key_max_days` | 365 | 1〜365、または `null` |
+| 運用者 key（key CLI、`<owner_id>`） | `operator_key_max_days` | 365 | 1〜365、または `null` |
+| 組織管理 key（未提供） | `org_admin_key_max_days` | 90 | 1〜365。`null` は拒否されます |
+
+- **ログイン。** 14 日間使わないと終わる点はそのままです。加えて、どれだけ使っていても、ログインした時点から数えた最大有効期間に達すると終わります。その人は再度ログインし、その間もエージェントセッションはサーバーで動き続けます。最大有効期間はリクエストごとに読むため、値を下げるとすぐに効き、すでにそれより古いログインは次のリクエストで再ログインになります。
+- **key。** 最大有効期間は key の発行時に適用されます。期限なしで発行した key は 90 日、最大有効期間のほうが短ければその値になり、最大有効期間より先の期限は拒否されます（`400 BAD_REQUEST`、`details.reason_code: expires_beyond_max`）。すでにある key は、最大有効期間を変えても変わりません。期限があってもなくても同じです。
+- **上限なし。** `null` にすると、その種類には独自の終わりがありません。ログインは使っている間スライドし続け、期限なしで発行した key は取り消すまで有効です。
+- **receipt。** 変更のたびに、すべての種類の変更前と変更後の日数を持つ `set_credential_lifetimes` receipt が残ります。
+- **ログインの最大有効期間が防ぐもの。** パスワードログインを閉じたインストール（`emergency_only`）では、再ログインの時が、社内 SSO にその人のアカウントがまだあるかを問い合わせる時です。パスワードが開いていると、SSO から外された人もパスワードで再び入れるため、メンバーを無効化します（[手順 5](#5-멤버-내보내기와-인수)）。
+
+<a id="9-slack-운영자-cli" />
+### 9. Slack 運用者 CLI
+
+通常の Slack アプリ設置とボット許可一覧はコンソールで扱います（[Slack の接続と設定](/integrations/slack)）。手動で作った Slack アプリの登録や障害復旧にだけ運用者 CLI（`slack-install.ts`、`slack-app.ts`）を使います。
+
+<a id="api-컨테이너에서-실행" />
+#### API コンテナ内で実行する
+
+Slack 運用者 CLI は api イメージ内に含まれており、ホストの checkout や Bun なしで api コンテナ内で実行できます。
+
+[単一サーバー設置](/run-server/self-hosting/single-server)（test-ops バンドル）では compose project label で api コンテナを探します。`TEST_OPS_PROJECT` を変更した場合は `werft-test-ops` を置き換えます。
+
+```bash
+API_CONTAINER="$(docker ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=api)"
+docker exec "$API_CONTAINER" bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
+```
+
+[Kubernetes](/run-server/self-hosting/kubernetes) では [設置の context・namespace・fullname 確認](/run-server/self-hosting/kubernetes#준비물) に従ったあと、api コンテナ内で実行します。
+
+```bash
+kubectl -n werft exec deploy/werft-api -c api -- bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
+```
+
+リポジトリ checkout のローカルスタックでは次のように実行します。
+
+```bash
+docker compose --profile apps exec -T api bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
+```
+
+<a id="수동-slack-설치-등록" />
+#### 手動 Slack インストールの登録
+
+Slack で手動作成・インストールしたアプリは bot token でインストールを登録します。アプリには `users:read` bot scope が必要で、トークンは引数に渡さず環境変数 `SLACK_BOT_TOKEN` だけで渡します。
+
+単一サーバー設置では `docker exec -e` でシェル変数を渡します。
+
+```bash
+API_CONTAINER="$(docker ps -q --filter label=com.docker.compose.project=werft-test-ops --filter label=com.docker.compose.service=api)"
+read -rs SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN
+docker exec -e SLACK_BOT_TOKEN "$API_CONTAINER" \
+  bun run apps/control-host/src/cli/slack-install.ts register --workspace "$WS" --app-id A0123ABCD
+unset SLACK_BOT_TOKEN
+```
+
+Kubernetes では `kubectl exec` に環境変数オプションがないため stdin でトークンを渡します。
+
+```bash
+read -rs SLACK_BOT_TOKEN
+printf '%s\n' "$SLACK_BOT_TOKEN" | kubectl -n werft exec -i deploy/werft-api -c api -- sh -c \
+  'IFS= read -r SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN && exec bun run apps/control-host/src/cli/slack-install.ts register --workspace "$1" --app-id "$2"' \
+  sh "$WS" A0123ABCD
+unset SLACK_BOT_TOKEN
+```
+
+ローカルスタックでは package script を使います。
+
+```bash
+read -rs SLACK_BOT_TOKEN && export SLACK_BOT_TOKEN
+bun run slack-install register --workspace "$WS" --app-id A0123ABCD
+unset SLACK_BOT_TOKEN
+```
+
+同じコマンドを再実行すると既存インストールを再確認します。失敗時の終了コードは次のとおりです。
+
+| 終了コード | 意味 |
+| --- | --- |
+| 0 | 確認済みインストールが存在する |
+| 1 | その他のエラー |
+| 2 | 引数または環境変数が不正 |
+| 3 | Slack が token を拒否した、または到達できない |
+| 4 | アプリとチームが別ワークスペースに属する（`workspace_conflict`） |
+| 5 | 登録中にインストールが解除された（`revoked`） |
+| 6 | ワークスペースが見つからない（`workspace_not_found`） |
+| 7 | token が `--app-id` と別アプリのもの（`app_mismatch`） |
+
+<a id="slack-앱-생성마무리봇-허용-cli" />
+#### Slack アプリ作成・確定・ボット許可 CLI
+
+`slack-app.ts` は `DATABASE_URL`、`PLATFORM_SECRET_KEY`（または `PLATFORM_SECRET_KEY_FILE`）、`CONSOLE_ORIGIN` を使います。連携用アプリの作成応答が失われ 60 秒経過して `uncertain: true` になったら、`api.slack.com/apps` で重複アプリを削除してから `--replace-uncertain` で作り直します。
+
+```bash
+bun run apps/control-host/src/cli/slack-app.ts create --workspace "$WORKSPACE_ID" --agent <agent_id>
+bun run apps/control-host/src/cli/slack-app.ts create --kind link --workspace "$WORKSPACE_ID" --replace-uncertain
+bun run apps/control-host/src/cli/slack-app.ts finalize --agent <agent_id>
+bun run apps/control-host/src/cli/slack-app.ts list-bots --agent <agent_id>
+bun run apps/control-host/src/cli/slack-app.ts allow-bot --agent <agent_id> --bot <bot_user_id>
+bun run apps/control-host/src/cli/slack-app.ts disallow-bot --agent <agent_id> --bot <bot_user_id>
+```
+
+| サブコマンド | 用途 |
+| --- | --- |
+| `create --workspace … --agent …` | エージェント用 Slack アプリを作成する |
+| `create --kind link --workspace …` | ワークスペース連携用アプリを作成する（`--replace-uncertain` で停止した作成を置き換え） |
+| `finalize --agent …` | イベントリクエスト URL を含めてエージェントアプリの manifest を再送する |
+| `list-bots --agent …` | エージェントが応答するボット許可一覧を表示する |
+| `allow-bot --agent … --bot …` | ボットを許可一覧に追加し `set_slack_allowed_bots` receipt を残す |
+| `disallow-bot --agent … --bot …` | ボットを許可一覧から外し `set_slack_allowed_bots` receipt を残す |
+
+| 終了コード | 意味 |
+| --- | --- |
+| 0 | 作成・確定・ボットコマンドが成功した |
+| 1 | 予期しないエラー |
+| 2 | 引数の使い方が誤っている |
+| 3 | App Configuration Token が未設定または Slack に拒否された |
+| 4 | エージェント・ワークスペースまたは作成済みアプリが見つからない |
+| 5 | エージェントに有効な release がない |
+| 6 | アプリが作成中（60 秒未満）または削除中である |
+| 7 | Slack による拒否または通信失敗 |
+| 8 | https イベント URL が未設定（`events_url_unset`） |
+| 9 | 保存済み秘密値を復号できない（`master_key_mismatch`） |
+| 10 | ボット追加が拒否されたか、許可ボットが 20 件を超える |
+| 11 | エージェントの Slack アプリが未インストールである |
 
 <a id="확인" />
 ## 確認
@@ -248,4 +386,4 @@ admin でも、共有範囲外のセッションは一覧・詳細・turn に表
 <a id="다음에-읽을-곳" />
 ## 次に読む
 
-[モデル接続](/run-server/self-hosting/model-connections)、[SDK のインストール](/getting-started/quickstart)。
+[モデル接続](/run-server/self-hosting/model-connections)、[SDK インストールから初回セッションまで](/getting-started/quickstart)、[Slack の接続と設定](/integrations/slack)。

@@ -1,17 +1,27 @@
 ---
-title: "시작"
-description: 세션 생성 요청의 필드, 응답, Idempotency-Key, 목록·공유 범위·제목, 오류
+title: "세션 시작하기"
+description: 저장소 지정·생략, 미리보기 세션, Idempotency-Key, 목록·공유 범위·제목·오류를 다룬다.
 ---
 
-세션은 에이전트 release 하나로 도는 대화다. release가 고정한 연결·모델·런타임·도구로 돌고, 저장소는 고르거나 빼고 시작한다. 세션을 만들면 첫 메시지가 turn 1로 접수되고, scheduler가 그 세션의 worker 컨테이너를 띄운다. scope는 `sessions:write`다. SDK 예제는 [SDK 설치](/getting-started/install#클라이언트-만들기)에서 만든 `werft` 클라이언트를, HTTP API 예제는 서버 주소 `API`와 key `KEY` 셸 변수와, 미리 만든 release id `WERFT_AGENT_RELEASE_ID` 환경 변수를 쓴다([만들기](/agents/create)).
+SDK·HTTP API 개발자와 웹 콘솔 사용자가 저장소 유무, 모델, 미리보기 조건에 맞춰 세션을 시작하고 조회·공유하는 방법을 안내한다.
 
-웹 콘솔에서는 에이전트 상세의 "이 에이전트로 새 세션"을 누르고 첫 메시지를 보낸다. 세션은 활성 release로 시작하고(GitHub 설정이 있는 에이전트는 저장소 없이, 설정이 없는 옛 에이전트는 release의 저장소로), 같은 `POST /v1/sessions`를 로그인한 사용자 권한으로 부른다. 화면에서 미리 알 수 있는 상태(활성 release 없음, 일시 정지, 권한 없음 등)에서는 버튼이 꺼지고 그 이유가 보인다. 자격 연결 누락처럼 보낸 뒤에야 아는 거절은 대화상자에 이유가 나온다.
+세션은 에이전트의 활성 release로 실행되는 대화다. 세션을 만들면 첫 메시지가 turn 1로 접수되고 scheduler가 작업용 worker 컨테이너를 띄운다(필요 scope: `sessions:write`). 아래 SDK 예제는 [SDK 설치](/getting-started/quickstart#create-a-client)에서 만든 `werft` 클라이언트를, HTTP API 예제는 `API`·`KEY` 셸 변수와 `WERFT_AGENT_RELEASE_ID` 환경 변수를 사용한다([에이전트 만들기와 설정](/agents/create)).
 
 <Callout>
-예제의 `GATE-SPEC {…}` 메시지는 [개발용 서버](/run-server/dev-server)의 fake 모델이 읽는 대본이다. fake 모델은 대본대로 도구를 부르고 답하므로 출력이 늘 같다. 실제 모델로 띄운 서버에서는 같은 도구 호출과 출력이 나오지 않으니 평소의 지시를 보낸다.
+예제의 `GATE-SPEC {…}` 문자열은 [개발용 서버](/run-server/dev-server)의 fake 모델이 읽는 대본이다. 실제 모델로 띄운 서버에서는 일반 지시 문장을 보낸다.
 </Callout>
 
-## 만들기
+## 웹 콘솔에서 시작하기
+
+1. 왼쪽 사이드바에서 **에이전트**를 열고 사용할 에이전트 상세 화면으로 이동한다.
+2. **이 에이전트로 새 세션**을 누르고 첫 메시지를 쓴 뒤, **누가 보나**에서 **나만 보기**(만든 사람만)나 **팀이 보기**(`workspace`, 워크스페이스 전체이며 아래 표의 `team`과 다르다)를 골라 보낸다. 고른 것은 사람마다 워크스페이스별로 기억되어 다음 대화상자의 기본값이 된다. 처음에는 **팀이 보기**다.
+3. 게시 전(아직 쓰는 설정이 없음)·일시 정지·권한 없음처럼 미리 알 수 있는 상태에서는 버튼이 비활성화되고 사유가 표시되며, 자격 연결 누락 같은 실행 거절은 대화상자에 사유가 뜬다.
+
+에이전트 상세 화면을 거치지 않고 사이드바 맨 위의 **새 대화**로도 시작할 수 있다. 대화상자에서 에이전트를 고르고(에이전트가 여덟 개를 넘으면 이름으로 찾는 칸이 나온다) **첫 글**을 쓴 뒤 `Enter`로 보낸다(`Shift+Enter`로 줄바꿈). 세션이 만들어지면 그 세션 화면이 열리고, 첫 글의 앞부분이 세션 제목이 된다. 이 대화상자에는 **누가 보나** 선택이 없고, 기억된 선택(없으면 **팀이 보기**)을 그대로 쓰며 기억값은 바꾸지 않는다. 긴급 정지 중이거나 쓰는 설정이 없는 에이전트는 고를 수 없고, `sessions:write` 권한이 없으면 **새 대화**가 비활성화된다.
+
+## API·SDK로 세션 만들기
+
+`POST /v1/sessions`로 세션을 만들면 `201` 응답으로 접수 결과(`status: "queued"`)가 돌아온다. 실행 결과와 턴 상태는 [상태와 수명](/sessions/lifecycle) 절차로 확인한다.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -65,21 +75,75 @@ SID=$(echo "$created" | jq -r .session_id)
 </Tab>
 </Tabs>
 
-| 필드 | 필수 | 내용 |
+| 필드 | 필수 | 설명 |
 | --- | --- | --- |
-| `repository_id` | | 카탈로그의 저장소 id. 보내면 worker가 이 저장소를 clone한다. 워크스페이스 상한과 에이전트의 GitHub 설정 안이어야 한다. 빼면 GitHub 설정이 있는 에이전트는 저장소 없이 시작하고 필요한 저장소만 붙이며, 설정이 없는 옛 에이전트는 release의 저장소로 시작한다([저장소 없는 세션](/sessions/without-repository)) |
-| `message` | 예 | 첫 turn의 입력. UTF-8 32,768바이트까지 |
-| `model` | | release의 연결이 제공하는 모델 중 하나. 빼면 release 카드의 모델 |
-| `title` | | 세션 이름. 빼면 첫 `message`에서 만든다([제목](#제목)) |
-| `agent_release_id` | 예 | 에이전트를 알아보는 칸이다. 그 에이전트의 release면 어느 것이든 된다. 세션은 늘 에이전트의 지금 설정(활성 release)을 쓴다. 실제로 쓴 release는 세션 상세의 `agent`(`release_label`, `release_version_no`, `release_is_active`)에 보인다. 단 preview(시험)는 예외로, 보낸 release로 돈다([세션에 묶기](/agents/create#세션에-묶기)). 그 release의 연결이 꺼졌거나 모델이 연결 목록에서 빠졌으면 409 `RELEASE_SPEC_UNAVAILABLE` |
+| `agent_release_id` | 예 | 대상 에이전트를 식별하는 release ID |
+| `message` | 예 | 첫 턴 입력 (UTF-8 최대 32,768바이트) |
+| `repository_id` | 아니요 | 카탈로그의 저장소 ID (생략 시 저장소 없이 시작) |
+| `model` | 아니요 | 연결이 제공하는 모델 ID (생략 시 release 카드의 모델) |
+| `title` | 아니요 | 세션 제목 (생략 시 첫 `message`에서 자동 생성) |
+| `preview` | 아니요 | `true`면 게시 전 미리보기 세션 생성 (웹 로그인 전용) |
 
-응답은 201이다. 접수만 된 것이고 결과는 turn 조회로 본다([상태와 수명](/sessions/lifecycle)).
+`agent_release_id`는 에이전트를 가리키는 식별자이며, 일반 세션은 옛 release ID를 보내더라도 항상 에이전트의 현재 활성 release로 시작한다([세션에 묶기](/agents/create#세션에-묶기)). 실제로 사용된 release는 세션 상세의 `agent`(`release_label`, `release_version_no`, `release_is_active`)에서 확인한다. 연결이 꺼졌거나 모델이 목록에서 빠졌으면 `409 RELEASE_SPEC_UNAVAILABLE`다.
+
+## 저장소 없이 시작하기 [#without-repository]
+
+`repository_id`를 생략하면 worker가 저장소를 clone하지 않고 빈 작업 공간에서 시작한다(`repository_id: null`, `repository: null`). GitHub 설정이 있는 에이전트는 저장소 없이 시작하는 것이 기본 동작이며, 세션 도중 `list_repositories`로 허용된 저장소를 확인하고 필요한 저장소만 `attach_repository`로 붙인다([세션 도중 저장소 붙이기](/integrations/github#세션-도중-저장소-붙이기)).
+
+<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
+<Tab>
+
+```ts
+const created = await werft.sessions.create({
+  agent_release_id: process.env.WERFT_AGENT_RELEASE_ID ?? "",
+  message: 'GATE-SPEC {"id":"no-repo","steps":[],"final":"no repository here"}',
+});
+console.log(created.status);
+const session = await werft.sessions.get(created.session_id);
+console.log(session.repository_id, session.repository);
+```
+
+```text
+queued
+null null
+```
+
+</Tab>
+<Tab>
+
+```bash
+NOREPO=$(curl -sS "$API/v1/sessions" \
+  -H "Authorization: Bearer $KEY" \
+  -H 'Content-Type: application/json' \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -d "$(jq -nc --arg m 'GATE-SPEC {"id":"no-repo","steps":[],"final":"no repository here"}' \
+    '{agent_release_id: env.WERFT_AGENT_RELEASE_ID, message: $m}')" | jq -r .session_id)
+curl -sS "$API/v1/sessions/$NOREPO" -H "Authorization: Bearer $KEY" | jq -c '{repository_id, repository}'
+```
+
+```text
+{"repository_id":null,"repository":null}
+```
+
+</Tab>
+</Tabs>
+
+시작 저장소가 없으면 저장소의 `CLAUDE.md`를 읽지 않고, 저장소를 붙이지 않은 상태에서 [push 요청](/approvals/request)을 보내면 `409 PUSH_SOURCE_MISSING`이다. 저장소 없는 세션에서 남길 결과물은 작업 공간 루트의 `out/` 아래에 두면 checkpoint가 산출물로 수집한다. 저장소 없는 세션의 checkpoint는 의존성·캐시 폴더(`node_modules/`, `.venv/`, `__pycache__/`, `.cache/`)를 어느 깊이에 있든 담지 않고, 빌드 출력 폴더(`dist/`, `build/`, `target/`, `.next/`, `.nuxt/`, `.svelte-kit/`, `.turbo/`, `.gradle/`)는 작업 공간 맨 위에 있을 때만 담지 않는다. 그래서 다른 worker에서 복원하면 이 폴더가 없으므로 의존성을 다시 설치하고 다시 빌드해야 한다. `src/build/`처럼 더 깊은 곳의 같은 이름 폴더는 그대로 담는다. GitHub 설정이 없는 에이전트가 release에 저장소를 고정해 둔 경우에만 생략 시 그 저장소로 시작한다.
+
+## 미리보기
+
+에이전트 관리자는 release를 게시하기 전에 `"preview": true`로 미리보기 세션을 열어 혼자 시험할 수 있다([게시하기 전에 시험하기](/agents/create#게시하기-전에-미리-써-보기)).
+
+- **보낸 release에 고정**: 한 번도 활성화하지 않은 release로도 시작하며, 일반 세션과 달리 활성 release가 바뀌어도 턴 경계에서 따라가지 않는다.
+- **웹 로그인 관리자 전용**: API 키나 Slack에서 보내면 `400 BAD_REQUEST`(`reason_code: preview_web_only`)다. 에이전트 바깥쪽 사람은 `404`, 읽기만 가능한 사람은 `403 FORBIDDEN`(`reason_code: role`)을 받는다.
+- **본인 전용·실행 중 권한 재검사**: 만든 사람에게만 보이며 공유를 넓힐 수 없다(`409 REVISION_CONFLICT`, `reason_code: preview_session`). 후속 메시지·재개·대기 요청 응답 시점에도 현재 관리자인지 다시 확인한다.
+- **실제 실행·성과 제외**: 동일한 도구와 권한으로 실행되고 비용에 포함되지만 성과 집계에서는 빠진다. 세션 응답의 `preview`가 `true`다.
 
 ## Idempotency-Key
 
-세션 API의 모든 POST에는 `Idempotency-Key` 헤더가 필요하다. 응답을 받지 못했으면 **같은 key와 같은 본문**으로 다시 보낸다. 서버는 명령을 한 번만 실행한다. 세션 생성과 메시지는 처음 응답을 그대로 돌려주고, interrupt 같은 제어는 그 receipt의 지금 상태를 돌려준다. 같은 key에 다른 본문이면 409 `IDEMPOTENCY_CONFLICT`다.
+세션 API의 모든 POST 요청에는 `Idempotency-Key` 헤더가 필수다(누락 시 `400`). 네트워크 오류나 timeout으로 응답을 못 받았을 때 **같은 키와 같은 본문**으로 재전송하면 서버는 한 번만 실행하고 원래 응답(제어 명령은 현재 receipt 상태)을 돌려준다. 같은 키에 다른 본문을 보내면 `409 IDEMPOTENCY_CONFLICT`이며, 새 의도에는 반드시 새 키를 써야 한다.
 
-SDK는 호출마다 key를 하나 만들고, 그 호출의 재시도에 같은 key를 보낸다. 프로세스를 다시 띄운 뒤에도 같은 명령으로 이어 가려면 key를 직접 만들어 `idempotencyKey`로 넘긴다.
+SDK는 호출마다 키를 자동 생성해 재시도에 재사용한다. 프로세스 재시작 뒤에도 같은 요청으로 이어 가려면 `idempotencyKey`를 직접 생성해 넘긴다.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -118,14 +182,12 @@ second=$(curl -sS "$API/v1/sessions" -H "Authorization: Bearer $KEY" -H 'Content
 same session
 ```
 
-헤더가 없으면 400이다. 레퍼런스: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
-
 </Tab>
 </Tabs>
 
-새 의도에는 새 key를 쓴다. timeout 뒤 새 key로 보내면 세션이 둘 생길 수 있다.
+## 목록과 상세 보기
 
-## 목록 보기
+호출자가 볼 수 있는 세션만 반환된다. SDK는 `await`으로 첫 페이지를, `for await`으로 전체 페이지를 순회한다.
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -136,50 +198,8 @@ for (const session of page.items) {
   console.log(session.id, session.title, session.status);
 }
 
-// for await walks every page.
-for await (const session of werft.sessions.list({ status: "idle" })) {
-  console.log(session.id);
-}
-```
-
-`await`하면 첫 페이지(`items`, `next_cursor`, `nextPage()`)를, `for await`하면 모든 페이지의 항목을 준다.
-
-</Tab>
-<Tab>
-
-```bash
-curl -sS "$API/v1/sessions?limit=5" -H "Authorization: Bearer $KEY" | jq -c '.items[] | {id, title, status}'
-```
-
-다음 페이지는 응답의 `next_cursor`를 `cursor`로 넘겨 읽는다.
-
-레퍼런스: [`GET /v1/sessions`](/reference/http-api/sessions/listSessions)
-
-</Tab>
-</Tabs>
-
-`limit`, `status`로 거른다. key가 볼 수 있는 세션만 나온다.
-
-`relation`은 볼 수 있는 세션 가운데서만 더 좁힌다. `started`는 내가 시작한 세션(key라면 그 key나 key를 만든 사람이 시작한 세션), `shared`는 남이 시작해 나를 지정하거나 내가 속한 팀을 지정해 공유한 세션, `administered`는 내가 관리하는(직접 또는 팀으로) 에이전트의 세션이다. 워크스페이스 전체에 보이는 남의 세션은 `all`(기본값)에만 나온다. `q`는 제목에 그 글자가 들어 있거나(대소문자 무시) id가 그 글자로 시작하는 세션을 찾는다. `agent_id`는 그 에이전트의 release로 만든 세션만 남긴다(어느 release든).
-
-각 항목의 `agent`(`id`, `name`, `release_version_no`, `release_label`)는 세션이 묶인 에이전트와 release다. `release_version_no`는 그 release가 쓰는 카드 version이고, `release_label`은 release의 이름(만든 시각, 예: `2026-10-30_14:30:28`)이다. 에이전트 release 없이 만든 세션은 `null`이다. `created_by`(`user_id`, `display_name`)는 세션을 시작한 사람이고, key로 만든 세션은 key를 만든 사람이다. 인계 뒤에도 바뀌지 않는다. 인계받은 사람은 그 세션을 읽을 수 있지만 `started`에는 시작한 사람에게만 나온다. `channel`은 세션을 만든 요청이 들어온 곳(`web`, `api`, `slack`)이다. 시작한 사람이나 경로를 기록에서 알 수 없는 예전 세션은 `null`이다. `slack_permalink`는 Slack에서 시작한 세션의 첫 메시지 링크다([원래 Slack 메시지 링크](/integrations/slack#원래-slack-메시지-링크)). 다른 경로로 만든 세션과 링크를 남기기 전 세션은 `null`이다.
-
-상태별 개수는 SDK에 없어 HTTP API로 읽는다. `GET /v1/sessions/counts`는 같은 `relation`·`q`로 목록을 끝까지 읽었을 때 상태별로 몇 개인지와 `total`을 준다. 볼 수 없는 세션은 세지 않는다. `cut_off`는 `idle` 가운데 마지막 turn이 worker의 lease를 잃어 끊긴 세션(목록 항목의 `last_turn_cut_off`)의 수다. 이 세션들은 `idle`에도 들어 있다. 콘솔은 이 세션을 "중단됨" 탭에, 나머지를 "쉬는 중" 탭에 나눠 보인다. 목록에서는 `status=idle&last_turn_cut_off=true`·`false`로 같은 두 묶음을 읽는다.
-
-```bash
-curl -sS "$API/v1/sessions/counts?relation=started" -H "Authorization: Bearer $KEY" | jq -c
-```
-
-레퍼런스: [`GET /v1/sessions/counts`](/reference/http-api/sessions/countSessions)
-
-목록과 상세의 `repository`는 세션을 만들 때의 저장소다. `id`는 카탈로그 키(`repository_id`와 같다), `full_name`은 화면에 보일 이름으로 저장소 URL에서 host·인증 정보·query·`.git`을 뺀 경로(`owner/name`, 그룹이 있으면 `group/sub/name`)이고 그렇게 읽히지 않는 URL이면 카탈로그 키다. `branch`는 worker가 clone한 브랜치이고, push가 쓰는 `agent/<session-id>`가 아니다. 세 값 모두 세션을 만들 때 적어 둔 것이라 운영자가 나중에 카탈로그를 바꾸거나 저장소를 빼도 바뀌지 않는다. 저장소 없이 만든 세션은 `repository`가 `null`이고, 카탈로그가 생기기 전에 만든 세션은 `id`가 `null`이다. 저장소 URL 자체는 어떤 응답에도 나오지 않는다.
-
-<Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
-<Tab>
-
-```ts
-const session = await werft.sessions.get(sessionId);
-console.log(session.repository);
+const detail = await werft.sessions.get(sessionId);
+console.log(detail.repository);
 ```
 
 ```text
@@ -190,28 +210,36 @@ console.log(session.repository);
 <Tab>
 
 ```bash
+curl -sS "$API/v1/sessions?limit=5" -H "Authorization: Bearer $KEY" | jq -c '.items[] | {id, title, status}'
+curl -sS "$API/v1/sessions/counts?relation=started" -H "Authorization: Bearer $KEY" | jq -c
 curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .repository
-# {"id":"sample-app","full_name":"agent/sample-app","branch":"main"}
 ```
 
-레퍼런스: [`GET /v1/sessions/{id}`](/reference/http-api/sessions/getSession)
+```text
+{"id":"sample-app","full_name":"agent/sample-app","branch":"main"}
+```
+
+레퍼런스: [`GET /v1/sessions`](/reference/http-api/sessions/listSessions), [`GET /v1/sessions/counts`](/reference/http-api/sessions/countSessions), [`GET /v1/sessions/{id}`](/reference/http-api/sessions/getSession)
 
 </Tab>
 </Tabs>
 
-## 미리보기
+| 쿼리 파라미터 | 설명 |
+| --- | --- |
+| `limit`, `cursor` | 페이지 크기와 다음 페이지 커서(`next_cursor`) |
+| `status` | 세션 상태로 필터링 |
+| `relation` | `all`(기본), `started`(내가 시작), `shared`(지정 공유), `administered`(관리 에이전트) |
+| `q` | 제목 부분 일치(대소문자 무시) 또는 세션 ID 접두사 검색 |
+| `agent_id` | 특정 에이전트의 세션만 필터링 |
+| `last_turn_cut_off` | `status=idle`과 함께 쓰면 lease 유실 중단 세션(`true`)·정상 대기(`false`) 구분 |
 
-에이전트의 관리자는 게시하기 전에 release를 혼자 돌려 본다. 만들기 요청에 `"preview": true`를 더하면 미리보기 세션이고, 한 번도 켜지 않은 release로도 시작한다([게시하기 전에 미리 써 보기](/agents/create#게시하기-전에-미리-써-보기)).
+`GET /v1/sessions/counts`는 상태별 개수와 `total`, 그리고 `idle` 중 마지막 턴이 lease 유실로 끊긴 `cut_off` 수를 반환한다(HTTP API 전용). 콘솔 세션 목록의 **전체**·**쉬는 중**·**중단됨**·**멈춤**·**실패** 탭은 수가 1,000개를 넘으면 `1,000+`로 보인다. 각 세션의 `agent`는 에이전트·release 정보를, `created_by`는 세션 시작자(인계 후에도 불변), `channel`은 생성 경로(`web`·`api`·`slack`), `slack_permalink`는 Slack 시작 메시지 링크를 담는다. `repository`는 생성 시점의 `id`·`full_name`·clone한 `branch` 스냅샷이며 저장소 URL은 노출하지 않는다.
 
-- 웹 콘솔에 로그인한 사람만 보낸다. API key나 Slack에서 보내면 400 `BAD_REQUEST`(`reason_code: preview_web_only`)다.
-- 그 release의 에이전트를 관리해야 한다. 에이전트를 볼 수 없는 사람은 없는 release와 같은 404이고, 볼 수 있지만 관리자가 아니면 403 `FORBIDDEN`(`reason_code: role`)이다.
-- 세션은 만든 사람에게만 보이고 공유를 넓힐 수 없다(409 `REVISION_CONFLICT`, `reason_code: preview_session`). 메시지를 더하거나 이어 가거나 대기 요청에 답하는 모든 요청은 그때도 관리자인지 다시 보고, 아니면 403(`reason_code: role`)이다.
-- 진짜 실행이다. 같은 도구와 권한으로 돌고 사용량과 비용도 센다. 성과 판정에는 들어가지 않는다.
-- 세션 목록과 상세의 `preview`가 `true`다.
+다른 세션의 체크포인트에서 갈라진 세션이면 상세의 `forked_from`이 갈라져 나온 세션과 그 체크포인트 `revision`을 담고, `forks`는 여기서 갈라진 세션을 최근 것부터 20개까지 담는다(호출자가 볼 수 없는 세션은 이름과 링크를 감추거나 목록에서 뺀다). 웹 콘솔에서는 제목 아래 줄("…에서 갈라짐 · 체크포인트 #n · 여기서 갈라진 세션 n개")과 **상세** 탭의 **갈라져 나온 곳**·**여기서 갈라진 세션** 묶음으로 서로 오간다.
 
 ## 공유 범위
 
-세션을 누가 볼 수 있는지는 공유 범위로 읽는다. 세션을 볼 수 있으면 누구나 읽는다. scope는 `sessions:read`다.
+세션을 볼 수 있는 호출자(`sessions:read`)는 누구나 공유 범위를 조회할 수 있다. 범위 변경(`POST /v1/sessions/{id}/share`)은 웹 로그인 전용이다([`setSessionShare`](/reference/http-api/sessions/setSessionShare)).
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -230,7 +258,10 @@ workspace 0
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/share" -H "Authorization: Bearer $KEY" | jq -c '{scope, revision}'
-# {"scope":"workspace","revision":0}
+```
+
+```text
+{"scope":"workspace","revision":0}
 ```
 
 레퍼런스: [`GET /v1/sessions/{id}/share`](/reference/http-api/sessions/getSessionShare)
@@ -238,28 +269,43 @@ curl -sS "$API/v1/sessions/$SID/share" -H "Authorization: Bearer $KEY" | jq -c '
 </Tab>
 </Tabs>
 
-`scope`는 `private`(만든 사람만), `people`(`user_ids`의 사람), `team`(`team_ids` 팀의 지금 구성원), `workspace`(모든 구성원) 중 하나다. 한 번도 바꾸지 않은 세션은 `workspace`, `revision` 0이다. 에이전트의 세션은 `workspace`여도 에이전트 안쪽만 볼 수 있고(보관 팀의 에이전트는 예외), 그때 `audience_limited`가 `true`다([담당 팀 밖 member](/agents/permissions#담당-팀-밖-member)). 콘솔의 세션 화면은 제목 아래 한 줄의 끝에 이 값을 읽기 전용으로 보이고, `audience_limited`이면 `워크스페이스(담당 팀 밖 사람은 보지 못함)`이라 적는다. 범위를 바꾸는 `POST /v1/sessions/{id}/share`는 웹 로그인으로만 부르므로 SDK 메서드가 없다([`setSessionShare`](/reference/http-api/sessions/setSessionShare)).
+| `scope` 값 | 볼 수 있는 대상 |
+| --- | --- |
+| `workspace` | 워크스페이스 구성원(기본값 `revision: 0`, 담당 팀 제한 시 `audience_limited: true`) |
+| `private` | 세션을 만든 사람만 |
+| `people` | 만든 사람과 `user_ids`에 지정된 사람 |
+| `team` | 만든 사람과 `team_ids` 팀의 현재 구성원 |
+| `private_channel` | 현재 비공개 Slack 채널 멤버 중 에이전트 사용 가능자 |
 
-비공개 Slack 채널에서 시작한 세션은 `private_channel`이다. 그 에이전트를 쓸 수 있고 지금 그 채널의 멤버인 사람만 본다. 만든 사람도 채널을 나가면 못 보고, 워크스페이스 admin도 멤버가 아니면 못 본다(사유를 적은 [감사 읽기](/reference/http-api/admin/auditReadSession)는 된다). 멤버인지 Slack에 확인하지 못하면 숨긴다. API key로는 개인 key든 에이전트 key든, key 주인이 멤버여도 목록에 나오지 않고, 읽기(상세·turns·이벤트·산출물·대기 요청)도 쓰기·승인(메시지, 대기 요청에 답하기, push 요청을 비롯한 `/v1/sessions/{id}` 아래 모든 경로)도 `404`다. 세션 안에서 에이전트가 요청하는 push는 그대로다. 도구 권한 카드와 질문 카드는, 그 요청을 낸 턴의 사람(사람이 없으면 세션을 맡은 사람, 곧 시작한 사람이나 넘겨받은 사람)이 채널을 나가면 카드에 `요청자가 채널을 나갔어요`가 붙고, `session.approve`를 가진 지금 채널 멤버가 답할 수 있다. 답한 사람은 그 요청의 답 기록에 남는다. 나간 요청자는 답할 수 없고, 다시 들어오면 원래 규칙으로 돌아간다. 멤버인지 확인하지 못하면 원래 규칙대로 판단한다. 웹 콘솔에서도 그 멤버에게는 그 요청의 답 버튼이 켜진다. 이어받은 멤버가 `이 세션 동안 허용`을 누르면 그 허용은 그 멤버에게 묶인다. 그 멤버가 채널을 나가거나, 요청자가 돌아와 원래 규칙으로 돌아가면 같은 도구에 카드가 다시 뜬다. 턴을 요청한 사람과 비용을 매기는 계정은 바뀌지 않는다. 이 세션의 보고와 카드, 세션에 관한 안내(모델이 끊기거나 바뀜 등)는 그 채널의 스레드에만 올라가고, 올리지 못하면(봇이 채널에서 빠지는 등) 다른 곳으로 보내지 않는다. 사람에게 DM으로 보내지 않는다. 요청자가 비활성화되어 인수를 기다리는 이 세션은 지금 채널 멤버이고 세션에 쓸 수 있는 사람이 인수한다. 이 범위는 채널이 정하므로 `POST /v1/sessions/{id}/share`로 바꾸면 409 `REVISION_CONFLICT`(`reason_code: private_channel_session`)다. 콘솔은 `비공개 채널의 지금 멤버`라 적는다. 공개 채널·DM·웹·API로 만든 세션은 그대로다. 이 범위가 생기기 전에 비공개 채널에서 만든 세션은 운영자가 [옮기기 명령](/run-server/self-hosting/upgrade-compose#비공개-채널의-옛-세션을-옮기는-릴리스)을 돌리기 전까지 워크스페이스에 보인다. 채널을 비공개로 바꾸면 그 채널의 세션도 `private_channel`이 되고, 비공개 채널을 공개로 바꾸면 그 채널의 세션은 워크스페이스에 보인다. 만든 사람이 `private`로 좁혀 둔 세션은 어느 쪽으로도 넓어지지 않는다.
+세션을 만들 때 `share_scope`(`private`·`workspace`)를 보내면 그 범위로 열리고, 생략하면 `workspace`다. 웹 로그인으로 보낸 값만 그 사람의 다음 기본값(`GET /v1/auth/me`의 `session_defaults.share_scope`)으로 기억된다. API 키로 보낸 값과 나중의 범위 변경은 기억을 바꾸지 않고, 서버가 기억한 값을 생략한 요청에 채우지도 않는다.
 
-비공개 채널에서 생긴 세션은 공유 범위가 `private_channel`이 아니어도(만든 사람만 보는 `private`, 이 범위가 생기기 전에 만든 세션 등) 채널 문을 먼저 지난다. 지금 채널 멤버여야 하고, 그다음 그 범위의 규칙을 본다. 그래서 `private` 세션은 만든 사람이 지금 채널 멤버일 때만 보이고, 채널을 나가면 만든 사람도 못 본다. API key로는 위와 같이 목록에 없고 모든 경로가 `404`다. 이런 세션은 공유를 바꿀 수 있지만, 넓혀도 채널 밖 사람에게는 보이지 않는다. 공개 채널·DM·웹·API로 만든 세션은 그대로다.
+지금 `private`인 세션은 넓히지 못한다. 다른 범위로 바꾸려 하면 누가 요청하든(만든 사람, 워크스페이스 admin, 에이전트 관리자) `409 REVISION_CONFLICT`(`reason_code: private_session`)로 거절된다. 나만 보는 세션은 만든 사람의 계정으로 읽은 내용을 담을 수 있기 때문이다. 팀이 보던 세션을 `private`로 좁히는 것은 되고, 좁힌 뒤에는 그대로 남는다. 이 규칙 전 판에서 이미 넓혀 둔 세션은 그 범위 그대로이며 팀 세션처럼 바꿀 수 있다.
+
+웹 콘솔에서는 사람이 만든 세션의 주인에게만 세션 머리의 공유 범위 옆에 단추가 보인다.
+
+- 팀이 보는 세션: **바꾸기**에서 **팀이 보기**, **고른 팀**(내가 속한 팀에서 고름; 내가 속하지 않은 팀은 그대로 둠), **나만 보기** 가운데 고른다. 지정한 사람에게 보이는 세션은 그 사람을 그대로 두는 칸이 더 있다. **나만 보기**를 고르면 다시 넓힐 수 없다는 안내가 나온다.
+- 나만 보는 세션: **팀 세션으로 이어가기**가 같은 에이전트의 새 세션 창을 **팀이 보기**를 고른 채 연다. 지난 대화는 넘어가지 않으니 필요한 내용은 첫 메시지에 적는다. 원래 세션은 나만 보기로 남는다.
+
+비공개 Slack 채널에서 생긴 세션은 `private_channel`로 묶이며(만든 사람이 `private`로 좁힌 경우에도 채널 멤버 검사가 먼저 적용됨), 채널을 나가면 만든 사람과 워크스페이스 admin도 볼 수 없다(admin은 사유를 적은 [감사 읽기](/reference/http-api/admin/auditReadSession)만 가능). 개인·에이전트 API 키로는 목록과 `/v1/sessions/{id}` 아래 모든 경로가 `404`이며, 공유 범위 변경은 `409 REVISION_CONFLICT`(`reason_code: private_channel_session`)로 거절된다.
+
+비공개 채널 세션에서 턴 요청자가 채널을 나가면 권한·질문 카드에 이탈 표시가 붙고 승인 권한(`session.approve`)이 있는 현재 채널 멤버가 대신 답할 수 있다(이때 **이 세션 동안 허용**은 답한 멤버에게만 묶인다). 모든 보고와 알림은 해당 채널 스레드에만 올라가며 DM으로 대체 전송하지 않는다. 채널을 공개로 바꾸면 `private`로 좁혀 두지 않은 세션은 워크스페이스에 보인다.
 
 ## 제목
 
-`title`을 주면 공백·줄바꿈 연속을 공백 하나로 줄이고 앞뒤를 잘라 저장한다. 그 결과가 비거나 80자(이모지·결합 문자 하나가 1자)를 넘으면 400이다. 빼면 첫 `message`에서 같은 규칙으로 만들고, 80자를 넘으면 앞 79자에 `…`를 붙인다. 모델은 부르지 않으므로 같은 메시지는 늘 같은 제목이다. 공백뿐인 메시지와 이 기능 전에 만든 세션은 `title`이 `null`이다.
+`title`을 보내면 연속된 공백·줄바꿈을 공백 하나로 정리해 저장하며, 비어 있거나 80자(이모지·결합 문자 1자 기준)를 넘으면 `400`이다. 생략하면 첫 `message`에서 같은 규칙으로 자동 생성한다(80자 초과 시 앞 79자 + `…`).
 
-이름 바꾸기는 SDK에 없어 HTTP API로 부른다.
+제목 변경은 만든 사람·에이전트 관리자·admin만 가능하며, 웹 콘솔에서는 세션 제목 아래 **이름 바꾸기** 단추로, API로는 `PATCH /v1/sessions/{id}`(`Idempotency-Key` 불필요)로 바꾼다. 세션 상세의 `renamable`은 지금 호출자가 바꿀 수 있는지를 알려 준다. 변경되면 SSE 스트림에 `title`이 담긴 `status` 이벤트가 전달된다.
 
 ```bash
 curl -sS -X PATCH "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" \
-  -H 'Content-Type: application/json' -d '{"title":"결제 테스트 고치기"}' | jq '{id, title}'
+  -H 'Content-Type: application/json' -d '{"title":"Fix payment test"}' | jq '{id, title}'
 ```
 
-이름은 만든 사람(key가 만든 세션이면 그 key), 에이전트 관리자, admin이 바꾼다. 공유로 보기만 하는 사람은 403, 볼 수 없는 사람은 404다. Idempotency-Key는 필요 없다. 바뀌면 SSE에 `title`을 실은 `status` 이벤트가 온다. 레퍼런스: [`PATCH /v1/sessions/{id}`](/reference/http-api/sessions/updateSession)
+레퍼런스: [`PATCH /v1/sessions/{id}`](/reference/http-api/sessions/updateSession)
 
 ## 오류
 
-서버 오류는 SDK에서 `APIError`로 온다. `isApiError(error, code)`로 가르고, `retryable`이 `true`인 오류는 SDK가 스스로 다시 보낸다([재시도와 Idempotency-Key](/getting-started/client#재시도와-idempotency-key)).
+서버 오류는 SDK에서 `APIError`로 던져지며 `isApiError(error, code)`로 분기한다. `retryable`이 `true`인 오류만 같은 `Idempotency-Key`로 재시도할 수 있으며 SDK가 자동으로 처리한다([클라이언트 설정과 오류](/sdk#errors)).
 
 <Tabs groupId="client" persist items={["SDK", "HTTP API"]}>
 <Tab>
@@ -288,34 +334,29 @@ try {
 </Tab>
 <Tab>
 
-오류 본문은 모든 API가 같은 모양이다. `retryable`이 `true`일 때만 같은 key로 다시 보낼 만하다.
-
 ```text
 {"error":{"code":"UNSUPPORTED_CAPABILITY","message":"Model claude-opus-9 is not on the model list of connection fake-messages; name a model the connection offers","retryable":false,"request_id":"…","details":null}}
 ```
 
-레퍼런스: [`POST /v1/sessions`](/reference/http-api/sessions/createSession)
-
 </Tab>
 </Tabs>
 
-| 응답 | 뜻 |
+| 응답 | 원인 |
 | --- | --- |
-| 400 | 본문이 schema와 다르거나 `Idempotency-Key`가 없다 |
-| 401 | key가 없거나 틀렸거나 폐기됐다 |
-| 403 | key에 `sessions:write`가 없다 |
-| 404 | release가 없다. 에이전트 바깥의 사람(개인 key면 만든 사람)도 같은 답을 받는다 |
-| 409 `IDEMPOTENCY_CONFLICT` | 같은 key에 다른 본문 |
-| 413 | 메시지가 32,768바이트를 넘는다. 저장소 상한이면 `STORAGE_LIMIT_EXCEEDED` |
-| 403 `GITHUB_REFUSED` | 명시한 `repository_id`가 에이전트의 GitHub 설정 목록이나 워크스페이스 상한 밖이다(`details.reason_code`가 `repository_not_allowed`) |
-| 422 `UNSUPPORTED_CAPABILITY` | 저장소가 카탈로그에 없거나, 모델을 release의 연결이 제공하지 않거나, release의 런타임을 지금 worker 이미지가 싣지 않는다 |
+| 400 | 스키마 불일치 또는 `Idempotency-Key` 누락 |
+| 401 | API 키 누락·오류·폐기 |
+| 403 | `sessions:write` 스코프 부족 |
+| 403 `GITHUB_REFUSED` | `repository_id`가 허용 저장소 또는 워크스페이스 상한 밖(`reason_code: repository_not_allowed`) |
+| 404 | release 없음 또는 접근 권한 없는 에이전트 |
+| 409 `IDEMPOTENCY_CONFLICT` | 같은 `Idempotency-Key`에 다른 요청 본문 |
+| 409 `RELEASE_SPEC_UNAVAILABLE` | release 연결이 비활성이거나 모델이 연결 목록에서 제거됨 |
+| 413 | 메시지 32,768바이트 초과(저장 공간을 넘으면 `STORAGE_LIMIT_EXCEEDED`) |
+| 422 `UNSUPPORTED_CAPABILITY` | 카탈로그에 없는 저장소, 연결 미지원 모델, worker 이미지 미지원 런타임 |
 
-실행 slot이 모자라면 거절하지 않는다. 세션이 `queued`로 기다린다. 대화나 에이전트에 열린 작업이 몇 개든 새 작업도 같다.
-
-SDK의 오류 클래스(`APIError`, `ConnectionError`, `TimeoutError` 등)와 재시도 횟수·timeout은 모든 호출에 같으므로 [클라이언트 설정과 오류](/getting-started/client#오류)에 모았다.
+실행 슬롯이 부족해도 요청을 거절하지 않고 `queued` 상태로 대기한다.
 
 ## 다음 단계
 
-- [상태와 수명](/sessions/lifecycle): 세션과 turn의 상태
-- [보내기](/messages/send): 같은 세션에 메시지 더 보내기
-- [SDK 샘플](/reference/examples): key와 카탈로그 확인, 세션 목록, 이벤트 이어 받기, 재시도, 제어와 복구, 막힌 close, push와 PR을 유즈케이스별 SDK 샘플로
+- [상태와 수명](/sessions/lifecycle): 세션과 턴의 상태 전이
+- [보내기](/messages/send): 실행 중이거나 대기 중인 세션에 후속 메시지 보내기
+- [SDK 샘플](/reference/examples): 스트리밍·재시도·제어·복구·push 유즈케이스별 예제

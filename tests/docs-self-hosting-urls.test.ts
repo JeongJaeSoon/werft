@@ -13,7 +13,6 @@ import baseline from "./fixtures/self-hosting-public-urls.json";
 
 const root = join(import.meta.dir, "../apps/docs/content/docs");
 const prefix = "run-server/self-hosting";
-const held = /operate\/(session-data-flow|monitoring-datadog)$/;
 
 interface Node {
   type: string;
@@ -85,7 +84,12 @@ function inspect(text: string) {
   return result;
 }
 
-function targetExists(href: string, current: string, locale: string) {
+function targetExists(
+  href: string,
+  current: string,
+  locale: string,
+  followMove = false,
+): boolean {
   if (!href.startsWith("/") && !href.startsWith("#")) return true;
   const url = new URL(href, `https://docs.invalid/${locale}/${current}`);
   const targetLocale = url.pathname.match(/^\/(ko|en|ja)\//)?.[1] ?? locale;
@@ -95,6 +99,17 @@ function targetExists(href: string, current: string, locale: string) {
     .replace(/\/$/, "");
   if (path.startsWith("reference/http-api/")) return true;
   if (!path) path = "index";
+  if (followMove && !pageFileExists(path)) {
+    const move = moves.get(`/${path}`);
+    if (move) {
+      const id = decodeURIComponent(url.hash.slice(1));
+      const next = id
+        ? (move.anchors[id] ??
+          (move.to.includes("#") ? move.to : `${move.to}#${id}`))
+        : move.to;
+      return targetExists(next, path, targetLocale, false);
+    }
+  }
   const source = existsSync(join(root, `${path}.mdx`)) ? path : `${path}/index`;
   try {
     const target = inspect(readPage(source, targetLocale));
@@ -116,7 +131,6 @@ function previousRouteProblems(
   )[old.page || "index"];
   return old.fragments.filter((id) => {
     if (!ids.includes(id)) return true;
-    if (held.test(old.page)) return false;
     const expected = routes?.[id];
     if (expected === null) return !nativeIds.includes(id);
     return (
@@ -230,6 +244,32 @@ describe("self-hosting public URL contract", () => {
     expect(broken).toEqual([]);
   });
 
+  test("every public page removed by the observability consolidation redirects to a page in all three languages", () => {
+    const removed = [
+      "/observability",
+      "/run-server/self-hosting/explanation/compatibility",
+      "/run-server/self-hosting/operate/monitoring-datadog",
+      "/run-server/self-hosting/operate/session-data-flow",
+    ];
+    const broken: string[] = [];
+    for (const from of removed) {
+      const move = moves.get(from);
+      if (!move) {
+        broken.push(`${from} has no redirect`);
+        continue;
+      }
+      const path = (move.to.split("#")[0] ?? "").slice(1);
+      for (const suffix of ["", ".en", ".ja"]) {
+        const found = [
+          join(root, `${path}${suffix}.mdx`),
+          join(root, path, `index${suffix}.mdx`),
+        ].some(existsSync);
+        if (!found) broken.push(`${from} -> ${path}${suffix}.mdx is missing`);
+      }
+    }
+    expect(broken).toEqual([]);
+  });
+
   for (const old of baseline.pages) {
     const path = `${prefix}${old.page ? `/${old.page}` : "/index"}`;
     test(`${old.locale}/${old.page}: previous public fragments survive`, () => {
@@ -250,12 +290,11 @@ describe("self-hosting public URL contract", () => {
   test("new pages and guide links reach real source pages and fragments", () => {
     const broken: string[] = [];
     for (const file of new Bun.Glob(`${prefix}/**/*.mdx`).scanSync(root)) {
-      if (/\.(en|ja)\.mdx$/.test(file) || held.test(file.replace(/\.mdx$/, "")))
-        continue;
+      if (/\.(en|ja)\.mdx$/.test(file)) continue;
       const path = file.replace(/\.mdx$/, "");
       for (const locale of ["ko", "en", "ja"]) {
         for (const href of inspect(readPage(path, locale)).links) {
-          if (!targetExists(href, path, locale))
+          if (!targetExists(href, path, locale, true))
             broken.push(`${locale}/${file} -> ${href}`);
         }
       }

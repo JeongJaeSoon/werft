@@ -1,10 +1,16 @@
-import { ApiError } from "@werft-ai/client";
+import { ApiError, retryHints } from "@werft-ai/client";
 
 /**
- * Waits before each new attempt of a safe read; one wait per retry, so its
- * length is the retry limit.
+ * Waits before each new attempt; one wait per retry, so its length is the
+ * retry limit for reads and for writes that carry an Idempotency-Key.
  */
 export const READ_RETRY_DELAYS_MS: readonly number[] = [300, 1_000, 2_000];
+
+/**
+ * The longest Retry-After the client waits out. A server asking for more is
+ * not recovering in a moment, so the answer goes to the screen.
+ */
+const RETRY_AFTER_MAX_MS = 3_000;
 
 /** What openapi-fetch calls: one Request, no init. */
 type Fetch = (request: Request) => Promise<Response>;
@@ -25,10 +31,13 @@ export function retriedByClient(error: unknown): boolean {
 
 /**
  * A fetch that asks again when a GET or HEAD meets a gateway status or a
- * dropped connection. Any other method is sent once: a write the server may
- * already have applied is never repeated. An event stream keeps its own
- * reconnect, and an answer with Retry-After is left to the caller: the server
- * said how long to wait.
+ * dropped connection. A write is asked again only when it carries an
+ * Idempotency-Key, so the server answers a repeat with the first result, and
+ * only after an answer with Retry-After: the server refused it before doing
+ * it. Any other write is sent once. An event stream keeps its own reconnect.
+ * An answer with Retry-After is waited out, at least as long as the server
+ * said; one asking for more than RETRY_AFTER_MAX_MS, or a value that cannot
+ * be read, is left to the caller.
  */
 export function retryingFetch(
   fetch: Fetch,
@@ -37,28 +46,49 @@ export function retryingFetch(
   return async (request) => {
     if (request.headers.get("accept")?.includes("text/event-stream"))
       return fetch(request);
-    const retries = SAFE_METHODS.has(request.method.toUpperCase())
-      ? delaysMs
-      : [];
+    if (request.signal.aborted) throw request.signal.reason;
+    const safe = SAFE_METHODS.has(request.method.toUpperCase());
+    const keyed = (request.headers.get("idempotency-key") ?? "") !== "";
+    const retries = safe || keyed ? delaysMs : [];
     for (let attempt = 0; ; attempt++) {
       const last = attempt >= retries.length;
       let response: Response;
       try {
-        // A body-less request can be sent again, but the original stays
-        // unread so every attempt starts from the same one.
+        // The original stays unread so every attempt, with its body and
+        // headers (the Idempotency-Key included), starts from the same one.
         response = await fetch(request.clone());
       } catch (cause) {
-        if (last || request.signal.aborted) throw cause;
+        if (last || !safe || request.signal.aborted) throw cause;
         await wait(retries[attempt] ?? 0, request.signal);
         continue;
       }
       if (!GATEWAY_STATUSES.has(response.status)) return response;
-      if (last || response.headers.has("retry-after"))
+      const hinted = response.headers.has("retry-after");
+      const retryAfterMs = hinted ? readRetryAfter(response) : undefined;
+      if (
+        last ||
+        (!safe && !hinted) ||
+        (hinted &&
+          (retryAfterMs === undefined || retryAfterMs > RETRY_AFTER_MAX_MS))
+      )
         return withErrorCode(response);
       await response.body?.cancel();
-      await wait(retries[attempt] ?? 0, request.signal);
+      await wait(
+        Math.max(retries[attempt] ?? 0, retryAfterMs ?? 0),
+        request.signal,
+      );
     }
   };
+}
+
+/** Retry-After in ms, from its seconds or its HTTP-date form; none if unreadable. */
+function readRetryAfter(response: Response): number | undefined {
+  const seconds = retryHints(response, null).retryAfterMs;
+  if (seconds !== undefined) return seconds;
+  const header = response.headers.get("retry-after") ?? "";
+  // An HTTP-date starts with a day name; Date.parse alone also reads "-1".
+  const date = /^[A-Za-z]{3}/.test(header) ? Date.parse(header) : Number.NaN;
+  return Number.isNaN(date) ? undefined : Math.max(0, date - Date.now());
 }
 
 /**

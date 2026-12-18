@@ -46,6 +46,7 @@ import {
   conversationTurnLeaseIdSchema,
   DEFAULT_SURFACE_CEILING,
   GITHUB_CEILING_NONE,
+  inBudgetTimeZone,
   SESSION_SCOPE_VALUES,
   SLACK_INBOUND_MAX_ATTEMPTS,
   SLACK_INTERACTION_ACTIONS,
@@ -523,6 +524,7 @@ function handler(
   taskReplyWaitMs?: number | null,
   sink?: ReturnType<typeof createOutboxSlackNoticeSink>,
   interrupts?: Parameters<typeof slackSessionHandler>[0]["interrupts"],
+  send?: typeof fetch,
 ) {
   const notices = createMemorySlackNoticeSink();
   // A pass reads the catalog before its first event (main); here each event
@@ -557,6 +559,7 @@ function handler(
     ...(audienceCache === undefined ? {} : { audienceCache }),
     ...(taskReplyWaitMs === undefined ? {} : { taskReplyWaitMs }),
     ...(interrupts === undefined ? {} : { interrupts }),
+    ...(send === undefined ? {} : { fetch: send }),
   });
   return {
     notices: notices.notices,
@@ -949,6 +952,30 @@ describe.each(ENGINES)("Slack thread sessions on %s", (engine) => {
       .from(surfaceBindings);
     expect(binding?.shared).toBe(false);
     expect(binding?.at).not.toBeNull();
+  });
+
+  test("a mention's conversations.info goes out through the fetch the role gives the handler", async () => {
+    const fixture = await agentInSlack();
+    const sent: string[] = [];
+    const through = ((url: string, init?: RequestInit) => {
+      sent.push(url);
+      return fetch(url, init);
+    }) as typeof fetch;
+    const { handle } = handler(
+      undefined,
+      logger,
+      undefined,
+      LIMITS,
+      undefined,
+      undefined,
+      undefined,
+      through,
+    );
+    await deliver(fixture, mention("100.000100"));
+    expect(await drain(handle)).toMatchObject({ processed: 1 });
+    expect(
+      sent.filter((url) => url === `${slack.url}/conversations.info`),
+    ).toHaveLength(1);
   });
 
   test("a turn's input has the bot's mention cut first, then Slack's escapes read once", async () => {
@@ -7440,6 +7467,15 @@ describe.each(ENGINES)(
     const answerLine = (text: string) => `${text}\n\nAI agent · Werft`;
     // Werft's own line is a grey notice: its text carries no AI line.
     const line = (text: string) => text;
+    /** A budget line as sent now: on the 1st of the next UTC month. */
+    const datedLine = async (text: string) => {
+      const { rows } = (await db.execute(sql`
+        SELECT (date_trunc('month', clock_timestamp() AT TIME ZONE 'UTC')
+          + interval '1 month')::date::text AS day`)) as unknown as {
+        rows: { day: string }[];
+      };
+      return inBudgetTimeZone(text, "UTC", rows[0]?.day);
+    };
 
     test("a model that fails twice and answers the third time: one retry line and the answer, three tries of one input, three ledger rows, the thread active", async () => {
       const fixture = await agentInSlack("main", { rollout: "on" });
@@ -7627,7 +7663,7 @@ describe.each(ENGINES)(
       slack.messages.length = 0;
       await sendOutbox();
       expect(postsIn("100.000100").map((post) => post.text)).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.budgetAccountUser),
+        await datedLine(SLACK_NOTICE_MESSAGES.en.budgetAccountUser),
       ]);
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
       // Unanswered: its kept input stays 7 days from that pass, for no try
@@ -8543,7 +8579,7 @@ describe.each(ENGINES)(
       await sendOutbox();
       const texts = postsIn("100.000100").map((post) => post.text);
       expect(texts).toEqual([
-        line(SLACK_NOTICE_MESSAGES.en.unknownPriceTokens),
+        await datedLine(SLACK_NOTICE_MESSAGES.en.unknownPriceTokens),
       ]);
       expect(texts[0]).not.toContain("raises the limit");
       expect(statusesOf("100.000100")).toEqual(["processing", "active"]);
@@ -8583,7 +8619,9 @@ describe.each(ENGINES)(
         expect(texts).toHaveLength(1);
         expect(
           texts[0]?.startsWith(
-            SLACK_NOTICE_MESSAGES[locale].budgetAccountUserAndUnknownPrice,
+            await datedLine(
+              SLACK_NOTICE_MESSAGES[locale].budgetAccountUserAndUnknownPrice,
+            ),
           ),
         ).toBe(true);
       });

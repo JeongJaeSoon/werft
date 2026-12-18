@@ -862,7 +862,7 @@ describe("팀 화면", () => {
       "mate@example.com",
       "구성원",
       "활성",
-      "10월 11일 오전 09:0010/11",
+      "10월 11일 09:0010월 11일",
     ]);
     for (const control of ["팀 이름 바꾸기", "구성원 추가", "팀 삭제"])
       expect(
@@ -1141,7 +1141,7 @@ describe("팀 화면", () => {
       "mate@example.com",
       "구성원",
       "활성",
-      "10월 11일 오전 09:0010/11",
+      "10월 11일 09:0010월 11일",
       "",
     ]);
     expect(within(mateRow).queryByRole("combobox")).toBeNull();
@@ -2765,7 +2765,9 @@ describe("에이전트 관리자", () => {
       [`GET /v1/agents/${AGENT_ID}/admins`]: () =>
         apiError(503, "BACKEND_UNAVAILABLE", "Backend unavailable"),
     });
-    const alert = await screen.findByRole("alert");
+    await screen.findByRole("tabpanel");
+    const people = document.getElementById("acc-people") as HTMLElement;
+    const alert = await within(people).findByRole("alert");
     expect(alert.textContent).toContain(
       "서버가 응답하지 않습니다 — 잠시 뒤 다시 시도하세요.",
     );

@@ -42,7 +42,6 @@ import {
   Input,
   Page,
   PageBreadcrumb,
-  PageBreadcrumbCurrent,
   PageBreadcrumbLink,
   RelativeTime,
   SettingRow,
@@ -638,9 +637,6 @@ function Repository({
           {t("skills.repos.breadcrumb")}
         </Link>
       </PageBreadcrumbLink>
-      {name === undefined ? null : (
-        <PageBreadcrumbCurrent>{name}</PageBreadcrumbCurrent>
-      )}
     </PageBreadcrumb>
   );
   const title = name ?? t("skills.repos.table");

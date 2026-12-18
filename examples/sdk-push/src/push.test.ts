@@ -8,6 +8,7 @@ import {
 
 const SAMPLE = `${import.meta.dir}/push.ts`;
 const SESSION = "fake-session";
+const AGENT_ID = crypto.randomUUID();
 const AGENT = "Bearer sample-agent-key";
 const APPROVER = "Bearer sample-approver-key";
 const COMMANDS = [
@@ -30,7 +31,7 @@ function fakePush(outcome: Outcome) {
     if (approverOnly) expect(auth).toBe(APPROVER);
     if (method === "POST" && path === "/v1/sessions") {
       expect(auth).toBe(AGENT);
-      expect(body).toMatchObject({ agent_release_id: "sha256:fake-release" });
+      expect(body).toMatchObject({ agent_id: AGENT_ID });
       return json({ session_id: SESSION, turn_id: "1", status: "queued" }, 201);
     }
     if (path.endsWith("/pending-requests")) {
@@ -144,7 +145,7 @@ function fakePush(outcome: Outcome) {
 
 const env = {
   WERFT_APPROVER_API_KEY: "sample-approver-key",
-  WERFT_AGENT_RELEASE_ID: "sha256:fake-release",
+  WERFT_AGENT_ID: AGENT_ID,
 };
 
 test("pushes the commit the policy approves and opens a pull request on GitHub", async () => {

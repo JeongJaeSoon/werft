@@ -32,8 +32,11 @@ import { RemoveButton } from "../primitives/remove-button.tsx";
 export interface ListFilterChoice {
   readonly value: string;
   readonly label: string;
-  /** Rows this choice keeps; absent while unknown or when the list is not counted. */
-  readonly count?: number | undefined;
+  /**
+   * Rows this choice keeps, or text such as "1,000+"; absent while unknown or
+   * when the list is not counted.
+   */
+  readonly count?: number | string | undefined;
   /** The count stopped at a cap, so there are more: drawn as "1000+". */
   readonly countCapped?: boolean | undefined;
 }
