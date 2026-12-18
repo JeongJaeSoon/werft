@@ -233,7 +233,7 @@ curl -sS "$API/v1/sessions/$SID" -H "Authorization: Bearer $KEY" | jq -c .reposi
 | `agent_id` | 특정 에이전트의 세션만 필터링 |
 | `last_turn_cut_off` | `status=idle`과 함께 쓰면 lease 유실 중단 세션(`true`)·정상 대기(`false`) 구분 |
 
-`GET /v1/sessions/counts`는 상태별 개수와 `total`, 그리고 `idle` 중 마지막 턴이 lease 유실로 끊긴 `cut_off` 수를 반환한다(HTTP API 전용). 각 세션의 `agent`는 에이전트·release 정보를, `created_by`는 세션 시작자(인계 후에도 불변), `channel`은 생성 경로(`web`·`api`·`slack`), `slack_permalink`는 Slack 시작 메시지 링크를 담는다. `repository`는 생성 시점의 `id`·`full_name`·clone한 `branch` 스냅샷이며 저장소 URL은 노출하지 않는다.
+`GET /v1/sessions/counts`는 상태별 개수와 `total`, 그리고 `idle` 중 마지막 턴이 lease 유실로 끊긴 `cut_off` 수를 반환한다(HTTP API 전용). 콘솔 세션 목록의 **전체**·**쉬는 중**·**중단됨**·**멈춤**·**실패** 탭은 수가 1,000개를 넘으면 `1,000+`로 보인다. 각 세션의 `agent`는 에이전트·release 정보를, `created_by`는 세션 시작자(인계 후에도 불변), `channel`은 생성 경로(`web`·`api`·`slack`), `slack_permalink`는 Slack 시작 메시지 링크를 담는다. `repository`는 생성 시점의 `id`·`full_name`·clone한 `branch` 스냅샷이며 저장소 URL은 노출하지 않는다.
 
 다른 세션의 체크포인트에서 갈라진 세션이면 상세의 `forked_from`이 갈라져 나온 세션과 그 체크포인트 `revision`을 담고, `forks`는 여기서 갈라진 세션을 최근 것부터 20개까지 담는다(호출자가 볼 수 없는 세션은 이름과 링크를 감추거나 목록에서 뺀다). 웹 콘솔에서는 제목 아래 줄("…에서 갈라짐 · 체크포인트 #n · 여기서 갈라진 세션 n개")과 **상세** 탭의 **갈라져 나온 곳**·**여기서 갈라진 세션** 묶음으로 서로 오간다.
 
