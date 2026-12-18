@@ -10387,6 +10387,18 @@ describe("idle workers whose session left background work running", () => {
     expect(h.store.handovers.get(told.ref.executionId)?.told).toBe(true);
   });
 
+  test("two warm seats the store says it could give serve two people, and no worker is asked", async () => {
+    const h = harness(2, IDLE);
+    backgroundWorker(h, "bg-a", 15 * MINUTE);
+    backgroundWorker(h, "bg-b", 10 * MINUTE);
+    personWaiting(h);
+    personWaiting(h);
+    h.store.warm = 2;
+
+    expect((await h.run()).seatHandoversAsked).toEqual([]);
+    expect(h.store.handoverAsks).toEqual([]);
+  });
+
   test("no worker is asked for a person's session no image would launch", async () => {
     const h = harness(1, {
       ...IDLE,

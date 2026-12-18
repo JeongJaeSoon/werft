@@ -452,6 +452,44 @@ describe("seatHandoversWanted", () => {
     expect(names(seatHandoversWanted(f).ask)).toEqual(["a", "b"]);
   });
 
+  test("a seat on its way back and a warm seat serve two people, and no worker is asked", () => {
+    const verdict = seatHandoversWanted(
+      facts({
+        returning: 1,
+        warm: 1,
+        waiting: [person("ann", 600), person("ben", 600)],
+        workers: [worker("a", 600), worker("b", 300)],
+      }),
+    );
+
+    expect(verdict.ask).toEqual([]);
+    expect(verdict.takers).toHaveLength(2);
+  });
+
+  test("two warm seats both go to people ahead of agents' sessions in front of them in line", () => {
+    const ann = person("ann", 600);
+    const ben = person("ben", 600);
+    // Short of `personSeatOpensAfterMs`, past which they would take a person's seat too.
+    const k1 = waits("agent:k1", 120);
+    const k2 = waits("agent:k2", 120);
+    const owners: OwnerFacts[] = [
+      { owner: ann.owner, running: 3, releasedAt: null, lastSource: null },
+      { owner: ben.owner, running: 3, releasedAt: null, lastSource: null },
+    ];
+
+    const verdict = seatHandoversWanted(
+      facts({
+        warm: 2,
+        owners,
+        waiting: [ann, ben, k1, k2],
+        workers: [worker("a", 600)],
+      }),
+    );
+
+    expect(verdict.ask).toEqual([]);
+    expect(verdict.takers).toEqual([ann.sessionId, ben.sessionId]);
+  });
+
   test("handoverCandidates orders the workers that may be asked by how long they were idle, then by execution", () => {
     expect(
       names(
@@ -668,6 +706,35 @@ describe("seatHandoversWanted, for any line", () => {
         ).toBeLessThanOrEqual(seatHandoversWanted({ ...f, warm }).ask.length);
       }),
       { runs: 500 },
+    );
+  });
+
+  test("P3d: seats on their way back and warm seats together serve that many people, and only the rest are asked for", () => {
+    assertProperty(
+      fc.property(
+        fc.integer({ min: 0, max: 6 }),
+        fc.integer({ min: 0, max: 3 }),
+        fc.integer({ min: 0, max: 3 }),
+        (people, returning, warm) => {
+          const waiting = Array.from({ length: people }, (_, i) =>
+            person(`p${i}`, 600),
+          );
+          const verdict = seatHandoversWanted(
+            facts({
+              returning,
+              warm,
+              waiting,
+              workers: waiting.map((_, i) => worker(`w${i}`, 600 - i)),
+            }),
+          );
+
+          expect(verdict.ask).toHaveLength(
+            Math.max(0, people - returning - warm),
+          );
+          expect(verdict.takers).toHaveLength(people);
+        },
+      ),
+      { runs: 200 },
     );
   });
 
