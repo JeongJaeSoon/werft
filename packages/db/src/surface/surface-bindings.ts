@@ -70,6 +70,7 @@ import { bindingModeRead, insertDmBindingRow } from "./dm-rows.ts";
 import {
   channelOf,
   isLiveConflict,
+  type LockedBinding,
   recordOf,
   writeReceipt,
 } from "./surface-binding-record.ts";
@@ -969,10 +970,6 @@ async function advanceLifecycle(
   );
   return rows.length > 0;
 }
-
-type LockedBinding = SurfaceBindingRecord & {
-  approvedLifecycleUs: number | null;
-};
 
 async function lockBinding(
   tx: Database,
