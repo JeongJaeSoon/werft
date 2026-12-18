@@ -51,12 +51,13 @@ import {
   sessions,
   storageUsage,
   toolCallAudits,
+  turnSettledTotals,
   turns,
   unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
 import {
-  actionableOfSession,
+  actionableKindsBySession,
   readSchedulerPassTotals,
   type SchedulerPassTotals,
   SETTLED_TURN_STATUSES,
@@ -653,27 +654,50 @@ async function readOpenSessions(db: Database): Promise<OpenSessionRow[]> {
   }));
 }
 
+// The few sessions with an actionable request are hashed once; a probe of
+// each session's requests ran twice per session.
 async function readSessions(db: Database) {
-  const awaitingApproval = sql<boolean>`EXISTS (${actionableOfSession(db, "permission")})`;
-  const awaitingAnswer = sql<boolean>`EXISTS (${actionableOfSession(db, "question")})`;
+  const kinds = actionableKindsBySession(db);
   return db
     .select({
       status: sessions.status,
       admission: sessions.admissionState,
-      awaitingApproval: awaitingApproval.as("awaiting_approval"),
-      awaitingAnswer: awaitingAnswer.as("awaiting_answer"),
+      awaitingApproval: sql<boolean>`coalesce(${kinds.permission}, false)`.as(
+        "awaiting_approval",
+      ),
+      awaitingAnswer: sql<boolean>`coalesce(${kinds.question}, false)`.as(
+        "awaiting_answer",
+      ),
       count: sql<number>`count(*)`.mapWith(Number),
     })
     .from(sessions)
+    .leftJoin(kinds, eq(kinds.sessionId, sessions.id))
     .groupBy(sql`1, 2, 3, 4`);
 }
 
+/**
+ * The longest histogram bound the settled-turn totals answer exactly: they
+ * keep a turn's duration rounded up to whole seconds, up to this, and a
+ * bound reads `upto <= bound`.
+ */
+export const SETTLED_TURN_BOUND_MAX_SECONDS = 3600;
+
+// The totals the turns' triggers keep, never the turns: a scrape reads a
+// few thousand rows however many turns there are.
 async function readSettledTurns(db: Database, buckets: readonly number[]) {
-  const seconds = sql`greatest(extract(epoch FROM ${turns.endedAt} - ${turns.startedAt}), 0)`;
-  const timed = sql`${turns.startedAt} IS NOT NULL AND ${turns.endedAt} IS NOT NULL`;
+  const unexact = buckets.find(
+    (bound) =>
+      !Number.isInteger(bound) || bound > SETTLED_TURN_BOUND_MAX_SECONDS,
+  );
+  if (unexact !== undefined) {
+    throw new Error(
+      `turn duration bound ${unexact} is not whole seconds up to ${SETTLED_TURN_BOUND_MAX_SECONDS}`,
+    );
+  }
+  const t = turnSettledTotals;
   const le = buckets.map(
     (bound) =>
-      sql`count(*) FILTER (WHERE ${timed} AND ${seconds} <= ${bound})::int`,
+      sql`coalesce(sum(${t.turns}) FILTER (WHERE ${t.upto} >= 0 AND ${t.upto} <= ${bound}), 0)::int`,
   );
   const rows = rowsOf<{
     status: SettledTurnStatus;
@@ -683,17 +707,14 @@ async function readSettledTurns(db: Database, buckets: readonly number[]) {
     le: (number | null)[];
   }>(
     await db.execute(sql`
-    SELECT ${turns.status} AS status,
-      count(*)::int AS count,
-      count(*) FILTER (WHERE ${timed})::int AS timed,
-      coalesce(sum(${seconds}) FILTER (WHERE ${timed}), 0)::float8 AS seconds,
+    SELECT ${t.status} AS status,
+      sum(${t.turns})::int AS count,
+      coalesce(sum(${t.turns}) FILTER (WHERE ${t.upto} >= 0), 0)::int AS timed,
+      sum(${t.seconds})::float8 AS seconds,
       ARRAY[${le.length === 0 ? sql`NULL::int` : sql.join(le, sql`, `)}] AS le
-    FROM ${turns}
-    WHERE ${turns.status} IN (${sql.join(
-      SETTLED_TURN_STATUSES.map((status) => sql`${status}`),
-      sql`, `,
-    )})
+    FROM ${t}
     GROUP BY 1
+    HAVING sum(${t.turns}) > 0
   `),
   );
   return rows.map((row) => ({

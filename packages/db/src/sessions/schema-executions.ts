@@ -640,6 +640,28 @@ export const schedulerPassTotals = pgTable(
   ],
 );
 
+// Settled turns summed by status and by their duration rounded up to whole
+// seconds (`upto`; -1 for one without both timestamps, 3601 for one past an
+// hour), so a scrape reads at most a few thousand rows. Triggers on `turns`
+// keep it in the transaction that writes the turn. `turns` may go negative
+// in a row whose turns moved away; a reader sums the rows.
+export const turnSettledTotals = pgTable(
+  "turn_settled_totals",
+  {
+    status: text().notNull(),
+    upto: integer().notNull(),
+    turns: bigint({ mode: "number" }).notNull(),
+    seconds: numeric().notNull(),
+  },
+  (table) => [
+    primaryKey({ columns: [table.status, table.upto] }),
+    check(
+      "turn_settled_totals_upto_check",
+      sql`${table.upto} BETWEEN -1 AND 3601`,
+    ),
+  ],
+);
+
 // The slot count each scheduler pass writes and the API reads, and why. One
 // row (id always true); machine columns are null unless it came from them.
 export const executionSeats = pgTable(

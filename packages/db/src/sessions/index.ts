@@ -59,6 +59,7 @@ export {
   surfacePromptOf,
 } from "./pending-requests.ts";
 export {
+  actionableKindsBySession,
   actionableNow,
   actionableOfSession,
   actionableOfTurn,
