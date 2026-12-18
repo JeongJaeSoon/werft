@@ -1080,6 +1080,60 @@ describe("verify-restore bundle chain", () => {
     expect(refused.exitCode).toBe(1);
   });
 
+  // A commit built on history the manifest never names is not covered by the
+  // remote base, so the walk reaches a parent nobody has; naming that parent as
+  // a need makes the same bundle pass.
+  test("a light bundle with a commit built on history its remote base does not name fails", async () => {
+    const scene = await lightScene();
+    const parent = await git("rev-parse", `${scene.base}~1`);
+    await git("checkout", "--quiet", "-b", "fork", parent);
+    await commit("z.txt", "z\n");
+    const forked = await git("rev-parse", "HEAD");
+    const refs = { ...scene.refs, "refs/checkpoint/source/fork": forked };
+    const objects = [
+      ...scene.everything,
+      ...(await objectsOf(
+        "rev-list",
+        "--objects",
+        forked,
+        "--not",
+        scene.base,
+      )),
+    ];
+    const unnamed = await lightBundle({
+      objects,
+      prerequisites: [scene.base],
+      refs,
+    });
+    const refused = await unbundleLight(scene.worktree, [scene.base], unnamed);
+    expect(refused.stdout).toBe(
+      "the bundles lack an object between their refs and the remote base\n",
+    );
+    expect(refused.exitCode).toBe(1);
+
+    const named = await lightBundle({
+      objects: [
+        ...objects,
+        ...(await objectsOf(
+          "rev-list",
+          "--objects",
+          "--no-walk",
+          "--filter=blob:none",
+          parent,
+        )),
+      ],
+      prerequisites: [scene.base, parent],
+      refs,
+    });
+    const passes = await unbundleLight(
+      scene.worktree,
+      [scene.base, parent],
+      named,
+    );
+    expect(passes.stdout).toBe("");
+    expect(passes.exitCode).toBe(0);
+  }, 60_000);
+
   test("a light bundle that needs a commit neither the remote base nor an earlier bundle offers fails", async () => {
     const scene = await lightScene();
     const head = scene.refs["refs/checkpoint/head"];
