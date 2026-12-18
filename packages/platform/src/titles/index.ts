@@ -4,8 +4,7 @@ export { deriveSessionTitle } from "./session-title.ts";
 export {
   hashTitleToken,
   type SessionTitler,
-  TITLE_MAX_TOKENS,
-  TITLE_PROVIDER_PATH,
   TITLE_TOKEN_PREFIX,
+  titleRequestLimits,
   titleRun,
 } from "./session-titler.ts";

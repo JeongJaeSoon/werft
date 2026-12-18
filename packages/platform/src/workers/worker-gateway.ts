@@ -177,9 +177,8 @@ import type { SessionPlaceObserver } from "../sessions/ports/session-place-obser
 import {
   hashTitleToken,
   type SessionTitler,
-  TITLE_MAX_TOKENS,
-  TITLE_PROVIDER_PATH,
   TITLE_TOKEN_PREFIX,
+  titleRequestLimits,
   titleRun,
 } from "../titles/index.ts";
 import type { SessionTitleStore } from "../titles/ports/session-title-store.ts";
@@ -1437,11 +1436,7 @@ export function createWorkerGateway(deps: {
       session_id: result.sessionId,
       attempt_id: result.attemptId,
       upstream: await judgedUpstream(ahead, run.connection, proxy),
-      request_limits: {
-        path: TITLE_PROVIDER_PATH,
-        model: run.model,
-        max_tokens: TITLE_MAX_TOKENS,
-      },
+      request_limits: titleRequestLimits(run.model),
     };
   }
 
