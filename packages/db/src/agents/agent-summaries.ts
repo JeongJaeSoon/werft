@@ -14,6 +14,7 @@ import {
   desc,
   eq,
   inArray,
+  isNotNull,
   isNull,
   type SQL,
   sql,
@@ -254,6 +255,19 @@ export async function agentSummaries(
             isNull(surfaceBindings.revokedAt),
           ),
         )})`,
+      // A live agent whose managing team has no channel for its announcements.
+      teamChannelUnset: sql<boolean>`exists (${db
+        .select({ one: sql`1` })
+        .from(agents)
+        .innerJoin(memberTeams, eq(memberTeams.id, agents.managingTeamId))
+        .where(
+          and(
+            eq(agents.workspaceId, slackApps.workspaceId),
+            eq(agents.id, slackApps.agentId),
+            isNotNull(agents.activeReleaseId),
+            isNull(memberTeams.managingSlackChannelId),
+          ),
+        )})`,
       pendingChannels: sql<number>`(${db
         .select({ count: sql`count(*)::int` })
         .from(surfaceBindings)
@@ -313,7 +327,8 @@ export async function agentSummaries(
       row.agentId,
       // An uninstalled app keeps its events columns, which the tab no
       // longer shows; installed, the tab leads with an unverified URL's
-      // notice, then the home step, then Advanced's failed events row.
+      // notice, then the home step, then Advanced's failed events row, then
+      // the managing team's missing announcement channel.
       !row.installed
         ? row.botToken
           ? "reinstall"
@@ -324,7 +339,9 @@ export async function agentSummaries(
             ? "home_unset"
             : row.eventsState === "failed"
               ? "events_failed"
-              : null,
+              : row.teamChannelUnset
+                ? "managing_channel_unset"
+                : null,
     ]),
   );
   // Apart from the steps above, which would hide it, and only for those who

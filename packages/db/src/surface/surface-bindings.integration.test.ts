@@ -15,6 +15,8 @@ import {
 import { eq, inArray } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { createDatabaseAgentAuthority } from "../access-control/agent-authority.ts";
+import { createPostgresAgentIdentityStore } from "../access-control/agent-identities.ts";
 import { createPostgresConversationStore } from "../conversations/conversation-store.ts";
 import { holdBufferedInput } from "../conversations/judgment-buffer.ts";
 import type { Database } from "../queries.ts";
@@ -28,17 +30,15 @@ import {
   users,
   workspaces,
 } from "../schema.ts";
-import {
-  registerSlackInstallation,
-  verifySlackInstallation,
-} from "../surface/slack-installations.ts";
 import { emptyAdminTeam } from "../testing/empty-admin-team.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
 import { waitsOn } from "../testing/lock-wait.ts";
 import { newPartitionedSession } from "../testing/sessions.ts";
-import { createDatabaseAgentAuthority } from "./agent-authority.ts";
-import { createPostgresAgentIdentityStore } from "./agent-identities.ts";
+import {
+  registerSlackInstallation,
+  verifySlackInstallation,
+} from "./slack-installations.ts";
 import { createPostgresSurfaceBindingStore } from "./surface-bindings.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
