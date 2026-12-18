@@ -258,7 +258,8 @@ export function planLaunches(input: {
   entrusted?: number;
   /**
    * The seats after the entrusted ones, which go to sessions a person waits
-   * on while any waits; left out, none.
+   * on while any waits: the slots a handover gave back and the warm seats.
+   * Left out, none.
    */
   personFirst?: number;
 }): LaunchPlan {
