@@ -1,11 +1,16 @@
 import { describe, expect, test } from "bun:test";
+import type { SlackUserKind } from "@werft-ai/contracts";
 import type {
   PublishNoticeHold,
   PublishNoticeStore,
   PublishNoticeTarget,
   SurfaceOutboxEntry,
 } from "@werft-ai/platform";
-import type { ChannelGuests } from "./slack-channel-guests.ts";
+import {
+  type ChannelGuests,
+  createSlackChannelGuests,
+  type SlackGuestQuestion,
+} from "./slack-channel-guests.ts";
 import { SlackApiError } from "./slack-config-api.ts";
 import {
   createSlackPublishNotice,
@@ -41,6 +46,8 @@ function harness(
     channel?: Channel;
     inChannel?: boolean;
     guests?: ChannelGuests;
+    /** The judgment itself, in place of a fixed answer. */
+    guestsFn?: (question: SlackGuestQuestion) => Promise<ChannelGuests>;
     token?: string | null;
     slackDown?: boolean;
   } = {},
@@ -113,9 +120,9 @@ function harness(
     async botToken() {
       return state.token;
     },
-    async guests() {
+    async guests(question) {
       calls.push("guests");
-      return state.guests;
+      return options.guestsFn ? options.guestsFn(question) : state.guests;
     },
     logger: { info() {}, warn() {} },
     retryAt,
@@ -171,6 +178,63 @@ describe("the publish notice goes to the team's channel", () => {
       expect(h.calls).not.toContain("enqueue");
     }
   });
+
+  test.each([
+    [
+      "a shared (Slack Connect) channel, with someone of another organization",
+      "external",
+      false,
+    ],
+    ["a channel with a guest", "guest", false],
+    ["a channel of the team's own members", "member", true],
+  ] as const)(
+    "%s, by the real judgment of who is in it: the card goes only to the last",
+    async (_name, other, told) => {
+      const kinds = new Map<string, SlackUserKind>([
+        ["U0MEMBER", "member"],
+        ["U0OTHER", other],
+      ]);
+      const guests = createSlackChannelGuests({
+        members: {
+          async cached() {
+            return {
+              memberIds: ["U0MEMBER", "U0OTHER"],
+              checkedAt: new Date(1_000_000),
+              fetchedAt: new Date(1_000_000),
+              voidedAt: null,
+            };
+          },
+        },
+        fillMembers() {},
+        people: {
+          async kindsOf() {
+            return {
+              readAt: new Date(1_000_000),
+              checkedAt: new Date(1_000_000),
+              kinds,
+            };
+          },
+          async rememberRead() {
+            return "kept";
+          },
+        },
+        slack: {} as never,
+        async botToken() {
+          return "token";
+        },
+        logger: { warn() {} },
+        now: () => 1_000_000,
+      });
+      const h = harness({
+        inChannel: true,
+        guestsFn: (question) => guests.guests(question),
+      });
+      expect(await sweep(h)).toMatchObject(
+        told ? { sent: 1, waiting: 0 } : { sent: 0, waiting: 1 },
+      );
+      expect(h.rows).toHaveLength(told ? 1 : 0);
+    },
+  );
 
   test("a channel the guests left is told at the next ask, not before", async () => {
     const h = harness({ inChannel: true, guests: "present" });
