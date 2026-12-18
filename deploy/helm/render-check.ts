@@ -2077,6 +2077,22 @@ const MUST_FAIL: [string, string[], RegExp][] = [
     ],
     /api\.autoscaling needs api\.resources\.requests\.cpu/,
   ],
+  [
+    "a worker memory request above worker.memoryMb",
+    ["-f", ciDigests, "--set", "worker.memoryRequestMb=4609"],
+    /worker\.memoryRequestMb must be a whole number from 1 to worker\.memoryMb \(4608\), not 4609/,
+  ],
+  // --set reads 1.5 as a string and --set-json (like a values file) as a
+  // number; the chart refuses both.
+  ...["--set", "--set-json"].flatMap((flag) =>
+    ["-1", "0", "1.5"].map((value): [string, string[], RegExp] => [
+      `a worker memory request of ${value} by ${flag}`,
+      ["-f", ciDigests, flag, `worker.memoryRequestMb=${value}`],
+      new RegExp(
+        `worker\\.memoryRequestMb must be a whole number from 1 to worker\\.memoryMb \\(4608\\), not ${value.replace(".", "\\.")}`,
+      ),
+    ]),
+  ),
 ];
 
 const awsRender = (...args: string[]) =>
@@ -5029,6 +5045,150 @@ function checkWorkerMemorySizing(): string[] {
 }
 errors.push(...checkWorkerMemorySizing());
 
+/**
+ * worker.memoryRequestMb and worker.priorityClasses reach the scheduler
+ * alone, as env its Pods are made with; unset, the render is what it was
+ * before either existed. The classes are the two the scheduler is told,
+ * at or below the default priority 0 and preempting nothing.
+ */
+function checkWorkerRequestAndPriority(): string[] {
+  const found: string[] = [];
+  const fail = (message: string) =>
+    found.push(`worker request and priority: ${message}`);
+  const NAMES = [
+    "EXECUTION_K8S_WORKER_MEMORY_REQUEST_MB",
+    "EXECUTION_K8S_WORKER_PRIORITY_CLASS_PERSON",
+    "EXECUTION_K8S_WORKER_PRIORITY_CLASS_BACKGROUND",
+  ];
+  const text = (args: string[]) => {
+    const { ok, out } = helmTemplate(["-f", ciDigests, ...args]);
+    if (!ok) throw new Error(`helm template ${args.join(" ")} failed:\n${out}`);
+    return out;
+  };
+  const parse = (out: string) =>
+    (Bun.YAML.parse(out) as (Manifest | null)[]).filter(
+      (doc): doc is Manifest => doc !== null,
+    );
+  const carriers = (manifests: Manifest[]) =>
+    manifests.flatMap((m) =>
+      [podSpecOf(m) ?? m.spec?.template?.spec]
+        .filter((spec) => spec !== undefined)
+        .flatMap((spec) =>
+          [...(spec.initContainers ?? []), ...(spec.containers ?? [])]
+            .filter((c: Container) =>
+              c.env?.some((e) => NAMES.includes(e.name)),
+            )
+            .map(
+              (c: { name: string }) => `${m.kind}/${m.metadata.name}/${c.name}`,
+            ),
+        ),
+    );
+  const envOf = (manifests: Manifest[]) => {
+    const scheduler = manifests.find(
+      (m) =>
+        m.kind === "Deployment" && m.metadata.name === "ap-werft-scheduler",
+    );
+    const env = scheduler
+      ? (podSpecOf(scheduler).containers[0].env as EnvVar[])
+      : [];
+    return Object.fromEntries(
+      env.filter((e) => NAMES.includes(e.name)).map((e) => [e.name, e.value]),
+    );
+  };
+  const classesOf = (manifests: Manifest[]) =>
+    manifests.filter((m) => m.kind === "PriorityClass");
+
+  const off = text([]);
+  if (
+    NAMES.some((name) => off.includes(name)) ||
+    off.includes("PriorityClass")
+  ) {
+    fail("unset, the render still names a request or a priority class");
+  }
+  if (
+    text([
+      "--set",
+      "worker.memoryRequestMb=null",
+      "--set",
+      "worker.priorityClasses.enabled=false",
+    ]) !== off
+  ) {
+    fail("null and false render other than leaving them unset");
+  }
+
+  const requested = text(["--set", "worker.memoryRequestMb=1536"]);
+  const entry = `\n            - name: ${NAMES[0]}\n              value: "1536"`;
+  if (!requested.includes(entry) || requested.replace(entry, "") !== off) {
+    fail("a request differs by more than the scheduler's one entry");
+  }
+  if (
+    JSON.stringify(carriers(parse(requested))) !==
+    '["Deployment/ap-werft-scheduler/scheduler"]'
+  ) {
+    fail(`a request reaches ${JSON.stringify(carriers(parse(requested)))}`);
+  }
+  for (const edge of ["1", "4608"]) {
+    const edged = envOf(
+      parse(text(["--set", `worker.memoryRequestMb=${edge}`])),
+    );
+    if (edged[NAMES[0] as string] !== edge) {
+      fail(
+        `the request ${edge} is the edge of its range and renders as ${JSON.stringify(edged)}`,
+      );
+    }
+  }
+
+  const ranked = parse(text(["--set", "worker.priorityClasses.enabled=true"]));
+  const env = envOf(ranked);
+  const classes = classesOf(ranked);
+  const byName = (name: string | undefined) =>
+    classes.find((m) => m.metadata.name === name) as
+      | (Manifest & {
+          value?: number;
+          preemptionPolicy?: string;
+          globalDefault?: boolean;
+        })
+      | undefined;
+  const person = byName(env[NAMES[1] as string]);
+  const background = byName(env[NAMES[2] as string]);
+  if (
+    classes.length !== 2 ||
+    person === undefined ||
+    background === undefined ||
+    !/^ap-werft-worker-person-[0-9a-f]{10}$/.test(person.metadata.name)
+  ) {
+    fail(
+      `the scheduler is told ${JSON.stringify(env)}, not the two classes ${JSON.stringify(classes.map((m) => m.metadata.name))}`,
+    );
+  } else if (
+    person.value !== 0 ||
+    (background.value ?? 0) >= 0 ||
+    [person, background].some(
+      (m) => m.preemptionPolicy !== "Never" || m.globalDefault !== false,
+    )
+  ) {
+    fail(
+      `the classes are not person 0 over a lower background, both preempting nothing: ${JSON.stringify([person, background])}`,
+    );
+  }
+  if (
+    JSON.stringify(carriers(ranked)) !==
+    '["Deployment/ap-werft-scheduler/scheduler"]'
+  ) {
+    fail(`priority classes reach ${JSON.stringify(carriers(ranked))}`);
+  }
+
+  const notes = notesOf(["--set", "worker.memoryRequestMb=1536"]);
+  if (
+    !notes.includes("worker.memoryRequestMb: 1536 MiB") ||
+    !notes.includes("node allocatable memory / 1536 MiB")
+  ) {
+    fail(`NOTES do not follow worker.memoryRequestMb: ${notes}`);
+  }
+  return found;
+}
+errors.push(...checkWorkerRequestAndPriority());
+
 // Cluster-scoped kinds a chart could render: a default install needs
 // namespace permissions alone.
 const CLUSTER_SCOPED_KINDS = new Set([
@@ -5528,5 +5688,5 @@ if (errors.length > 0) {
   process.exit(1);
 }
 console.log(
-  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler and isolation check alone), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there by ClusterIP or unjudged, its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, unjudged there too and nowhere else) and six runs of its script`,
+  `render-check: default and aws example renders pass, a package renders with its own values, scheduler off and on, workspace storage declaration unset/false/true, slack off, metrics on, worker images (one, current runtime, two, a list) alike on api, slack and scheduler, the upgrade check ahead of migrate, the conversation runtime off and on, the worker pre-pull off and on, the worker runtime class unset and set (scheduler and isolation check alone), the worker user namespace off and on (the same two alone), worker memory sizing (NOTES, small-node example, node reader off and on), the worker memory request and priority classes unset and set (the scheduler alone, NOTES); ${MUST_FAIL.length} bad inputs, an internet-facing ALB, ${CONSOLE_BREAKS.length} broken console Ingresses refused; the console Ingress on and off; the test dependency examples; the api autoscaler, api and proxy disruption budgets and spread off (as before) and on; the api preStop sleep inside its grace period, the hook's wait and deadline following it; the worker namespace against a fake cluster (new install, upgrades, a move and its end, pull Secrets, the isolation check there by ClusterIP or unjudged, its Pod no worker, the release namespace's pod-security labels copied under worker.namespace.podSecurity or, unread, said to be missing); the isolation check hook (worker labels, placement and runtime, outside the worker budget, kept until the next one, after cut-turn-retry-since, only with the scheduler, in NOTES, unjudged there too and nowhere else) and six runs of its script`,
 );

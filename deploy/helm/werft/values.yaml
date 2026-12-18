@@ -563,6 +563,22 @@ worker:
   # How to count and trade them off: the capacity page of the docs site
   # (apps/docs/content/docs/run-server/self-hosting/capacity.mdx).
   memoryMb: 4608
+  # What a worker Pod requests of memoryMb. Empty: all of it, as above. Set
+  # lower, the Pod is Burstable: a node counts only this toward the sessions
+  # it holds, while a worker may still grow to memoryMb, and under node
+  # memory pressure the kubelet evicts workers that use more than they
+  # requested. Raise config.limits.EXECUTION_SLOT_LIMIT to use the room.
+  # At most memoryMb. Measured counts per node: the same capacity page.
+  memoryRequestMb: null
+  # true creates two PriorityClasses and names one on each worker Pod: the
+  # higher on a launch for a person's turn, the lower on background work (a
+  # routine, a bot, an API key or the agent's own work). Under node memory
+  # pressure the kubelet evicts background workers first, and a person's
+  # Pending worker is placed first; neither preempts a running Pod. The
+  # classes are cluster-scoped, so this is off by default: an installer with
+  # namespace permissions alone cannot create them.
+  priorityClasses:
+    enabled: false
   # How long a worker with no input stays up is the owner's, in Settings >
   # Workspace > Execution settings. Read and carried no more: one still set
   # here goes only to the migrate Job, which names it as ignored. Remove it.
