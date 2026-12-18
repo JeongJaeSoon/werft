@@ -111,8 +111,8 @@ const BODYLESS_METHODS = new Set(["GET", "HEAD"]);
 
 // Authenticated routes whose documented body is larger than the default; the
 // route passes the same limit to parseJsonBody. Only a console session of a
-// role that may make the write gets it: anyone else is refused anyway, and
-// reads no more than the default.
+// workspace admin gets it; anyone else reads no more than the default, and a
+// member saving an agent does so within it.
 function largeBodyLimit(
   route: string,
   skillUploads: boolean,
