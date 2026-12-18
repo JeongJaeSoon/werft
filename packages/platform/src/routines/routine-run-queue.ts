@@ -1,3 +1,7 @@
+import {
+  type ThreadWorkChoice,
+  threadWorkChoice,
+} from "../conversations/index.ts";
 import type { SessionLinkRecord } from "../surface/ports/session-link-store.ts";
 
 // A run does not open its work itself: it queues a turn in its thread's line,
@@ -13,9 +17,7 @@ import type { SessionLinkRecord } from "../surface/ports/session-link-store.ts";
 export const ROUTINE_TURN_TAKE_MS = 30_000;
 
 /** What a run's turn decided: a new task, or the thread's open one. */
-export type RoutineRunChoice =
-  | { kind: "spawn" }
-  | { kind: "route"; sessionId: string };
+export type RoutineRunChoice = ThreadWorkChoice;
 
 /** A run's latest try in its thread's line, as the pass reads it. */
 export type RoutineRunTry = {
@@ -130,7 +132,5 @@ export function routineRunChoice(
   sessionId: string | null,
   noticeTs: string,
 ): RoutineRunChoice | "wait" {
-  if (link.openedByTs === noticeTs) return { kind: "spawn" };
-  const held = link.sessionId ?? sessionId;
-  return held === null ? "wait" : { kind: "route", sessionId: held };
+  return threadWorkChoice(link, sessionId, noticeTs);
 }

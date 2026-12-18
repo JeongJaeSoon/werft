@@ -29,6 +29,11 @@ import {
   or,
   sql,
 } from "drizzle-orm";
+import {
+  callerHoldsRight,
+  lockedAdministers,
+  lockedRole,
+} from "../access-control/index.ts";
 import { writeDmEnabled } from "../agents/index.ts";
 import { transactionWithBindingRetry, UUID } from "../control-shared.ts";
 import {
@@ -49,25 +54,24 @@ import {
 } from "../schema.ts";
 import { rowsOf } from "../statement-rows.ts";
 import {
-  bindingModeRead,
-  cancelChannelPosts,
   channelBindingKind,
-  endChannelStop,
-  enqueueEmergencyStopNotice,
-  insertDmBindingRow,
   lockChannelKind,
   lockChannelSessions,
-  lockStopScope,
   moveChannelSessionScope,
+} from "./channel-scope.ts";
+import {
+  cancelChannelPosts,
+  endChannelStop,
+  enqueueEmergencyStopNotice,
+  lockStopScope,
   stopChannelWork,
-} from "../surface/index.ts";
-import { lockedAdministers } from "./agent-admins.ts";
-import { callerHoldsRight } from "./agent-identities.ts";
-import { lockedRole } from "./api-keys.ts";
+} from "./channel-stop.ts";
+import { bindingModeRead, insertDmBindingRow } from "./dm-rows.ts";
 import {
   ACTIVE_OR_LEFT,
   channelOf,
   isLiveConflict,
+  type LockedBinding,
   recordOf,
   writeReceipt,
 } from "./surface-binding-record.ts";
@@ -968,10 +972,6 @@ async function advanceLifecycle(
   );
   return rows.length > 0;
 }
-
-type LockedBinding = SurfaceBindingRecord & {
-  approvedLifecycleUs: number | null;
-};
 
 async function lockBinding(
   tx: Database,

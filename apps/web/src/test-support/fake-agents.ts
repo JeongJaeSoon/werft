@@ -265,6 +265,7 @@ export function agentServer({
             role: "lead",
             added_by: USER_ID,
             added_at: "2026-10-01T00:00:00.000Z",
+            disabled_at: null,
           },
         ],
       }),

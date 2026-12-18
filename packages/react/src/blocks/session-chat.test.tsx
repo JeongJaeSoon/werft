@@ -831,3 +831,59 @@ describe("chatItems for a turn that asked for several tools and was stopped befo
     ]);
   });
 });
+
+describe("chatItems for a turn a budget refused", () => {
+  const format = ({ key }: { key: string }) => key;
+  // What the engine made of the proxy's 403, as the runtime mapper writes it.
+  const engineAuthFailure = (id: string, turnId: string) =>
+    frame(id, turnId, "2", {
+      event: "error",
+      data: {
+        code: "authentication_failed",
+        message: "Agent SDK assistant request failed",
+      },
+    });
+
+  test("says the refusal once: the engine's authentication failure after it is left out", () => {
+    for (const refusal of [
+      { budget_owner: "team", reserve_cost_usd: "2.75" },
+      { session_limit: "spend" },
+    ]) {
+      const items = chatItems(
+        [
+          frame("1", "1", "1", {
+            event: "error",
+            data: { code: "BUDGET_EXCEEDED", message: "refused", ...refusal },
+          }),
+          engineAuthFailure("2", "1"),
+        ],
+        undefined,
+        format,
+      );
+      expect(shape(items)).toHaveLength(1);
+      expect(shape(items)[0]?.[1]).toStartWith("session.event.error.");
+    }
+  });
+
+  test("an authentication failure on a turn no budget refused is still said", () => {
+    const items = chatItems(
+      [
+        frame("1", "1", "1", {
+          event: "error",
+          data: {
+            code: "BUDGET_EXCEEDED",
+            message: "refused",
+            budget_owner: "team",
+          },
+        }),
+        engineAuthFailure("2", "2"),
+      ],
+      undefined,
+      format,
+    );
+    expect(shape(items)).toEqual([
+      ["reply", "session.event.error.budgetAccountTeam", false],
+      ["reply", "Agent SDK assistant request failed", false],
+    ]);
+  });
+});

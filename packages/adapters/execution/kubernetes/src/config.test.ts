@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { kubernetesConfigFromEnv } from "./config.ts";
+import { kubernetesConfigFromEnv, validateKubernetesConfig } from "./config.ts";
 
 const BASE = {
   AWS_REGION: "ap-northeast-1",
@@ -31,6 +31,7 @@ describe("kubernetesConfigFromEnv", () => {
       tmpfsSizeBytes: 256 * 1024 * 1024,
       tolerations: [],
       user: "1000:1000",
+      userNamespace: false,
       volumeNamePrefix: "werft-ws-",
       workerServiceAccount: null,
       workspaceDir: "/workspace",
@@ -38,6 +39,81 @@ describe("kubernetesConfigFromEnv", () => {
       workspaceSizeBytes: 4096 * 1024 * 1024,
     });
   });
+
+  test("reads a worker memory request in MiB, and none when it is unset or empty", () => {
+    const read = (value: string | undefined) =>
+      kubernetesConfigFromEnv(
+        { ...BASE, EXECUTION_K8S_WORKER_MEMORY_REQUEST_MB: value },
+        () => "agents",
+      );
+    expect(read("1536").memoryRequestBytes).toBe(1536 * 1024 * 1024);
+    expect("memoryRequestBytes" in read(undefined)).toBe(false);
+    expect("memoryRequestBytes" in read(" ")).toBe(false);
+    for (const bad of ["0", "-1", "1.5", "lots"]) {
+      expect(() => read(bad)).toThrow("EXECUTION_K8S_WORKER_MEMORY_REQUEST_MB");
+    }
+  });
+
+  test("reads the two worker priority classes together, and refuses one alone or a name Kubernetes refuses", () => {
+    const read = (person?: string, background?: string) =>
+      kubernetesConfigFromEnv(
+        {
+          ...BASE,
+          EXECUTION_K8S_WORKER_PRIORITY_CLASS_BACKGROUND: background,
+          EXECUTION_K8S_WORKER_PRIORITY_CLASS_PERSON: person,
+        },
+        () => "agents",
+      );
+    expect(read("w-person", "w-background").priorityClasses).toEqual({
+      background: "w-background",
+      person: "w-person",
+    });
+    expect("priorityClasses" in read()).toBe(false);
+    expect(() => read("w-person")).toThrow("are set together");
+    expect(() => read(undefined, "w-background")).toThrow("are set together");
+    expect(() => read("W_Person", "w-background")).toThrow(
+      "EXECUTION_K8S_WORKER_PRIORITY_CLASS_PERSON W_Person is not a Kubernetes object name",
+    );
+    expect(() => read("w-person", "W_Background")).toThrow(
+      "EXECUTION_K8S_WORKER_PRIORITY_CLASS_BACKGROUND W_Background is not a Kubernetes object name",
+    );
+  });
+
+  test.each([0, -1, 1.5])(
+    "validateKubernetesConfig refuses a memory request of %p bytes",
+    (memoryRequestBytes) => {
+      const config = kubernetesConfigFromEnv(BASE, () => "agents");
+      expect(() =>
+        validateKubernetesConfig({ ...config, memoryRequestBytes }),
+      ).toThrow(`memoryRequestBytes ${memoryRequestBytes} is not a positive`);
+    },
+  );
+
+  test.each([undefined, "false", "true"])(
+    "reads the user namespace setting %s",
+    (value) => {
+      expect(
+        kubernetesConfigFromEnv(
+          { ...BASE, EXECUTION_K8S_WORKER_USER_NAMESPACE: value },
+          () => "agents",
+        ).userNamespace,
+      ).toBe(value === "true");
+    },
+  );
+
+  test.each(["", "TRUE", "1", "yes"])(
+    "refuses user namespace setting %j",
+    (value) => {
+      expect(() =>
+        kubernetesConfigFromEnv(
+          { ...BASE, EXECUTION_K8S_WORKER_USER_NAMESPACE: value },
+          () => "agents",
+        ),
+      ).toThrow(
+        new Error("EXECUTION_K8S_WORKER_USER_NAMESPACE must be true or false"),
+      );
+    },
+  );
 
   test("an install whose claims were named under another prefix points the setting at it", () => {
     const config = kubernetesConfigFromEnv(

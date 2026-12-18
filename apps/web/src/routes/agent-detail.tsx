@@ -437,6 +437,7 @@ function UnpublishedAlert({
           if (!busy) setConfirming(open);
         }}
         team={detail.agent.managing_team_name}
+        teamId={detail.agent.managing_team_id}
         busy={busy}
         onConfirm={() => {
           if (release) activation.activate(release);
