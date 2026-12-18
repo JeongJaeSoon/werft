@@ -24,6 +24,7 @@ import {
   sessionTime,
 } from "./session-steps.ts";
 import { type BlockText, useBlockText } from "./text.ts";
+import { TurnFigures } from "./turn-figures.tsx";
 
 const STATE_LABEL: Record<SessionStepState, ModuleMessageKey> = {
   queued: "session.steps.state.queued",
@@ -300,10 +301,10 @@ export interface SessionStepListProps {
 }
 
 /**
- * The session's turns as numbered steps, a row each, none folded: what a step
- * still needs from someone (a cut-off turn to go on with, why the next one
- * cannot start) stands under its row. Tool calls unfold in the conversation
- * only.
+ * The session's turns as numbered steps, a row each, none folded: an ended
+ * turn's context and where its time went, and what a step still needs from
+ * someone (a cut-off turn to go on with, why the next one cannot start) stand
+ * under its row. Tool calls unfold in the conversation only.
  */
 export function SessionStepList({
   session,
@@ -387,7 +388,11 @@ function StepRow({
       ? null
       : formatDuration(Math.max(0, (ended ?? now) - started), locale);
   const workerGone = turn.terminal_reason === TURN_WORKER_GONE_REASON;
-  const under = state === "cut_off" || blocked !== null;
+  // An ended turn's size and time stay in view, unfolded; one that recorded
+  // neither adds no line.
+  const figures =
+    turn.ended_at !== null && (turn.context != null || turn.timing != null);
+  const under = figures || state === "cut_off" || blocked !== null;
   return (
     <li
       aria-current={current ? "step" : undefined}
@@ -415,6 +420,7 @@ function StepRow({
       </div>
       {under ? (
         <div className="flex min-w-0 flex-col gap-1 pt-1">
+          {figures ? <TurnFigures turn={turn} /> : null}
           {state === "cut_off" ? (
             <div className="flex min-w-0 flex-col items-start gap-1">
               <Text variant="meta" className="m-0 text-destructive">

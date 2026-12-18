@@ -7,9 +7,9 @@ import type {
 import {
   Badge,
   Button,
-  formatTimestamp,
   type KeyValueItem,
   KeyValueList,
+  TableTime,
   Text,
 } from "@werft-ai/ui";
 import { Copy, Globe, KeyRound, UsersRound } from "lucide-react";
@@ -272,7 +272,7 @@ export function SessionInfo({
     {
       id: "started",
       label: t("session.info.started"),
-      value: formatTimestamp(session.created_at, locale),
+      value: <TableTime value={session.created_at} locale={locale} />,
     },
     {
       id: "share",

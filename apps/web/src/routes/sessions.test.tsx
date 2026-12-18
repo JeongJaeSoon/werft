@@ -5628,6 +5628,13 @@ describe("세션 상세 레이아웃", () => {
         .getAllByRole("button")
         .map((button) => button.getAttribute("aria-label")),
     ).toEqual(["옆 칸 열기"]);
+    // Below the wide layout it is the only way to the panel: hidden only from
+    // lg up, where the panel stands beside the chat.
+    const opener = within(header).getByRole("button", { name: "옆 칸 열기" });
+    expect(opener.hasAttribute("hidden")).toBe(false);
+    expect(
+      [...opener.classList].filter((name) => name.endsWith("hidden")),
+    ).toEqual(["lg:hidden"]);
     expect(within(header).queryByRole("group", { name: "세션 조작" })).toBe(
       null,
     );
@@ -5663,6 +5670,75 @@ describe("세션 상세 레이아웃", () => {
     ).toBe("detail-panel");
     const progress = await sessionProgress();
     await waitFor(() => expect(progress.textContent).toContain("<$0.01"));
+  });
+
+  test("멈춘 세션의 머리 세션 상태도 알약이 아니라 점과 글이다", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}`]: () =>
+        json(200, { ...detail, admission_state: "paused", status: "idle" }),
+    });
+    const heading = await screen.findByRole("heading", { level: 1 });
+    const admission = heading.querySelector(
+      "[data-axis=admission]",
+    ) as HTMLElement;
+    expect(admission.textContent).toBe("세션 상태: 일시 정지됨");
+    expect(admission.querySelector("[data-slot=status-dot]") === null).toBe(
+      false,
+    );
+    expect(admission.classList.contains("werft-status")).toBe(false);
+  });
+
+  test("상세 탭은 첫 메시지 줄을 두고, 시작은 표와 같은 시각 꼴로 적는다", async () => {
+    const turnOf = (turn_id: string, message: string) => ({
+      turn_id,
+      session_id: SESSION_ID,
+      status: "completed",
+      message,
+      channel: "web",
+      created_by: null,
+      slack_permalink: null,
+      terminal_reason: null,
+      checkpoint_revision: null,
+      created_at: AT,
+      started_at: AT,
+      ended_at: AT,
+    });
+    renderAt(`/sessions/${SESSION_ID}?tab=info`, {
+      ...detailRoutes,
+      [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+        json(200, {
+          items: [
+            turnOf("1", "웹훅 재시도를 고쳐 주세요"),
+            turnOf("2", "다음 지시"),
+          ],
+          next_cursor: null,
+        }),
+    });
+    const info = await sessionInfo();
+    const labels = () =>
+      [...info.querySelectorAll("dt")].map((term) => term.textContent);
+    await waitFor(() =>
+      expect(labels()).toEqual([
+        "제목",
+        "세션 ID",
+        "에이전트",
+        "요청자",
+        "시작한 곳",
+        "첫 메시지",
+        "시작",
+        "공유 범위",
+        "비용",
+      ]),
+    );
+    const value = (label: string) =>
+      [...info.querySelectorAll("dt")].find(
+        (term) => term.textContent === label,
+      )?.nextElementSibling as HTMLElement;
+    expect(value("첫 메시지").textContent).toBe("웹훅 재시도를 고쳐 주세요");
+    const started = value("시작").querySelector("time") as HTMLElement;
+    expect(started.dataset.slot).toBe("table-time");
+    expect(started.getAttribute("datetime")).toBe(detail.created_at);
   });
 
   test.each([
@@ -7163,6 +7239,51 @@ describe("session steps", () => {
     ).toEqual(["done", "approval"]);
   });
 
+  test("an ended step keeps its context, its summary mark and where its time went in view, unfolded", async () => {
+    renderAt(`/sessions/${SESSION_ID}`, {
+      ...waitingOnTwo,
+      [`GET /v1/sessions/${SESSION_ID}/turns`]: () =>
+        json(200, {
+          items: [
+            turn("1", "completed", {
+              context: {
+                tokens: 48_200,
+                window: 200_000,
+                model: "model-default",
+                compacted_from_tokens: 161_000,
+                compaction: { threshold_tokens: 160_000, max_tokens: 200_000 },
+              },
+              timing: {
+                queued_ms: 400,
+                startup_ms: 2_100,
+                model_ms: 18_000,
+                tool_ms: 13_500,
+                approval_wait_ms: 0,
+                finishing_ms: 1_000,
+                total_ms: 35_000,
+              },
+            }),
+            turn("2", "needs_input"),
+          ],
+          next_cursor: null,
+        }),
+    });
+    const list = await openSteps();
+    const rows = within(list)
+      .getAllByRole("listitem")
+      .filter((row) => row.hasAttribute("data-state"));
+    expect(rows).toHaveLength(2);
+    const [ended, waiting] = rows as [HTMLElement, HTMLElement];
+    expect(ended.textContent).toContain("토큰 48k · 앞부분 요약함");
+    expect(ended.textContent).toContain("총 35초 · 가장 긴 단계: 모델 18초");
+    expect(ended.querySelector("[data-slot=turn-timing-bar]") === null).toBe(
+      false,
+    );
+    // Nothing to press: the figures are not folded away.
+    expect(within(ended).queryAllByRole("button")).toEqual([]);
+    expect(waiting.textContent).not.toContain("토큰");
+  });
+
   test.each([
     ["a running step", ["completed", "running"], "단계 2/2"],
     ["finished steps only", ["completed", "failed"], "단계 2개"],
@@ -7355,10 +7476,17 @@ describe("session steps", () => {
         }),
     });
     const list = await openSteps();
-    const [recorded, older] = within(list).getAllByRole("listitem");
-    // Whole minutes, as every duration on the screen; the parts' split is
-    // not the row's to draw.
-    expect(recorded?.textContent).toBe("1단계: 지시 1마침2분");
+    const [recorded, older] = within(list)
+      .getAllByRole("listitem")
+      .filter((row) => row.hasAttribute("data-state"));
+    // Whole minutes on the row's own line, as every duration on the screen;
+    // the parts' split stands under it in seconds.
+    expect(recorded?.firstElementChild?.textContent).toBe(
+      "1단계: 지시 1마침2분",
+    );
+    expect(recorded?.textContent).toContain(
+      "총 2분 14초 · 가장 긴 단계: 도구 1분 30초",
+    );
     expect(older?.textContent).toBe("2단계: 지시 2마침1분 미만");
   });
 
