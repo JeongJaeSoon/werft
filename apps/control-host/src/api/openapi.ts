@@ -1480,7 +1480,7 @@ const WORKSPACE_MCP_MANAGERS =
 const EGRESS_DESTINATION_MANAGERS =
   "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403.";
 const EGRESS_DENIAL_LINES =
-  "The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line goes with the workspace's audit retention (`audit_retention_days`) of its last refusal.";
+  "The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line stays after the workspace's audit retention (`audit_retention_days`) passes its last refusal.";
 const EXAMPLE_EGRESS_DENIAL_SUMMARY = {
   agent_id: EXAMPLE_AGENT_ID,
   host: "api.example.com",
@@ -2490,9 +2490,9 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/audit-retention",
     operationId: "setAuditRetention",
     tag: "Workspace settings",
-    summary: "Set how many days authorization decisions are kept (admin only)",
+    summary: "Set the audit log's retention window in days (admin only)",
     description:
-      "At least 30 days; the default is 90. Rows older than this are deleted by the reconciler. A change writes a `set_audit_retention` receipt in the same transaction, with `audit_retention_days_before` (null when no value had been stored, not the default it stood for) and `audit_retention_days_after` in its result; setting the value already stored writes one too, and a refused change writes none. The current value is `workspace.settings.audit_retention_days` in GET /v1/auth/me.",
+      "At least 30 days; the default is 90. It sets the window the audit log lists; no audit row is deleted when it passes. A change writes a `set_audit_retention` receipt in the same transaction, with `audit_retention_days_before` (null when no value had been stored, not the default it stood for) and `audit_retention_days_after` in its result; setting the value already stored writes one too, and a refused change writes none. The current value is `workspace.settings.audit_retention_days` in GET /v1/auth/me.",
     auth: "session",
     body: "AuditRetentionRequest",
     success: { status: 200, schema: "AuditRetentionResponse" },
@@ -6044,7 +6044,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Read the destinations the egress proxy refused the session",
     description:
-      "Each host and port the egress proxy refused the session's engine, oldest first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. One item per turn and destination however often it was refused, with the first refusal's `reason`: `not_listed` for an address no allowed address covers, else why a request to an allowed address was refused, with its `method` and, for a git clone or fetch, the `hint` `git_fetch`. `turn_id` is null for a refusal outside a turn. The host and port are kept, never a path. The items stay after the attempt ends and go with the workspace's audit retention (`audit_retention_days`). A session the caller may not read is 404; one they may read is 403 unless they are an admin or an admin of the session's agent (`egress_denial.read`). API keys are refused. Reading changes nothing.",
+      "Each host and port the egress proxy refused the session's engine, oldest first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. One item per turn and destination however often it was refused, with the first refusal's `reason`: `not_listed` for an address no allowed address covers, else why a request to an allowed address was refused, with its `method` and, for a git clone or fetch, the `hint` `git_fetch`. `turn_id` is null for a refusal outside a turn. The host and port are kept, never a path. The items stay after the attempt ends, and after the workspace's audit retention (`audit_retention_days`) passes. A session the caller may not read is 404; one they may read is 403 unless they are an admin or an admin of the session's agent (`egress_denial.read`). API keys are refused. Reading changes nothing.",
     auth: "session",
     query: "ListSessionEgressDenialsQuery",
     success: {
