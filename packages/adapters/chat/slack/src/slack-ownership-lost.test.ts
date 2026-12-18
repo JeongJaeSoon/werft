@@ -161,6 +161,67 @@ test("once someone pressed, a gone worker's notice keeps its own words, and the 
   ]);
 });
 
+test.each([
+  [
+    "ko",
+    "저장 서버에 닿지 못해 이번 요청을 끝내지 못했어요. 이 요청에서 바뀐 파일은 저장되지 않았어요. [이어서 하기]를 누르면 이 요청부터 다시 해요.",
+    "이어서 하기",
+  ],
+  [
+    "en",
+    "Couldn't reach the storage server, so this request didn't finish. Files changed in it weren't saved. Press [Continue] to pick it up again from this request.",
+    "Continue",
+  ],
+  [
+    "ja",
+    "保存サーバーに接続できず、この依頼を完了できませんでした。この依頼で変更したファイルは保存されていません。[続きから進める]を押すと、この依頼からやり直します。",
+    "続きから進める",
+  ],
+] as const)(
+  "a turn its worker ended for a storage server it could not reach says so, names the button under it, and carries the same button (%s)",
+  async (locale, said, label) => {
+    const [row] = await rowsFor([
+      turn(3, { terminalReason: "storage_unavailable", locale }),
+    ]);
+    expect(row?.kind).toBe("failure_notice");
+    expect(row?.dedupeKey).toBe("failure:link-1:3");
+    expect(row?.body.text).toBe(said);
+    // The words name the button by the label it carries.
+    expect(said).toContain(`[${label}]`);
+    expect(texts(row?.body.blocks)).toEqual([`section: ${said}`, "actions"]);
+    const [go, open] = buttons(row?.body.blocks) as {
+      action_id?: string;
+      value?: string;
+      url?: string;
+      text?: { text: string };
+    }[];
+    expect(go?.action_id).toBe(SLACK_INTERACTION_ACTIONS.turnContinue);
+    expect(go?.text?.text).toBe(label);
+    // The press redraws the notice by what the button carries.
+    expect(JSON.parse(go?.value ?? "")).toEqual({
+      s: SESSION,
+      r: "3",
+      o: "storage_unavailable",
+    });
+    expect(open?.url).toBe(`https://console.example/sessions/${SESSION}`);
+  },
+);
+
+test("once someone pressed, a storage outage's notice keeps its own words, and the line under them says it goes on", () => {
+  const notice = slackOwnershipLostNotice({
+    locale: "ko",
+    sessionId: SESSION,
+    turnId: 3,
+    reason: "storage_unavailable",
+    continued: true,
+  });
+  expect(notice.text).toBe(SLACK_NOTICE_MESSAGES.ko.storageUnavailable);
+  expect(texts(notice.blocks)).toEqual([
+    `section: ${SLACK_NOTICE_MESSAGES.ko.storageUnavailable}`,
+    "context: 마지막 저장 지점에서 이어서 하고 있어요",
+  ]);
+});
+
 test("each cut-off reason gets its own notice: the lost lease and the gone worker the button, an emergency stop's turn none", async () => {
   const read = async (terminalReason: string) => {
     const [row] = await rowsFor([turn(3, { terminalReason })]);

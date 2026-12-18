@@ -26,8 +26,11 @@ export type AskedHandover = {
   sessionId: SessionId;
   /** A poll told its worker: it stops, captures, and goes or stays. */
   told: boolean;
-  /** How long ago it was asked, on the storage clock. */
-  askedForMs: number;
+  /**
+   * How long ago it was last heard of, on the storage clock: since a poll
+   * told its worker, and until then since it was asked.
+   */
+  heardForMs: number;
 };
 
 export type HandoverFacts<
@@ -47,7 +50,7 @@ export type HandoverFacts<
   idleMs: number;
   /** A waiting person asks only once they waited past this. */
   askAfterWaitMs: number;
-  /** An ask no poll told its worker of counts as on its way this long. */
+  /** An ask counts as its slot on its way this long past when it was last heard of. */
   untoldMs: number;
   workers: readonly W[];
   asked: readonly A[];
@@ -100,16 +103,18 @@ export function handoverCandidates<W extends BackgroundWorker>(
 /**
  * Which idle workers are asked to stop their background work and give
  * their slot up. Only once no slot is free, and only for a session a person
- * waits on (`WaitingSession.personWaits`): the slots already on their way
+ * waits on (`WaitingSession.awaitedByPerson`): the slots already on their way
  * back go to the front of the line first, as `planLaunches` orders it, and
  * each such session still left waiting past `askAfterWaitMs` asks one
  * worker, the longest idle first. An ask that stands counts as its slot
- * coming — one a poll told, and one not told yet for `untoldMs` — so no
- * second worker is asked for the same person. Sessions nobody waits on ask
- * nothing, however many stand in line, and neither does one whose last
- * launch gave its slot back for room (`returnedForRoom`). An ask not told
- * yet is taken back once it is wanted no more; one told is the worker's to
- * finish.
+ * coming for `untoldMs` — from when it was asked, and again from when a
+ * poll told its worker — so no second worker is asked for the same person
+ * meanwhile. Past that the next worker is asked, so no one worker's capture
+ * holds a person up for longer. Sessions nobody waits on ask nothing,
+ * however many stand in line, and neither does one whose last launch gave
+ * its slot back for room (`returnedForRoom`). An ask not told yet is taken
+ * back once it is wanted no more; one told is the worker's to finish,
+ * counted or not.
  */
 export function seatHandoversWanted<
   W extends BackgroundWorker,
@@ -134,7 +139,7 @@ export function seatHandoversWanted<
   const served = new Set<string>(ahead.map((launch) => launch.sessionId));
   const left = facts.waiting.filter(
     (waits) =>
-      waits.personWaits === true &&
+      waits.awaitedByPerson === true &&
       !served.has(waits.sessionId) &&
       !waits.returnedForRoom &&
       waits.waitedMs > facts.askAfterWaitMs,
@@ -143,14 +148,15 @@ export function seatHandoversWanted<
     ...ahead.map((launch) => launch.sessionId),
     ...left.map((waits) => waits.sessionId),
   ];
-  const told = facts.asked.length - untold.length;
+  // An ask last heard of longer ago than `untoldMs` is left as it is: no
+  // slot is counted on from it, and it is not asked again while it stands.
+  const counted = facts.asked.filter((ask) => ask.heardForMs <= facts.untoldMs);
+  const told = counted.filter((ask) => ask.told).length;
   const need = Math.max(0, left.length - told);
   if (need === 0) return none(takers);
-  // An ask older than `untoldMs` is left as it is: no slot is counted on
-  // from it, and it is not asked again while it stands.
-  const standing = untold
-    .filter((ask) => ask.askedForMs <= facts.untoldMs)
-    .sort(longestFirst((ask) => ask.askedForMs));
+  const standing = counted
+    .filter((ask) => !ask.told)
+    .sort(longestFirst((ask) => ask.heardForMs));
   const kept = new Set(standing.slice(0, need));
   const candidates = handoverCandidates(facts.workers, facts.idleMs);
   const count = Math.max(0, need - kept.size);

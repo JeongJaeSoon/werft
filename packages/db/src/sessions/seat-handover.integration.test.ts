@@ -74,6 +74,11 @@ const NO_LOGS = { error: () => {}, info: () => {}, warn: () => {} };
 const IDLE_SEC = 120;
 const UNTOLD_S = SEAT_RULES.handoverUntoldMs / 1_000;
 const ENTRUST_S = SEAT_RULES.yieldEntrustMs / 1_000;
+/**
+ * How long a session nobody waits on stands in line ahead of a person who
+ * waited a minute: ahead by the line, and short of taking a person's seat.
+ */
+const AHEAD_S = SEAT_RULES.personSeatOpensAfterMs / 1_000 - 60;
 const DOCKER = "local_docker";
 
 /** A provider that already runs what the test launched, and records the rest. */
@@ -311,6 +316,17 @@ function stage({ db, connectForLock }: Opened) {
     return row;
   }
 
+  /** The handover asked of the worker was told to it `seconds` ago. */
+  async function toldAgo(worker: Pick<Worker, "executionId">, seconds: number) {
+    await db
+      .update(workerLaunches)
+      .set({
+        handoverRequestedAt: ago(seconds + 1),
+        handoverToldAt: ago(seconds),
+      })
+      .where(eq(workerLaunches.executionId, worker.executionId));
+  }
+
   /** The worker is gone: its slot comes back. */
   async function gone(worker: Pick<Worker, "executionId">) {
     backend.running.delete(worker.executionId);
@@ -430,6 +446,7 @@ function stage({ db, connectForLock }: Opened) {
     stateOf,
     stopsAndCaptures,
     store,
+    toldAgo,
     turnEnd,
     turnEnds,
     waits,
@@ -628,7 +645,7 @@ function seatHandover(open: () => Promise<Opened>) {
         ...worker.ref,
         sessionId: worker.sessionId,
         told: false,
-        askedForMs: expect.any(Number),
+        heardForMs: expect.any(Number),
       },
     ]);
 
@@ -772,7 +789,7 @@ function seatHandover(open: () => Promise<Opened>) {
     expect(await pending()).toBe(false);
   }, 60_000);
 
-  test("an ask counts as a slot on its way back while it was told, or asked within the untold time; after that only once told", async () => {
+  test("an ask counts as a slot on its way back for the untold time from when it was asked, and again from when its worker was told; past that it does not, told or not", async () => {
     const s = await staged();
     const worker = await s.background();
     const stopping = async () =>
@@ -792,19 +809,40 @@ function seatHandover(open: () => Promise<Opened>) {
     expect(await stopping()).toEqual([]);
     expect((await s.waits()).asked.map((a) => a.told)).toEqual([false]);
 
-    // Told within the untold time, it counts however long ago it was asked.
+    // Told, it counts from then, however long ago it was asked.
     await askedAgo(UNTOLD_S - 30);
     expect((await s.poll(worker)).stop_background).toBe(true);
-    await s.db
-      .update(workerLaunches)
-      .set({
-        handoverRequestedAt: s.ago(UNTOLD_S * 10),
-        handoverToldAt: s.ago(UNTOLD_S * 9),
-      })
-      .where(eq(workerLaunches.executionId, worker.executionId));
+    const heard = (times: { asked: number; told: number }) =>
+      s.db
+        .update(workerLaunches)
+        .set({
+          handoverRequestedAt: s.ago(times.asked),
+          handoverToldAt: s.ago(times.told),
+        })
+        .where(eq(workerLaunches.executionId, worker.executionId));
+    await heard({ asked: UNTOLD_S * 10, told: UNTOLD_S - 30 });
     expect(await stopping()).toEqual([worker.executionId]);
     // The handover's own slot is not among the stage's other slots coming.
     expect((await s.waits()).stopping).toBe(0);
+    expect(
+      (await s.waits()).asked.map((a) => a.heardForMs <= UNTOLD_S * 1_000),
+    ).toEqual([true]);
+
+    // Told longer ago than that with its slot not back: no slot is counted
+    // on from it, and the ask stands for its worker to finish.
+    await heard({ asked: UNTOLD_S * 10, told: UNTOLD_S + 1 });
+    expect(await stopping()).toEqual([]);
+    const late = await s.waits();
+    expect(late.stopping).toBe(0);
+    expect(
+      late.asked.map((a) => [a.told, a.heardForMs > UNTOLD_S * 1_000]),
+    ).toEqual([[true, true]]);
+    expect(await s.stateOf(worker)).toMatchObject({
+      asked: true,
+      told: true,
+      held: true,
+      attempt: "running",
+    });
   }, 60_000);
 
   test("a poll that comes after the untold time is told nothing and has the ask taken back: one worker stops for the one person, and this one may be asked again", async () => {
@@ -852,7 +890,7 @@ function seatHandover(open: () => Promise<Opened>) {
     const older = await s.background(600);
     const newer = await s.background(300);
     // In line first, and nobody waits on it.
-    await s.inLine(KEY, "agent:key", 900);
+    await s.inLine(KEY, "agent:key", AHEAD_S);
     const persons = await s.inLine(WEB, "user:newcomer", 60);
     expect((await s.pass(2)).seatHandoversAsked).toEqual([older.ref]);
     expect((await s.poll(older)).stop_background).toBe(true);
@@ -878,6 +916,115 @@ function seatHandover(open: () => Promise<Opened>) {
     await s.gone(older);
     await s.pass(2);
     expect(s.backend.launched).toEqual([persons]);
+    expect((await s.stateOf(newer)).asked).toBe(false);
+  }, 60_000);
+
+  test("a worker told longer ago than the untold time with its slot not back is counted on no more: the pass asks the next worker for the person, the first is left to finish, and its slot when it comes is the person's first all the same", async () => {
+    const s = await staged();
+    const older = await s.background(600);
+    const newer = await s.background(300);
+    // In line first, and nobody waits on it.
+    await s.inLine(KEY, "agent:key", AHEAD_S);
+    const persons = await s.inLine(WEB, "user:newcomer", 60);
+    expect((await s.pass(2)).seatHandoversAsked).toEqual([older.ref]);
+    expect((await s.poll(older)).stop_background).toBe(true);
+    // Told within the untold time: still the person's slot on its way.
+    await s.toldAgo(older, UNTOLD_S - 30);
+    expect((await s.pass(2)).seatHandoversAsked).toEqual([]);
+    expect((await s.stateOf(newer)).asked).toBe(false);
+
+    await s.toldAgo(older, UNTOLD_S + 1);
+    const late = await s.pass(2);
+
+    expect(late.seatHandoversAsked).toEqual([newer.ref]);
+    // Its capture is its own to finish: nothing is taken back or torn down.
+    expect(late.seatHandoversWithdrawn).toEqual([]);
+    expect(await s.stateOf(older)).toMatchObject({
+      asked: true,
+      told: true,
+      held: true,
+      drained: false,
+      attempt: "running",
+      admission: "active",
+    });
+    // Asked already, it is no worker to ask again, and one ask is counted.
+    expect((await s.waits()).workers).toEqual([]);
+    expect(await s.ask(older)).toBe("moved_on");
+    expect((await s.pass(2)).seatHandoversAsked).toEqual([]);
+
+    // It captures and goes after all: its slot is the person's first, ahead
+    // of the key's session, and the ask the next worker was not told of yet
+    // is taken back with nobody left waiting on it.
+    await s.stopsAndCaptures(older, ["npm"]);
+    await s.gone(older);
+    const back = await s.pass(2);
+    expect(s.backend.launched).toEqual([persons]);
+    expect(back.seatHandoversWithdrawn).toEqual([newer.ref]);
+    expect(await s.stateOf(newer)).toMatchObject({ asked: false, held: true });
+  }, 60_000);
+
+  test("a worker told longer ago than the untold time is not asked again in this idle stretch: not while its ask stands, and not once its capture failed and it stayed", async () => {
+    const s = await staged();
+    const worker = await s.background(600);
+    await s.inLine(WEB, "user:newcomer", 60);
+    expect((await s.pass(1)).seatHandoversAsked).toEqual([worker.ref]);
+    expect((await s.poll(worker)).stop_background).toBe(true);
+    await s.toldAgo(worker, UNTOLD_S + 1);
+
+    // The person still waits and no slot is counted on: it is the only
+    // worker, and it is not asked a second time.
+    expect((await s.pass(1)).seatHandoversAsked).toEqual([]);
+    expect((await s.waits()).workers).toEqual([]);
+    expect(await s.ask(worker)).toBe("moved_on");
+    expect(await s.stateOf(worker)).toMatchObject({ asked: true, told: true });
+
+    // Its capture failed after all: it polls again, and stays.
+    const again = await s.poll(worker);
+    expect(again.stop_background).toBeUndefined();
+    expect(again.draining).toBeUndefined();
+    expect(await s.stateOf(worker)).toMatchObject({
+      asked: false,
+      told: true,
+      held: true,
+      attempt: "running",
+      admission: "active",
+    });
+    expect(
+      (await s.waits()).workers.map((w) => [w.executionId, w.stayed]),
+    ).toEqual([[worker.executionId, true]]);
+    expect(await s.ask(worker)).toBe("not_waiting");
+    expect((await s.pass(1)).seatHandoversAsked).toEqual([]);
+    expect((await s.stateOf(worker)).asked).toBe(false);
+    expect((await s.poll(worker)).stop_background).toBeUndefined();
+  }, 60_000);
+
+  test("a worker on its way out later than the untold time after it was told goes as any worker does: its slot is one the line shares, and no ask", async () => {
+    const s = await staged();
+    const older = await s.background(600);
+    const newer = await s.background(300);
+    await s.inLine(WEB, "user:newcomer", 60);
+    expect((await s.pass(2)).seatHandoversAsked).toEqual([older.ref]);
+    expect((await s.poll(older)).stop_background).toBe(true);
+    await s.stopsAndCaptures(older, ["npm"]);
+    await s.gateway.heartbeat(older.token, {
+      ...older.scope,
+      attempt_state: "draining",
+    });
+    await s.toldAgo(older, UNTOLD_S - 30);
+    const inTime = await s.waits();
+    expect(inTime.asked.map((a) => a.executionId)).toEqual([older.executionId]);
+    expect(inTime.stopping).toBe(0);
+
+    await s.toldAgo(older, UNTOLD_S + 1);
+    const late = await s.waits();
+
+    expect(late.asked).toEqual([]);
+    expect(late.stopping).toBe(1);
+    expect(ids((await s.store.idleWorkers(DOCKER)).stopping)).toEqual([
+      older.executionId,
+    ]);
+    // Counted once, as a slot coming: no second worker for the one person.
+    expect((await s.pass(2)).seatHandoversAsked).toEqual([]);
     expect((await s.stateOf(newer)).asked).toBe(false);
   }, 60_000);
 
@@ -956,6 +1103,28 @@ function seatHandover(open: () => Promise<Opened>) {
     expect(await handedOver()).toBe(0);
   }, 60_000);
 
+  test("with a slot handed over the line is read for a person past an owner's source's limit, though the caller asked for no person's seat", async () => {
+    const s = await staged();
+    const first = await s.inLine(KEY, "agent:a", 900);
+    for (const waitedS of [800, 700]) await s.inLine(KEY, "agent:a", waitedS);
+    const person = await s.inLine(WEB, "agent:a", 60);
+    const worker = await s.background();
+    expect(await s.ask(worker)).toBe("requested");
+    expect((await s.poll(worker)).stop_background).toBe(true);
+    await s.gone(worker);
+
+    const line = await s.store.inspectDemand({ limit: 1 });
+
+    expect(line.handedOver).toBe(1);
+    const mine = line.waiting.filter((w) => w.owner === "agent:a");
+    expect(mine.map((w): string => w.sessionId).sort()).toEqual(
+      [first, person].sort(),
+    );
+    expect(mine.find((w) => w.sessionId === person)?.awaitedByPerson).toBe(
+      true,
+    );
+  }, 60_000);
+
   for (const [what, requester, owner] of [
     ["sent on the web", WEB, "user:web-person"],
     ["their Slack mention handed on", SLACK_MENTION, "agent:slack-agent"],
@@ -965,12 +1134,12 @@ function seatHandover(open: () => Promise<Opened>) {
       const five = await s.background(300);
       const ten = await s.background(600);
       // In line first, and nobody waits on it.
-      const keys = await s.inLine(KEY, "agent:key", 900);
+      const keys = await s.inLine(KEY, "agent:key", AHEAD_S);
       const persons = await s.inLine(requester, owner, 60);
-      const line = await s.store.inspectDemand({ limit: 10 });
+      const line = await s.store.inspectDemand({ limit: 10, personFirst: 1 });
       expect<string[]>(
         line.waiting
-          .filter((w) => w.personWaits === true)
+          .filter((w) => w.awaitedByPerson === true)
           .map((w) => w.sessionId),
       ).toEqual([persons]);
 
@@ -997,6 +1166,27 @@ function seatHandover(open: () => Promise<Opened>) {
       ]);
     }, 60_000);
   }
+
+  test("a key's session in line past the time a person's seat opens takes the slot a handover gave back, by the line, and the person has the next worker asked", async () => {
+    const s = await staged();
+    const five = await s.background(300);
+    const ten = await s.background(600);
+    // In line first and nobody waits on it, a minute past that time.
+    const keys = await s.inLine(KEY, "agent:key", AHEAD_S + 120);
+    const persons = await s.inLine(WEB, "user:web-person", 60);
+
+    expect((await s.pass(2)).seatHandoversAsked).toEqual([ten.ref]);
+    expect((await s.poll(ten)).stop_background).toBe(true);
+    await s.gone(ten);
+    const next = await s.pass(2);
+
+    expect(s.backend.launched).toEqual([keys]);
+    expect(next.seatHandoversAsked).toEqual([five.ref]);
+    expect((await s.poll(five)).stop_background).toBe(true);
+    await s.gone(five);
+    await s.pass(2);
+    expect(s.backend.launched).toEqual([keys, persons]);
+  }, 60_000);
 
   test("sessions nobody waits on ask no handover, however long they stand in line", async () => {
     const s = await staged();
@@ -1146,6 +1336,37 @@ function seatHandover(open: () => Promise<Opened>) {
     expect(answer.input?.message).toBe("second input");
     expect(answer.draining).toBeUndefined();
     expect((await s.stateOf(ending)).attempt).toBe("running");
+  }, 60_000);
+
+  test("a handover told longer ago than the untold time is no slot coming back at a turn's end: the session gives its own to the person waiting", async () => {
+    const s = await staged();
+    const background = await s.background(600);
+    const ending = await s.atTurnEnd("agent:a");
+    await s.inLine(WEB, "user:newcomer", 60);
+    expect(await s.ask(background)).toBe("requested");
+    expect((await s.poll(background)).stop_background).toBe(true);
+    await s.toldAgo(background, UNTOLD_S + 1);
+
+    const answer = await s.turnEnd(ending, 2);
+
+    expect(answer.input).toBeNull();
+    expect(answer.draining).toBe(true);
+    expect((await s.stateOf(ending)).attempt).toBe("draining");
+  }, 60_000);
+
+  test("a handover told within the untold time is a slot coming back at a turn's end: the session keeps its own", async () => {
+    const s = await staged();
+    const background = await s.background(600);
+    const ending = await s.atTurnEnd("agent:a");
+    await s.inLine(WEB, "user:newcomer", 60);
+    expect(await s.ask(background)).toBe("requested");
+    expect((await s.poll(background)).stop_background).toBe(true);
+    await s.toldAgo(background, UNTOLD_S - 30);
+
+    const answer = await s.turnEnd(ending, 2);
+
+    expect(answer.input?.message).toBe("second input");
+    expect(answer.draining).toBeUndefined();
   }, 60_000);
 
   test("the pure verdict over what the store read asks the longest idle of the workers it listed", async () => {
@@ -1304,15 +1525,18 @@ integration("a seat handover on PostgreSQL", () => {
     try {
       const s = stage(opened);
       const worker = await s.background();
+      // Not asked yet: an asked launch row matches no ask's lock at all, so
+      // only this one's ask can be seen waiting for its row.
+      const unasked = await s.background();
       expect(await s.ask(worker)).toBe("requested");
-      // Another transaction holds the launch row, as a pass that confirms
-      // the execution gone would.
+      // Another transaction holds both launch rows, as a pass that confirms
+      // the executions gone would.
       const holder = await opened.pool.connect();
       try {
         await holder.query("BEGIN");
         await holder.query(
-          "SELECT 1 FROM worker_launches WHERE execution_id = $1 FOR UPDATE",
-          [worker.executionId],
+          "SELECT 1 FROM worker_launches WHERE execution_id IN ($1, $2) FOR UPDATE",
+          [worker.executionId, unasked.executionId],
         );
 
         const answer = await s.poll(worker);
@@ -1321,19 +1545,19 @@ integration("a seat handover on PostgreSQL", () => {
         expect(answer.input).toBeNull();
         expect(answer.stop_background).toBeUndefined();
         expect(await rowLockWaiters(opened.pool)).toBe(0);
-        // A second ask waits for the launch row first, holding no session.
-        const other = s.ask(worker);
+        // An ask waits for the launch row first, holding no session.
+        const other = s.ask(unasked);
         await until(
           async () => (await rowLockWaiters(opened.pool)) === 1,
           "the ask waiting for the launch row",
         );
         const { rows } = await opened.pool.query(
           "SELECT id FROM sessions WHERE id = $1 FOR UPDATE SKIP LOCKED",
-          [worker.sessionId],
+          [unasked.sessionId],
         );
         expect(rows).toHaveLength(1);
         await holder.query("ROLLBACK");
-        expect(await other).toBe("moved_on");
+        expect(await other).toBe("requested");
       } finally {
         holder.release();
       }

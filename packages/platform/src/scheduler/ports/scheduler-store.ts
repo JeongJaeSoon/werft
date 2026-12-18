@@ -77,6 +77,13 @@ export type SchedulerDemand = {
    * `planLaunches`' `personFirst` seats. Left out, none.
    */
   handedOver?: number;
+  /**
+   * The sessions in line that gave their slot up by a yield within
+   * `SEAT_RULES.yieldEntrustMs` on the storage clock, counted in the whole
+   * line and not only in `waiting`: `planLaunches`' `entrusted` seats. Left
+   * out, those of `waiting`.
+   */
+  entrusted?: number;
 };
 
 /** What makes work long: a last turn that ran `turnSec`. */
@@ -302,10 +309,10 @@ export type IdleWorkers = {
    */
   idle: Array<ClaimedWorker & { idleSince: Date }>;
   /**
-   * Asked to drain, or asked to hand their seat over (told, or asked within
-   * `SEAT_RULES.handoverUntoldMs`), still holding their slot, and with no
-   * turn open: room on its way. One a replacement drains while its turn
-   * runs is in neither.
+   * Asked to drain, or asked to hand their seat over (told, or until then
+   * asked, within `SEAT_RULES.handoverUntoldMs`), still holding their slot,
+   * and with no turn open: room on its way. One a replacement drains while
+   * its turn runs is in neither.
    */
   stopping: ClaimedWorker[];
 };
@@ -334,12 +341,14 @@ export type BackgroundWaits = {
   workers: Array<ExecutionRef & BackgroundWorker>;
   /**
    * Handovers asked and not taken back: of workers not on their way out,
-   * and of those told that are, whose slot comes back a waiting person's.
+   * and of those on it that were told within `SEAT_RULES.handoverUntoldMs`,
+   * whose slot comes back a waiting person's.
    */
   asked: Array<ExecutionRef & AskedHandover>;
   /**
    * Slots on their way back as `IdleWorkers.stopping` counts them, less the
-   * handovers in `asked`: the ones the line shares out in its own order.
+   * handovers in `asked`: the ones the line shares out in its own order. A
+   * worker that goes later than that after it was told is one of them.
    */
   stopping: number;
 };
@@ -463,8 +472,10 @@ export interface SchedulerStore {
     /** Left out, `SEAT_RULES`'s. */
     longWork?: LongWorkTimes;
     /**
-     * As many of each owner's source that a person waits on are read past
-     * `limit`, and never fewer than `SchedulerDemand.handedOver`.
+     * With any, or with any `SchedulerDemand.handedOver`, the sessions
+     * `planLaunches` gives a person's seat are read past `limit` too: of
+     * each owner's source as many as `limit`, never fewer than this, those
+     * a person waits on counted apart from those only long in line.
      */
     personFirst?: number;
   }): Promise<SchedulerDemand>;
@@ -675,6 +686,12 @@ export interface SchedulerStore {
   requestIdleStop(ref: ExecutionRef): Promise<IdleStopOutcome>;
   /** See `BackgroundWaits`; claimed launches that hold a slot on `backend`. */
   backgroundWaits(backend: ExecutionBackendKind): Promise<BackgroundWaits>;
+  /**
+   * Some session in line has a queued turn a person waits on, eligible to
+   * launch or not: a pass that finds none reads the line no further for a
+   * seat handover.
+   */
+  personInLine(): Promise<boolean>;
   /**
    * Asks an idle worker to stop the background work its session left
    * running, capture, and go: its slot is a waiting person's. Not a drain:

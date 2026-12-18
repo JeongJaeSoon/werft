@@ -185,7 +185,7 @@ Preconditions:
   await schema.registerSlackInstallation(db, { ...ids, workspaceId: process.argv[1] });
   console.log((await schema.verifySlackInstallation(db, { ...ids, botUserId: \"B0VERIFY\" })).outcome); await pool.end();" "$WS"
   resolve() { ap_compose exec -T -w /app/apps/control-host api bun -e "$DB
-  console.log(JSON.stringify(await platform.agentForSlackEvent(schema.createPostgresAgentIdentityStore(db), JSON.parse(process.argv[1])))); await pool.end();" "$1"; }
+  console.log(JSON.stringify(await (await import("@werft-ai/chat-slack")).agentForSlackEvent(schema.createPostgresAgentIdentityStore(db), JSON.parse(process.argv[1])))); await pool.end();" "$1"; }
   LINK='{"provider":"slack_bot","app_id":"A0VERIFY","team_id":"T0VERIFY","credential_ref":"slack/research-bot-token"}'
   resolve '{"appId":"A0VERIFY","teamId":"T0VERIFY"}'          # 연결 전
   ap_web POST "/v1/agents/$AID/identities" "$LINK"             # IID = agent_identity.id

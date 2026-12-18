@@ -190,7 +190,7 @@ export type ProxyRefusal =
 export function proxyRefusalText(refusal: ProxyRefusal): string {
   return refusal.kind === "unconfirmed"
     ? "the worker's bootstrap-claim was answered with HTTP 403 before it reached the gateway; if the egress proxy refused it, its Egress denied log line has the reason."
-    : `the egress proxy refused the worker's bootstrap-claim (${refusal.said}): its EGRESS_PRIVATE_ALLOWLIST must name the host and port of WORKER_GATEWAY_URL.`;
+    : `the egress proxy refused the worker's bootstrap-claim (${refusal.said}): its WORKER_GATEWAY_URL must name the same host and port as the scheduler's.`;
 }
 
 export type SchedulerOptions = {

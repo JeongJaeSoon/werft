@@ -161,7 +161,7 @@ CREATE ROLE datadog LOGIN PASSWORD :'datadog_password';
 ALTER ROLE datadog SET default_transaction_read_only = on;
 GRANT CONNECT ON DATABASE sessions TO datadog;
 GRANT USAGE ON SCHEMA public TO datadog;
-GRANT SELECT ON TABLE queue_messages, sessions, turns, attempts, provider_usage TO datadog;
+GRANT SELECT ON TABLE queue_messages, sessions, turns, attempts, provider_usage, egress_denials, tool_call_audits TO datadog;
 ```
 
 3. 既存の Compose デプロイコマンド末尾に `-f infra/compose.datadog.yml` と `--env-file /etc/werft/datadog.env` を追加して起動します（以下は `infra/compose.yml` の例）。
@@ -194,6 +194,7 @@ Agent は Docker socket とログディレクトリを read-only マウントし
 | queue 滞留時間 | `werft.queue.oldest_age_seconds` | max `> 30`s（`5`m） | [実行隔離](/run-server/self-hosting/explanation/isolation#개요) |
 | readyz 可用性 | HTTP check `werft-readyz`（`http.can_connect`） | 直近 `3` 回失敗または `5`m no-data | [設定リファレンス](/run-server/self-hosting/reference/configuration#계약) |
 | provider コスト・単価不明 | `werft.provider.cost_usd_1h`、`werft.provider.fallback_pricing_count_1h`、`werft.provider.unmetered_tokens_1h` | cost `> 20` USD/1h、unknown `> 0`/1h | [設置上限](/run-server/self-hosting/reference/configuration#설치-상한) |
+| セキュリティ上の異常（ブロック先、判定器の拒否、ツールの拒否） | `werft.egress.denials_top_attempt_10m`、`event:egress.authorizer.refused` → `werft.egress.authorizer_refusals`（`status`）、`werft.tool.denials_10m`（`basis`） | 実行の試行一つ `> 20`（`10`m）、401・409 それぞれ `> 5`（`10`m）、ツール拒否の合計 `> 20`（`10`m）。自動隔離なし | [メトリクス契約](/run-server/self-hosting/reference/metrics) |
 | ホスト disk・inode | `system.disk.in_use`、`system.fs.inodes.in_use`、手動 `xfs_quota` | `> 0.8`（`10`m） | [ストレージリファレンス](/run-server/self-hosting/reference/storage#계약) |
 
 S3 5xx・stall（[checkpoint bucket 準備](/run-server/self-hosting/prepare-storage#보호-모드와-기동-검사)）、provider 429・5xx（[実行隔離](/run-server/self-hosting/explanation/isolation#provider-키와-저장소-자격-증명)）、ストレージ障害後の全体収束時間、workspace 別 XFS 使用量、legal hold・orphan（[ストレージリファレンス](/run-server/self-hosting/reference/storage#공통-object-store-보호)）、バックアップ失敗（[バックアップと復元](/run-server/self-hosting/backup-and-restore#1-백업)）には個別の monitor 定義がないため、デプロイ後のログと手動点検で補完します。
@@ -207,6 +208,8 @@ S3 5xx・stall（[checkpoint bucket 準備](/run-server/self-hosting/prepare-sto
 - **`outcome_unknown`**: 直近 `5` 分間に作成された `turns.outcome_unknown = true` の行数です。
 - **stale lease**: `exited`・`lost` 以外の attempt のうち `lease_expires_at < clock_timestamp()` の件数です。
 - **provider コスト**: 直近 `1` 時間の `cost_usd` 合計、`priced_by` が `unknown` または旧 `fallback` の行数、および `billing: none` の誤設定を検知するための `werft.provider.unmetered_tokens_1h`（`priced_by = 'unmetered'` のトークン合計）を計測します。
+- **ブロック先**: 直近 `10` 分に記録された `egress_denials` の行数と、実行の試行一つが記録した行数の最大値です。クエリにはセッション id を書かないため、セッションではなく実行の試行でまとめます。アラートが出たら、セッションはブロック先の記録から探します。
+- **ツールの拒否**: 直近 `10` 分の `tool_call_audits` のうち `decision = 'deny'` の行数を `basis` タグ別に数えます。拒否のない `basis` には series がありません。
 
 いずれの query も `session_id` を返さず、`log-metrics.json` の group-by も `service`・`env` など低カーディナリティ項目のみを使います。[`log-facets.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/log-facets.json)、`log-metrics.json`、[`dashboard.json`](https://github.com/JeongJaeSoon/werft/blob/main/infra/datadog/definitions/dashboard.json)、`monitors.json` を確認のうえ、各ファイルの `endpoint` へ手動で適用します。既存の monitor・dashboard・log pipeline は再作成せず更新してください。
 

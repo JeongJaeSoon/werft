@@ -1,5 +1,6 @@
 // Test fixtures only: a worker gateway over the database, and the worker a
 // bootstrap claim hands back.
+import { createHash } from "node:crypto";
 import type { WorkerScope } from "@werft-ai/contracts";
 import {
   createWorkerGateway,
@@ -68,4 +69,48 @@ export function workerOf(
     },
     executionId,
   };
+}
+
+/** The checkpoint a test worker leaves at `revision` of the session. */
+export const checkpointOf = (sessionId: string, revision: number) => ({
+  revision,
+  manifest_ref: `manifests/${sessionId}/${revision}`,
+  manifest_sha256: createHash("sha256")
+    .update(`${sessionId}:${revision}`)
+    .digest("hex"),
+});
+
+/**
+ * The worker ends the turn it holds as completed, with the session's next
+ * checkpoint unless `checkpointed` is false.
+ */
+export async function finishTurn(
+  gateway: WorkerGateway,
+  worker: TestWorker,
+  turnId: string,
+  checkpointed = true,
+): Promise<void> {
+  await gateway.finalize(worker.principal, {
+    ...worker.scope,
+    turn_id: turnId,
+    finalize_key: `${worker.scope.attempt_id}:${turnId}`,
+    final_source_sequence: 0,
+    terminal: { status: "completed", reason: null, result: null, usage: null },
+    checkpoint: checkpointed
+      ? checkpointOf(worker.scope.session_id, Number(turnId) - 1)
+      : null,
+  });
+}
+
+/** The worker takes the turn first in line and ends it; the turn's id. */
+export async function runNextTurn(
+  gateway: WorkerGateway,
+  worker: TestWorker,
+  checkpointed = true,
+): Promise<string> {
+  const held = await gateway.nextInput(worker.principal, worker.scope);
+  const turnId = held.input?.turn_id;
+  if (turnId === undefined) throw new Error("no turn handed over");
+  await finishTurn(gateway, worker, turnId, checkpointed);
+  return turnId;
 }

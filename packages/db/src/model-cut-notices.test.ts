@@ -32,7 +32,10 @@ import {
   workspaces,
 } from "./schema.ts";
 import { holdIncompatibleBeforeLaunch } from "./sessions/restore-failures.ts";
-import { CHECKPOINT_RESTORE_FALLBACK } from "./sessions/worker-unit-of-work.ts";
+import {
+  CHECKPOINT_RESTORE_FALLBACK,
+  warnNearTranscriptLimit,
+} from "./sessions/worker-unit-of-work.ts";
 import { fixtureAgent } from "./testing/fixture-agent.ts";
 import { TEST_QUEUE } from "./testing/launches.ts";
 import {
@@ -794,41 +797,42 @@ describe("a restore that left out paths .gitignore kept from its checkpoint", ()
   });
 });
 
+/** A worker bound to the session, as a claim leaves it. */
+const bind = async (sessionId: string, attemptId: string) => {
+  await db
+    .update(sessions)
+    .set({ leaseEpoch: 1, executionGeneration: 1, authRevision: 1 })
+    .where(eq(sessions.id, sessionId));
+  await db.insert(attempts).values({
+    id: attemptId,
+    sessionId,
+    executionId: `exec-${attemptId}`,
+    leaseEpoch: 1,
+    executionGeneration: 1,
+    authRevision: 1,
+    state: "running",
+    leaseExpiresAt: new Date("2030-01-01T00:00:00Z"),
+  });
+  return {
+    sessionId,
+    attemptId,
+    leaseEpoch: 1,
+    executionGeneration: 1,
+    authRevision: 1,
+  };
+};
+/** The checkpoint row the session's pointer names. */
+const checkpointAt = (sessionId: string, revision: number) =>
+  db.insert(checkpoints).values({
+    sessionId,
+    revision,
+    manifestRef: `sessions/${sessionId}/checkpoints/${revision}/manifest.json`,
+    manifestSha256: "a".repeat(64),
+    turnId: null,
+  });
+
 describe("a workspace over what one checkpoint may pin", () => {
   const TEN_GB = 10 * 1024 ** 3;
-  /** A worker bound to the session, as a claim leaves it. */
-  const bind = async (sessionId: string, attemptId: string) => {
-    await db
-      .update(sessions)
-      .set({ leaseEpoch: 1, executionGeneration: 1, authRevision: 1 })
-      .where(eq(sessions.id, sessionId));
-    await db.insert(attempts).values({
-      id: attemptId,
-      sessionId,
-      executionId: `exec-${attemptId}`,
-      leaseEpoch: 1,
-      executionGeneration: 1,
-      authRevision: 1,
-      state: "running",
-      leaseExpiresAt: new Date("2030-01-01T00:00:00Z"),
-    });
-    return {
-      sessionId,
-      attemptId,
-      leaseEpoch: 1,
-      executionGeneration: 1,
-      authRevision: 1,
-    };
-  };
-  /** The checkpoint row the session's pointer names. */
-  const checkpointAt = (sessionId: string, revision: number) =>
-    db.insert(checkpoints).values({
-      sessionId,
-      revision,
-      manifestRef: `sessions/${sessionId}/checkpoints/${revision}/manifest.json`,
-      manifestSha256: "a".repeat(64),
-      turnId: null,
-    });
   const over = (fence: Awaited<ReturnType<typeof bind>>) =>
     createPostgresWorkerUnitOfWork(db).checkpointStateAtomic({
       fence,
@@ -898,6 +902,236 @@ describe("a workspace over what one checkpoint may pin", () => {
     await checkpointAt(w.sessionId, 1);
 
     await over(await bind(w.sessionId, "att-1"));
+
+    expect(await w.outbox()).toEqual([]);
+  });
+
+  test("names what went over, with the count and what a checkpoint carries", async () => {
+    const w = await world();
+    const creator = await w.person("creator", { locale: "ko" });
+    await w.startSession(creator);
+    await checkpointAt(w.sessionId, 1);
+    await w.thread(creator);
+
+    await createPostgresWorkerUnitOfWork(db).checkpointStateAtomic({
+      fence: await bind(w.sessionId, "att-1"),
+      now: NOW,
+      pendingReason: "workspace_too_large",
+      workspaceLimitBytes: TEN_GB,
+      preparation: {
+        status: "rejected",
+        reason: "workspace_too_large",
+        detail: "12000 untracked files, over the 10000 a checkpoint carries",
+      },
+    });
+
+    const rows = await w.outbox();
+    expect(rows.map((row) => row.body.text)).toEqual([
+      "추적하지 않는 파일이 12,000개로, 담을 수 있는 10,000개를 넘었어요. 그래서 이 작업은 자리를 계속 쓰고 있어요. 파일을 지우거나 .gitignore에 넣으면 다음 저장 때 풀려요. 그 파일들은 저장본에 담기지 않아요.",
+    ]);
+  });
+
+  test("a detail it cannot read, as from an older worker, tells the thread in the earlier words", async () => {
+    const w = await world();
+    const creator = await w.person("creator", { locale: "ko" });
+    await w.startSession(creator);
+    await checkpointAt(w.sessionId, 1);
+    await w.thread(creator);
+
+    await createPostgresWorkerUnitOfWork(db).checkpointStateAtomic({
+      fence: await bind(w.sessionId, "att-1"),
+      now: NOW,
+      pendingReason: "workspace_too_large",
+      workspaceLimitBytes: TEN_GB,
+      preparation: {
+        status: "rejected",
+        reason: "workspace_too_large",
+        detail: "the workspace is too large to checkpoint",
+      },
+    });
+
+    expect((await w.outbox()).map((row) => row.body.text)).toEqual([
+      "저장본이 상한(전체 10GB, 커밋 256MB)을 넘어 이 작업은 자리를 계속 쓰고 있어요. 큰 파일을 지우거나 작업 공간 밖으로 옮기면 풀려요. 큰 파일을 커밋했다면 그 커밋도 되돌려야 해요.",
+    ]);
+  });
+});
+
+describe("a transcript over what a checkpoint holds", () => {
+  const full = (fence: Awaited<ReturnType<typeof bind>>) =>
+    createPostgresWorkerUnitOfWork(db).checkpointStateAtomic({
+      fence,
+      now: NOW,
+      pendingReason: "transcript_too_large",
+      preparation: {
+        status: "rejected",
+        reason: "transcript_too_large",
+        detail: `the transcript is ${600 * 1024 ** 2} bytes, over the ${512 * 1024 ** 2}-byte limit`,
+      },
+    });
+
+  test("tells its thread how far it went and how to carry on, once for the session", async () => {
+    const w = await world();
+    const creator = await w.person("creator", { locale: "ko" });
+    await w.startSession(creator);
+    await checkpointAt(w.sessionId, 1);
+    await w.thread(creator);
+
+    await full(await bind(w.sessionId, "att-1"));
+    // Recorded again by another attempt on a later checkpoint, as after
+    // start_fresh and a second transcript that outgrows it too: still the
+    // one post.
+    await checkpointAt(w.sessionId, 2);
+    await db
+      .update(sessions)
+      .set({ checkpointPendingReason: null, checkpointRevision: 2 })
+      .where(eq(sessions.id, w.sessionId));
+    await full(await bind(w.sessionId, "att-2"));
+
+    const rows = await w.outbox();
+    expect(rows.map((row) => row.body.text)).toEqual([
+      "대화 기록이 600MB로, 담을 수 있는 512MB를 넘어 이 세션은 더 이어갈 수 없어요. 새 세션을 열거나, 웹 세션 화면의 '새 문맥으로 계속'으로 이어 가 주세요. 이전 대화 문맥은 빠지고 작업 폴더는 남아요.",
+    ]);
+  });
+
+  test("a detail it cannot read tells the thread without a number", async () => {
+    const w = await world();
+    const creator = await w.person("creator", { locale: "ko" });
+    await w.startSession(creator);
+    await checkpointAt(w.sessionId, 1);
+    await w.thread(creator);
+
+    await createPostgresWorkerUnitOfWork(db).checkpointStateAtomic({
+      fence: await bind(w.sessionId, "att-1"),
+      now: NOW,
+      pendingReason: "transcript_too_large",
+      preparation: {
+        status: "rejected",
+        reason: "transcript_too_large",
+        detail: "the transcript is too large to checkpoint",
+      },
+    });
+
+    expect((await w.outbox()).map((row) => row.body.text)).toEqual([
+      "대화 기록이 담을 수 있는 크기를 넘어 이 세션은 더 이어갈 수 없어요. 새 세션을 열거나, 웹 세션 화면의 '새 문맥으로 계속'으로 이어 가 주세요. 이전 대화 문맥은 빠지고 작업 폴더는 남아요.",
+    ]);
+  });
+
+  test("a session with no thread records the reason and writes no row", async () => {
+    const w = await world();
+    const creator = await w.person("creator");
+    await w.startSession(creator);
+    await checkpointAt(w.sessionId, 1);
+
+    await full(await bind(w.sessionId, "att-1"));
+
+    expect(await w.outbox()).toEqual([]);
+    expect(
+      (await db.select().from(sessions).where(eq(sessions.id, w.sessionId)))[0]
+        ?.checkpointPendingReason,
+    ).toBe("transcript_too_large");
+  });
+});
+
+describe("a transcript past 80% of what a checkpoint holds", () => {
+  const MIB = 1024 ** 2;
+  // Written out rather than read from transcriptWarnBytes, so moving the
+  // threshold there shows here.
+  const WARN = Math.floor(512 * MIB * 0.8);
+
+  test("tells its thread once for the session, crossed again after start_fresh or not", async () => {
+    const w = await world();
+    const creator = await w.person("creator", { locale: "ko" });
+    await w.startSession(creator);
+    await w.thread(creator);
+    const fence = await bind(w.sessionId, "att-1");
+    const committed = async (revision: number, bytes: number) => {
+      await db.insert(checkpoints).values({
+        sessionId: w.sessionId,
+        revision,
+        manifestRef: `sessions/${w.sessionId}/checkpoints/${revision}/manifest.json`,
+        manifestSha256: "a".repeat(64),
+        turnId: null,
+        transcriptBytes: bytes,
+      });
+      const [session] = await db
+        .select()
+        .from(sessions)
+        .where(eq(sessions.id, w.sessionId));
+      if (!session) throw new Error("session missing");
+      await warnNearTranscriptLimit(
+        db,
+        {
+          fence,
+          session,
+          checkpoint: {
+            revision,
+            manifest_ref: `sessions/${w.sessionId}/checkpoints/${revision}/manifest.json`,
+            manifest_sha256: "a".repeat(64),
+          },
+          turnRowId: null,
+          now: NOW,
+        },
+        bytes,
+      );
+    };
+    const warnings = async () =>
+      (await db.select().from(events).where(eq(events.sessionId, w.sessionId)))
+        .map((row) => row.payload as { subtype?: string })
+        .filter((payload) => payload.subtype === "transcript_near_limit");
+
+    await committed(1, WARN - 1);
+    expect(await w.outbox()).toEqual([]);
+
+    await committed(2, WARN);
+    expect((await w.outbox()).map((row) => row.body.text)).toEqual([
+      "대화 기록이 409.6MB로, 담을 수 있는 512MB의 80%를 넘었어요. 그 크기에 닿으면 이 세션은 더 이어갈 수 없어요. 지금 일을 마무리하고 새 세션으로 옮기거나, 웹 세션 화면의 '새 문맥으로 계속'으로 이어 가 주세요.",
+    ]);
+
+    // start_fresh retires the warning event, so a new transcript past it is
+    // on the timeline again; the thread is not told twice.
+    await db
+      .update(sessions)
+      .set({ contextResetCheckpointRevision: 2 })
+      .where(eq(sessions.id, w.sessionId));
+    await committed(3, WARN + 1);
+    expect(await warnings()).toHaveLength(2);
+    expect(await w.outbox()).toHaveLength(1);
+  });
+
+  test("a session with no thread keeps the warning on its timeline only", async () => {
+    const w = await world();
+    const creator = await w.person("creator");
+    await w.startSession(creator);
+    const fence = await bind(w.sessionId, "att-1");
+    await db.insert(checkpoints).values({
+      sessionId: w.sessionId,
+      revision: 1,
+      manifestRef: `sessions/${w.sessionId}/checkpoints/1/manifest.json`,
+      manifestSha256: "a".repeat(64),
+      turnId: null,
+      transcriptBytes: WARN,
+    });
+    const [session] = await db
+      .select()
+      .from(sessions)
+      .where(eq(sessions.id, w.sessionId));
+    if (!session) throw new Error("session missing");
+
+    await warnNearTranscriptLimit(
+      db,
+      {
+        fence,
+        session,
+        checkpoint: {
+          revision: 1,
+          manifest_ref: `sessions/${w.sessionId}/checkpoints/1/manifest.json`,
+          manifest_sha256: "a".repeat(64),
+        },
+        turnRowId: null,
+        now: NOW,
+      },
+      WARN,
+    );
 
     expect(await w.outbox()).toEqual([]);
   });

@@ -39,14 +39,16 @@ For remote users, complete [access](/run-server/self-hosting/access), [the first
 | 1 | First admin sign-in | `/login` | [Create the first admin](/run-server/self-hosting/users-and-keys#1-첫-admin-만들기) |
 | 2 | Model connection and default model | `/settings/workspace/model-connections` | [Console connections and models](/run-server/self-hosting/model-connections#1-콘솔-연결과-모델-목록) |
 | 3 | Teams, member invites, and roles | `/members/teams`, `/members` | [Members](/members), [Permissions](/agents/permissions) |
-| 4 | Agent creation, card edits, and publish | `/agents/new`, `/agents/<agent-id>?tab=card` | [Create an agent](/agents/create), [Instructions and roles](/agents/instructions-and-roles) |
+| 4 | Agent creation, card edits, and publish | `/agents/new`, `/agents/<agent-id>?tab=settings` | [Create an agent](/agents/create), [Instructions and roles](/agents/instructions-and-roles) |
 | 5 | Slack connection, home channel, and guests | `/settings/workspace/integrations/slack`, `/agents/<agent-id>?tab=slack` | [Slack](/integrations/slack), [First install](/run-server/self-hosting/first-install) |
 | 6 | GitHub App, repositories, and linked account | `/settings/workspace/integrations/github`, `/settings/linked-accounts/github` | [GitHub](/integrations/github) |
-| 7 | Workspace MCP servers and skills | `/settings/workspace/mcp-servers`, `/settings/workspace/skills`, `/agents/<agent-id>?tab=access` | [Workspace MCP servers](/agents/permissions#workspace-mcp-servers), [Skills](/agents/skills) |
+| 7 | Workspace MCP servers and skills | `/settings/workspace/mcp-servers`, `/settings/workspace/skills`, `/agents/<agent-id>?tab=settings#set-mcp` | [Workspace MCP servers](/agents/permissions#workspace-mcp-servers), [Skills](/agents/skills) |
 | 8 | Team monthly budget and execution limits | `/members/teams/<team-id>`, `/settings/workspace/limits` | [Usage and limits](/usage-and-limits) |
 | 9 | Memory (level chosen here too, default `off`), usage, and audit log | `/agents/<agent-id>?tab=memory`, `/operations/usage`, `/settings/workspace/audit-log` | [Memory](/agents/memory), [Audit log](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간) |
 
 Use date-stamped names (such as `setup-test-1205`) for test teams, agents, and connections so they stay separate from production data. After connecting Slack, link your account at `/settings/linked-accounts/slack` and test both thread approval cards and channel emergency stop ([Use agents in Slack](/integrations/slack-use)).
+
+A workspace admin stops all of the workspace's work at once with `POST /v1/workspaces/{id}/emergency-stop` and turns it back on with `POST /v1/workspaces/{id}/reenable`. Both need a reason, must come from a signed-in admin, and refuse API keys. The current value is `workspace.settings.kill_switch` in `GET /v1/auth/me`. While it holds, new sessions, session input and egress calls are refused with `reason_code: workspace_stopped` ([Session lifecycle](/sessions/lifecycle)). The stop blocks everything only once every api pod runs the new version. During a rollout, an old-version api pod can still accept a new session, session input or egress call of a stopped workspace, so if you must stop a workspace mid-upgrade, check again after the rollout finishes that the stop is holding.
 
 ### Team monthly budget limit [#팀-월-예산-한도]
 
@@ -57,7 +59,7 @@ Sessions started by a person on the web, via a linked Slack account, or with a p
 ## Operations and reference [#운영과-레퍼런스]
 
 - [Backup and restore](/run-server/self-hosting/backup-and-restore) · [Stop and remove](/run-server/self-hosting/stop-and-remove)
-- [Capacity planning](/run-server/self-hosting/capacity) · [Recovery](/run-server/self-hosting/recover) · [Docker host maintenance](/run-server/self-hosting/docker-host-maintenance)
+- [Capacity planning](/run-server/self-hosting/capacity) · [Recovery](/run-server/self-hosting/recover) · [Security incident response](/run-server/self-hosting/incident-response) · [Docker host maintenance](/run-server/self-hosting/docker-host-maintenance)
 - [Configuration](/run-server/self-hosting/reference/configuration) · [Storage and limits](/run-server/self-hosting/reference/storage) · [Deployment packages](/run-server/self-hosting/reference/packages)
 - [Observability, logs, traces, and Datadog](/run-server/self-hosting/observability) · [SDK samples](/reference/examples)
 

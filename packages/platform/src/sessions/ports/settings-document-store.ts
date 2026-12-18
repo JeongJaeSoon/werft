@@ -69,6 +69,11 @@ export interface SettingsDocumentStore {
     options: {
       dryRun: boolean;
       actor: TeamActor | null;
+      /**
+       * An added repository's git host network by id, kept on its row and
+       * in its receipt; one not named is written with none.
+       */
+      repositoryNetworks?: ReadonlyMap<string, ConnectionNetwork>;
     },
   ): Promise<SettingsImportResult>;
 

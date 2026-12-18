@@ -8,7 +8,10 @@ import type {
   SessionShareView,
   SessionUsageResponse,
 } from "@werft-ai/contracts";
-import { isCutOffTurnReason } from "@werft-ai/contracts";
+import {
+  BUDGET_ACCOUNT_EVENT_MESSAGES,
+  isCutOffTurnReason,
+} from "@werft-ai/contracts";
 import {
   Badge,
   Button,
@@ -20,9 +23,11 @@ import {
   TabsList,
   TabsTrigger,
   Text,
+  usePageBreadcrumb,
 } from "@werft-ai/ui";
 import {
   ArrowDown,
+  Ban,
   Bot,
   Copy,
   Gauge,
@@ -80,6 +85,11 @@ import {
 } from "./session-actions.tsx";
 import { SessionChat, StreamRestMark } from "./session-chat.tsx";
 import {
+  hasForkLinks,
+  SessionForkGroup,
+  SessionUnderTitle,
+} from "./session-forks.tsx";
+import {
   blockedReason,
   SessionInputNeeded,
   SessionProgress,
@@ -129,9 +139,24 @@ export interface SessionDetailProps extends SessionActionProps {
    * way to where the agent's admins are named, for a viewer who may.
    */
   readonly noApproverAction?: (session: SessionDetailData) => ReactNode;
+  /**
+   * Drawn after who sees the session, once that is read: the host's way
+   * for the session's owner to change it.
+   */
+  readonly shareAction?: (
+    session: SessionDetailData,
+    share: SessionShareView,
+  ) => ReactNode;
+  /**
+   * The person viewing, by user id. A private session reads as theirs alone
+   * only for the person who started it; anyone else who may see it (a key's
+   * admin, one who took it over), or a host that does not say, reads it as
+   * its creator's.
+   */
+  readonly viewerUserId?: string | undefined;
 }
 
-export type SessionDetailTab = "chat" | "outputs";
+export type SessionDetailTab = "chat" | "outputs" | "info";
 
 /** What the outputs tab lists, for its label. */
 export interface SessionOutputsSummary {
@@ -145,10 +170,15 @@ export interface SessionOutputsSummary {
 }
 
 // The chat keeps the composer on screen: the frame takes the screen under
-// the top bar and the shell's notice, and only the chat scrolls. min-content lets a screen too short
-// for that fall back to the page scroll. The outputs tab scrolls the page.
+// the shell's notice, and only the chat scrolls. Below md the shell's menu
+// line is above it too; from md there is no line across the top. min-content
+// lets a screen too short for that fall back to the page scroll. The outputs
+// tab scrolls the page. From md the frame keeps a page's 64px under the
+// composer and runs that much past the screen, so the composer meets the
+// screen's end and the 64px shows only once the page is scrolled to its end;
+// below md nothing is under it.
 const CHAT_FRAME =
-  "h-[calc(100dvh-var(--werft-topbar-h)-var(--werft-shell-notice-h))] min-h-min pb-4 [&>[data-slot=page-frame-body]]:min-h-0";
+  "h-[calc(100dvh-var(--werft-topbar-h)-var(--werft-shell-notice-h))] min-h-min pb-0 md:h-[calc(100dvh-var(--werft-shell-notice-h)+var(--werft-space-page-bottom))] [&>[data-slot=page-frame-body]]:min-h-0";
 
 /**
  * When the cleanup of unused sessions hid it: the API says so on the 404, and
@@ -176,10 +206,13 @@ export function SessionDetail({
   timelineExtra,
   notice,
   noApproverAction,
+  shareAction,
+  viewerUserId,
   unavailable,
   refusal,
 }: SessionDetailProps) {
   const { t, locale } = useBlockText();
+  const breadcrumb = usePageBreadcrumb();
   const session = useSession(id);
   const [draft, setDraft] = useState("");
   const [draftFor, setDraftFor] = useState(id);
@@ -198,13 +231,15 @@ export function SessionDetail({
     setDraftFor(id);
     setDraft("");
   }
-  const current = onTabChange ? (tab ?? "chat") : ownTab;
+  const asked = onTabChange ? (tab ?? "chat") : ownTab;
   const changeTab = onTabChange ?? setOwnTab;
   const lostAccess =
     isApiError(session.error, "NOT_FOUND") ||
     isApiError(session.error, "FORBIDDEN");
   const cleanedUp = cleanedUpAt(session.error);
   const detail = lostAccess ? undefined : session.data;
+  // The details tab holds the fork links alone for now: without any, no tab.
+  const current = asked === "info" && !hasForkLinks(detail) ? "chat" : asked;
   const readable = detail !== undefined;
   const usage = useSessionUsage(id, readable);
   // A session with no repository opens no pull request: nothing to read.
@@ -393,6 +428,7 @@ export function SessionDetail({
             after={
               <>
                 {waiting}
+                <ClosedRequests items={pending.data?.cancelled} />
                 {timelineExtra?.(detail)}
               </>
             }
@@ -428,13 +464,17 @@ export function SessionDetail({
       )}
       <BudgetExceeded usage={usage.data} attention={detail.attention} />
       <CheckpointHeld session={detail} />
-      <SessionComposer
-        session={detail}
-        unavailable={unavailable}
-        refusal={refusal}
-        draft={draft}
-        onDraftChange={setDraft}
-      />
+      {/* Held at the screen's end while the page scrolls under it, its box
+          16px above that end. */}
+      <div className="sticky bottom-0 bg-surface pb-4">
+        <SessionComposer
+          session={detail}
+          unavailable={unavailable}
+          refusal={refusal}
+          draft={draft}
+          onDraftChange={setDraft}
+        />
+      </div>
     </div>
   );
 
@@ -452,65 +492,76 @@ export function SessionDetail({
 
   return (
     <PageFrame className={current === "chat" ? CHAT_FRAME : undefined}>
-      <header className="flex min-w-0 flex-col gap-2">
+      <header data-slot="page-header" className="flex min-w-0 flex-col gap-2">
         {/* Top-aligned, so an outcome under the buttons does not move the
-            title down; the title is a button tall to stay level with them. */}
+            title down. As on every detail page the buttons stand beside the
+            way up and the title, level with the first line; the title is a
+            button tall to stay level with them where there is no way up. */}
         <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-4 gap-y-2">
-          <h1 className="m-0 flex min-h-[var(--werft-control-height-sm)] min-w-0 flex-wrap items-center gap-x-3 gap-y-1 font-medium text-title">
-            {/* A server from before titles sends none at all. */}
-            {detail.title ? (
-              <span className="[overflow-wrap:anywhere]">{detail.title}</span>
-            ) : detail.title_deleted_at ? (
-              <span className="text-muted-foreground">
-                {t("session.sourceDeleted")}
-              </span>
-            ) : (
-              <span className="font-mono">{shortSessionId(id)}</span>
-            )}
-            <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-normal text-body">
-              <SessionStatusLabel
-                status={cutOff && !reopening ? "failed" : detail.status}
-                label={
-                  reopening
-                    ? t("session.status.reopening")
-                    : cutOff
-                      ? t("session.status.ownershipLost")
-                      : t(`sessions.status.${detail.status}`)
-                }
-                wait={detail}
-                waitLabel={(reason) => {
-                  const key = sessionWaitMessage(reason);
-                  return (
-                    key &&
-                    withWaitPlace(t(key), detail.wait_position, {
-                      at: (place) => t("sessions.waitPlace", { place }),
-                      past: (counted) =>
-                        t("sessions.waitPlacePast", { counted }),
-                    })
-                  );
-                }}
-                axisLabel={t("sessions.column.status")}
-                // A wait with its place in line runs wider than a 320px row:
-                // it wraps inside its pill rather than push the page wider.
-                className="min-w-0"
-              />
-              {/* A paused session otherwise reads the same as an idle one. */}
-              {detail.admission_state === "active" ? null : (
-                <StatusLabel
-                  axis="admission"
-                  state={detail.admission_state}
-                  label={t(`sessions.admission.${detail.admission_state}`)}
-                  axisLabel={t("sessions.column.admission")}
-                  className="shrink-0 whitespace-nowrap"
-                />
+          <div className="flex min-w-0 flex-col">
+            {breadcrumb}
+            <h1 className="m-0 flex min-h-[var(--werft-control-height-sm)] min-w-0 flex-wrap items-center gap-x-3 gap-y-1 font-medium text-title">
+              {/* A server from before titles sends none at all. */}
+              {detail.title ? (
+                <span className="[overflow-wrap:anywhere]">{detail.title}</span>
+              ) : detail.title_deleted_at ? (
+                <span className="text-muted-foreground">
+                  {t("session.sourceDeleted")}
+                </span>
+              ) : (
+                <span className="font-mono">{shortSessionId(id)}</span>
               )}
-              {detail.preview ? (
-                <Badge variant="violet" className="shrink-0">
-                  {t("session.preview")}
-                </Badge>
-              ) : null}
-            </span>
-          </h1>
+              <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 font-normal text-body">
+                <SessionStatusLabel
+                  status={cutOff && !reopening ? "failed" : detail.status}
+                  label={
+                    reopening
+                      ? t("session.status.reopening")
+                      : cutOff
+                        ? t("session.status.ownershipLost")
+                        : t(`sessions.status.${detail.status}`)
+                  }
+                  wait={detail}
+                  waitLabel={(reason) => {
+                    const key = sessionWaitMessage(reason);
+                    return (
+                      key &&
+                      withWaitPlace(t(key), detail.wait_position, {
+                        at: (place) => t("sessions.waitPlace", { place }),
+                        past: (counted) =>
+                          t("sessions.waitPlacePast", { counted }),
+                      })
+                    );
+                  }}
+                  axisLabel={t("sessions.column.status")}
+                  // A wait with its place in line runs wider than a 320px row:
+                  // it wraps inside its pill rather than push the page wider.
+                  className="min-w-0"
+                />
+                {/* A paused session otherwise reads the same as an idle one. */}
+                {detail.admission_state === "active" ? null : (
+                  <StatusLabel
+                    axis="admission"
+                    state={detail.admission_state}
+                    label={t(`sessions.admission.${detail.admission_state}`)}
+                    axisLabel={t("sessions.column.admission")}
+                    className="shrink-0 whitespace-nowrap"
+                  />
+                )}
+                {detail.preview ? (
+                  <Badge variant="violet" className="shrink-0">
+                    {t("session.preview")}
+                  </Badge>
+                ) : null}
+              </span>
+            </h1>
+            <SessionUnderTitle
+              // A rename begun here is this session's, never the next one's.
+              key={detail.id}
+              session={detail}
+              onShowForks={() => changeTab("info")}
+            />
+          </div>
           <div className="flex min-h-[var(--werft-control-height-sm)] flex-wrap items-center gap-x-4 gap-y-2">
             <StreamRestMark rest={events.rest} onWake={events.wake} />
             <SessionControls
@@ -526,6 +577,8 @@ export function SessionDetail({
           shareFailure={shareFailure}
           // A second press joins the read already going, data or not.
           retryShare={() => void share.refetch({ cancelRefetch: false })}
+          shareAction={shareAction}
+          viewerUserId={viewerUserId}
         />
         <SessionProgress
           session={detail}
@@ -590,6 +643,9 @@ export function SessionDetail({
             >
               {t("session.tabs.outputs")}
             </TabsTrigger>
+            {hasForkLinks(detail) ? (
+              <TabsTrigger value="info">{t("session.tabs.info")}</TabsTrigger>
+            ) : null}
           </TabsList>
         </div>
         <TabsContent
@@ -605,6 +661,14 @@ export function SessionDetail({
           {/* Mounted anew for another session, so it reports for that one. */}
           <Fragment key={detail.id}>{panelSections?.(detail, report)}</Fragment>
         </TabsContent>
+        {hasForkLinks(detail) ? (
+          <TabsContent
+            {...tabPanel("info")}
+            className={`flex min-w-0 flex-col ${inactiveHidden}`}
+          >
+            <SessionForkGroup session={detail} />
+          </TabsContent>
+        ) : null}
       </Tabs>
     </PageFrame>
   );
@@ -636,6 +700,64 @@ function useLapseClock(
 /** Names the chat's waiting requests, where focus lands once all are answered. */
 const WAITING_ID = "session-waiting";
 
+/**
+ * The session's requests closed unanswered and kept on it, under the open
+ * ones; none takes an answer. Each says why by its `closed_reason` alone:
+ * its `state` still reads as it was before it closed.
+ */
+function ClosedRequests({
+  items,
+}: {
+  readonly items: readonly PendingRequest[] | undefined;
+}) {
+  const { t } = useBlockText();
+  if (items === undefined || items.length === 0) return null;
+  return (
+    <ul
+      data-slot="closed-requests"
+      className="m-0 flex list-none flex-col gap-2 p-0"
+    >
+      {items.map((request) => (
+        <li
+          key={request.request_id}
+          data-request={request.request_id}
+          className="flex min-w-0 flex-col gap-1 rounded-card border px-4 py-3 text-control"
+        >
+          <span className="flex items-center gap-2 font-medium text-muted-foreground">
+            <Ban
+              className="size-4 shrink-0"
+              strokeWidth={1.5}
+              aria-hidden="true"
+            />
+            {request.kind === "permission"
+              ? t("session.pending.permission", { tool: request.tool })
+              : t("session.pending.question")}
+          </span>
+          {request.kind === "question"
+            ? request.questions.map((question) => (
+                <p
+                  key={question.question_id}
+                  className="m-0 [overflow-wrap:anywhere]"
+                >
+                  {question.prompt}
+                </p>
+              ))
+            : null}
+          <Text variant="meta">
+            {t(
+              request.closed_reason === "agent_emergency_stopped"
+                ? "session.pending.closedEmergencyStop"
+                : request.closed_reason === "workspace_emergency_stopped"
+                  ? "session.pending.closedWorkspaceEmergencyStop"
+                  : "session.pending.closed",
+            )}
+          </Text>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
 /** Each surface's mark, by the words that name it. */
 const CHANNEL_ICON: Record<
   NonNullable<SessionDetailData["channel"]>,
@@ -661,11 +783,15 @@ function SessionMeta({
   share,
   shareFailure,
   retryShare,
+  shareAction,
+  viewerUserId,
 }: {
   readonly session: SessionDetailData;
   readonly share: SessionShareView | undefined;
   readonly shareFailure: unknown;
   readonly retryShare: () => void;
+  readonly shareAction: SessionDetailProps["shareAction"];
+  readonly viewerUserId: string | undefined;
 }) {
   const { t, locale } = useBlockText();
   const [copied, setCopied] = useState(false);
@@ -744,18 +870,30 @@ function SessionMeta({
         share={share}
         failure={shareFailure}
         onRetry={retryShare}
+        mine={
+          viewerUserId !== undefined &&
+          session.created_by?.user_id === viewerUserId
+        }
       />
+      {share && !shareFailure && shareAction
+        ? shareAction(session, share)
+        : null}
     </p>
   );
 }
 
 /** Null for a scope this build does not know, which may reach fewer people than the workspace. */
-function shareText(t: BlockText, share: SessionShareView): string | null {
+function shareText(
+  t: BlockText,
+  share: SessionShareView,
+  mine: boolean,
+): string | null {
   if (share.scope === "people")
     return t("session.share.people", { count: share.user_ids.length });
   if (share.scope === "team")
     return t("session.share.team", { count: share.team_ids.length });
-  if (share.scope === "private") return t("session.share.private");
+  if (share.scope === "private")
+    return t(mine ? "session.share.private" : "session.share.privateCreator");
   if (share.scope === "private_channel")
     return t("session.share.privateChannel");
   if (share.scope !== "workspace") return null;
@@ -778,16 +916,19 @@ function SessionShare({
   share,
   failure,
   onRetry,
+  mine,
 }: {
   readonly share: SessionShareView | undefined;
   readonly failure: unknown;
   readonly onRetry: () => void;
+  /** The viewer started the session. */
+  readonly mine: boolean;
 }) {
   const { t } = useBlockText();
   const failedId = useId();
   const pressed = useRef(false);
   const shown = useRef<HTMLElement | null>(null);
-  const text = share ? shareText(t, share) : null;
+  const text = share ? shareText(t, share, mine) : null;
   // A pressed retry takes its button away; focus lands on what it brought.
   useLayoutEffect(() => {
     if (!pressed.current) return;
@@ -900,6 +1041,7 @@ const RELEASE_UNAPPLIED: Record<ReleaseUnappliedReason, ModuleMessageKey> = {
   credential_unbound: "session.release.unapplied.credentialUnbound",
   caller_limited: "session.release.unapplied.callerLimited",
   spec_unverified: "session.release.unapplied.specUnverified",
+  skills_unresolved: "session.release.unapplied.skillsUnresolved",
 };
 
 /**
@@ -914,21 +1056,21 @@ function AgentRelease({
   readonly agent: SessionDetailData["agent"];
 }) {
   const { t } = useBlockText();
-  if (!agent) return null;
-  const version = agent.release_version_no;
-  const name =
-    agent.release_label ??
-    (typeof version === "number"
-      ? t("session.release.version", { version })
-      : null);
-  if (name === null) return null;
+  // Named by when it was saved; an older server without the label names it
+  // by nothing a person reads.
+  if (!agent || agent.release_label == null) return null;
+  const name = agent.release_label;
   const reason = agent.release_unapplied_reason;
   // A reason a newer server sends that this build does not know reads as
-  // the plain "not active".
-  const notActive =
+  // the plain "not active". A known one shows on the active release too:
+  // there it is the release's skills the session could not take.
+  const known =
     reason != null && Object.hasOwn(RELEASE_UNAPPLIED, reason)
       ? RELEASE_UNAPPLIED[reason]
-      : "session.release.notActive";
+      : null;
+  const notActive =
+    known ??
+    (agent.release_is_active === false ? "session.release.notActive" : null);
   return (
     <Text
       as="span"
@@ -946,7 +1088,7 @@ function AgentRelease({
       <Text as="span" variant="meta" className={MUTED} mono>
         {name}
       </Text>
-      {agent.release_is_active === false ? (
+      {notActive !== null ? (
         <>
           {" "}
           <Text as="span" variant="meta" className={MUTED} aria-hidden="true">
@@ -1140,21 +1282,31 @@ function BudgetExceeded({
   const refused = attention?.code === "BUDGET_EXCEEDED" ? attention : undefined;
   const owner = refused?.budget_owner;
   const reserve = refused?.budget_reserve_cost_usd;
+  // UTC, or none as an older API answers, keeps the UTC words.
+  const zone =
+    refused?.budget_time_zone === "UTC" ? undefined : refused?.budget_time_zone;
+  const date = refused?.budget_lifts_on;
   const text = usage?.budget_exceeded
     ? t("session.usage.budgetExceeded")
     : owner !== undefined && reserve !== undefined
       ? t("session.event.error.budgetReserve", {
           cost: OPERATIONS_MESSAGES[locale].format.usd(reserve),
         })
-      : owner === "user"
-        ? t("session.event.error.budgetAccountUser")
-        : owner === "team"
-          ? t("session.event.error.budgetAccountTeam")
-          : refused?.session_limit === "spend"
-            ? t("session.event.error.sessionSpend")
-            : refused?.session_limit === "unknown_price_tokens"
-              ? t("session.event.error.sessionUnknownPriceTokens")
-              : null;
+      : owner !== undefined &&
+          Object.hasOwn(BUDGET_ACCOUNT_EVENT_MESSAGES, owner)
+        ? date !== undefined
+          ? t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].dated, {
+              date,
+              zone: zone ?? "UTC",
+            })
+          : zone === undefined
+            ? t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].plain)
+            : t(BUDGET_ACCOUNT_EVENT_MESSAGES[owner].zoned, { zone })
+        : refused?.session_limit === "spend"
+          ? t("session.event.error.sessionSpend")
+          : refused?.session_limit === "unknown_price_tokens"
+            ? t("session.event.error.sessionUnknownPriceTokens")
+            : null;
   return text === null ? null : (
     <output className="rounded-control border border-[var(--werft-tone-attention-border)] bg-card px-3 py-2 text-body">
       {text}

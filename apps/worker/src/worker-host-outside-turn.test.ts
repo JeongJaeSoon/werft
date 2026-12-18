@@ -2102,6 +2102,31 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
     ]);
   });
 
+  test("two stop_background handovers on one attempt, both with a capture that fails, announce the stop once", async () => {
+    const work = running();
+    const { gateway, host, log } = harness(twoTurns, {
+      ...unhurried,
+      engines: work.engines,
+      failures: [REFUSED, REFUSED],
+    });
+    gateway.enqueue("start a build and leave it");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+    gateway.askBackgroundStop();
+    await untilLogged(log, "worker.idle.stop_blocked");
+    await Bun.sleep(50);
+    // The work comes back to life before the second ask.
+    work.alive = [4244];
+    gateway.askBackgroundStop();
+    await eventually(() => work.signals.length === 2);
+    await Bun.sleep(100);
+    gateway.requestDrain();
+    await loop;
+
+    expect(work.signals).toEqual(["SIGTERM", "SIGTERM"]);
+    expect(stoppedNotices(gateway)).toHaveLength(1);
+  });
+
   test("a worker set to wait the work out stops nothing and stays", async () => {
     const work = running();
     const { entries, gateway, host, log } = harness(oneTurn, {
@@ -2340,6 +2365,59 @@ describe("WorkerHost asked to stop its background work for a person waiting for 
     ]);
     expect(gateway.releases.map((release) => release.stop_kind)).toEqual([
       "drain",
+    ]);
+  });
+
+  test("a drain that finishes what stop_background left running announces once, naming the commands the handover stopped first too", async () => {
+    const names: Record<number, string> = {
+      4241: "node",
+      4242: "npm",
+      4243: "sleep",
+    };
+    const signals: string[] = [];
+    let alive = [4241, 4242, 4243];
+    // The handover's SIGTERM ends one process; the other two ignore SIGTERM
+    // and only SIGKILL ends them.
+    const engines: EngineExitWatch = {
+      descendants: async () => alive,
+      commands: async (pids) => pids.map((pid) => names[pid] ?? "?"),
+      signal: (_pids, signal) => {
+        signals.push(signal);
+        if (signal === "SIGKILL") alive = [];
+        else if (signals.length === 1) alive = [4242, 4243];
+      },
+      exited: async () => true,
+      running: [],
+      kill() {},
+    };
+    const { entries, gateway, host } = harness(oneTurn, {
+      engines,
+      outsideTurnCheckpoint: {
+        idleBackgroundGraceMs: 60_000,
+        stopSignalWaitMs: 300,
+      },
+      timeouts: { drainTimeoutMs: 5_000, idleTimeoutMs: 60_000 },
+    });
+    gateway.enqueue("start a dev server and leave it");
+    const loop = host.runLoop();
+    await eventually(() => gateway.finalized.length === 1);
+    gateway.askBackgroundStop();
+    await eventually(() => signals.length === 1);
+    host.drain("received SIGTERM");
+    await eventually(() =>
+      entries.some((entry) => entry.event === "worker.drain.capture_owed"),
+    );
+
+    gateway.requestDrain();
+    const summary = await loop;
+
+    expect(summary.outcome).toBe("drained");
+    expect(stoppedNotices(gateway)).toEqual([
+      {
+        type: "system",
+        subtype: "background_tasks_stopped",
+        commands: ["node", "npm", "sleep"],
+      },
     ]);
   });
 

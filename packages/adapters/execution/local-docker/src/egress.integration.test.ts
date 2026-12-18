@@ -86,6 +86,13 @@ integration("worker egress is confined to the proxy allowlist", () => {
   let probeDir: string;
   /** Where the test opens sessions and claims generations, from the host. */
   let authorizerControl: string;
+  /**
+   * The forward proxy with the token of an attempt whose workspace allows
+   * the TLS upstream and the gateway fixture, and the same token as a
+   * request header for a tunnel spoken by hand.
+   */
+  let allowedProxy: string;
+  let allowedProxyHeader: string;
 
   // Built once the bucket exists, since its name is part of the config.
   let backend: LocalDockerBackend;
@@ -127,6 +134,27 @@ integration("worker egress is confined to the proxy allowlist", () => {
     await startAuthorizer();
     await startGateway();
     await startProxy();
+    const session = (await (
+      await fetch(`${authorizerControl}/session`, {
+        method: "POST",
+        signal: AbortSignal.timeout(30_000),
+      })
+    ).json()) as { reportToken: string };
+    for (const [host, port] of [
+      [tlsName, 8443],
+      [gatewayName, 3000],
+    ] as const) {
+      const allowed = await fetch(
+        `${authorizerControl}/allow?host=${host}&port=${port}&report=${encodeURIComponent(session.reportToken)}`,
+        { method: "POST", signal: AbortSignal.timeout(30_000) },
+      );
+      expect(allowed.status).toBe(204);
+    }
+    allowedProxy = proxyUrl.replace(
+      "http://",
+      `http://werft:${encodeURIComponent(session.reportToken)}@`,
+    );
+    allowedProxyHeader = `proxy-authorization: Basic ${btoa(`werft:${session.reportToken}`)}`;
   }, 300_000);
 
   afterAll(async () => {
@@ -534,7 +562,7 @@ integration("worker egress is confined to the proxy allowlist", () => {
     await writeFile(
       script,
       `const response = await fetch(${JSON.stringify(url)}, {
-  proxy: ${JSON.stringify(proxyUrl)},
+  proxy: ${JSON.stringify(allowedProxy)},
   tls: { rejectUnauthorized: false },
 });
 console.log("TLS " + response.status + " " + (await response.text()));
@@ -568,15 +596,18 @@ console.log("TLS " + response.status + " " + (await response.text()));
     const response = await raw("POST", `/containers/create?name=${proxyName}`, {
       Cmd: ["bun", "run", "/app/src/main.ts"],
       Env: [
-        `EGRESS_PRIVATE_ALLOWLIST=${allowedName}:8080,${tlsName}:8443,${gatewayName}:3000`,
+        // The gateway workers are handed (configFor) is the one destination
+        // the proxy opens of its own; the TLS upstream and the gateway
+        // fixture are allowed addresses of an attempt's workspace, opened to
+        // its token (`allowedProxy`).
+        `WORKER_GATEWAY_URL=http://${allowedName}:8080`,
         "EGRESS_PROXY_PORT=3128",
-        // The object store is an upstream of the credential routes only:
-        // LocalStack takes any signature, so the forward proxy must not
-        // reach it.
+        // The object store is an upstream of the credential routes only,
+        // opened by its grant's private mark: LocalStack takes any
+        // signature, so the forward proxy must not reach it.
         `EGRESS_AUTHORIZER_URL=http://${authorizerName}:3100`,
         `EGRESS_AUTHORIZER_TOKEN=${fixture.authorizerToken}`,
         "EGRESS_CREDENTIAL_PORT=3129",
-        `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST=${localstackName}:4566`,
       ],
       HostConfig: {
         Binds: [`${PROXY_SOURCE}:/app:ro`],
@@ -811,7 +842,7 @@ console.log("TLS " + response.status + " " + (await response.text()));
   test("a real TLS client handshakes through the tunnel when its server name is the authority", async () => {
     // The fixture CA proves the tunnel carried a genuine handshake with the
     // upstream and not merely bytes.
-    const result = await curlProbe(`https://${tlsName}:8443/`);
+    const result = await curlProbe(`https://${tlsName}:8443/`, allowedProxy);
     expect(result.output).toContain("tls-upstream");
     expect(result.exitCode).toBe(0);
     expect(await logsOf(tlsName)).toContain(`served ${tlsName}:8443`);
@@ -844,7 +875,7 @@ console.log("TLS " + response.status + " " + (await response.text()));
     );
     const before = await logsOf(proxyName);
     const result = await probe(
-      `{ printf 'CONNECT ${tlsName}:8443 HTTP/1.1\\r\\nhost: ${tlsName}:8443\\r\\n\\r\\n'; sleep 1; printf '${hello}'; sleep 3; } | nc ${proxyName} 3128`,
+      `{ printf 'CONNECT ${tlsName}:8443 HTTP/1.1\\r\\nhost: ${tlsName}:8443\\r\\n${allowedProxyHeader}\\r\\n\\r\\n'; sleep 1; printf '${hello}'; sleep 3; } | nc ${proxyName} 3128`,
     );
     expect(result.output).toContain("200 Connection Established");
     const after = (await logsOf(proxyName)).slice(before.length);
@@ -858,7 +889,7 @@ console.log("TLS " + response.status + " " + (await response.text()));
     const hello = asPrintfEscapes(clientHello({ serverNames: [deniedName] }));
     const before = await logsOf(proxyName);
     const result = await probe(
-      `{ printf 'CONNECT ${tlsName}:8443 HTTP/1.1\\r\\nhost: ${tlsName}:8443\\r\\n\\r\\n'; sleep 1; printf '${hello}'; sleep 3; } | nc ${proxyName} 3128`,
+      `{ printf 'CONNECT ${tlsName}:8443 HTTP/1.1\\r\\nhost: ${tlsName}:8443\\r\\n${allowedProxyHeader}\\r\\n\\r\\n'; sleep 1; printf '${hello}'; sleep 3; } | nc ${proxyName} 3128`,
     );
     expect(result.output).toContain("200 Connection Established");
     const after = (await logsOf(proxyName)).slice(before.length);
@@ -1012,7 +1043,13 @@ console.log("TLS " + response.status + " " + (await response.text()));
     const session = await openObjectSession();
     const result = await objectProbe(
       [
-        ...workerEnv(session.sessionId),
+        // The gateway fixture is an allowed address, not the proxy's own
+        // gateway: the forward proxy opens it to the attempt's token.
+        ...workerEnv(session.sessionId).map((entry) =>
+          /^(HTTP_PROXY|http_proxy)=/.test(entry)
+            ? `${entry.slice(0, entry.indexOf("="))}=${allowedProxy}`
+            : entry,
+        ),
         `PROBE_OBJECT_TOKEN=${session.token}`,
         `GATEWAY_PROBE_URL=http://${gatewayName}:3000`,
       ],
@@ -1740,6 +1777,7 @@ const { startObjectRouteFixture } = await import("/app/tests/object-route-fixtur
 const fixture = await startObjectRouteFixture({
   hostname: "0.0.0.0",
   objectStore: JSON.parse(process.env.OBJECT_STORE),
+  objectStoreNetwork: "private",
   port: 3100,
 });
 const sessions = new Map();

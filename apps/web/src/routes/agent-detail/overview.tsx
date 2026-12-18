@@ -45,16 +45,14 @@ import { withNodes } from "../../components/with-nodes.tsx";
 import { type Locale, useI18n } from "../../i18n/i18n.tsx";
 import { usagePeriod } from "../operations.tsx";
 import { usageSummaryQuery } from "../usage.tsx";
+import { budgetShareOf, useAgentBudget } from "./budget.tsx";
 import { cardRefs, credentialBindingsQuery } from "./credentials.tsx";
 import { ModelRemovedAlert } from "./model-removed.tsx";
 import { unreadableActiveRelease } from "./new-session.tsx";
-import { nextVersion, shownVersion } from "./versions.tsx";
+import { shownVersion } from "./versions.tsx";
 
 // KeyValueList's dd does not break a long unspaced value; this does.
 const VALUE = "min-w-0 [overflow-wrap:anywhere]";
-
-const releasedVersion = (detail: AgentDetail, version: { id: string }) =>
-  detail.releases.some((release) => release.version_id === version.id);
 
 /** A figure, nothing yet while it loads, or why there is none. */
 type Reading = string | { readonly missing: string } | undefined;
@@ -124,6 +122,9 @@ function WeekCost({ agentId }: { readonly agentId: string }) {
     usageSummaryQuery(client, "agent", since, { until, agentId }),
   );
   const { data, error } = summary;
+  // Readers of the budget only; anyone else keeps the plain note.
+  const budget = useAgentBudget(agentId).data;
+  const share = budget ? budgetShareOf(budget.limit, budget.usage) : null;
   return (
     <Figure
       label={t("agent.glance.cost")}
@@ -149,7 +150,11 @@ function WeekCost({ agentId }: { readonly agentId: string }) {
           <Badge variant="amber">{t("agent.glance.costPartial")}</Badge>
         ) : null
       }
-      note={t("usage.kpi.costNote")}
+      note={
+        share === null
+          ? t("usage.kpi.costNote")
+          : `${t("usage.kpi.costNote")} · ${t("agentBudget.ofMonth", { percent: share })}`
+      }
     />
   );
 }
@@ -202,8 +207,8 @@ type StepState = "done" | "todo" | "pending" | "unknown";
 
 /**
  * What stands between the agent and new sessions: credentials, a release,
- * the activation. The first open step offers the release tab, where all
- * three are done.
+ * the activation. Once published, the first open step offers the history
+ * tab; before, that tab lists nothing.
  */
 export function AgentReadiness({
   detail,
@@ -253,13 +258,11 @@ export function AgentReadiness({
                 }),
               };
   const released = detail.releases.length > 0;
-  const newer = nextVersion(detail);
   const unreadable = unreadableActiveRelease(detail);
-  const upToDate =
+  const inUse =
     unreadable === null &&
     agent.active_release_id !== null &&
-    active !== undefined &&
-    newer === undefined;
+    active !== undefined;
   // A paused or archived agent starts no session whatever its release, and
   // no screen changes the status, so its step offers nothing to press.
   const runnable = agent.status === "active";
@@ -286,11 +289,15 @@ export function AgentReadiness({
     {
       key: "activate",
       title: t("agent.ready.activate"),
-      state: upToDate && runnable ? "done" : "todo",
+      state: inUse && runnable ? "done" : "todo",
       desc: !runnable ? (
-        t("agent.ready.notRunnable", {
-          status: t(`agents.status.${agent.status}`),
-        })
+        agent.status !== "archived" && agent.emergency_stop ? (
+          t("agent.estop.stepNotRunnable")
+        ) : (
+          t("agent.ready.notRunnable", {
+            status: t(`agents.status.${agent.status}`),
+          })
+        )
       ) : agent.active_release_id === null ? (
         t("agent.overview.notActive")
       ) : unreadable !== null ? (
@@ -302,11 +309,6 @@ export function AgentReadiness({
           )}{" "}
           {releaseLink}
         </>
-      ) : newer && active ? (
-        t("agent.overview.newerVersion", {
-          latest: newer.version_no,
-          active: active.version_no,
-        })
       ) : (
         t("agent.overview.upToDate")
       ),
@@ -338,9 +340,11 @@ export function AgentReadiness({
             // Still loading is not unreadable: the step waits as an open one.
             state: step.state === "pending" ? "todo" : step.state,
             description: step.state === "unknown" ? undefined : step.desc,
-            // An unreadable release's step carries its own link there.
+            // An unreadable release's step carries its own link there. Before
+            // publishing the history lists nothing; the header publishes.
             action:
               index === firstOpen &&
+              agent.active_release_id !== null &&
               (step.key !== "activate" || (runnable && unreadable === null))
                 ? toRelease
                 : undefined,
@@ -455,7 +459,6 @@ function RecentSessionRow({
         admission: (state) => t(`sessions.admission.${state}`),
         admissionAxis: t("sessions.column.admission"),
         release: t("agent.sessions.release"),
-        version: (version) => t("agent.versionLabel", { version }),
         none: t("agent.panel.none"),
         lastEvent: t("sessions.column.lastEvent"),
         created: t("sessions.column.created"),
@@ -505,24 +508,18 @@ export function CardSummary({
               {!version
                 ? t("agent.noActive")
                 : !live
-                  ? releasedVersion(detail, version)
-                    ? t("agent.card.subReleased")
-                    : t("agent.card.subDraft")
+                  ? t("agent.card.subUnused")
                   : detail.agent.status === "active"
                     ? t("agent.card.subActive")
-                    : t("agent.card.subStopped", {
-                        status: t(`agents.status.${detail.agent.status}`),
-                      })}
+                    : detail.agent.status !== "archived" &&
+                        detail.agent.emergency_stop
+                      ? t("agent.estop.cardSub")
+                      : t("agent.card.subStopped", {
+                          status: t(`agents.status.${detail.agent.status}`),
+                        })}
             </Text>
           </div>
-          <div className="flex flex-none items-center gap-2">
-            {version ? (
-              <Badge variant="gray" className="font-mono font-normal">
-                {t("agent.versionShort", { version: version.version_no })}
-              </Badge>
-            ) : null}
-            {edit}
-          </div>
+          <div className="flex flex-none items-center gap-2">{edit}</div>
         </div>
         <KeyValueList
           variant="grid"

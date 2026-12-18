@@ -86,10 +86,32 @@ export class OwedCapture {
   private drainCapturing = false;
   /** The background_tasks_stopped notice went out for this attempt. */
   private backgroundStopAnnounced = false;
+  /**
+   * Commands a stop named before a drain cut it short, in the order they were
+   * named; the one notice the drain's pass sends carries them too.
+   */
+  private cutShortCommands: string[] = [];
   /** The last capture was given up for an answer the engine began during it. */
   private captureCutInto = false;
+  /**
+   * Why nothing this run holds can be checkpointed again: its mirror answered
+   * the engine for a batch and then lost it to a storage outage. Unlike a
+   * mirror error it is not recorded against the session, which goes on from
+   * its last checkpoint once this attempt is gone.
+   */
+  storageLost: string | undefined;
+  private tellStorageLost: () => void = () => {};
+  private readonly storageGone = new Promise<null>((resolve) => {
+    this.tellStorageLost = () => resolve(null);
+  });
 
   constructor(private readonly deps: OwedCaptureDeps) {}
+
+  /** Told once: the mirror tells of its first lost batch only. */
+  loseStorage(reason: string): void {
+    this.storageLost = reason;
+    this.tellStorageLost();
+  }
 
   /**
    * Takes the checkpoint lease with the verdict, so nothing
@@ -104,7 +126,9 @@ export class OwedCapture {
     // A run that takes no checkpoints finalizes without one, not as a
     // capture that failed.
     const { effective } = await run.ready();
-    if (!effective.checkpoint) return { lease: null, ref: null };
+    if (!effective.checkpoint || this.storageLost !== undefined) {
+      return { lease: null, ref: null };
+    }
     const { lease, preparation: runPreparation } =
       await run.leaseCheckpoint("turn_end");
     // Whatever the engine said on its own before the lease is in this capture.
@@ -139,7 +163,7 @@ export class OwedCapture {
           detail: preparation.detail,
         });
       }
-      ref = await this.deps.checkpoints.capture(preparation, {
+      const capturing = this.deps.checkpoints.capture(preparation, {
         scope: { ...this.deps.scope },
         recheck: () => run.prepareCheckpoint("turn_end"),
         ...(workerState === undefined ? {} : { workerState }),
@@ -149,6 +173,11 @@ export class OwedCapture {
         },
         abandoned: this.deps.abandonment.signal,
       });
+      // Not waited for once the mirror is lost to a storage outage: what it
+      // still uploads commits nothing, and against a store that does not
+      // answer its requests would first run out their own bounds.
+      capturing.catch(() => {});
+      ref = await Promise.race([capturing, this.storageGone]);
       // The lease keeps tools and input out, not the engine's own answer to
       // a task that ended meanwhile (the order of a task leaving the run's
       // list and its notification is not promised). A capture that answer
@@ -710,9 +739,16 @@ export class OwedCapture {
     });
     // A stop that cut this short leaves the work to the drain's own pass,
     // which announces it; an attempt announces it once.
-    if (this.halted) return;
+    if (this.halted) {
+      this.cutShortCommands = [
+        ...new Set([...this.cutShortCommands, ...commands]),
+      ];
+      return;
+    }
     if (below.length > 0 && !this.backgroundStopAnnounced) {
       this.backgroundStopAnnounced = true;
+      const named = [...new Set([...this.cutShortCommands, ...commands])];
+      this.cutShortCommands = [];
       this.deps.publisher?.publish(
         [
           {
@@ -721,7 +757,7 @@ export class OwedCapture {
             data: {
               type: "system",
               subtype: BACKGROUND_TASKS_STOPPED_SUBTYPE,
-              commands,
+              commands: named,
               ...(reason === undefined ? {} : { reason }),
             },
           },

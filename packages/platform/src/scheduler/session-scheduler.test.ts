@@ -252,11 +252,13 @@ class MemoryStore implements SchedulerStore {
   async inspectDemand({
     limit,
     excluding = [],
+    personFirst,
   }: {
     limit: number;
     excluding?: readonly string[];
     personFirst?: number;
   }): Promise<SchedulerDemand> {
+    this.personFirstReads.push(personFirst ?? 0);
     const liveSessions = new Set(this.live().map((e) => e.sessionId));
     // Each session its own owner, in line in the order it was added.
     const waiting = [...this.unassigned]
@@ -266,9 +268,9 @@ class MemoryStore implements SchedulerStore {
         source: queueSourceKeySchema.parse("chat"),
         since: new Date(place),
         releasedAt: null,
-        waitedMs: this.storageNow() - place,
+        waitedMs: this.waitedFor.get(id) ?? this.storageNow() - place,
         long: this.longSessions.has(id),
-        ...(this.personSessions.has(id) ? { personWaits: true } : {}),
+        ...(this.personSessions.has(id) ? { awaitedByPerson: true } : {}),
       }))
       .filter(
         ({ sessionId }) =>
@@ -280,13 +282,25 @@ class MemoryStore implements SchedulerStore {
       owners: [],
       truncated: false,
       handedOver: this.handedOver,
+      ...(this.entrusted === undefined ? {} : { entrusted: this.entrusted }),
     };
   }
+
+  /** Sessions that just yielded, as the store counts them in the whole line. */
+  entrusted: number | undefined;
 
   /** Waiting sessions a person waits on. */
   readonly personSessions = new Set<string>();
   /** Slots a seat handover gave back just now. */
   handedOver = 0;
+  /** How long a session waited, where the place it was added in says too long. */
+  readonly waitedFor = new Map<string, number>();
+  /** The `personFirst` of each line read, in order: 0 when none asked. */
+  readonly personFirstReads: number[] = [];
+
+  async personInLine(): Promise<boolean> {
+    return [...this.unassigned].some((id) => this.personSessions.has(id));
+  }
 
   async reserveLaunch(
     input: ReserveLaunchInput,
@@ -696,8 +710,11 @@ class MemoryStore implements SchedulerStore {
   readonly backgroundSince = new Map<string, number>();
   /** Background workers told of a handover since their last turn that stayed. */
   readonly stayedSessions = new Set<string>();
-  /** Handovers asked and not taken back, by execution. */
-  readonly handovers = new Map<string, { askedAt: number; told: boolean }>();
+  /**
+   * Handovers asked and not taken back, by execution, with when each was
+   * last heard of on the storage clock: told, or until then asked.
+   */
+  readonly handovers = new Map<string, { heardAt: number; told: boolean }>();
   /** What asking a worker to hand over answers; unset, `requested`. */
   readonly handoverOutcomes = new Map<string, SeatHandoverOutcome>();
   /** The executions a handover was asked of, in order, refused ones included. */
@@ -708,12 +725,19 @@ class MemoryStore implements SchedulerStore {
     this.backgroundSince.set(sessionId, this.storageNow() - idleForMs);
   }
 
+  /** A poll tells the execution's worker of a handover, just now. */
+  handoverTold(executionId: string): void {
+    this.handovers.set(executionId, {
+      heardAt: this.storageNow(),
+      told: true,
+    });
+  }
+
   private handoverComing(row: Launch): boolean {
     const asked = this.handovers.get(row.executionId);
     return (
       asked !== undefined &&
-      (asked.told ||
-        this.storageNow() - asked.askedAt <= SEAT_RULES.handoverUntoldMs)
+      this.storageNow() - asked.heardAt <= SEAT_RULES.handoverUntoldMs
     );
   }
 
@@ -749,7 +773,7 @@ class MemoryStore implements SchedulerStore {
           {
             ...worker(row),
             told: asked.told,
-            askedForMs: this.storageNow() - asked.askedAt,
+            heardForMs: this.storageNow() - asked.heardAt,
           },
         ];
       }),
@@ -764,7 +788,7 @@ class MemoryStore implements SchedulerStore {
     const outcome = this.handoverOutcomes.get(ref.executionId) ?? "requested";
     if (outcome === "requested") {
       this.handovers.set(ref.executionId, {
-        askedAt: this.storageNow(),
+        heardAt: this.storageNow(),
         told: false,
       });
     }
@@ -2838,7 +2862,7 @@ describe("runScheduler", () => {
     const exited =
       "resource exited before a worker claimed it (exit code 1, Error)";
     const doc =
-      "its EGRESS_PRIVATE_ALLOWLIST must name the host and port of WORKER_GATEWAY_URL.";
+      "its WORKER_GATEWAY_URL must name the same host and port as the scheduler's.";
     const other = `${exited}: the worker's bootstrap-claim was answered with HTTP 403 before it reached the gateway; if the egress proxy refused it, its Egress denied log line has the reason.`;
     expect(await claimRefusalErrors()).toEqual([
       `${exited}: the egress proxy refused the worker's bootstrap-claim (HTTP 403): ${doc}`,
@@ -9947,7 +9971,7 @@ describe("idle workers whose session left background work running", () => {
     expect(third.seatHandoversAsked).toEqual([]);
   });
 
-  test("asks nothing for sessions nobody waits on, however many stand in line", async () => {
+  test("asks nothing for sessions nobody waits on, however many stand in line, and reads the line no further for a person", async () => {
     const h = harness(2, IDLE);
     backgroundWorker(h, "bg-a", 10 * MINUTE);
     backgroundWorker(h, "bg-b", 5 * MINUTE);
@@ -9958,6 +9982,11 @@ describe("idle workers whose session left background work running", () => {
     expect(summary.seatHandoversAsked).toEqual([]);
     expect(h.store.handoverAsks).toEqual([]);
     expect(askLogs(h)).toEqual([]);
+    expect(h.store.personFirstReads.filter((n) => n > 0)).toEqual([]);
+    // A person in line: the same pass reads it for them.
+    personWaiting(h);
+    await h.run();
+    expect(h.store.personFirstReads.filter((n) => n > 0)).toEqual([2]);
   });
 
   test("an idle worker with no background work is asked to go first, and no background work is stopped", async () => {
@@ -10147,6 +10176,41 @@ describe("idle workers whose session left background work running", () => {
     expect(h.store.handovers.has(silent.ref.executionId)).toBe(true);
   });
 
+  test("a worker told stops counting once the untold time passed with its slot not back: the next worker is asked for the same person, and the first never again in this idle stretch", async () => {
+    const h = harness(3, IDLE);
+    const slow = backgroundWorker(h, "bg-slow", 15 * MINUTE);
+    const next = backgroundWorker(h, "bg-next", 10 * MINUTE);
+    const last = backgroundWorker(h, "bg-last", 5 * MINUTE);
+    personWaiting(h);
+    expect((await h.run()).seatHandoversAsked).toEqual([slow.ref]);
+    h.store.handoverTold(slow.ref.executionId);
+
+    h.store.elapse(SEAT_RULES.handoverUntoldMs);
+    expect((await h.run()).seatHandoversAsked).toEqual([]);
+    h.store.elapse(1);
+    const late = await h.run();
+
+    expect(late.seatHandoversAsked).toEqual([next.ref]);
+    // Told, its capture is its own to finish: the ask is not taken back.
+    expect(late.seatHandoversWithdrawn).toEqual([]);
+    expect(h.store.handovers.get(slow.ref.executionId)?.told).toBe(true);
+    // One person and one ask counted: no third worker meanwhile.
+    expect((await h.run()).seatHandoversAsked).toEqual([]);
+
+    // The second takes as long: the third is asked, not the first again.
+    h.store.handoverTold(next.ref.executionId);
+    h.store.elapse(SEAT_RULES.handoverUntoldMs + 1);
+    expect((await h.run()).seatHandoversAsked).toEqual([last.ref]);
+    // The first one's capture failed after all, and it stayed: with the
+    // third's time out too, no worker is left to ask, and it is not asked.
+    h.store.handovers.delete(slow.ref.executionId);
+    h.store.stayedSessions.add(slow.row.sessionId);
+    h.store.handoverTold(last.ref.executionId);
+    h.store.elapse(SEAT_RULES.handoverUntoldMs + 1);
+    expect((await h.run()).seatHandoversAsked).toEqual([]);
+    expect(h.store.handoverAsks).toEqual(["bg-slow", "bg-next", "bg-last"]);
+  });
+
   test("an ask not told yet is taken back once the person got another slot; one that was told is left to its worker", async () => {
     const h = harness(2, IDLE);
     const untold = backgroundWorker(h, "bg-untold", 15 * MINUTE);
@@ -10154,9 +10218,7 @@ describe("idle workers whose session left background work running", () => {
     const first = personWaiting(h);
     const second = personWaiting(h);
     expect((await h.run()).seatHandoversAsked).toEqual([untold.ref, told.ref]);
-    const tellTold = h.store.handovers.get(told.ref.executionId);
-    if (!tellTold) throw new Error("no ask");
-    tellTold.told = true;
+    h.store.handoverTold(told.ref.executionId);
 
     // Both people are gone from the line (their sessions were closed).
     h.store.unassigned.delete(first);
@@ -10201,6 +10263,9 @@ describe("idle workers whose session left background work running", () => {
     const [agent] = h.store.addUnassigned(1);
     const person = personWaiting(h);
     h.store.handedOver = 1;
+    // Less than `personSeatOpensAfterMs`: the agent's session takes no
+    // person's seat yet.
+    for (const id of [agent, person]) if (id) h.store.waitedFor.set(id, MINUTE);
 
     expect(launchedSessions(h, (await h.run()).launched)).toEqual([person]);
 
@@ -10222,17 +10287,44 @@ describe("idle workers whose session left background work running", () => {
     expect(agent).toBeDefined();
   });
 
+  test("a slot a handover gave back is a person's after the seats the line's yields keep, as many as the store counted in the whole line", async () => {
+    // The session that just yielded stands past what the read holds: only
+    // the store's count tells of it.
+    const setUp = (entrusted: number | undefined) => {
+      const h = harness(2, IDLE);
+      const first = personWaiting(h);
+      const [key] = h.store.addUnassigned(1);
+      const second = personWaiting(h);
+      h.store.handedOver = 1;
+      h.store.entrusted = entrusted;
+      for (const id of [first, key, second]) {
+        if (id) h.store.waitedFor.set(id, MINUTE);
+      }
+      return { h, first, key, second };
+    };
+
+    // The first seat is the yield's, a short session's by the line; the
+    // handover's seat after it is the next person's.
+    const counted = setUp(1);
+    expect(
+      launchedSessions(counted.h, (await counted.h.run()).launched),
+    ).toEqual([counted.first, counted.second]);
+
+    // No yield in the whole line: the handover's seat is the first, and the
+    // second goes by the line.
+    const none = setUp(0);
+    expect(launchedSessions(none.h, (await none.h.run()).launched)).toEqual([
+      none.first,
+      none.key,
+    ]);
+  });
+
   test("a handover under way counts as a slot coming back: no turn is asked to yield for the same session, and no idle worker to go", async () => {
     const YIELD = { enabled: true, holdSec: SEAT_RULES.slotHoldSec };
     const setUp = (handover: boolean) => {
       const h = harness(3, { ...IDLE, turnYield: async () => YIELD });
       const background = backgroundWorker(h, "bg", 10 * MINUTE);
-      if (handover) {
-        h.store.handovers.set(background.ref.executionId, {
-          askedAt: 0,
-          told: true,
-        });
-      }
+      if (handover) h.store.handoverTold(background.ref.executionId);
       const idle = h.store.seedActive({
         claimed: true,
         executionId: "idle",

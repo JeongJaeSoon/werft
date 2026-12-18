@@ -9,6 +9,7 @@ import type {
 import { REPOSITORY_PINS_MAX } from "@werft-ai/contracts";
 import {
   type AgentRun,
+  type RuntimeStartConfig,
   runtimeRequirementsOf,
   unmetFeatures,
   unsupportedFeaturesReason,
@@ -129,6 +130,21 @@ export class WorkerStartup {
           ),
       );
     }
+  }
+
+  /**
+   * What the engine is handed from the claim besides its plan: the git
+   * settings and the authorities its tools trust, the latter written first.
+   */
+  async engineEnvironment(
+    claim: BootstrapClaimResponse,
+  ): Promise<Pick<RuntimeStartConfig, "gitEnvironment" | "egressTrust">> {
+    const gitEnvironment = this.deps.options.gitEnvironment?.(claim);
+    const egressTrust = await this.deps.options.egressTrust?.(claim);
+    return {
+      ...(gitEnvironment === undefined ? {} : { gitEnvironment }),
+      ...(egressTrust === undefined ? {} : { egressTrust }),
+    };
   }
 
   /**

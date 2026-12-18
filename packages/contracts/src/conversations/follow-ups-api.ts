@@ -7,7 +7,7 @@ import {
   userIdSchema,
 } from "../shared/ids.ts";
 import { timestampSchema } from "../shared/index.ts";
-import { conversationTurnIdSchema } from "../worker-protocol/conversation-runtime.ts";
+import { conversationTurnIdSchema } from "../worker-protocol/conversation-turn.ts";
 import {
   FOLLOW_UP_END_REASON_VALUES,
   FOLLOW_UP_STATE_VALUES,

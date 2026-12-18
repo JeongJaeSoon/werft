@@ -25,6 +25,7 @@ import {
   egressHostOf,
   packagesRedirectHostRefused,
 } from "./egress-destinations-service.ts";
+import { egressEntryRulesOf } from "./egress-entry-rules.ts";
 import type { EgressAllowRequestStore } from "./ports/egress-allow-requests.ts";
 import type { EgressDestinationChange } from "./ports/egress-destinations.ts";
 
@@ -66,6 +67,45 @@ const AGENT_NOT_FOUND = () =>
     "agent_not_found",
     "This workspace has no agent with that id",
   );
+
+// What each refusal an allow-request store answers becomes, whichever write
+// answered it.
+const REFUSALS = {
+  not_found: NOT_FOUND,
+  closed: REQUEST_CLOSED,
+  actor_inactive: ACTOR_INACTIVE,
+  agent_not_found: AGENT_NOT_FOUND,
+  packages_redirect_host: packagesRedirectHostRefused,
+  already_allowed: () =>
+    refused(
+      "REVISION_CONFLICT",
+      "already_allowed",
+      "This agent may already reach this address: an allowed address of the whole workspace or of this agent covers it",
+    ),
+  not_denied: () =>
+    refused(
+      "BAD_REQUEST",
+      "not_denied",
+      "This agent has no recorded refusal of this address. Once the agent is refused it again, its admins can ask for it",
+    ),
+  requesters_archived: () =>
+    refused(
+      "REVISION_CONFLICT",
+      "requesters_archived",
+      "Every agent that asked for this address is archived, so there is no agent to allow it for. Allow it for the whole workspace, or return it",
+    ),
+};
+type Refusal = keyof typeof REFUSALS;
+
+/** Throws a refusal's error; any other outcome comes back, narrowed. */
+function accepted<R extends { outcome: string }>(
+  result: R,
+): Exclude<R, { outcome: Refusal }> {
+  if (Object.hasOwn(REFUSALS, result.outcome)) {
+    throw REFUSALS[result.outcome as Refusal]();
+  }
+  return result as Exclude<R, { outcome: Refusal }>;
+}
 
 /** The person behind a console session; an API key is refused. */
 function personOf(caller: Caller): string {
@@ -127,24 +167,8 @@ export function createEgressAllowRequestService(
         port: body.port,
         note: body.note ?? null,
       });
-      switch (made.outcome) {
-        case "agent_not_found":
-          throw AGENT_NOT_FOUND();
-        case "already_allowed":
-          throw refused(
-            "REVISION_CONFLICT",
-            "already_allowed",
-            "This agent may already reach this address: an allowed address of the whole workspace or of this agent covers it",
-          );
-        case "not_denied":
-          throw refused(
-            "BAD_REQUEST",
-            "not_denied",
-            "This agent has no recorded refusal of this address. Once the agent is refused it again, its admins can ask for it",
-          );
-        default:
-          return { outcome: made.outcome, request: made.request };
-      }
+      const created = accepted(made);
+      return { outcome: created.outcome, request: created.request };
     },
 
     /** What one agent asked, every state: the agent's admins and managers. */
@@ -226,6 +250,7 @@ export function createEgressAllowRequestService(
         id,
         scope: body.scope,
         network,
+        methods: egressEntryRulesOf(body).methods,
         newId: () => {
           const destination = parseEgressDestinationId(newId());
           if (destination === null) {
@@ -234,26 +259,7 @@ export function createEgressAllowRequestService(
           return destination;
         },
       });
-      switch (allowed.outcome) {
-        case "not_found":
-          throw NOT_FOUND();
-        case "closed":
-          throw REQUEST_CLOSED();
-        case "actor_inactive":
-          throw ACTOR_INACTIVE();
-        case "agent_not_found":
-          throw AGENT_NOT_FOUND();
-        case "packages_redirect_host":
-          throw packagesRedirectHostRefused();
-        case "requesters_archived":
-          throw refused(
-            "REVISION_CONFLICT",
-            "requesters_archived",
-            "Every agent that asked for this address is archived, so there is no agent to allow it for. Allow it for the whole workspace, or return it",
-          );
-        default:
-          return allowed.request;
-      }
+      return accepted(allowed).request;
     },
 
     /** Returns every open request of the workspace with one reason. */

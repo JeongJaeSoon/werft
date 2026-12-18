@@ -40,8 +40,8 @@ export const workspaceMcpServers = pgTable(
     /**
      * What the URL's name resolved to at registration: `public`, or
      * `private` once a manager acknowledged it, or carried over from the
-     * operator's private allowlist. Null on a row from before: the egress
-     * proxy's own lists then decide, as they did. Set once, like the URL.
+     * operator's private allowlist. Null on a row from before, which is
+     * judged as a public one. Set once, like the URL.
      */
     network: text().$type<"public" | "private">(),
     oauth: jsonb().$type<WorkspaceMcpOAuthPin>(),
@@ -241,8 +241,10 @@ export const agentWorkspaceMcpServerTools = pgTable(
   ],
 );
 
-// The credential a server's calls go with, one per subject: only the
-// workspace's own for now. A sign-in in progress is the pending_* columns; its
+// The credential a server's calls go with, one per subject: the workspace's,
+// `agent:<agent id>` or `user:<user id>` (lower-case ids, no foreign key: the
+// agent's delete and the person's lost access drop theirs in the same
+// transaction). A sign-in in progress is the pending_* columns; its
 // PKCE verifier and the tokens are secrets of owner
 // `workspace_mcp:<server id>:<subject>`.
 export const workspaceMcpConnections = pgTable(
@@ -281,7 +283,7 @@ export const workspaceMcpConnections = pgTable(
     ),
     check(
       "workspace_mcp_connections_subject_check",
-      sql`${table.subject} = 'workspace'`,
+      sql`${table.subject} = 'workspace' OR ${table.subject} ~ '^(agent|user):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'`,
     ),
     check(
       "workspace_mcp_connections_state_check",

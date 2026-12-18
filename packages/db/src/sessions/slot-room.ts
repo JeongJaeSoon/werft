@@ -41,15 +41,17 @@ import {
   pendingRequests,
   sessions,
   turns,
+  unassignedSessions,
   workerLaunches,
 } from "../schema.ts";
 import { requestBoundaryStop, withdrawBoundaryStop } from "./boundary-stop.ts";
 import { contextCoverage, contextGap } from "./context-gap.ts";
 import type { AttemptRow } from "./fence.ts";
-import { turnQueueRead } from "./queue-keys.ts";
+import { personWaitsOnTurn, turnQueueRead } from "./queue-keys.ts";
 import { NOT_NOW_RETRY_MS } from "./timed-park.ts";
 import {
   seatHandoverComing,
+  seatHandoverHeardAt,
   seatHandoverTold,
   slotOnItsWayBack,
   workerLeaving,
@@ -167,7 +169,10 @@ export function seatHandoverStore(
   db: Database,
 ): Pick<
   SchedulerStore,
-  "backgroundWaits" | "requestSeatHandover" | "withdrawSeatHandover"
+  | "backgroundWaits"
+  | "personInLine"
+  | "requestSeatHandover"
+  | "withdrawSeatHandover"
 > {
   const ofLaunch = (ref: ExecutionRef) =>
     and(
@@ -188,7 +193,8 @@ export function seatHandoverStore(
           idleForSec: idleForSec(),
           asked: sql<boolean>`${workerLaunches.handoverRequestedAt} IS NOT NULL`,
           told: sql<boolean>`COALESCE(${seatHandoverTold()}, false)`,
-          askedForSec: sql<number>`extract(epoch FROM ${DB_NOW} - ${workerLaunches.handoverRequestedAt})`,
+          heardForSec: sql<number>`extract(epoch FROM ${DB_NOW} - ${seatHandoverHeardAt()})`,
+          coming: sql<boolean>`${seatHandoverComing()}`,
           leaving: sql<boolean>`${workerLeaving()}`,
           onItsWay: sql<boolean>`${slotOnItsWayBack()}`,
         })
@@ -215,8 +221,9 @@ export function seatHandoverStore(
       // A worker told of the handover and on its way out brings a waiting
       // person's slot, as one still stopping its work does
       // (`seatsHandedOver`): it stays an ask, and is no slot the line shares.
+      // Told longer ago than a handover counts, it goes as any worker does.
       const handing = (row: (typeof rows)[number]) =>
-        row.asked && row.told === true;
+        row.asked && row.told === true && row.coming === true;
       return {
         workers: rows
           .filter((row) => row.background && !row.asked && !row.leaving)
@@ -231,12 +238,35 @@ export function seatHandoverStore(
           .map((row) => ({
             ...worker(row),
             told: row.told === true,
-            askedForMs: ms(row.askedForSec),
+            heardForMs: ms(row.heardForSec),
           })),
         stopping: rows.filter(
           (row) => row.leaving && row.onItsWay && !handing(row),
         ).length,
       };
+    },
+
+    async personInLine(): Promise<boolean> {
+      const [row] = await db
+        .select({ found: sql<number>`1` })
+        .from(turns)
+        .innerJoin(
+          unassignedSessions,
+          eq(unassignedSessions.sessionId, turns.sessionId),
+        )
+        .where(
+          and(
+            eq(turns.status, "queued"),
+            personWaitsOnTurn,
+            // Reserved a slot and not claimed yet: no longer in line.
+            sql`NOT EXISTS (
+              SELECT 1 FROM ${workerLaunches}
+              WHERE ${workerLaunches.sessionId} = ${turns.sessionId}
+                AND ${workerLaunches.slotReleasedAt} IS NULL)`,
+          ),
+        )
+        .limit(1);
+      return row !== undefined;
     },
 
     async requestSeatHandover(ref, idleSec): Promise<SeatHandoverOutcome> {

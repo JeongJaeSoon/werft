@@ -56,11 +56,20 @@ export const SEAT_RULES = {
    */
   yieldEntrustMs: 30_000,
   /**
-   * How long a seat handover no poll has told its worker of still counts as
-   * a slot on its way back: a worker that does not poll, or an older
-   * gateway that knows no handover, holds no waiting person up for longer.
+   * How long a seat handover counts as a slot on its way back with nothing
+   * more heard of it: from the ask until a poll tells its worker, and from
+   * then until the slot is back. A worker that does not poll, an older
+   * gateway that knows no handover, or a capture that takes longer holds no
+   * waiting person up past it: the next worker is asked.
    */
   handoverUntoldMs: 120_000,
+  /**
+   * How long a session nobody is marked as waiting on stands in line before
+   * a seat kept for a person is its too: well past one handover's capture,
+   * so a person still comes first while it runs, and work no person waits on
+   * is not passed over for good while marked sessions keep coming.
+   */
+  personSeatOpensAfterMs: 5 * 60_000,
 } as const;
 
 /**
@@ -123,7 +132,7 @@ export type WaitingSession = {
    * or one their own message handed on to it (`personWaitsOnTurn`). No key,
    * bot, routine or the agent's own work, and no turn carried on.
    */
-  personWaits?: boolean;
+  awaitedByPerson?: boolean;
 };
 
 /**
@@ -131,13 +140,18 @@ export type WaitingSession = {
  * first: short work, then a session back to carry on a turn that gave its
  * slot up, then other long work. A session that carries one on is that
  * whatever else it has queued, a person's turn ahead of the carried one
- * included. `planLaunches` picks by it and the line is read by it
- * (`readLineFacts`), so both go by this one answer.
+ * included. A session whose last launch gave its slot back for room stands
+ * behind all of them while `returnedForRoom`: its Pod just found no node,
+ * and it must not take back the slot it gave up for the line. `planLaunches`
+ * picks by it and the line is read by it (`readLineFacts`), so both go by
+ * this one answer.
  */
 export function lineOrderOf(session: {
   long: boolean;
   carriesYield?: boolean;
+  returnedForRoom?: boolean;
 }): number {
+  if (session.returnedForRoom === true) return 3;
   if (session.carriesYield === true) return 1;
   return session.long ? 2 : 0;
 }
@@ -215,10 +229,12 @@ const later = (a: Date, b: Date | null) => (b !== null && b > a ? b : a);
  * session in line longest. Every pick counts as one more run by its owner.
  * Each pick is among the sessions `lineOrderOf` puts first of those left:
  * short work while any waits, then the sessions back to carry a yielded
- * turn on, and other long work takes the seats they leave. The first
- * `entrusted` seats are picked among the short sessions that could have
- * asked for a yield while any waits, and the `personFirst` seats after them
- * among the sessions a person waits on while any waits, by the same order.
+ * turn on, and other long work takes the seats they leave; a session that
+ * just gave its slot back for room takes only the seats all of them leave.
+ * The first `entrusted` seats are picked among the short sessions that
+ * could have asked for a yield while any waits, and the `personFirst` seats
+ * after them among the sessions a person waits on, or that waited
+ * `SEAT_RULES.personSeatOpensAfterMs`, while any waits, by the same order.
  * Neither keeps a seat empty: with none of those waiting, it goes by the
  * line.
  */
@@ -348,7 +364,10 @@ export function planLaunches(input: {
       return (s) => s.order === SHORT && s.returnedForRoom !== true;
     }
     if (seat < entrusted + personFirst) {
-      return (s) => s.personWaits === true && s.returnedForRoom !== true;
+      return (s) =>
+        (s.awaitedByPerson === true ||
+          s.waitedMs >= SEAT_RULES.personSeatOpensAfterMs) &&
+        s.returnedForRoom !== true;
     }
     return null;
   };

@@ -4,6 +4,8 @@ import {
   GITHUB_CEILING_NONE,
   GITHUB_FEATURES_NONE,
   runtimeConfigSchema,
+  WORKER_HEARTBEAT_INTERVAL_MS,
+  WORKER_LEASE_SAFETY_MARGIN_MS,
 } from "@werft-ai/contracts";
 import type { SessionAttributionRecord } from "../action/ports/session-attribution.ts";
 import { repositoryBinding } from "../catalog/bindings.ts";
@@ -48,6 +50,7 @@ import { runtimeConfigOfSpec } from "./runtime-config-of-spec.ts";
 import {
   type CheckpointProtocol,
   createWorkerGateway,
+  DEFAULT_LEASE_TTL_MS,
   hashWorkerToken,
   WorkerGatewayError,
   withSettingsNamedFor,
@@ -2398,6 +2401,7 @@ describe("WorkerGateway", () => {
       status: "ready",
       revision: 4,
       manifest_ref: "sessions/s/checkpoints/0000000004/att_1/manifest.json",
+      checkpoint_workspace_limit_bytes: 10 * 1024 ** 3,
     });
     // The pointer the protocol sees is the one the fenced read returned.
     expect(protocolCalls).toEqual([
@@ -2453,9 +2457,69 @@ describe("WorkerGateway", () => {
       pendingReason: "workspace_too_large",
       workspaceLimitBytes: 10 * 1024 ** 3,
     });
+    // The worker's own words go along, for the thread to be told what went
+    // over.
+    expect(stateCalls[3]).toMatchObject({
+      preparation: {
+        status: "rejected",
+        reason: "workspace_too_large",
+        detail: "the checkpoint would pin 11 bytes",
+      },
+    });
     // The protocol was consulted for the ready request only: a refusal is
     // answered without reading the pointer.
     expect(protocolCalls).toHaveLength(1);
+  });
+
+  test("each ready checkpoint answer carries the workspace limit as saved now, not as the claim read it", async () => {
+    let workspaceLimit = 10 * 1024 ** 3;
+    const instance = createWorkerGateway({
+      work: work({
+        async checkpointStateAtomic() {
+          return {
+            outcome: "ok",
+            pointer: null,
+            restorable: true,
+            pendingReason: null,
+          };
+        },
+      }),
+      catalog: { connections: {}, repositories: {} },
+      checkpoints: acceptAllCheckpoints,
+      checkpointProtocol: {
+        async requestCheckpoint(input) {
+          return {
+            status: "ready",
+            request: {
+              manifestRef:
+                "sessions/s/checkpoints/0000000000/att_1/manifest.json",
+              revision: 0,
+              sessionId: input.sessionId,
+            },
+          };
+        },
+        async getRestorePlan() {
+          return unimplemented();
+        },
+      },
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        checkpointWorkspaceLimitBytes: async () => workspaceLimit,
+        leaseTtlMs: 30_000,
+      },
+    });
+    const ask = () =>
+      instance.requestCheckpoint(principal, {
+        ...scope,
+        preparation: { status: "ready" },
+      });
+    expect(await ask()).toMatchObject({
+      checkpoint_workspace_limit_bytes: 10 * 1024 ** 3,
+    });
+    workspaceLimit = 20 * 1024 ** 3;
+    expect(await ask()).toMatchObject({
+      checkpoint_workspace_limit_bytes: 20 * 1024 ** 3,
+    });
   });
 
   describe("protectedCommits", () => {
@@ -3182,6 +3246,62 @@ describe("WorkerGateway", () => {
     ]);
   });
 
+  test("a gateway built without leaseTtlMs hands the store a 30 s lease on both the claim and the heartbeat", async () => {
+    const at = new Date("2026-09-22T00:00:00Z");
+    const asked: { claim: number[]; heartbeat: number[] } = {
+      claim: [],
+      heartbeat: [],
+    };
+    const instance = createWorkerGateway({
+      work: work({
+        claimAtomic: async (input) => {
+          asked.claim.push(input.leaseTtlMs);
+          return {
+            outcome: "claimed",
+            binding: testBinding({
+              sessionId: scope.session_id,
+              leaseExpiresAt: new Date(input.now.getTime() + input.leaseTtlMs),
+              leaseRemainingMs: input.leaseTtlMs,
+            }),
+          };
+        },
+        heartbeatAtomic: async (input) => {
+          asked.heartbeat.push(input.leaseTtlMs);
+          return {
+            outcome: "ok",
+            leaseExpiresAt: new Date(input.now.getTime() + input.leaseTtlMs),
+            leaseRemainingMs: input.leaseTtlMs,
+            authRevision: 0,
+            controlPending: false,
+          };
+        },
+      }),
+      catalog: testCatalog({}),
+      checkpoints: acceptAllCheckpoints,
+      options: {
+        sessionBudget: { costUsd: 1_000, tokens: null },
+        now: () => at,
+      },
+    });
+    const claimed = await instance.bootstrapClaim(
+      { kind: "bootstrap" },
+      {
+        execution_id: "e",
+        execution_generation: 1,
+        credential: { kind: "launch_nonce", nonce: "n" },
+      },
+    );
+    const beat = await instance.heartbeat(BEARER, {
+      ...scope,
+      attempt_state: "running",
+    });
+    expect(asked).toEqual({ claim: [30_000], heartbeat: [30_000] });
+    expect(claimed.lease_remaining_ms).toBe(30_000);
+    expect(claimed.lease_expires_at).toBe("2026-09-22T00:00:30.000Z");
+    expect(beat.lease_remaining_ms).toBe(30_000);
+    expect(beat.lease_expires_at).toBe("2026-09-22T00:00:30.000Z");
+  });
+
   test("a checkpoint store that throws is a retryable 503, a verdict stays a 409", async () => {
     const outage = new Error("S3 answered 503 SlowDown");
     const throwing = createWorkerGateway({
@@ -3414,7 +3534,6 @@ describe("authorizeEgress", () => {
     const gates = {
       privateUpstream: {
         deny: async () => OWN,
-        operatorListed: () => false,
       },
       publicUpstream: {
         judge: async (url: string) => {
@@ -3590,6 +3709,52 @@ describe("authorizeEgress", () => {
         purpose,
       })),
     );
+  });
+
+  test("a call of an emergency-stopped workspace is refused as workspace_stopped on every route, and an attempt fenced out keeps its own refusal", async () => {
+    const answers = (outcome: "workspace_stopped" | "stale_epoch") =>
+      createWorkerGateway({
+        work: work({
+          authorizeEgressAtomic: async () =>
+            outcome === "stale_epoch"
+              ? { outcome }
+              : { outcome, sessionId: scope.session_id, attemptId: "att_1" },
+        }),
+        catalog: testCatalog({ repositories: { app: repository } }),
+        checkpoints: acceptAllCheckpoints,
+        options: {
+          sessionBudget: { costUsd: 1_000, tokens: null },
+          leaseTtlMs: 30_000,
+        },
+      });
+    const token = crypto.randomUUID();
+    const refusal = {
+      status: 403,
+      code: "FORBIDDEN",
+      message:
+        "An admin emergency-stopped this workspace; it starts no session, takes no input and makes no call out until it is turned on again",
+      retryable: false,
+      reasonCode: "workspace_stopped",
+    };
+    const stopped = answers("workspace_stopped");
+    await expect(
+      stopped.authorizeEgress({ token, purpose: "provider" }),
+    ).rejects.toMatchObject(refusal);
+    await expect(
+      stopped.authorizeEgress({ token, purpose: "repository" }),
+    ).rejects.toMatchObject(refusal);
+    await expect(
+      stopped.authorizePackagesEgress({ token, registry: "npm" }),
+    ).rejects.toMatchObject(refusal);
+    const fencedOut = await answers("stale_epoch")
+      .authorizeEgress({ token, purpose: "provider" })
+      .catch((error: unknown) => error);
+    expect(fencedOut).toMatchObject({
+      status: 403,
+      code: "FORBIDDEN",
+      message: "The attempt this token belongs to no longer owns its session",
+    });
+    expect((fencedOut as { reasonCode?: string }).reasonCode).toBeUndefined();
   });
 
   test("a provider token is answered with the connection's endpoint and the key to inject", async () => {
@@ -4564,5 +4729,19 @@ describe("egress and claim through the real GitHub gate", () => {
     await expect(
       gateway.authorizeEgress({ token: "tok", purpose: "repository" }),
     ).rejects.toMatchObject({ status: 409, code: "CATALOG_MISMATCH" });
+  });
+});
+
+describe("the lease the gateway grants", () => {
+  test("is 30 seconds", () => {
+    expect(DEFAULT_LEASE_TTL_MS).toBe(30_000);
+  });
+
+  test("outlasts the worker's safety margin plus one beat interval", () => {
+    // At or under both, every attempt gives its lease up at or near its
+    // first beat.
+    expect(DEFAULT_LEASE_TTL_MS).toBeGreaterThan(
+      WORKER_LEASE_SAFETY_MARGIN_MS + WORKER_HEARTBEAT_INTERVAL_MS,
+    );
   });
 });

@@ -25,6 +25,7 @@ export const commonKo = {
 
   "nav.label": "주요 메뉴",
   "nav.home": "홈",
+  "nav.inbox": "수신함",
   "nav.members": "구성원",
   "nav.linkedAccounts": "연동 계정",
   "nav.loginSessions": "로그인 세션",
@@ -82,6 +83,7 @@ export const commonKo = {
   "permission.team.manage": "팀 관리",
   "permission.agent.create": "에이전트 만들기",
   "permission.agent.manage": "에이전트 관리",
+  "permission.agent.budget.manage": "에이전트 예산 설정",
   "permission.agent.admin.manage": "에이전트 관리자 지정",
   "permission.agent.ownerless.manage": "관리자 없는 에이전트의 관리자 지정",
   "permission.api_key.manage": "에이전트 키 발급",
@@ -121,6 +123,7 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
 
   "nav.label": "Main menu",
   "nav.home": "Home",
+  "nav.inbox": "Inbox",
   "nav.members": "Members",
   "nav.linkedAccounts": "Linked accounts",
   "nav.loginSessions": "Sign-in sessions",
@@ -178,6 +181,7 @@ export const commonEn: Record<keyof typeof commonKo, string> = {
   "permission.team.manage": "team management",
   "permission.agent.create": "agent creation",
   "permission.agent.manage": "agent management",
+  "permission.agent.budget.manage": "setting agent budgets",
   "permission.agent.admin.manage": "agent admin assignment",
   "permission.agent.ownerless.manage": "naming admins of agents without one",
   "permission.api_key.manage": "agent key",
@@ -218,6 +222,7 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
 
   "nav.label": "メインメニュー",
   "nav.home": "ホーム",
+  "nav.inbox": "受信トレイ",
   "nav.members": "メンバー",
   "nav.linkedAccounts": "連携アカウント",
   "nav.loginSessions": "ログインセッション",
@@ -276,6 +281,7 @@ export const commonJa: Record<keyof typeof commonKo, string> = {
   "permission.team.manage": "チーム管理",
   "permission.agent.create": "エージェント作成",
   "permission.agent.manage": "エージェント管理",
+  "permission.agent.budget.manage": "エージェント予算の設定",
   "permission.agent.admin.manage": "エージェント管理者の指定",
   "permission.agent.ownerless.manage": "管理者のいないエージェントの管理者指定",
   "permission.api_key.manage": "エージェントキーの発行",

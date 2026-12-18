@@ -24,6 +24,12 @@ export type KubernetesBackendConfig = {
   /** Where worker Pods, their nonce Secrets and workspace PVCs live. */
   namespace: string;
   /**
+   * Where they lived before the chart moved them to `namespace`. Read until
+   * it holds none of this installation's workers or workspaces; a session
+   * whose workspace is still there keeps launching there.
+   */
+  previousNamespace?: string | null;
+  /**
    * Identifies this control host in a namespace other installations may
    * share. Only resources labelled with it are listed, adopted or removed.
    * A DNS label, since it goes into every resource name.
@@ -156,6 +162,7 @@ export function kubernetesConfigFromEnv(
       nonEmpty(environment.EXECUTION_INSTALLATION_ID) ??
       DEFAULT_INSTALLATION_ID,
     namespace,
+    previousNamespace: nonEmpty(environment.EXECUTION_K8S_PREVIOUS_NAMESPACE),
     nodeSelector: jsonSetting(
       environment,
       "EXECUTION_K8S_WORKER_NODE_SELECTOR",
@@ -195,6 +202,15 @@ export function validateKubernetesConfig(
   if (!DNS_LABEL.test(config.namespace)) {
     throw new Error(
       `EXECUTION_K8S_NAMESPACE ${config.namespace} is not a namespace name`,
+    );
+  }
+  const previous = config.previousNamespace ?? null;
+  if (
+    previous !== null &&
+    (!DNS_LABEL.test(previous) || previous === config.namespace)
+  ) {
+    throw new Error(
+      `EXECUTION_K8S_PREVIOUS_NAMESPACE ${previous} is not a namespace name other than EXECUTION_K8S_NAMESPACE`,
     );
   }
   if (!INSTALLATION_ID.test(config.installationId)) {
