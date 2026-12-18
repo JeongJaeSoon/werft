@@ -208,8 +208,9 @@ export async function confirmAuditExportBundle(
 
 /**
  * Marks the next `maxRows` rows of a table from before the export started,
- * where the last call stopped: the rows dated up to the table's start, in id
- * order. A row already marked keeps its mark. `done` once none is left; a
+ * where the last call stopped: the rows dated up to the table's start, and a
+ * few minutes on for an app whose clock runs ahead, in id order. A row
+ * already marked keeps its mark. `done` once none is left; a
  * call that finds another one at work, or the table not started, marks
  * nothing. One statement of audit_export_backlog, the only way the progress
  * moves on.
