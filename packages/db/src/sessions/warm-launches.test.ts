@@ -1,9 +1,12 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
-import type { PGlite } from "@electric-sql/pglite";
+import { rmSync } from "node:fs";
+import { PGlite } from "@electric-sql/pglite";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { eq } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createPostgresSchedulerStore } from "../index.ts";
+import { migrate } from "../migrate.ts";
+import { MIGRATIONS_FOLDER } from "../migration-journal.ts";
 import * as schema from "../schema.ts";
 import {
   executions,
@@ -16,6 +19,7 @@ import {
   insertUnreservedLaunch,
   TEST_QUEUE,
 } from "../testing/launches.ts";
+import { migrationsThrough } from "../testing/migrations-through.ts";
 import { WARM_UNASSIGNED_GENERATION } from "./warm-launches.ts";
 
 let client: PGlite;
@@ -464,5 +468,98 @@ describe("the warm launch state machine", () => {
       "refused",
       "refused",
     ]);
+  });
+});
+
+describe("0603_warm_launches over the rows an older release wrote", () => {
+  const MIGRATION = "0603_warm_launches";
+  let old: PGlite;
+  let before: string;
+
+  beforeEach(async () => {
+    old = new PGlite();
+    before = migrationsThrough(MIGRATION, { exclusive: true });
+    await migrate(drizzle(old), { migrationsFolder: before });
+    // The sessions the rows name are not what is under test.
+    await old.exec("SET session_replication_role = replica");
+  });
+
+  afterEach(async () => {
+    await old.close();
+    rmSync(before, { recursive: true, force: true });
+  });
+
+  const insertOld = async () => {
+    const session = crypto.randomUUID();
+    const ids = [1, 2].map(() => `exec-${crypto.randomUUID()}`);
+    for (const [at, id] of ids.entries()) {
+      await old.query(
+        `INSERT INTO executions (id, session_id, backend, generation, desired_state, observed_state)
+         VALUES ($1, $2, 'local_docker', $3, 'running', 'running')`,
+        [id, session, at + 1],
+      );
+      await old.query(
+        `INSERT INTO worker_launches (execution_id, generation, session_id, backend)
+         VALUES ($1, $2, $3, 'local_docker')`,
+        [id, at + 1, session],
+      );
+    }
+    // A launch for no session, as the claim's partition-head branch serves.
+    const bare = `exec-${crypto.randomUUID()}`;
+    await old.query(
+      `INSERT INTO worker_launches (execution_id, generation, backend)
+       VALUES ($1, 1, 'local_docker')`,
+      [bare],
+    );
+    return [...ids, bare];
+  };
+
+  const launches = async () =>
+    (
+      await old.query<{
+        execution_id: string;
+        generation: number;
+        session_id: string | null;
+      }>(
+        "SELECT execution_id, generation, session_id FROM worker_launches ORDER BY execution_id",
+      )
+    ).rows;
+  /** Only readable once the migration is in. */
+  const warmMarks = async () =>
+    (
+      await old.query<{ execution_id: string; warm: boolean }>(
+        "SELECT execution_id, warm FROM worker_launches ORDER BY execution_id",
+      )
+    ).rows;
+
+  test("every old row is unchanged and not warm, and both CHECKs are in and validated", async () => {
+    await insertOld();
+    const rowsBefore = await launches();
+
+    await migrate(drizzle(old), { migrationsFolder: MIGRATIONS_FOLDER });
+
+    expect(await launches()).toEqual(rowsBefore);
+    expect((await warmMarks()).map((row) => row.warm)).toEqual([
+      false,
+      false,
+      false,
+    ]);
+    const checks = await old.query<{ conname: string; convalidated: boolean }>(
+      `SELECT conname, convalidated FROM pg_constraint
+       WHERE conname IN ('executions_session_generation_check',
+         'worker_launches_warm_generation_check') ORDER BY conname`,
+    );
+    expect(checks.rows).toEqual([
+      { conname: "executions_session_generation_check", convalidated: true },
+      { conname: "worker_launches_warm_generation_check", convalidated: true },
+    ]);
+  });
+
+  test("an older release's insert still lands after the migration", async () => {
+    await migrate(drizzle(old), { migrationsFolder: MIGRATIONS_FOLDER });
+    const [id] = await insertOld();
+
+    const landed = (await warmMarks()).find((row) => row.execution_id === id);
+    expect(landed).toEqual({ execution_id: id, warm: false });
   });
 });
