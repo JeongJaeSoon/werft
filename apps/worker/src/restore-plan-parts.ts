@@ -6,6 +6,8 @@ import type {
   TranscriptRevision,
   WorkspaceArtifact,
 } from "@werft-ai/runtime-core";
+import type { WorkerLogger } from "./console-logger.ts";
+import { messageOf } from "./message-of.ts";
 
 /** The version of each object a restore plan pins, by key. */
 export function versionsOf(plan: RestorePlanWire): Map<string, string> {
@@ -53,6 +55,32 @@ export function answeredBusy(error: unknown): boolean {
     (error as { $metadata?: { httpStatusCode?: unknown } } | null)?.$metadata
       ?.httpStatusCode === 503
   );
+}
+
+/**
+ * One wait before the object store is asked again, after `retries` earlier
+ * ones. A wait that the startup budget or a stop ended, not an answer, is
+ * said once with what the store last answered, since the stop itself names
+ * only the budget; then it throws as the signal does. Nothing is said while
+ * the worker goes on.
+ */
+export async function storeWait(
+  options: {
+    logger: Pick<WorkerLogger, "error">;
+    sleep?: (ms: number, signal: AbortSignal) => Promise<void>;
+  },
+  ms: number,
+  signal: AbortSignal,
+  caught: unknown,
+  retries: number,
+): Promise<void> {
+  await (options.sleep ?? sleepUnlessAborted)(ms, signal);
+  if (!signal.aborted) return;
+  options.logger.error("worker.checkpoint.store_wait_ended", {
+    reason: messageOf(caught),
+    tries: retries + 1,
+  });
+  signal.throwIfAborted();
 }
 
 export function sleepUnlessAborted(

@@ -34,6 +34,8 @@ export type AgentFrame = {
    * native message names none, as a scripted engine's messages do.
    */
   inputs?: readonly string[];
+  /** A result that ends an answer the engine began with no input pending. */
+  unprompted?: true;
 };
 
 /** An engine permission rule, as the engine names its fields. */
@@ -86,6 +88,8 @@ export type RuntimeHooks = {
   noteSettled?: (toolUseId: string, delivered: boolean) => void;
   /** The main thread's ScheduleWakeup call returned this, unread. */
   wakeupScheduled?: (toolUseId: string, response: unknown) => void;
+  /** The engine began an answer with no input pending (`TurnLedger.onUnpromptedStart`). */
+  unpromptedAnswerBegan?: () => void;
   /** A string refuses the call before it runs (`RuntimeHostDeps`). */
   precheckTool?: (
     tool: string,

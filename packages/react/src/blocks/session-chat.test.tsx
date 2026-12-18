@@ -321,6 +321,48 @@ describe("chatItems for a turn its worker's lost lease cut off", () => {
       workerGone: false,
       emergencyStopped: true,
     });
+    // Cut off like the others, so it carries the same action to go on.
+    expect(marks("storage_unavailable")).toMatchObject({
+      ownershipLost: "1",
+      workerGone: false,
+      emergencyStopped: false,
+    });
+  });
+
+  test("a reason with words of its own reads in them; a lost lease has none", () => {
+    const words = (terminal_reason: string) => {
+      const [, cut] = chatItems(
+        [],
+        [
+          {
+            ...turn("1", "Run the ten steps", null),
+            status: "failed",
+            terminal_reason,
+            ended_at: "2026-11-23T01:01:30.000Z",
+          },
+        ],
+        () => "",
+      );
+      return cut?.kind === "reply" ? cut.cutOffWords : null;
+    };
+    expect(words("storage_unavailable")).toBe(
+      "session.event.storageUnavailable",
+    );
+    expect(words("worker_gone")).toBe("session.event.workerGone");
+    expect(words("worker_ownership_lost")).toBeUndefined();
+  });
+
+  test("a storage outage's notice reads in each language as the product says it", async () => {
+    const { defaultMessages } = await import("../messages/index.ts");
+    expect(
+      (["ko", "en", "ja"] as const).map(
+        (locale) => defaultMessages[locale]["session.event.storageUnavailable"],
+      ),
+    ).toEqual([
+      "저장 서버에 닿지 못해 이 요청이 멈췄습니다. 이 요청에서 바뀐 파일은 저장되지 않았습니다.",
+      "Stopped because the storage server couldn't be reached. Files changed in this request weren't saved.",
+      "保存サーバーに接続できず、この依頼は止まりました。この依頼で変更したファイルは保存されていません。",
+    ]);
   });
 
   test("a gone worker's notice reads in each language as the product says it", async () => {
@@ -450,6 +492,24 @@ describe("chatItems for background work stopped while idle", () => {
     ]);
     // It shows its own time, not the line before it.
     expect(items[2]?.at).toBe("2026-11-23T01:01:30.000Z");
+  });
+
+  test("says the work was stopped for a waiting person when the event says so", () => {
+    const items = chatItems(
+      [
+        stopped("5", "1", {
+          commands: ["npm", "tsc"],
+          reason: "seat_handover",
+        }),
+        stopped("6", "2", { commands: ["sleep"] }),
+      ],
+      [],
+      format,
+    );
+    expect(shape(items)).toEqual([
+      ["notice", "session.event.backgroundTasksStopped.seatHandover(npm, tsc)"],
+      ["notice", "session.event.backgroundTasksStopped(sleep)"],
+    ]);
   });
 
   test("names only the checked commands, whatever else the event carries", () => {

@@ -242,6 +242,9 @@ integration("usage series on PostgreSQL", () => {
       ]);
       expect(days.buckets[2]).toEqual({
         date: "2001-03-03",
+        since: "2001-03-03T00:00:00.000Z",
+        until: "2001-03-04T00:00:00.000Z",
+        days: 1,
         session_count: 0,
         cost_usd: "0",
         cost_complete: true,
@@ -382,6 +385,54 @@ integration("usage series on PostgreSQL", () => {
         ["2026-09-06", 1],
         ["2026-09-07", 1],
       ]);
+    });
+  });
+
+  test("90 days read as 13 weeks adding up to the summary, the last ending at until and the first of 6 days", async () => {
+    await session("alice", "2007-01-01T00:00:00Z", 1, 10);
+    await session("bob", "2007-01-07T00:00:00Z", 2, 20);
+    await session("alice", "2007-03-31T23:59:59Z", 4, 40);
+    // Jan, Feb and Mar 2007: 90 UTC days.
+    const period = { since: "2007-01-01", until: "2007-04-01" };
+    const owner = user("owner", "admin");
+    await db.transaction(async (tx) => {
+      const on = tx as unknown as NodePgDatabase<typeof schema>;
+      const weeks = await series(
+        owner,
+        { scope: "installation", ...period, bucket: "auto" },
+        on,
+      );
+      const days = await series(
+        owner,
+        { scope: "installation", ...period },
+        on,
+      );
+      const whole = await summary(
+        owner,
+        { scope: "installation", ...period },
+        on,
+      );
+      expect(weeks.bucket).toBe("week");
+      expect(weeks.buckets).toHaveLength(13);
+      expect(weeks.buckets[0]).toMatchObject({
+        date: "2007-01-01",
+        since: "2007-01-01T00:00:00.000Z",
+        until: "2007-01-07T00:00:00.000Z",
+        days: 6,
+        session_count: 1,
+      });
+      expect(weeks.buckets.at(-1)).toMatchObject({
+        since: "2007-03-25T00:00:00.000Z",
+        until: "2007-04-01T00:00:00.000Z",
+        days: 7,
+      });
+      expect(totals(weeks)).toMatchObject({
+        session_count: whole.session_count,
+        cost_micro_usd: Math.round(Number(whole.cost_usd) * 1e6),
+        token_count: whole.token_count,
+        run_seconds: whole.run_seconds,
+      });
+      expect(totals(weeks)).toEqual(totals(days));
     });
   });
 

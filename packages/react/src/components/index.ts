@@ -59,11 +59,18 @@ export {
   type UsageKpisMessages,
   type UsageOutcomesMessages,
   type UsageTokenMixMessages,
+  type UsageTotalsMessages,
+  type UsageTrendMessages,
 } from "./operations/messages.ts";
 export {
   OperationsHead,
   type OperationsHeadProps,
 } from "./operations/operations-head.tsx";
+export {
+  QueueAgents,
+  type QueueAgentsProps,
+} from "./operations/queue-agents.tsx";
+export type { QueueAgentsMessages } from "./operations/queue-agents-messages.ts";
 export {
   QueueFlow,
   type QueueFlowFigures,
@@ -76,8 +83,11 @@ export {
 } from "./operations/queue-history.tsx";
 export type { QueueHistoryMessages } from "./operations/queue-history-messages.ts";
 export {
+  piledCountText,
+  SESSION_COUNT_MORE,
   SessionCounts,
   type SessionCountsProps,
+  viewerSessionCounts,
 } from "./operations/session-counts.tsx";
 export {
   SlotUse,
@@ -110,7 +120,20 @@ export {
   ToolsSummary,
   type ToolsSummaryProps,
 } from "./operations/tools-summary.tsx";
-export { UsageBasis, type UsageBasisProps } from "./operations/usage-basis.tsx";
+export {
+  UsageBasis,
+  type UsageBasisProps,
+  UsageReadAt,
+  type UsageReadAtProps,
+} from "./operations/usage-basis.tsx";
+export {
+  UsageCard,
+  type UsageCardId,
+  type UsageCardProps,
+  UsageCell,
+  UsageGrid,
+  type UsageViewCardId,
+} from "./operations/usage-card.tsx";
 export {
   UsageCostTable,
   type UsageCostTableProps,
@@ -140,6 +163,16 @@ export {
   UsageTokenMix,
   type UsageTokenMixProps,
 } from "./operations/usage-token-mix.tsx";
+export {
+  cacheHitRate,
+  UsageTotalsCard,
+  type UsageTotalsCardProps,
+} from "./operations/usage-totals.tsx";
+export {
+  UsageTrendCard,
+  type UsageTrendCardProps,
+  type UsageTrendKind,
+} from "./operations/usage-trend.tsx";
 export { ReceiptLink, type ReceiptLinkProps } from "./receipt/receipt-link.tsx";
 export {
   RECEIPT_OPERATION_LABEL,

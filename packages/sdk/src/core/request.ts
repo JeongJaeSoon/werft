@@ -31,8 +31,8 @@ export interface RetryPolicy {
 }
 
 /**
- * `read` and `keyed` calls are retried after a lost response too; an
- * `unkeyed` command is not, since the server may have run it.
+ * `read` and `keyed` calls are retried; an `unkeyed` command is sent once,
+ * since the server may have run it.
  */
 export type CallKind = "read" | "keyed" | "unkeyed";
 
@@ -137,17 +137,23 @@ function apiErrorBody(body: unknown): ErrorBody["error"] | undefined {
   return typeof error?.code === "string" ? error : undefined;
 }
 
+/** Retries after the first attempt when the caller does not say. */
+export const DEFAULT_MAX_RETRIES = 3;
+
+// What a proxy or load balancer answers while the API restarts behind it.
+const GATEWAY_STATUSES = new Set([502, 503, 504]);
+
 /**
- * 409 is always a state conflict and 500 a server bug: neither is retried
- * whatever the body says. A 502 or 504 without the API's error body came
- * from a proxy in front of it, so the API may have run the call: like a
- * lost response, it is retried only for reads and keyed commands.
+ * An unkeyed command is never sent twice, whatever the answer says: even a
+ * retryable 503 may come after the server ran it (the request deadline). 409
+ * is always a state conflict and 500 a server bug. A gateway status without
+ * the API's error body came from a proxy in front of it.
  */
 function isRetryable(status: number, body: unknown, kind: CallKind): boolean {
-  if (status === 409 || status === 500) return false;
+  if (kind === "unkeyed" || status === 409 || status === 500) return false;
   const error = apiErrorBody(body);
   if (error) return error.retryable === true;
-  return kind !== "unkeyed" && (status === 502 || status === 504);
+  return GATEWAY_STATUSES.has(status);
 }
 
 /** A failure `call` would have retried: worth another try on the next poll. */
@@ -158,7 +164,7 @@ export function isTransient(error: unknown): boolean {
   if (error.status === 409 || error.status === 500) return false;
   return (
     error.retryable ||
-    ((error.status === 502 || error.status === 504) && error.code === "UNKNOWN")
+    (GATEWAY_STATUSES.has(error.status) && error.code === "UNKNOWN")
   );
 }
 

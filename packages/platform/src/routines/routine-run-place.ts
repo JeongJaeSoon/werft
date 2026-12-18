@@ -1,32 +1,18 @@
 import type { AgentIdentityStore } from "../access-control/ports/agent-identity-store.ts";
-import type {
-  TeamBudgetUsage,
-  TeamStore,
-} from "../access-control/ports/team-store.ts";
+import type { TeamStore } from "../access-control/ports/team-store.ts";
 import type { AgentStore } from "../agents/ports/agent-store.ts";
 import type { JudgmentBufferStore } from "../conversations/ports/conversation-store.ts";
+import { budgetTakesAgentWork } from "../limits/index.ts";
 import { inboundHandling, lifecycleStopOf } from "../surface/index.ts";
 import type { ChannelMemberCheckable } from "../surface/ports/channel-member-checkable.ts";
 import type { SurfaceAppLookup } from "../surface/ports/surface-app-store.ts";
 import type { SurfaceBindingLookup } from "../surface/ports/surface-binding-store.ts";
 import type { RoutineRecord } from "./ports/routine-store.ts";
-import type { RoutinePassDeps } from "./routine-pass.ts";
-
-/**
- * Whether a team's budget, as read, takes the agent's own work: not without
- * a limit, and not once a part of it has stopped that work. The judgment is
- * the one a reserve of nothing gets, read from the same account.
- */
-export function budgetTakesAgentWork(
-  read: { usage: Pick<TeamBudgetUsage, "costUsd" | "tokens"> } | null,
-): boolean {
-  if (read === null) return false;
-  const stopped = [
-    read.usage.costUsd.agentStopped,
-    read.usage.tokens.agentStopped,
-  ];
-  return stopped.some((part) => part !== null) && !stopped.includes(true);
-}
+import type {
+  RoutinePassDeps,
+  RoutineRunBlock,
+  RoutineRunPlace,
+} from "./routine-pass.ts";
 
 // An agent has one Slack app; its installs are few.
 const IDENTITIES_READ = 20;
@@ -36,9 +22,10 @@ const IDENTITIES_READ = 20;
  * opens. Checked in order: the agent (stopped, or stopped in an emergency in
  * the channel), someone administering it, the channel (the install, the
  * binding, the bot in it, and in a private channel the one who made the
- * routine), the team's budget. The channel's listen setting
- * and the agent's conversation switch are not asked: a person turned the
- * routine on, and nothing of it is heard in the channel.
+ * routine), the thread of a routine made in one, the team's budget. The
+ * channel's listen setting and the agent's conversation switch are not
+ * asked: a person turned the routine on, and nothing of it is heard in the
+ * channel.
  */
 export function routineRunPlaces(deps: {
   agents: Pick<AgentStore, "get">;
@@ -47,6 +34,12 @@ export function routineRunPlaces(deps: {
   places: Pick<JudgmentBufferStore, "place">;
   apps: Pick<SurfaceAppLookup, "findForAgent">;
   members: Pick<ChannelMemberCheckable, "answerMembership">;
+  /** Why no run may work in the thread a routine was made in, as `routineRunThreads` reads it. */
+  thread(
+    routine: RoutineRecord,
+    threadTs: string,
+    place: RoutineRunPlace,
+  ): Promise<RoutineRunBlock | null>;
   budgets: Pick<TeamStore, "getBudgetLimit">;
 }): RoutinePassDeps["placeOf"] {
   return async (routine: RoutineRecord) => {
@@ -101,7 +94,11 @@ export function routineRunPlaces(deps: {
       channelId,
     });
     const lifecycleStop = lifecycleStopOf(place, live);
-    if (lifecycleStop === "agent_inactive" || live.emergencyStop != null) {
+    if (
+      lifecycleStop === "agent_inactive" ||
+      lifecycleStop === "workspace_stopped" ||
+      live.emergencyStop != null
+    ) {
       return { block: "agent_stopped" };
     }
     const handling = inboundHandling({
@@ -137,6 +134,19 @@ export function routineRunPlaces(deps: {
       if (maker === "unconfirmed") return { block: "membership_unconfirmed" };
       if (maker !== "member") return { block: "place_unreachable" };
     }
+    const at: RoutineRunPlace = {
+      bindingId: live.id,
+      teamId: identity.teamId,
+      channelKind: live.channelKind,
+      ceiling: live.ceiling,
+      releaseId: release.id,
+      slackAppId: app.id,
+    };
+    const inThread =
+      routine.threadTs === null
+        ? null
+        : await deps.thread(routine, routine.threadTs, at);
+    if (inThread !== null) return { block: inThread };
     if (
       !budgetTakesAgentWork(
         await deps.budgets.getBudgetLimit(
@@ -147,16 +157,6 @@ export function routineRunPlaces(deps: {
     ) {
       return { block: "budget_refused" };
     }
-    return {
-      block: null,
-      place: {
-        bindingId: live.id,
-        teamId: identity.teamId,
-        channelKind: live.channelKind,
-        ceiling: live.ceiling,
-        releaseId: release.id,
-        slackAppId: app.id,
-      },
-    };
+    return { block: null, place: at };
   };
 }

@@ -78,6 +78,7 @@ function key(overrides: Partial<ApiKeyView> = {}): ApiKeyView {
     expires_at: null,
     revoked_at: null,
     last_used_at: null,
+    lifetime_applied_at: null,
     ...overrides,
   };
 }
@@ -546,9 +547,8 @@ describe("API key", () => {
     // A crumb above the title, not a button in the head's actions.
     const trail = screen.getByRole("navigation", { name: "위치" });
     const back = within(trail).getByRole("link", { name: "에이전트 키" });
-    expect(trail.querySelector("[aria-current=page]")?.textContent).toBe(
-      "새 에이전트 키",
-    );
+    // The title names the page; the crumb only leads up from it.
+    expect(trail.textContent).toBe("에이전트 키");
     const user = await setupUser();
     await user.click(back);
     expect(

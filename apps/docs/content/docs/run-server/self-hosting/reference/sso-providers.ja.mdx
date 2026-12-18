@@ -230,6 +230,8 @@ Keycloak はユーザーごとに `email_verified` を送ります。Keycloak �
 | `test_login_provider` | テストログインの合格 |
 | `enable_login_provider`, `disable_login_provider` | オン、オフ（切ったセッション数） |
 | `set_password_login`, `set_emergency_admin` | パスワードログインを開く・閉じる、緊急管理者の変更 |
+| `set_credential_lifetimes` | ログインと API key の最大有効期間の変更 |
+| `apply_credential_lifetimes` | 有効期限のない API key に 30 日後の期限を付ける |
 | `link_login_method`, `unlink_login_method` | アカウントの接続、解除 |
 | `accept_invite` | 招待の承諾（プロバイダーでの参加を含む） |
 | `issue_password_reset`, `reset_password` | 再設定 token の発行、使用 |

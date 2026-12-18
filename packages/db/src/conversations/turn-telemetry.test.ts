@@ -8,7 +8,7 @@ import {
   conversationTurnIdSchema,
   conversationTurnLeaseIdSchema,
 } from "@werft-ai/contracts";
-import { SecretKey } from "@werft-ai/platform";
+import { type ConversationRuntimeToken, SecretKey } from "@werft-ai/platform";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
 import type { Database } from "../queries.ts";
@@ -52,12 +52,17 @@ async function scene() {
   }
 
   /** A turn queued and leased by `runtimeId` at `at`. */
-  async function leased(at: Date, runtimeId = runtimeOf()) {
+  async function leased(
+    at: Date,
+    runtimeId = runtimeOf(),
+    token?: ConversationRuntimeToken,
+  ) {
     const turnId = await queued(at);
     const taken = await queue.lease({
       runtimeId,
       now: at,
       leaseMs: CONVERSATION_TURN_LEASE_MS,
+      ...(token === undefined ? {} : { token }),
     });
     if (taken?.turn_id !== turnId) throw new Error("another turn was leased");
     return { turnId, runtimeId, leaseId: taken.lease_id };
@@ -206,6 +211,31 @@ describe("a conversation turn's hold, as the ingest listener reads it", () => {
       "not_holder",
     );
     expect(await store.holdOf(b)).toMatchObject({ held: true });
+  }, 60_000);
+
+  test("B5 a span under another runtime token than the lease's, or under none, is not the holder's; a lease that names no token is the env tokens' alone", async () => {
+    const { store, leased } = await scene();
+    const tokenOf = (origin: ConversationRuntimeToken["origin"]) => ({
+      id: randomUUID(),
+      seat: `runtime-${randomUUID()}`,
+      origin,
+    });
+    const mine = tokenOf("enrolled");
+    const lease = await leased(new Date(), runtimeOf(), mine);
+    expect([
+      await store.holdOf(lease, tokenOf("enrolled")),
+      await store.holdOf(lease, tokenOf("env")),
+      await store.holdOf(lease),
+    ]).toEqual(["not_holder", "not_holder", "not_holder"]);
+    expect(await store.holdOf(lease, mine)).toMatchObject({ held: true });
+
+    const untokened = await leased(new Date());
+    expect(await store.holdOf(untokened, tokenOf("enrolled"))).toBe(
+      "not_holder",
+    );
+    expect(await store.holdOf(untokened, tokenOf("env"))).toMatchObject({
+      held: true,
+    });
   }, 60_000);
 
   test("D7 the right runtime under another lease id is not the holder, held or ended 400 s ago", async () => {

@@ -1,3 +1,9 @@
+import {
+  budgetRefusalsEn,
+  budgetRefusalsJa,
+  budgetRefusalsKo,
+} from "./budget-refusals.ts";
+
 /**
  * The session module's default messages. The web console spreads them into
  * its own catalogs until its session screens move into this package.
@@ -42,11 +48,8 @@ export const sessionsKo = {
   "sessions.admission.closing": "보관 중",
   "sessions.admission.closed": "보관됨",
 
-  "session.tabs.label": "세션 상세",
   "session.id.copy": "세션 ID 복사",
   "session.id.copied": "세션 ID를 복사했습니다.",
-  "session.info.agent": "에이전트",
-  "session.info.id": "세션 ID",
   "session.agent.none": "에이전트 없음",
   "session.agent.hidden": "볼 수 없는 에이전트",
   "session.agent.archived": "보관됨",
@@ -60,7 +63,6 @@ export const sessionsKo = {
   "session.cleanedUp": "이 세션은 {at}에 정리되었습니다.",
   "session.queuedTurns": "대기 중인 작업",
 
-  "session.usage": "사용량",
   "session.usage.unmetered": "과금 없음",
   "session.usage.unknownPrice": "금액 미상 (단가 미상 {count}건)",
   "session.usage.knownAndUnknownPrice": "{amount} + 단가 미상 {count}건",
@@ -86,9 +88,7 @@ export const sessionsKo = {
   "session.steps.title": "단계",
   "session.steps.progress": "단계 {current}/{total}",
   "session.steps.count": "단계 {total}개",
-  "session.steps.toggle": "단계 목록",
   "session.steps.step": "{number}단계",
-  "session.steps.now": "지금 단계",
   "session.steps.state.queued": "대기 중",
   "session.steps.state.running": "진행 중",
   "session.steps.state.approval": "승인 대기",
@@ -99,13 +99,6 @@ export const sessionsKo = {
   "session.steps.state.stopped": "멈춤",
   "session.steps.state.went_on": "시간이 길어 이어 감",
   "session.steps.state.unknown": "결과 모름",
-  "session.steps.took": "걸린 시간 {duration}",
-  "session.steps.since": "시작한 지 {duration}",
-  "session.steps.tools": "도구 호출 {count}개",
-  "session.steps.toolsAtLeast": "도구 호출 {count}개 이상",
-  "session.steps.approvalOf": "승인을 기다리는 도구: {tool}",
-  "session.steps.questions": "질문 {count}개에 답을 기다립니다.",
-  "session.steps.waitingHint": "대화의 요청에 답하면 이 단계가 이어집니다.",
   "session.steps.cutOff": "작업자가 세션을 놓쳐 이 단계가 중간에 끊겼습니다.",
   "session.steps.blocked": "다음 단계를 시작하지 못합니다.",
   "session.steps.openAgent": "에이전트 설정 열기",
@@ -180,6 +173,10 @@ export const sessionsKo = {
   "session.pending.question": "질문",
   "session.pending.expires": "{at}까지",
   "session.pending.expired": "만료되어 더 이상 답할 수 없습니다.",
+  "session.pending.closed": "취소됨",
+  "session.pending.closedEmergencyStop": "에이전트가 긴급 정지되어 취소됨",
+  "session.pending.closedWorkspaceEmergencyStop":
+    "워크스페이스가 긴급 정지되어 취소됨",
   "session.pending.parked":
     "답을 기다리며 일시 정지했습니다. 답이 없으면 {at}에 거절로 보고, 작업은 열려 있어 {continue}",
   "session.pending.parkExpired":
@@ -241,27 +238,36 @@ export const sessionsKo = {
     "리마인드를 꺼서 {time}의 다시 확인을 하지 못했습니다. 이어서 보려면 메시지를 보내 주세요.",
   "session.chat.reminder.paused.ended":
     "작업이 끝나 {time}의 다시 확인을 하지 못했습니다. 이어서 보려면 메시지를 보내 주세요.",
-  "session.info.channel": "채널",
-  "session.info.started": "시작 시각",
   "session.info.tokens": "토큰",
   "session.share.title": "공유 범위",
-  "session.share.private": "세션을 가진 사람만",
+  "session.share.private": "나만 보기",
+  "session.share.privateCreator": "만든 사람만 보기",
   "session.share.privateChannel": "비공개 채널의 지금 멤버",
   "session.share.people": "지정한 사람 {count}명",
   "session.share.team": "지정한 팀 {count}개",
-  "session.share.workspace": "워크스페이스",
-  "session.share.workspaceLimited": "워크스페이스(담당 팀 밖 사람은 보지 못함)",
+  "session.share.workspace": "팀이 보기(워크스페이스 모두)",
+  "session.share.workspaceLimited": "팀이 보기(이 에이전트의 팀 사람)",
   "session.share.failed": "공유 범위를 확인하지 못했습니다.",
   "session.share.retry": "다시 시도",
-  "session.release.title": "이 세션이 쓰는 릴리스",
-  "session.release.version": "버전 {version}",
-  "session.release.notActive": "활성 릴리스 아님",
+  "session.release.title": "이 세션이 쓰는 설정",
+  "session.release.notActive": "지금 설정 아님",
+  "session.release.unapplied.engineChanged":
+    "새 설정을 적용하지 못함: 엔진이 다름",
+  "session.release.unapplied.connectionMissing":
+    "새 설정을 적용하지 못함: 모델 연결이 꺼졌거나 없음",
+  "session.release.unapplied.modelRemoved":
+    "새 설정을 적용하지 못함: 모델이 연결의 사용할 모델에서 빠짐",
+  "session.release.unapplied.runtimeUnshipped":
+    "새 설정을 적용하지 못함: worker 이미지에 그 런타임 버전이 없음",
+  "session.release.unapplied.credentialUnbound":
+    "새 설정을 적용하지 못함: 자격 증명이 에이전트에 연결되지 않음",
+  "session.release.unapplied.callerLimited":
+    "새 설정을 적용하지 못함: 세션을 시작한 사람이나 기다리는 메시지를 보낸 사람의 호출자 제한이 새 설정을 막음",
+  "session.release.unapplied.specUnverified":
+    "새 설정을 적용하지 못함: 설정을 확인하지 못함",
+  "session.release.unapplied.skillsUnresolved":
+    "새 설정을 적용하지 못함: 스킬을 실을 수 없음",
   "session.controls.title": "세션 조작",
-  "session.tabs.chat": "대화",
-  "session.tabs.outputs": "성과물",
-  "session.tabs.outputs.count": "{count}개",
-  "session.tabs.outputs.refused": "{count}개, GitHub 거절 있음",
-  "session.tabs.outputs.refusedUncounted": "GitHub 거절 있음",
   "session.composer.placeholder": "메시지를 입력하세요",
   "session.answer.notAnswerer":
     "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
@@ -305,8 +311,7 @@ export const sessionsKo = {
   "session.control.restart.done":
     "새로 시작했습니다. 앞 대화는 이어받지 않고, 작업 파일은 그대로입니다. 할 일을 다시 보내 주세요.",
   "session.control.cancel": "취소",
-  "session.control.sent":
-    "요청을 보냈습니다. 바뀐 상태는 제목 옆 배지에 보입니다.",
+  "session.control.sent": "요청을 보냈습니다. 바뀐 상태는 제목 옆에 보입니다.",
 
   "session.composer.label": "다음 지시",
   "session.composer.send": "보내기",
@@ -316,7 +321,10 @@ export const sessionsKo = {
     "Enter로 보내고 Shift+Enter로 줄을 바꿉니다. 세션이 답을 기다리며 일시 정지했습니다. 요청에 답하면 그 답을 먼저 반영한 뒤 이 메시지를 처리합니다.",
   "session.composer.queued": "기다리는 메시지",
   "session.composer.inactive": "진행 중인 세션만 메시지를 받습니다.",
+  "session.composer.adminStopped":
+    "관리자가 종료한 세션이라 재개할 수 없습니다. 이어서 하려면 이 에이전트로 새 세션을 여세요.",
   "session.composer.sent": "메시지를 보냈습니다.",
+  "session.wait.queued": "앞선 요청을 처리하고 있습니다.",
 
   "session.command.refused": "요청이 거절되었습니다.",
   "session.refused.REQUEST_EXPIRED":
@@ -387,13 +395,8 @@ export const sessionsKo = {
   "session.event.error.modelNotAllowed":
     "{model}이(가) 연결의 모델 목록에서 제외되어 이 세션의 모델 요청이 차단되었습니다. 관리자에게 모델 목록 복원을 요청하거나, 다른 모델로 새 세션을 시작하세요.",
   "session.event.error.modelRemoved":
-    "이 세션이 쓰던 모델 {model}이(가) 연결 {connection}의 사용할 모델에서 빠져 멈췄습니다. 보낸 메시지는 지워지지 않고 기다립니다. 관리자가 워크스페이스 설정 > 에이전트 연결 > 모델 연결에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 실행됩니다. 에이전트의 모델을 바꿨다면 새 세션에서 시작하세요.",
-  "session.event.error.budgetAccountUser":
-    "요청한 사람의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
-  "session.event.error.budgetAccountTeam":
-    "에이전트 팀의 이번 달 예산 한도에 닿아 모델을 부르지 못했습니다. 다음 달 1일(UTC)에 풀리며, 그 전에는 워크스페이스 관리자가 한도를 올리면 풀립니다.",
-  "session.event.error.budgetReserve":
-    "이번 호출의 최대 예상 비용({cost})이 남은 예산 기준을 넘어 모델을 부르지 않았습니다.",
+    "이 세션이 쓰던 모델 {model}이(가) 연결 {connection}의 사용할 모델에서 빠져 멈췄습니다. 보낸 메시지는 지워지지 않고 기다립니다. 관리자가 워크스페이스 설정 > 에이전트 연결 > 모델 연결에서 그 모델을 다시 켠 뒤, 메시지를 한 번 더 보내야 기다리던 메시지부터 이어서 실행됩니다. 에이전트의 모델을 다른 모델로 바꿔 저장했을 때도 메시지를 한 번 더 보내면 새 모델로 이어서 실행됩니다.",
+  ...budgetRefusalsKo,
   "session.event.error.sessionSpend":
     "이번 호출의 예상 사용량을 더하면 이 세션의 비용 또는 토큰 한도를 넘어 모델을 부르지 못했습니다. 관리자가 실행 설정의 '세션 비용 한도 (USD)'나 '세션 토큰 한도'를 올리면 풀립니다.",
   "session.event.error.sessionUnknownPriceTokens":
@@ -407,8 +410,13 @@ export const sessionsKo = {
   "session.event.workerGone": "하던 턴이 끊겼습니다.",
   "session.event.workerGoneNote":
     "마지막 저장 뒤에 한 일은 남아 있을 수 있습니다.",
+  "session.event.storageUnavailable":
+    "저장 서버에 닿지 못해 이 요청이 멈췄습니다. 이 요청에서 바뀐 파일은 저장되지 않았습니다.",
+  "session.event.cutTurnRetrying": "하던 턴이 끊겨 다시 시도합니다.",
+  "session.event.cutTurnGaveUp":
+    "하던 턴이 끊겨 다시 시도했지만 이어 가지 못했습니다.",
   "session.event.emergencyStopped":
-    "관리자가 이 채널에서 에이전트를 긴급 정지했습니다. 채널이 다시 켜지면 세션을 재개하고 이어서 할 수 있습니다.",
+    "관리자가 에이전트를 긴급 정지해 이 턴이 멈췄습니다. 다시 켜진 뒤 세션이 일시 정지돼 있으면 [다시 시작]으로 이어 가고, 아니면 바로 새 글을 보낼 수 있습니다.",
   "session.status.ownershipLost": "중단됨",
   "session.status.reopening": "다시 여는 중",
   "session.chat.continue": "이어서 하기",
@@ -421,9 +429,13 @@ export const sessionsKo = {
   "session.recovery.retryRestore.hint":
     "같은 체크포인트로 다시 복원합니다. 복원을 막던 원인을 고친 뒤에 누르세요.",
   "session.event.error.modelConnectionRemoved":
-    "{model}을(를) 쓰던 모델 연결이 꺼지거나 없어져 이 세션의 모델 요청이 차단되었습니다. 관리자에게 연결 복원을 요청하거나, 다른 연결로 만든 릴리스로 새 세션을 시작하세요.",
+    "{model}을(를) 쓰던 모델 연결이 꺼지거나 없어져 이 세션의 모델 요청이 차단되었습니다. 관리자에게 연결 복원을 요청하거나, 다른 연결을 쓰는 설정으로 새 세션을 시작하세요.",
   "session.event.modelMigrated":
     "{from}이(가) 허용 목록에서 빠져 같은 시리즈의 {to}(으)로 옮겼습니다. 다음 턴부터 {to}(으)로 실행됩니다.",
+  "session.event.agentReleaseChanged":
+    "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다.",
+  "session.event.agentReleaseChangedModel":
+    "에이전트의 설정이 바뀌었습니다. 이 턴부터 새 설정으로 실행됩니다. 모델: {from} → {to}",
   "session.event.workerImageReplaced":
     "worker 이미지 {from}이(가) 철회되어 {to}(으)로 띄웁니다.",
   "session.event.checkpointRestoreFallback":
@@ -446,6 +458,8 @@ export const sessionsKo = {
     "붙인 저장소 {repository}을(를) 이 세션이 기록한 commit {commit}(으)로 다시 받지 못해 붙이지 않았습니다. 에이전트가 다시 붙이면 브랜치의 지금 끝을 받습니다.",
   "session.event.backgroundTasksStopped":
     "쉬는 동안 배경 작업을 멈췄습니다: {commands}. 다시 필요하면 띄워 달라고 요청해 주세요.",
+  "session.event.backgroundTasksStopped.seatHandover":
+    "작업 자리가 모두 차서, 기다리는 사람에게 자리를 넘기려고 배경 작업을 멈췄습니다: {commands}. 대화와 파일은 그대로입니다. 다시 필요하면 띄워 달라고 요청해 주세요.",
   "session.event.catalogMcpSkipped": "없어진 카탈로그 MCP {server}은 건너뜀",
   "session.event.noApprover":
     "이 요청을 승인할 수 있는 사람이 없어 진행하지 않았습니다. 에이전트 관리자를 지정해 주세요.",
@@ -513,11 +527,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "sessions.admission.closing": "Archiving",
   "sessions.admission.closed": "Archived",
 
-  "session.tabs.label": "Session detail",
   "session.id.copy": "Copy session ID",
   "session.id.copied": "Copied the session ID.",
-  "session.info.agent": "Agent",
-  "session.info.id": "Session ID",
   "session.agent.none": "No agent",
   "session.agent.hidden": "Agent you can't view",
   "session.agent.archived": "Archived",
@@ -531,7 +542,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.cleanedUp": "This session was cleaned up on {at}.",
   "session.queuedTurns": "Queued turns",
 
-  "session.usage": "Usage",
   "session.usage.unmetered": "Not billed",
   "session.usage.unknownPrice":
     "Cost unknown (calls of unknown price: {count})",
@@ -561,9 +571,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.steps.title": "Steps",
   "session.steps.progress": "Step {current}/{total}",
   "session.steps.count": "{total} steps",
-  "session.steps.toggle": "Step list",
   "session.steps.step": "Step {number}",
-  "session.steps.now": "Current step",
   "session.steps.state.queued": "Queued",
   "session.steps.state.running": "In progress",
   "session.steps.state.approval": "Awaiting approval",
@@ -574,14 +582,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.steps.state.stopped": "Stopped",
   "session.steps.state.went_on": "Carried on after a long run",
   "session.steps.state.unknown": "Outcome unknown",
-  "session.steps.took": "Took {duration}",
-  "session.steps.since": "Started {duration} ago",
-  "session.steps.tools": "{count} tool calls",
-  "session.steps.toolsAtLeast": "{count} or more tool calls",
-  "session.steps.approvalOf": "Tool awaiting approval: {tool}",
-  "session.steps.questions": "Waiting for answers to {count} questions.",
-  "session.steps.waitingHint":
-    "Answer the request in the chat and this step goes on.",
   "session.steps.cutOff":
     "The worker lost the session, so this step was cut off partway.",
   "session.steps.blocked": "The next step cannot start.",
@@ -660,6 +660,11 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.pending.expires": "Expires {at}",
   "session.pending.expired":
     "This request has expired and can no longer be answered.",
+  "session.pending.closed": "Cancelled",
+  "session.pending.closedEmergencyStop":
+    "Cancelled because the agent was emergency-stopped",
+  "session.pending.closedWorkspaceEmergencyStop":
+    "Cancelled because the workspace was emergency-stopped",
   "session.pending.parked":
     "Paused while waiting for an answer. With no answer by {at}, it counts as declined; the task stays open, and {continue}",
   "session.pending.parkExpired":
@@ -724,28 +729,36 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Reminders were turned off, so the {time} check did not happen. Send a message to pick it up again.",
   "session.chat.reminder.paused.ended":
     "The work ended, so the {time} check did not happen. Send a message to pick it up again.",
-  "session.info.channel": "Channel",
-  "session.info.started": "Started",
   "session.info.tokens": "Tokens",
   "session.share.title": "Shared with",
-  "session.share.private": "Only the session's owner",
+  "session.share.private": "Only me",
+  "session.share.privateCreator": "Only its creator",
   "session.share.privateChannel": "Current members of the private channel",
   "session.share.people": "Named people: {count}",
   "session.share.team": "Named teams: {count}",
-  "session.share.workspace": "Workspace",
-  "session.share.workspaceLimited":
-    "Workspace (people outside the responsible team cannot see it)",
+  "session.share.workspace": "Team (everyone in the workspace)",
+  "session.share.workspaceLimited": "Team (people on this agent's team)",
   "session.share.failed": "Could not read who this session is shared with.",
   "session.share.retry": "Try again",
-  "session.release.title": "Release this session uses",
-  "session.release.version": "Version {version}",
-  "session.release.notActive": "Not the active release",
+  "session.release.title": "Settings this session uses",
+  "session.release.notActive": "Not the current settings",
+  "session.release.unapplied.engineChanged":
+    "New settings not applied: they run on another engine",
+  "session.release.unapplied.connectionMissing":
+    "New settings not applied: their model connection is disabled or gone",
+  "session.release.unapplied.modelRemoved":
+    "New settings not applied: their model is off the connection's models in use",
+  "session.release.unapplied.runtimeUnshipped":
+    "New settings not applied: the worker images do not ship their runtime version",
+  "session.release.unapplied.credentialUnbound":
+    "New settings not applied: a credential they use is not bound to the agent",
+  "session.release.unapplied.callerLimited":
+    "New settings not applied: the caller limit of whoever started the session or sent a waiting message blocks them",
+  "session.release.unapplied.specUnverified":
+    "New settings not applied: they could not be verified",
+  "session.release.unapplied.skillsUnresolved":
+    "New settings not applied: their skills cannot be loaded",
   "session.controls.title": "Session controls",
-  "session.tabs.chat": "Conversation",
-  "session.tabs.outputs": "Outputs",
-  "session.tabs.outputs.count": "{count}",
-  "session.tabs.outputs.refused": "{count}, with GitHub refusals",
-  "session.tabs.outputs.refusedUncounted": "with GitHub refusals",
   "session.composer.placeholder": "Type a message",
   "session.answer.notAnswerer":
     "Only the person who asked for this, the agent's admins and the workspace's admins can answer. In a private channel only those in it answer; in a DM, only the person who asked.",
@@ -789,8 +802,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.control.restart.done":
     "Started over. The conversation so far is not carried over, and the work files are as they were. Send what you want done again.",
   "session.control.cancel": "Cancel",
-  "session.control.sent":
-    "Request sent. The new state shows in the badges beside the title.",
+  "session.control.sent": "Request sent. The new state shows beside the title.",
 
   "session.composer.label": "Next instruction",
   "session.composer.send": "Send",
@@ -800,7 +812,10 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "Enter sends; Shift+Enter starts a new line. The session is paused while it waits for an answer. Once the request is answered, the answer is applied first and then this message runs.",
   "session.composer.queued": "Waiting messages",
   "session.composer.inactive": "Only an active session takes messages.",
+  "session.composer.adminStopped":
+    "An admin stopped this session, so it cannot be resumed. To go on, start a new session with this agent.",
   "session.composer.sent": "Message sent.",
+  "session.wait.queued": "Working through earlier requests.",
 
   "session.command.refused": "The request was refused.",
   "session.refused.REQUEST_EXPIRED":
@@ -871,13 +886,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.error.modelNotAllowed":
     "Model requests for this session were blocked because {model} is no longer on its connection's model list. Ask an administrator to restore access, or start a new session with another model.",
   "session.event.error.modelRemoved":
-    "This session stopped: its model {model} was taken off the models in use of connection {connection}. The messages you sent are kept and wait. After an admin turns the model back on under Workspace settings > Agent connections > Model connections, send one more message: only then does the session run again, starting with the ones that waited. If the agent's model was changed instead, start a new session.",
-  "session.event.error.budgetAccountUser":
-    "The requester's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit.",
-  "session.event.error.budgetAccountTeam":
-    "The agent team's monthly budget limit was reached, so the model could not be called. It lifts on the 1st of next month (UTC), or sooner when a workspace admin raises the limit.",
-  "session.event.error.budgetReserve":
-    "This call's highest expected cost ({cost}) goes past what is left of the budget, so the model was not called.",
+    "This session stopped: its model {model} was taken off the models in use of connection {connection}. The messages you sent are kept and wait. After an admin turns the model back on under Workspace settings > Agent connections > Model connections, send one more message: only then does the session run again, starting with the ones that waited. If the agent was saved with another model instead, one more message runs them on that model.",
+  ...budgetRefusalsEn,
   "session.event.error.sessionSpend":
     "With this call's expected usage, this session would pass its cost or token limit, so the model could not be called. An admin can raise “Session cost limit (USD)” or “Session token limit” under Execution settings.",
   "session.event.error.sessionUnknownPriceTokens":
@@ -891,8 +901,13 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.event.workerGone": "The turn was cut off.",
   "session.event.workerGoneNote":
     "Work done after the last save may still be there.",
+  "session.event.storageUnavailable":
+    "Stopped because the storage server couldn't be reached. Files changed in this request weren't saved.",
+  "session.event.cutTurnRetrying": "The turn was cut off. Trying again.",
+  "session.event.cutTurnGaveUp":
+    "The turn was cut off, and trying again did not get it going.",
   "session.event.emergencyStopped":
-    "An admin emergency-stopped this agent in its channel. Once the channel is turned on again, resume the session to continue.",
+    "An admin emergency-stopped the agent, so this turn stopped. Once it is on again, press Resume if the session is paused; if not, send a new message straight away.",
   "session.status.ownershipLost": "Cut off",
   "session.status.reopening": "Reopening",
   "session.chat.continue": "Continue",
@@ -906,9 +921,13 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.recovery.retryRestore.hint":
     "Restores the same checkpoint again. Press it once what made the restores fail is fixed.",
   "session.event.error.modelConnectionRemoved":
-    "Model requests for this session were blocked because the model connection that served {model} was disabled or is gone. Ask an administrator to restore it, or start a new session on a release that uses another connection.",
+    "Model requests for this session were blocked because the model connection that served {model} was disabled or is gone. Ask an administrator to restore it, or start a new session on settings that use another connection.",
   "session.event.modelMigrated":
     "{from} left the allowed list, so the session moved to {to}, the next model of the same series. It runs on {to} from this turn on.",
+  "session.event.agentReleaseChanged":
+    "The agent's settings changed. The session runs with the new settings from this turn on.",
+  "session.event.agentReleaseChangedModel":
+    "The agent's settings changed. The session runs with the new settings from this turn on. Model: {from} → {to}",
   "session.event.workerImageReplaced":
     "Worker image {from} was retracted, so the session launches on {to} instead.",
   "session.event.checkpointRestoreFallback":
@@ -931,6 +950,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The attached repository {repository} could not be fetched again at the commit this session recorded ({commit}), so it was not attached. If the agent attaches it again, it gets the branch's current tip.",
   "session.event.backgroundTasksStopped":
     "Background work was stopped while the session was idle: {commands}. Ask the agent to start it again if you still need it.",
+  "session.event.backgroundTasksStopped.seatHandover":
+    "Every work slot was in use, so background work was stopped to give this slot to someone waiting: {commands}. The conversation and files are kept. Ask the agent to start it again if you still need it.",
   "session.event.catalogMcpSkipped":
     "Skipped the retired catalog MCP server {server}",
   "session.event.noApprover":
@@ -999,11 +1020,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "sessions.admission.closing": "アーカイブ中",
   "sessions.admission.closed": "アーカイブ済み",
 
-  "session.tabs.label": "セッション詳細",
   "session.id.copy": "セッションIDをコピー",
   "session.id.copied": "セッションIDをコピーしました。",
-  "session.info.agent": "エージェント",
-  "session.info.id": "セッション ID",
   "session.agent.none": "エージェントなし",
   "session.agent.hidden": "表示できないエージェント",
   "session.agent.archived": "アーカイブ済み",
@@ -1017,7 +1035,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.cleanedUp": "このセッションは{at}に整理されました。",
   "session.queuedTurns": "待機中の作業",
 
-  "session.usage": "使用量",
   "session.usage.unmetered": "課金なし",
   "session.usage.unknownPrice": "金額不明（単価不明 {count}件）",
   "session.usage.knownAndUnknownPrice": "{amount} + 単価不明 {count}件",
@@ -1046,9 +1063,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.steps.title": "ステップ",
   "session.steps.progress": "ステップ {current}/{total}",
   "session.steps.count": "ステップ {total}件",
-  "session.steps.toggle": "ステップ一覧",
   "session.steps.step": "ステップ{number}",
-  "session.steps.now": "現在のステップ",
   "session.steps.state.queued": "待機中",
   "session.steps.state.running": "進行中",
   "session.steps.state.approval": "承認待ち",
@@ -1059,14 +1074,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.steps.state.stopped": "停止",
   "session.steps.state.went_on": "長時間のため継続",
   "session.steps.state.unknown": "結果不明",
-  "session.steps.took": "所要時間 {duration}",
-  "session.steps.since": "開始から {duration}",
-  "session.steps.tools": "ツール呼び出し {count}件",
-  "session.steps.toolsAtLeast": "ツール呼び出し {count}件以上",
-  "session.steps.approvalOf": "承認を待っているツール: {tool}",
-  "session.steps.questions": "{count}件の質問への回答を待っています。",
-  "session.steps.waitingHint":
-    "会話のリクエストに答えると、このステップが続きます。",
   "session.steps.cutOff":
     "ワーカーがセッションを失ったため、このステップは途中で中断されました。",
   "session.steps.blocked": "次のステップを開始できません。",
@@ -1142,6 +1149,11 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.pending.question": "質問",
   "session.pending.expires": "{at}まで",
   "session.pending.expired": "期限切れのため、回答できません。",
+  "session.pending.closed": "取り消し済み",
+  "session.pending.closedEmergencyStop":
+    "エージェントが緊急停止されたため取り消し",
+  "session.pending.closedWorkspaceEmergencyStop":
+    "ワークスペースが緊急停止されたため取り消し",
   "session.pending.parked":
     "回答を待って一時停止しました。{at}までに回答がなければ拒否として扱い、作業は開いたままなので{continue}",
   "session.pending.parkExpired":
@@ -1205,28 +1217,36 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "リマインドをオフにしたため、{time}の再確認ができませんでした。続けるにはメッセージを送ってください。",
   "session.chat.reminder.paused.ended":
     "作業が終了したため、{time}の再確認ができませんでした。続けるにはメッセージを送ってください。",
-  "session.info.channel": "チャネル",
-  "session.info.started": "開始時刻",
   "session.info.tokens": "トークン",
   "session.share.title": "共有範囲",
-  "session.share.private": "セッションの所有者のみ",
+  "session.share.private": "自分だけ",
+  "session.share.privateCreator": "作成者だけ",
   "session.share.privateChannel": "プライベートチャンネルの現在のメンバー",
   "session.share.people": "指定した人: {count} 人",
   "session.share.team": "指定したチーム: {count}",
-  "session.share.workspace": "ワークスペース",
-  "session.share.workspaceLimited":
-    "ワークスペース(担当チーム外の人は見られません)",
+  "session.share.workspace": "チーム（ワークスペースの全員）",
+  "session.share.workspaceLimited": "チーム（このエージェントのチームの人）",
   "session.share.failed": "共有範囲を確認できませんでした。",
   "session.share.retry": "再試行",
-  "session.release.title": "このセッションが使うリリース",
-  "session.release.version": "バージョン {version}",
-  "session.release.notActive": "有効なリリースではない",
+  "session.release.title": "このセッションが使う設定",
+  "session.release.notActive": "現在の設定ではない",
+  "session.release.unapplied.engineChanged":
+    "新しい設定は未適用: 別のエンジンで動く",
+  "session.release.unapplied.connectionMissing":
+    "新しい設定は未適用: モデル接続が無効か、なくなっている",
+  "session.release.unapplied.modelRemoved":
+    "新しい設定は未適用: モデルが接続の「使用するモデル」から外れている",
+  "session.release.unapplied.runtimeUnshipped":
+    "新しい設定は未適用: ランタイムのバージョンが worker イメージに入っていない",
+  "session.release.unapplied.credentialUnbound":
+    "新しい設定は未適用: 認証情報がエージェントに紐づいていない",
+  "session.release.unapplied.callerLimited":
+    "新しい設定は未適用: セッションを開始した人または待機中のメッセージの送信者の呼び出し元制限が新しい設定を妨げている",
+  "session.release.unapplied.specUnverified":
+    "新しい設定は未適用: 設定を確認できなかった",
+  "session.release.unapplied.skillsUnresolved":
+    "新しい設定は未適用: スキルを読み込めない",
   "session.controls.title": "セッション操作",
-  "session.tabs.chat": "会話",
-  "session.tabs.outputs": "成果物",
-  "session.tabs.outputs.count": "{count}件",
-  "session.tabs.outputs.refused": "{count}件、GitHub の拒否あり",
-  "session.tabs.outputs.refusedUncounted": "GitHub の拒否あり",
   "session.composer.placeholder": "メッセージを入力",
   "session.answer.notAnswerer":
     "このリクエストを依頼した人、エージェント管理者、ワークスペースのアドミンのみ回答できます。プライベートチャンネルではそのチャンネルにいる人だけ、DM では依頼した人だけが回答します。",
@@ -1271,7 +1291,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "新しく始めました。これまでの会話は引き継がず、作業ファイルはそのままです。やりたいことをもう一度送ってください。",
   "session.control.cancel": "キャンセル",
   "session.control.sent":
-    "リクエストを送信しました。変更後の状態はタイトル横のバッジに表示されます。",
+    "リクエストを送信しました。変更後の状態はタイトルの横に表示されます。",
 
   "session.composer.label": "次の指示",
   "session.composer.send": "送信",
@@ -1282,7 +1302,10 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.composer.queued": "待機中のメッセージ",
   "session.composer.inactive":
     "メッセージを受け付けるのは進行中のセッションのみです。",
+  "session.composer.adminStopped":
+    "管理者が終了したセッションのため、再開できません。続けるには、このエージェントで新しいセッションを開いてください。",
   "session.composer.sent": "メッセージを送信しました。",
+  "session.wait.queued": "先の依頼を処理しています。",
 
   "session.command.refused": "リクエストは拒否されました。",
   "session.refused.REQUEST_EXPIRED":
@@ -1346,13 +1369,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.error.modelNotAllowed":
     "{model} が接続のモデル一覧から外れたため、このセッションのモデルリクエストがブロックされました。管理者に許可の復元を依頼するか、別のモデルで新しいセッションを開始してください。",
   "session.event.error.modelRemoved":
-    "このセッションが使っていたモデル {model} が接続 {connection} の「使用するモデル」から外れたため、止まりました。送ったメッセージは消えずに待機します。管理者が「ワークスペース設定 > エージェント接続 > モデル接続」でそのモデルをもう一度オンにしたあと、メッセージをもう一度送ったときに、待機していたメッセージから順に再開します。エージェントのモデルを変更した場合は、新しいセッションで始めてください。",
-  "session.event.error.budgetAccountUser":
-    "依頼した人の今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
-  "session.event.error.budgetAccountTeam":
-    "エージェントのチームの今月の予算上限に達したため、モデルを呼び出せませんでした。来月1日（UTC）に解除されます。それより前に使うには、ワークスペースの管理者に上限を上げてもらってください。",
-  "session.event.error.budgetReserve":
-    "この呼び出しの最大見込み費用（{cost}）が予算の残りの基準を超えるため、モデルを呼び出しませんでした。",
+    "このセッションが使っていたモデル {model} が接続 {connection} の「使用するモデル」から外れたため、止まりました。送ったメッセージは消えずに待機します。管理者が「ワークスペース設定 > エージェント接続 > モデル接続」でそのモデルをもう一度オンにしたあと、メッセージをもう一度送ったときに、待機していたメッセージから順に再開します。エージェントのモデルを別のモデルに変えて保存した場合も、メッセージをもう一度送ると新しいモデルで続きから再開します。",
+  ...budgetRefusalsJa,
   "session.event.error.sessionSpend":
     "この呼び出しの見込み使用量を加えると、このセッションの費用またはトークンの上限を超えるため、モデルを呼び出せませんでした。管理者が「実行の設定」の「セッションの費用上限 (USD)」または「セッションのトークン上限」を上げると解除されます。",
   "session.event.error.sessionUnknownPriceTokens":
@@ -1366,8 +1384,14 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.event.workerGone": "作業中のターンが途切れました。",
   "session.event.workerGoneNote":
     "最後の保存の後に行った作業は残っている場合があります。",
+  "session.event.storageUnavailable":
+    "保存サーバーに接続できず、この依頼は止まりました。この依頼で変更したファイルは保存されていません。",
+  "session.event.cutTurnRetrying":
+    "作業中のターンが途切れたため、再試行します。",
+  "session.event.cutTurnGaveUp":
+    "作業中のターンが途切れ、再試行しましたが続けられませんでした。",
   "session.event.emergencyStopped":
-    "管理者がこのチャンネルでエージェントを緊急停止しました。チャンネルが再びオンになったら、セッションを再開して続きから進められます。",
+    "管理者がエージェントを緊急停止したため、このターンは止まりました。再びオンになった後、セッションが一時停止していれば [再開] で続け、そうでなければすぐに新しいメッセージを送れます。",
   "session.status.ownershipLost": "中断",
   "session.status.reopening": "開き直し中",
   "session.chat.continue": "続きから進める",
@@ -1381,9 +1405,13 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.recovery.retryRestore.hint":
     "同じチェックポイントからもう一度復元します。復元を妨げていた原因を直してから押してください。",
   "session.event.error.modelConnectionRemoved":
-    "{model} を使っていたモデル接続が無効になったかなくなったため、このセッションのモデルリクエストがブロックされました。管理者に復元を依頼するか、別の接続のリリースで新しいセッションを開始してください。",
+    "{model} を使っていたモデル接続が無効になったかなくなったため、このセッションのモデルリクエストがブロックされました。管理者に復元を依頼するか、別の接続を使う設定で新しいセッションを開始してください。",
   "session.event.modelMigrated":
     "{from} が許可リストから外れたため、同じシリーズの {to} に切り替えました。このターンから {to} で実行されます。",
+  "session.event.agentReleaseChanged":
+    "エージェントの設定が変わりました。このターンから新しい設定で実行されます。",
+  "session.event.agentReleaseChangedModel":
+    "エージェントの設定が変わりました。このターンから新しい設定で実行されます。モデル: {from} → {to}",
   "session.event.workerImageReplaced":
     "worker イメージ {from} が撤回されたため、{to} で起動します。",
   "session.event.checkpointRestoreFallback":
@@ -1406,6 +1434,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "接続したリポジトリ {repository} を、このセッションが記録したコミット {commit} で取得し直せなかったため、接続しませんでした。エージェントが接続し直すと、ブランチの現在の先端を取得します。",
   "session.event.backgroundTasksStopped":
     "アイドル中にバックグラウンド作業を停止しました: {commands}。まだ必要な場合は、もう一度起動するよう依頼してください。",
+  "session.event.backgroundTasksStopped.seatHandover":
+    "作業枠がすべて使用中のため、待っている人に枠を譲るためにバックグラウンド作業を停止しました: {commands}。会話とファイルはそのままです。まだ必要な場合は、もう一度起動するよう依頼してください。",
   "session.event.catalogMcpSkipped":
     "廃止されたカタログ MCP {server} をスキップしました",
   "session.event.noApprover":

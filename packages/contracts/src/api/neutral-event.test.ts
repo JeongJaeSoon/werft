@@ -7,6 +7,9 @@ import {
 import {
   eventEngineEvent,
   eventToolResult,
+  SEAT_HANDOVER_REASON,
+  stoppedBackgroundCommands,
+  stoppedForSeatHandover,
   UNRESTORED_PATH_PATTERN,
   unrestoredPathsOf,
   wakeupNoticeOf,
@@ -53,6 +56,30 @@ describe("unrestoredPathsOf", () => {
         count: MARKUP_NAMES.length + 1,
       }),
     ).toEqual({ paths: ["dist/"], count: MARKUP_NAMES.length + 1 });
+  });
+});
+
+describe("a background_tasks_stopped event's reason", () => {
+  const stopped = (fields: Record<string, unknown>) => ({
+    type: "system",
+    subtype: "background_tasks_stopped",
+    commands: ["npm", "tsc"],
+    ...fields,
+  });
+
+  test("leaves the commands read as they were", () => {
+    expect(
+      stoppedBackgroundCommands(stopped({ reason: SEAT_HANDOVER_REASON })),
+    ).toEqual(["npm", "tsc"]);
+  });
+
+  test("marks a seat handover only for that reason", () => {
+    expect(
+      stoppedForSeatHandover(stopped({ reason: SEAT_HANDOVER_REASON })),
+    ).toBe(true);
+    expect(stoppedForSeatHandover(stopped({}))).toBe(false);
+    expect(stoppedForSeatHandover(stopped({ reason: "idle" }))).toBe(false);
+    expect(stoppedForSeatHandover(null)).toBe(false);
   });
 });
 

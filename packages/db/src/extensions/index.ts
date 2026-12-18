@@ -2,7 +2,10 @@
 // only the names other domains use, not a barrel over the directory.
 
 export { installDefaultsForNewAgent } from "./bundles/default-installs.ts";
-export { pinnedPluginSourcesOf } from "./bundles/extension-bundles.ts";
+export {
+  createPostgresExtensionBundleStore,
+  pinnedPluginSourcesOf,
+} from "./bundles/extension-bundles.ts";
 export {
   captureWorkspaceMcpStart,
   workspaceMcpTurnedOff,
@@ -13,4 +16,7 @@ export {
   agentBlockedToolsOf,
   toolRulesOf,
 } from "./mcp/tool-rules.ts";
-export { disconnectWorkspaceMcpOf } from "./mcp/workspace-mcp.ts";
+export {
+  disconnectWorkspaceMcpOf,
+  dropWorkspaceMcpConnectionsOf,
+} from "./mcp/workspace-mcp.ts";

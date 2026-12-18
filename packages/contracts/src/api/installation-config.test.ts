@@ -73,6 +73,17 @@ const rejected: Record<InstallationConfigKey, unknown[]> = {
   slack_input_hold_sec: [0, -1, 1.5, 86_401, "3600", null],
   slack_task_reply_wait_sec: [-1, 0.5, 3601, "30", null],
   packages_min_release_age_days: [-1, 1.5, 3651, "7", null],
+  // Offsets, wrong case and made-up names.
+  budget_time_zone: [
+    "",
+    "+09:00",
+    "UTC+9",
+    "utc",
+    "asia/seoul",
+    "Mars/Olympus_Mons",
+    9,
+    null,
+  ],
 };
 
 const accepted: Record<InstallationConfigKey, unknown[]> = {
@@ -126,6 +137,7 @@ const accepted: Record<InstallationConfigKey, unknown[]> = {
   slack_input_hold_sec: [1, 3600, 86_400],
   slack_task_reply_wait_sec: [0, 30, 3600],
   packages_min_release_age_days: [0, 7, 3650],
+  budget_time_zone: ["UTC", "Asia/Seoul", "America/New_York", "Etc/GMT-9"],
 };
 
 test("the Slack waits and the package age keep the defaults their env parsers had", () => {
@@ -257,9 +269,20 @@ test("the keys carried from no variable any more name the one they once were as 
     return name === undefined ? [] : [[key, name] as const];
   });
   expect<(readonly [InstallationConfigKey, string])[]>(removed).toEqual([
+    ["pending_request_ttl_sec", "PENDING_REQUEST_TTL_SEC"],
+    ["storage_limit_bytes", "STORAGE_LIMIT_BYTES"],
+    ["session_cost_limit_usd", "SESSION_COST_LIMIT_USD"],
+    ["session_token_limit", "SESSION_TOKEN_LIMIT"],
+    ["workspace_enforce", "WORKSPACE_ENFORCE"],
+    ["max_turn_seconds", "MAX_TURN_SECONDS"],
+    ["provider_max_retries", "PROVIDER_MAX_RETRIES"],
     ["worker_idle_sec", "WORKER_IDLE_TIMEOUT_SEC"],
+    ["session_archive_after_days", "SESSION_ARCHIVE_AFTER_DAYS"],
+    ["session_archive_dry_run", "SESSION_ARCHIVE_DRY_RUN"],
     ["checkpoint_gc_dry_run", "CHECKPOINT_GC_DRY_RUN"],
     ["reconciler_dry_run", "RECONCILER_DRY_RUN"],
+    ["workspace_stopped_ttl_sec", "EXECUTION_WORKSPACE_STOPPED_TTL_SEC"],
+    ["workspace_paused_ttl_sec", "EXECUTION_WORKSPACE_PAUSED_TTL_SEC"],
     ["workspace_gc_min_age_sec", "EXECUTION_WORKSPACE_GC_MIN_AGE_SEC"],
     ["slack_close_links", "SLACK_ROLE_CLOSE_LINKS"],
     ["packages_redirect_hosts", "EGRESS_PACKAGES_REDIRECT_ALLOWLIST"],

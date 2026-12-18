@@ -20,6 +20,10 @@ import type {
 // Read merged into the event's data, like every neutral field.
 export const AFTER_TURN_FIELD = "after_turn";
 export const BACKGROUND_TASKS_STOPPED_SUBTYPE = "background_tasks_stopped";
+// The `reason` of a background_tasks_stopped event whose work was stopped
+// early to give the slot to a person waiting for one. Absent: the idle grace
+// ran out.
+export const SEAT_HANDOVER_REASON = "seat_handover";
 const STOPPED_BACKGROUND_COMMAND = /^[A-Za-z0-9._+-]{1,32}$/;
 const MAX_STOPPED_BACKGROUND_COMMANDS = 16;
 
@@ -86,6 +90,14 @@ export function stoppedBackgroundCommands(data: unknown): string[] | null {
         typeof name === "string" && STOPPED_BACKGROUND_COMMAND.test(name),
     )
     .slice(0, MAX_STOPPED_BACKGROUND_COMMANDS);
+}
+
+/**
+ * Whether a `background_tasks_stopped` event stopped its work to hand the
+ * slot to a waiting person. Any other value is read as the idle grace's stop.
+ */
+export function stoppedForSeatHandover(data: unknown): boolean {
+  return asRecord(data)?.reason === SEAT_HANDOVER_REASON;
 }
 
 const WAKEUP_DROP_REASONS: Readonly<Record<WakeupDropReason, true>> = {

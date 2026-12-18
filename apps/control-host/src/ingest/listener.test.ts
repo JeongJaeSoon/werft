@@ -19,6 +19,7 @@ import {
   RecordingSink,
   RUNTIME_BEARER,
   RUNTIME_PREVIOUS_BEARER,
+  RUNTIME_TOKEN,
   runtimeLaneOf,
   SESSION,
   TURN_TRACE,
@@ -715,8 +716,8 @@ describe("conversation runtime lane", () => {
     const table = new TurnTable();
     table.add(lease);
     const turns: ConversationTurnHolders = {
-      holdOf: async (asked) => {
-        const hold = await table.holdOf(asked);
+      holdOf: async (asked, token) => {
+        const hold = await table.holdOf(asked, token);
         table.add(lease, { state: "ended", lostForMs: 300_001 });
         return hold;
       },
@@ -847,6 +848,16 @@ describe("conversation runtime lane", () => {
     const previous = await send(body, undefined, RUNTIME_PREVIOUS_BEARER);
     const off = await send(body, undefined, `${RUNTIME_BEARER.slice(0, -1)}X`);
     expect([previous.status, off.status]).toEqual([200, 401]);
+  });
+
+  test("a lease taken under one token takes that token's spans and refuses another live token's 403", async () => {
+    const { send, sink, flush, trace } = lane({ tokenId: RUNTIME_TOKEN.id });
+    const body = batch({ traceId: trace });
+    const own = await send(body, undefined, RUNTIME_BEARER);
+    const other = await send(body, undefined, RUNTIME_PREVIOUS_BEARER);
+    await flush();
+    expect([own.status, other.status]).toEqual([200, 403]);
+    expect(sink.sent).toHaveLength(1);
   });
 
   test("A17 one turn past the per-minute bytes is 429 while another turn is taken", async () => {

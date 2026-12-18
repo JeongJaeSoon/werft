@@ -43,6 +43,7 @@ test("query keys", () => {
     agentAdmins: keys.agentAdmins("id-1"),
     team: keys.team("id-1"),
     session: keys.session("id-1"),
+    consoleFrame: keys.consoleFrame("id-1"),
     takeovers: keys.takeovers({ agentId: "id-1" }),
     agentSessions: keys.agentSessions("id-1"),
     sessionUsage: keys.sessionUsage("id-1"),
@@ -57,6 +58,24 @@ test("query keys", () => {
     usagePeople: keys.usagePeople("2026-07-26", null, "id-1"),
     usageOutcomes: keys.usageOutcomes("me", "2026-07-26", null),
   }).toMatchSnapshot();
+});
+
+test("an answer's lists and the console frame are keyed as the reads that fill them", () => {
+  const client = scoped({});
+  const keys = queries.queryKeysOf(client);
+  expect(queries.answerListKeys(client, "id-1")).toEqual({
+    pending: queries.pendingRequestsQuery(client, "id-1").queryKey,
+    answerable: queries.answerablePendingRequestsQuery(client).queryKey,
+    waiting: queries.waitingSessionsQuery(client).queryKey,
+  });
+  expect(queries.consoleFrameKey(client, "id-1")).toEqual(
+    keys.consoleFrame("id-1"),
+  );
+  expect(queries.consoleFramesKey(client)).toEqual(keys.consoleFrames);
+  expect(queries.consoleFrameFilter(client, "id-1")).toEqual({
+    queryKey: keys.consoleFrame("id-1"),
+    exact: true,
+  });
 });
 
 test("a query outside the sign-in check refuses a client with no scope", () => {
@@ -86,7 +105,7 @@ test("query options and the request each query makes", async () => {
     (entry): entry is [string, (client: ApiClient, id: string) => object] =>
       typeof entry[1] === "function" && entry[0].endsWith("Query"),
   );
-  expect(factories.length).toBe(40);
+  expect(factories.length).toBe(42);
   const out: Record<string, unknown> = {};
   for (const [name, factory] of factories.sort(([a], [b]) =>
     a.localeCompare(b),
@@ -103,6 +122,34 @@ test("query options and the request each query makes", async () => {
     else expect(first).toEqual(SCOPE);
   }
   expect(out).toMatchSnapshot();
+});
+
+test("the sidebar's own sessions: a status asked for is sent, none is left out", async () => {
+  const { client, calls } = recordingClient();
+  for (const status of ["needs_input", "running", null] as const) {
+    const query = queries.startedSessionsQuery(client, status);
+    await query.queryFn({} as Parameters<typeof query.queryFn>[0]);
+  }
+  const counts = queries.startedSessionCountsQuery(client);
+  await counts.queryFn({} as Parameters<typeof counts.queryFn>[0]);
+  expect(calls).toEqual([
+    [
+      "/v1/sessions",
+      {
+        params: {
+          query: { relation: "started", limit: 6, status: "needs_input" },
+        },
+      },
+    ],
+    [
+      "/v1/sessions",
+      {
+        params: { query: { relation: "started", limit: 6, status: "running" } },
+      },
+    ],
+    ["/v1/sessions", { params: { query: { relation: "started", limit: 6 } } }],
+    ["/v1/sessions/counts", { params: { query: { relation: "started" } } }],
+  ]);
 });
 
 test("the takeover list asks with the filters it is given", async () => {

@@ -1,4 +1,5 @@
 import {
+  backgroundTasksStoppedKey,
   eventToolCall,
   eventToolResult,
   inputWaitNoticeStage,
@@ -45,6 +46,7 @@ import type {
   EventStreamState,
   SessionEventFrame,
 } from "../sessions.ts";
+import { cutOffReasonWords } from "./session-steps.ts";
 import { SlackMessageLink } from "./slack-message-link.tsx";
 import { useBlockText } from "./text.ts";
 
@@ -75,6 +77,8 @@ export type ChatItem =
       readonly emergencyStopped?: boolean;
       /** Its worker went away with no word: the notice gives no cause. */
       readonly workerGone?: boolean;
+      /** The notice's words when the reason has its own (`cutOffReasonWords`). */
+      readonly cutOffWords?: ReturnType<typeof cutOffReasonWords>;
       /**
        * The answer the engine gave when a wakeup it set came due, with no
        * input: headed as a reminder. Its cost is in the session's and the
@@ -281,7 +285,7 @@ export function chatItems(
           ? turnSummaryText(
               [
                 {
-                  key: "session.event.backgroundTasksStopped",
+                  key: backgroundTasksStoppedKey(payload.data),
                   params: { commands: stopped.join(", ") },
                 },
               ],
@@ -330,6 +334,24 @@ export function chatItems(
         });
       } else {
         const presented = presentTurnEvent(payload).summary;
+        // The turns from here on run other settings than the ones above it,
+        // so the person reads where that happened.
+        if (
+          presented.some(
+            (part) =>
+              "key" in part &&
+              (part.key === "session.event.agentReleaseChanged" ||
+                part.key === "session.event.agentReleaseChangedModel"),
+          )
+        ) {
+          items.push({
+            kind: "notice",
+            id: frame.id,
+            at: frame.occurredAt,
+            text: turnSummaryText(presented, formatMessage),
+          });
+          continue;
+        }
         // Every attempt that goes back records it; the same step back is one
         // loss to the reader, as it is one post in the Slack thread.
         const step = `${payload.data.pointer_revision}:${payload.data.restored_revision}`;
@@ -442,6 +464,7 @@ export function chatItems(
         emergencyStopped:
           turn.terminal_reason === TURN_EMERGENCY_STOPPED_REASON,
         workerGone: turn.terminal_reason === TURN_WORKER_GONE_REASON,
+        cutOffWords: cutOffReasonWords(turn.terminal_reason),
       });
     }
   }
@@ -873,9 +896,8 @@ export function SessionChat({
                         {t(
                           item.emergencyStopped
                             ? "session.event.emergencyStopped"
-                            : item.workerGone
-                              ? "session.event.workerGone"
-                              : "session.event.workerOwnershipLost",
+                            : (item.cutOffWords ??
+                                "session.event.workerOwnershipLost"),
                         )}
                       </span>
                       {lostTurnAction?.(item.ownershipLost)}

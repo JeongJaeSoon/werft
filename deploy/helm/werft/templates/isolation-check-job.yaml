@@ -1,0 +1,156 @@
+{{- if and .Values.scheduler.enabled .Values.isolationCheck.enabled }}
+{{- /*
+After an install or an upgrade, a Pod with the worker labels tries the api
+and the cluster DNS: with the worker NetworkPolicy enforced it reaches
+neither, only the egress proxy. Nothing checks this otherwise, and a CNI that
+ignores NetworkPolicy, or networkPolicy.enabled: false, leaves workers open
+without a word. The verdict is the last line of its log. Its script always
+exits 0, whatever the verdict, since a failed hook fails the release; a Pod
+that does not finish inside activeDeadlineSeconds (a slow pull, Pending, a
+quota) still fails it.
+*/}}
+{{- $installation := include "ap.installationId" . -}}
+{{- /* In the workers' namespace, under their policy; by address, since with the policy held the Pod cannot look a name up. */ -}}
+{{- $check := include "ap.isolationCheckTargets" . | fromJson -}}
+{{- $name := printf "%s-isolation-check" (include "ap.fullname" .) }}
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ $name }}
+  {{- if ne $check.namespace .Release.Namespace }}
+  namespace: {{ $check.namespace }}
+  {{- end }}
+  labels:
+    {{- include "ap.labels" (dict "root" . "component" "isolation-check") | nindent 4 }}
+  annotations:
+    helm.sh/hook: post-install,post-upgrade
+    # After cut-turn-retry-since, which waits for the api's and the proxy's
+    # rollout.
+    helm.sh/hook-weight: "10"
+    helm.sh/hook-delete-policy: before-hook-creation
+    helm.sh/hook-output-log-policy: hook-succeeded
+spec:
+  backoffLimit: 0
+  # Inside helm's default --timeout of 5m, which the hook is waited on for.
+  activeDeadlineSeconds: 240
+  template:
+    metadata:
+      labels:
+        {{- include "ap.labels" (dict "root" . "component" "worker") | nindent 8 }}
+        werft.installation: {{ $installation | quote }}
+    spec:
+      restartPolicy: Never
+      serviceAccountName: {{ include "ap.fullname" . }}-worker
+      automountServiceAccountToken: false
+      # Unlike a worker, it keeps the cluster resolver in resolv.conf: that
+      # is where it learns the DNS address to try.
+      securityContext:
+        {{- include "ap.podSecurityContext" . | nindent 8 }}
+      {{- include "ap.imagePullSecrets" . | nindent 6 }}
+      # On the nodes and runtime worker Pods get, where their policy applies.
+      {{- with .Values.worker.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.worker.runtimeClassName }}
+      runtimeClassName: {{ . | quote }}
+      {{- end }}
+      {{- if .Values.worker.userNamespace }}
+      hostUsers: false
+      {{- end }}
+      containers:
+        - name: isolation-check
+          image: {{ include "ap.image" (dict "root" . "name" "controlHost") }}
+          imagePullPolicy: {{ .Values.images.pullPolicy }}
+          env:
+            {{- if $check.unknown }}
+            - name: UNJUDGED
+              value: {{ include "ap.isolationCheckUnjudged" . | quote }}
+            {{- else }}
+            - name: PROXY
+              value: {{ $check.proxy | quote }}
+            - name: PROXY_WAIT_SECONDS
+              value: "45"
+            - name: CLOSED
+              value: {{ join " " $check.closed | quote }}
+            {{- end }}
+            - name: RESOLV_CONF
+              value: /etc/resolv.conf
+          args:
+            - bash
+            - -c
+            - |
+              # Whatever goes wrong below, the hook must not fail the release.
+              trap 'exit 0' EXIT
+              tcp() { timeout 5 bash -c 'exec 3<>"/dev/tcp/$1/$2"' _ "$1" "$2" 2>/dev/null; }
+              lookup() { timeout 8 getent hosts kubernetes.default >/dev/null 2>&1; }
+              # Open only if it answers every time: a policy can reach a new
+              # Pod a moment after it starts.
+              answers() { for _ in 1 2 3; do "$@" || return 1; sleep 2; done; }
+              verdict() { printf '{"verdict":"%s","reached":[%s]}\n' "$1" "$2"; exit 0; }
+              # An unset Service variable is left as written.
+              unresolved() { case "$1" in "" | *'$('*) return 0 ;; esac; return 1; }
+              {{- if $check.unknown }}
+              if [ -n "${UNJUDGED:-}" ]; then
+                echo "UNPROVEN ${UNJUDGED}"
+                verdict unproven ""
+              fi
+              {{- end }}
+              if unresolved "${PROXY%:*}"; then
+                echo "UNPROVEN the egress proxy Service has no address in this Pod"
+                verdict unproven ""
+              fi
+              deadline=$((SECONDS + PROXY_WAIT_SECONDS))
+              until tcp "${PROXY%:*}" "${PROXY##*:}"; do
+                if [ "$SECONDS" -ge "$deadline" ]; then
+                  echo "UNPROVEN egress proxy ${PROXY} never answered, so a block below would show nothing"
+                  verdict unproven ""
+                fi
+                sleep 2
+              done
+              echo "ok       egress proxy ${PROXY} answers (allowed)"
+              sleep 5
+              reached=""
+              untried=""
+              probe() {
+                local what="$1"
+                shift
+                if answers "$@"; then
+                  echo "FAIL     ${what} answers a Pod with the worker labels"
+                  reached="${reached:+${reached},}\"${what}\""
+                else
+                  echo "ok       ${what} blocked"
+                fi
+              }
+              for target in ${CLOSED:-}; do
+                address="${target#*=}"
+                if unresolved "${address%:*}"; then
+                  echo "UNPROVEN ${target%%=*}: its Service has no address in this Pod"
+                  untried=1
+                  continue
+                fi
+                probe "${target%%=*} ${address}" tcp "${address%:*}" "${address##*:}"
+              done
+              dns=""
+              while read -r field value _; do
+                if [ "$field" = nameserver ]; then dns="$value"; break; fi
+              done <"$RESOLV_CONF"
+              if [ -n "$dns" ]; then
+                probe "dns ${dns}:53/tcp" tcp "$dns" 53
+              fi
+              probe "dns lookup of kubernetes.default" lookup
+              if [ -n "$reached" ]; then
+                echo "FAIL     workers are not isolated: the cluster does not enforce the worker NetworkPolicy, or networkPolicy.enabled is false"
+                verdict reachable "$reached"
+              fi
+              if [ -n "$untried" ]; then verdict unproven ""; fi
+              verdict isolated ""
+          resources:
+            {{- toYaml .Values.upgrade.resources | nindent 12 }}
+          securityContext:
+            {{- include "ap.containerSecurityContext" . | nindent 12 }}
+{{- end }}

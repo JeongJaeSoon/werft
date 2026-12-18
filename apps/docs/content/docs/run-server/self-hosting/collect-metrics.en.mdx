@@ -47,7 +47,7 @@ The chart resource is `<fullname>-metrics`. If the release name contains werft, 
 | Datadog Agent (Helm) | Use an Autodiscovery `openmetrics` check. Add `ad.datadoghq.com/metrics.checks` to `metrics.podAnnotations`. The collector configuration determines the names stored in Datadog, including dotted names |
 | OpenTelemetry Collector | Scrape the same endpoint with a `prometheus` receiver and forward via OTLP |
 
-The platform does not push metrics over OTLP. A single pull endpoint lets any collector read the same definitions without configuring a collector address or SDK in the app. Session traces are exported over OTLP when configured (off by default). See [Observability (OTel)](/observability).
+The platform does not push metrics over OTLP. A single pull endpoint lets any collector read the same definitions without configuring a collector address or SDK in the app. Session traces are exported over OTLP when configured (off by default). See [Observability (OTel)](/run-server/self-hosting/observability).
 
 <a id="3-endpoint-확인" />
 ### 3. Check the endpoint
@@ -105,6 +105,22 @@ groups:
             / sum(rate(werft_slack_event_responses_total[10m])) > 0.05
         for: 10m
 ```
+
+Security anomalies are reported by the three rules below: one session with more than 20 blocked destinations in 10 minutes, more than 20 tool refusals in 10 minutes, and more than five 401 answers, or more than five 409 answers, from the egress authorizer in 10 minutes (each counted on its own). The thresholds are starting values; fit them to your installation after the first week. The api Pods expose the authorizer metric, so turn on `api.metrics.enabled` as for the Slack metric above.
+
+```yaml
+groups:
+  - name: werft-security
+    rules:
+      - alert: WerftSessionBlockedDestinations
+        expr: werft_egress_denials_top_session_last_10m > 20
+      - alert: WerftToolRefusals
+        expr: sum(werft_tool_denials_last_10m) > 20
+      - alert: WerftEgressAuthorizerRefusals
+        expr: sum by (code) (increase(werft_egress_authorizer_refusals_total[10m])) > 5
+```
+
+An alert does not make the platform cut off or isolate a session. When one fires, find the session in the blocked-destination and tool-call audit records; where to look is under "Blocked destinations and refusals" in the [metrics contract](/run-server/self-hosting/reference/metrics). A person decides whether to stop it. The Compose Datadog overlay has three monitors with the same meaning in `infra/datadog/definitions/monitors.json`; its blocked-destination monitor reads the largest count of one attempt, not of one session.
 
 <a id="확인" />
 ## Verify

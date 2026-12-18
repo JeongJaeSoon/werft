@@ -53,6 +53,23 @@ export const ACTOR_INACTIVE = () =>
     "This principal is no longer a member of the workspace",
   );
 
+// 403 rather than a state conflict: no retry or later request by the
+// owner changes the answer, only the operator's restore does.
+export const EXECUTION_REVOKED = () =>
+  new SessionServiceError(
+    "FORBIDDEN",
+    "An operator revoked this session's execution authority; it cannot run again until the operator restores it",
+  );
+
+// 403 as for a revocation: nothing the requester sends brings it back.
+export const ADMIN_TERMINATED = () =>
+  new SessionServiceError(
+    "FORBIDDEN",
+    "An admin terminated this session, so it cannot be resumed; start a new session to carry on",
+    undefined,
+    { reason_code: "admin_terminated" },
+  );
+
 export const WORKSPACE_RECLAIMING = () =>
   new SessionServiceError(
     "BACKEND_UNAVAILABLE",

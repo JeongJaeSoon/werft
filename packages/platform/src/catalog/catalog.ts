@@ -390,7 +390,7 @@ export type CatalogConnection = {
 /**
  * What a connection's endpoint resolved to when it was registered, or when
  * the operator's private allowlist was carried over. Absent on a row from
- * before: the egress proxy's own lists then decide, as they always did.
+ * before, which is judged as a public one.
  */
 export type ConnectionNetwork = "public" | "private";
 

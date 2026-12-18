@@ -30,6 +30,11 @@ export interface TurnEnded {
   engineSessionId?: string;
   /** The inputs the engine says this turn consumed; empty when it names none. */
   inputs: readonly string[];
+  /**
+   * It ends an answer the engine began with no input pending (a background
+   * task's end, a wakeup): no input a host sent meanwhile is what it answers.
+   */
+  unprompted?: true;
 }
 
 /**

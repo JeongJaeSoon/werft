@@ -13,7 +13,7 @@ import { Werft } from "@werft-ai/sdk";
 const werft = new Werft({
   baseUrl: "https://werft.example.com",
   apiKey: process.env.WERFT_API_KEY,
-  maxRetries: 2,
+  maxRetries: 3,
   timeoutMs: 60_000,
 });
 ```
@@ -22,7 +22,7 @@ const werft = new Werft({
 | --- | --- | --- |
 | `baseUrl` | `WERFT_BASE_URL` | Server URL (required, no hosted default) |
 | `apiKey` | `WERFT_API_KEY` | Sent only as `Authorization: Bearer` |
-| `maxRetries` | `2` | Retries after the first attempt |
+| `maxRetries` | `3` | Retries after the first attempt; `0` turns retrying off |
 | `maxRetryDelayMs` | `60000` | Maximum single wait in ms |
 | `timeoutMs` | `60000` | Per-attempt timeout in ms (excludes streams) |
 | `defaultHeaders` | none | Shared headers (cannot set `Authorization` or `Idempotency-Key`) |
@@ -89,7 +89,7 @@ try {
 
 ## Retries and Idempotency-Key [#retries-and-idempotency-key]
 
-The SDK retries errors whose response body sets `retryable: true` (including 429), proxy 502/504 responses without an API error body, connection failures where no response was read, and attempt timeouts. Proxy 502/504, connection failures, and timeouts are retried only for `GET` requests and commands with an `Idempotency-Key`; keyless `openPullRequest` and `commentPullRequest` are never resent on a lost response. All 409 responses, 500 responses, and non-retryable 4xx responses are never retried.
+The SDK retries only reads (`GET`) and commands with an `Idempotency-Key`, by default 3 times after the first attempt. It retries errors whose response body sets `retryable: true` (including the 503 `BACKEND_UNAVAILABLE` of a busy server and 429), proxy 502/503/504 responses without an API error body, connection failures where no response was read, and attempt timeouts. Keyless `openPullRequest` and `commentPullRequest` are sent once whatever the answer, since the server may already have run them. All 409 responses, 500 responses, and non-retryable 4xx responses are never retried. To turn retrying off, pass `maxRetries: 0` to the client or to a call. When every retry fails, the error of the last response is thrown as is.
 
 When `Retry-After` is present, the SDK waits that long; if it exceeds `maxRetryDelayMs` (60s default), the call fails immediately and records `retryAfterMs` on the error. Otherwise it waits randomly within `min(0.5s·2^n, 8s, maxRetryDelayMs)`. `waitForTurn`, `waitForReceipt`, and `waitForPushRequest` defer retryable read errors to the next poll and honor `Retry-After` even if an SSE event arrives earlier.
 

@@ -46,6 +46,20 @@ export const DEFAULT_STOPPED_WORKSPACE_TTL_MS = 24 * 60 * 60 * 1_000;
 export const DEFAULT_PAUSED_WORKSPACE_TTL_MS = 24 * 60 * 60 * 1_000;
 
 /**
+ * How long an active session keeps its workspace once no worker serves it.
+ * Past it, with a checkpoint that covers its last turn, the volume is only
+ * disk: its next input restores that checkpoint on a new one. Not a setting.
+ */
+export const DETACHED_WORKSPACE_TTL_MS = 24 * 60 * 60 * 1_000;
+
+/**
+ * Detached sessions one pass takes the workspace of. The first pass after an
+ * upgrade meets every volume kept until then, and each removal is a call to
+ * the provider inside the pass's time; the others go in later passes.
+ */
+export const DETACHED_RECLAIM_BATCH = 100;
+
+/**
  * How long a claimed resource on an older isolation contract is left to
  * finish its turn before it is replaced anyway. The control host
  * derives it from the installation's turn limit; this covers callers that
@@ -136,7 +150,7 @@ export type ProxyRefusal =
 export function proxyRefusalText(refusal: ProxyRefusal): string {
   return refusal.kind === "unconfirmed"
     ? "the worker's bootstrap-claim was answered with HTTP 403 before it reached the gateway; if the egress proxy refused it, its Egress denied log line has the reason."
-    : `the egress proxy refused the worker's bootstrap-claim (${refusal.said}): its EGRESS_PRIVATE_ALLOWLIST must name the host and port of WORKER_GATEWAY_URL.`;
+    : `the egress proxy refused the worker's bootstrap-claim (${refusal.said}): its WORKER_GATEWAY_URL must name the same host and port as the scheduler's.`;
 }
 
 export type SchedulerOptions = {
@@ -337,6 +351,15 @@ export type SchedulerRunSummary = {
    */
   parksHastened: ExecutionRef[];
   /**
+   * Idle workers asked this pass to stop the background work their session
+   * left running, so a session a person waits on gets their slot. Each
+   * stops it at its next poll and goes once it has captured; one whose
+   * capture fails stays, and its session goes on there.
+   */
+  seatHandoversAsked: ExecutionRef[];
+  /** Workers asked on an earlier pass, not told yet, and let off on this one. */
+  seatHandoversWithdrawn: ExecutionRef[];
+  /**
    * Running turns asked this pass to stop before their next tool, so a
    * session of another owner gets their slot. Each goes on by itself in a
    * turn of its own.
@@ -434,6 +457,11 @@ export type SchedulerRunSummary = {
    * judgement, so the exit code carries it.
    */
   workspaceScanFailed: boolean;
+  /**
+   * Workspaces the backend listed, every one of them, young or not. The
+   * sessions of the old enough ones go to the store in one query.
+   */
+  workspacesScanned: number;
   /** Workspaces whose removal threw; neither reclaimed nor deliberately kept. */
   workspacesFailed: string[];
   /** Workspaces of finished sessions, reclaimed by this pass. */

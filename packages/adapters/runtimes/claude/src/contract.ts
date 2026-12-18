@@ -280,6 +280,13 @@ export function claudeStartConfig(
     ...(config.egressReportToken === undefined
       ? {}
       : { egressReportToken: config.egressReportToken }),
+    // Same reason: what a run trusts moves at every rotation.
+    ...(config.egressTrust === undefined
+      ? {}
+      : {
+          trustedCaBundle: config.egressTrust.authorities,
+          combinedCaBundle: config.egressTrust.bundle,
+        }),
     ...trustedToolsOf(
       start.bundle.mcpServers,
       start.bundle.localToolServers,
@@ -494,6 +501,7 @@ class ClaudeContractRun implements AgentRun {
           detail: { tool_call_id: toolUseId },
         });
       },
+      unpromptedAnswerBegan: () => this.wakeups.answerBegan(Date.now()),
     });
   }
 
@@ -827,13 +835,14 @@ class ClaudeContractRun implements AgentRun {
       ...unplaced.map(
         (call): RuntimeEvent => ({ type: "tool.called", ...call }),
       ),
-      ...this.outcomeOf(message, compaction),
+      ...this.outcomeOf(message, compaction, frame.unprompted === true),
     ];
   }
 
   private outcomeOf(
     message: NativeSdkMessage,
-    compaction?: TurnCompactionReport | null,
+    compaction: TurnCompactionReport | null | undefined,
+    unprompted: boolean,
   ): RuntimeEvent[] {
     if (message.type === "result") {
       return [
@@ -844,6 +853,7 @@ class ClaudeContractRun implements AgentRun {
             this.accounting,
             this.latestInput,
             this.turnContext.settle(message, compaction),
+            unprompted,
           ),
         },
       ];

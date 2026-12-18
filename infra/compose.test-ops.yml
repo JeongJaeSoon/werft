@@ -59,9 +59,5 @@ services:
     image: ${EGRESS_PROXY_IMAGE:?EGRESS_PROXY_IMAGE must name the released egress-proxy image}
     environment:
       EGRESS_AUTHORIZER_TOKEN: ${EGRESS_AUTHORIZER_TOKEN:?EGRESS_AUTHORIZER_TOKEN must be set for test-ops}
-      # The core default names the local stack's upstreams. Here: the
-      # provider and, on s3, the bucket's S3 host. LocalStack's layer requires
-      # the private list.
-      EGRESS_CREDENTIAL_ALLOWLIST: ${EGRESS_CREDENTIAL_ALLOWLIST:?EGRESS_CREDENTIAL_ALLOWLIST must name the provider (and the bucket's S3 host on s3)}
   worker:
     image: ${WORKER_IMAGE:?WORKER_IMAGE must name the released worker image}

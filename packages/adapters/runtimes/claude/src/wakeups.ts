@@ -32,6 +32,15 @@ export class PendingWakeups {
     return true;
   }
 
+  /**
+   * The engine began an answer no input asked for at `now`: a wakeup due by
+   * then is the one that woke it. One not due yet is still pending, since a
+   * background task's end or a watched line begins such an answer too.
+   */
+  answerBegan(now: number): void {
+    if (this.at !== undefined && this.at <= now) this.at = undefined;
+  }
+
   times(): readonly number[] {
     return this.at === undefined ? [] : [this.at];
   }
