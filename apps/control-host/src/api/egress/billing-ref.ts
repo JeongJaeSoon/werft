@@ -7,6 +7,15 @@ import { z } from "zod";
  */
 export const BILLING_REF = "billing-ref";
 
+/**
+ * Whether a proxy that says `billing-ref` is granted in that shape. While
+ * off, every grant is in the id fields, as from an API before the word, and
+ * refs are only heard: an API pod from before cannot read one, and refuses
+ * the reports and ledger opens that hand it back. Turned on by the next
+ * release's enabling change, once every API pod of an older release is out.
+ */
+export const GRANT_BILLING_REF = false;
+
 const MAX_REF_CHARS = 1024;
 
 // A session's attempt, one achievement judgment, or a conversation call.
