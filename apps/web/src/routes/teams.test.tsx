@@ -1933,6 +1933,9 @@ describe("팀 화면", () => {
       "찾은 공개 채널이 없고, 채널 ID나 채널 링크도 아닙니다. 비공개 채널은 이름으로 찾을 수 없으니 ID나 링크를 붙여 넣으세요.";
     const NO_APP =
       "이 워크스페이스에 설치된 Slack 앱이 없어 이름으로 찾을 수 없습니다. 채널 ID나 채널 링크를 붙여 넣으세요.";
+    const SEARCH_HINT = "공개 채널은 이름 일부를 입력해 찾아 고릅니다.";
+    const PASTE_HINT =
+      "채널 ID(C나 G로 시작)나 채널 링크를 붙여 넣어도 정할 수 있고, 비공개 채널은 이렇게만 정할 수 있습니다. Slack에서 채널 이름을 오른쪽 클릭해 [링크 복사]를 누르면 얻습니다.";
     const field = () => screen.findByRole("textbox", { name: "Slack 채널" });
     const puts = (api: { calls: { method: string; path: string }[] }) =>
       api.calls.filter((c) => c.method === "PUT" && c.path === channelPath);
@@ -1956,6 +1959,10 @@ describe("팀 화면", () => {
           expect(input.getAttribute("aria-invalid")).toBe("true"),
         );
         expect(screen.getByText(INVALID)).toBeDefined();
+        // The error text is tied to the input it is about.
+        expect(input.getAttribute("aria-describedby")?.split(" ")).toContain(
+          screen.getByText(INVALID).id,
+        );
       }
       expect(puts(api)).toHaveLength(0);
       await user.clear(input);
@@ -2013,13 +2020,68 @@ describe("팀 화면", () => {
       expect(puts(api)).toHaveLength(1);
     });
 
+    test("설치된 Slack 앱이 있으면 입력 칸은 공개 채널 찾기 안내로 설명된다", async () => {
+      const server = teamServer({
+        publicChannels: { C0PAY0001: "payments" },
+      });
+      renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+      const user = await setupUser();
+      const input = await field();
+      const described = () =>
+        (input.getAttribute("aria-describedby") ?? "")
+          .split(" ")
+          .map((id) => document.getElementById(id)?.textContent);
+      expect(described()).toContain(SEARCH_HINT);
+      await user.type(input, "pay");
+      await screen.findByRole("list", { name: "찾은 공개 채널" });
+      expect(described()).toContain(SEARCH_HINT);
+      expect(described()).not.toContain(NO_APP);
+    });
+
+    // The DOM test has no layout engine, so a 390px overflow cannot be
+    // measured here. A channel name runs to 80 characters; what keeps one in
+    // the button is the truncating span, and the title keeps the whole name.
+    test("80자까지 되는 긴 채널 이름은 결과 단추 안에서 한 줄로 줄이고 전체 이름은 title에 남긴다", async () => {
+      const LONG = `deploy-${"x".repeat(73)}`;
+      expect(LONG).toHaveLength(80);
+      const server = teamServer({
+        publicChannels: { C0LONG001: LONG, C0DEP0001: "deploy" },
+      });
+      renderAt(`/members/teams/${TEAM_ID}`, server.routes);
+      const user = await setupUser();
+      await user.type(await field(), "dep");
+      const results = await screen.findByRole("list", {
+        name: "찾은 공개 채널",
+      });
+      const buttons = within(results).getAllByRole("button");
+      expect(buttons.map((b) => b.title)).toEqual([`#${LONG}`, "#deploy"]);
+      for (const button of buttons) {
+        const text = button.querySelector("span");
+        expect(text?.textContent).toBe(button.title);
+        expect(text?.className.split(" ")).toEqual(
+          expect.arrayContaining(["min-w-0", "truncate"]),
+        );
+      }
+    });
+
     test("설치된 Slack 앱이 없으면 찾기 대신 ID나 링크를 붙여 넣으라고 알린다", async () => {
       const server = teamServer();
       const { api } = renderAt(`/members/teams/${TEAM_ID}`, server.routes);
       const user = await setupUser();
       const input = await field();
+      // Before anything is asked the search guidance is there; the paste
+      // guidance always is.
+      expect(screen.getByText(SEARCH_HINT)).toBeDefined();
+      expect(screen.getByText(PASTE_HINT)).toBeDefined();
       await user.type(input, "payments");
       expect(await screen.findByText(NO_APP)).toBeDefined();
+      // With no app there is nothing to search: only the paste guidance
+      // stays, and the input is described by the no-app note.
+      expect(screen.queryByText(SEARCH_HINT)).toBeNull();
+      expect(screen.getByText(PASTE_HINT)).toBeDefined();
+      expect(input.getAttribute("aria-describedby")).toBe(
+        screen.getByText(NO_APP).id,
+      );
       expect(screen.queryByText(INVALID)).toBeNull();
       expect(screen.queryByRole("list", { name: "찾은 공개 채널" })).toBeNull();
       await user.clear(input);

@@ -68,6 +68,7 @@ jobs:
       site: ${{ steps.plan.outputs.site }}
       quickstart: ${{ steps.plan.outputs.quickstart }}
       docs_only: ${{ steps.plan.outputs.docs_only }}
+      docs_pages: ${{ steps.plan.outputs.docs_pages }}
       helm: ${{ steps.reuse.outputs.helm == 'true' && 'false' || steps.plan.outputs.helm }}
       k8s: ${{ steps.reuse.outputs.k8s == 'true' && 'false' || steps.plan.outputs.k8s }}
       domains: ${{ steps.plan.outputs.domains }}
@@ -370,12 +371,13 @@ jobs:
 
   # tests/ and the unit tests outside it that read the docs pages, in parts
   # (unit-part.ts docs). `check` reads the matrix as one result: a part that
-  # fails fails it.
+  # fails fails it. A pull request of code and docs pages together runs only the
+  # tests that read the pages (--pages): its domains hold the rest of tests/.
   docs-checks:
     name: docs-checks (${{ matrix.part }}/3)
     needs: changes
     if: >-
-      needs.changes.outputs.docs_only == 'true'
+      (needs.changes.outputs.docs_only == 'true' || needs.changes.outputs.docs_pages == 'true')
       && contains(fromJSON('["all","check"]'), github.event.inputs.only || 'all')
     runs-on: ubuntu-24.04
     timeout-minutes: 12
@@ -392,8 +394,11 @@ jobs:
       - name: Repository policy and documentation tests
         env:
           PART: ${{ matrix.part }}
+          DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
         run: |
-          files=$(bun .github/scripts/unit-part.ts docs "$PART")
+          args=()
+          [ "$DOCS_ONLY" = true ] || args+=(--pages)
+          files=$(bun .github/scripts/unit-part.ts docs "$PART" "${args[@]}")
           mapfile -t files <<<"$files"
           bun test --timeout=15000 "${files[@]}"
 
@@ -465,6 +470,7 @@ jobs:
           DOCS: ${{ needs.docs-checks.result }}
           TESTS: ${{ needs.changes.outputs.tests }}
           DOCS_ONLY: ${{ needs.changes.outputs.docs_only }}
+          DOCS_PAGES: ${{ needs.changes.outputs.docs_pages }}
           REUSED: ${{ needs.changes.outputs.reused }}
           DOMAINS: ${{ needs.changes.outputs.domains }}
         run: |
@@ -482,12 +488,14 @@ jobs:
           want=skipped
           [ "$EVENT" != pull_request ] || want=success
           [ "$BASELINE" = "$want" ] || { echo "::error::baseline-ratchet was ${BASELINE:-missing}, not $want"; exit 1; }
-          case "$TESTS:$DOCS_ONLY:$RESULT:$DOCS:${REUSED:+reused}:$none" in
-            true:false:success:skipped::) echo "check: all planned tests passed" ;;
-            true:false:skipped:skipped::none) echo "check: skipped; no integration domain holds a test file the changed paths reach" ;;
-            false:true:skipped:success::) echo "check: documentation policy tests passed; product tests are not needed" ;;
-            false:false:skipped:skipped:reused:) echo "check: the PR run that tested this exact tree passed them: ${REUSED}" ;;
-            false:false:success:skipped:reused:) echo "check: the PR run that tested this exact tree passed the rest, and the unit parts it lacked passed here: ${REUSED}" ;;
+          case "$TESTS:$DOCS_ONLY:$RESULT:$DOCS:${REUSED:+reused}:$none:${DOCS_PAGES:-false}" in
+            true:false:success:skipped:::false) echo "check: all planned tests passed" ;;
+            true:false:success:success:::true) echo "check: all planned tests and the docs page tests passed" ;;
+            true:false:skipped:skipped::none:false) echo "check: skipped; no integration domain holds a test file the changed paths reach" ;;
+            true:false:skipped:success::none:true) echo "check: no integration domain holds a test file the changed paths reach, and the docs page tests passed" ;;
+            false:true:skipped:success:::false) echo "check: documentation policy tests passed; product tests are not needed" ;;
+            false:false:skipped:skipped:reused::false) echo "check: the PR run that tested this exact tree passed them: ${REUSED}" ;;
+            false:false:success:skipped:reused::false) echo "check: the PR run that tested this exact tree passed the rest, and the unit parts it lacked passed here: ${REUSED}" ;;
             *) echo "::error::invalid or failed check plan/results"; exit 1 ;;
           esac
       - id: product-results

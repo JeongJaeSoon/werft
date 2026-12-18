@@ -32,7 +32,8 @@ export const teamsKo = {
     "이 팀이 담당하는 에이전트의 게시 안내가 올라갈 Slack 채널입니다. 팀 구성원이면 정할 수 있습니다.",
   "teams.channel.label": "Slack 채널",
   "teams.channel.hint":
-    "공개 채널은 이름 일부를 입력해 찾아 고릅니다. 비공개 채널은 채널 ID(C나 G로 시작)나 채널 링크를 붙여 넣으세요. Slack에서 채널 이름을 오른쪽 클릭해 [링크 복사]를 누르면 얻습니다.",
+    "채널 ID(C나 G로 시작)나 채널 링크를 붙여 넣어도 정할 수 있고, 비공개 채널은 이렇게만 정할 수 있습니다. Slack에서 채널 이름을 오른쪽 클릭해 [링크 복사]를 누르면 얻습니다.",
+  "teams.channel.hintSearch": "공개 채널은 이름 일부를 입력해 찾아 고릅니다.",
   "teams.channel.state": "관리 채널 상태",
   "teams.channel.none": "아직 정하지 않았습니다",
   "teams.channel.current": "지정됨: {channel}",
@@ -137,7 +138,9 @@ export const teamsEn: Record<keyof typeof teamsKo, string> = {
     "The Slack channel where the publication notices of the agents this team is responsible for go. Any member of the team can set it.",
   "teams.channel.label": "Slack channel",
   "teams.channel.hint":
-    "Type part of a public channel's name to find and pick it. For a private channel, paste a channel ID (it starts with C or G) or a channel link. In Slack, right-click the channel name and choose Copy link.",
+    "You can also paste a channel ID (it starts with C or G) or a channel link; a private channel can only be named this way. In Slack, right-click the channel name and choose Copy link.",
+  "teams.channel.hintSearch":
+    "Type part of a public channel's name to find and pick it.",
   "teams.channel.state": "Managing channel status",
   "teams.channel.none": "Not set yet",
   "teams.channel.current": "Set: {channel}",
@@ -241,7 +244,9 @@ export const teamsJa: Record<keyof typeof teamsKo, string> = {
     "このチームが担当するエージェントの公開のお知らせを投稿する Slack チャンネルです。チームのメンバーなら設定できます。",
   "teams.channel.label": "Slack チャンネル",
   "teams.channel.hint":
-    "公開チャンネルは名前の一部を入力して探し、選びます。非公開チャンネルは、チャンネル ID（C または G で始まる）かチャンネルのリンクを貼り付けてください。Slack でチャンネル名を右クリックし、[リンクをコピー] を選ぶと取得できます。",
+    "チャンネル ID（C または G で始まる）かチャンネルのリンクを貼り付けても指定でき、非公開チャンネルはこの方法でのみ指定できます。Slack でチャンネル名を右クリックし、[リンクをコピー] を選ぶと取得できます。",
+  "teams.channel.hintSearch":
+    "公開チャンネルは名前の一部を入力して探し、選びます。",
   "teams.channel.state": "管理チャンネルの状態",
   "teams.channel.none": "まだ設定されていません",
   "teams.channel.current": "設定済み: {channel}",

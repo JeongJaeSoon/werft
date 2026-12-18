@@ -92,6 +92,7 @@ export const homeKo = {
   "home.todo.cta.channel_pending": "채널 승인",
   "home.todo.cta.managing_channel_unset": "관리 채널 고르기",
   "home.todo.cta.managing_channel_invite_needed": "초대 방법 보기",
+  "home.todo.cta.unknown": "Slack 탭 열기",
   "home.todo.cta.parked": "요청 보기",
   "home.todo.parked": "승인을 기다리며 멈춘 세션 {count}개",
   "home.todo.effect.parked": "답하면 이어서 하고, 답이 없으면 만료됩니다.",
@@ -107,6 +108,7 @@ export const homeKo = {
     "담당 팀의 관리 채널을 정하면 게시 안내를 올릴 수 있습니다",
   "home.todo.effect.managing_channel_invite_needed":
     "관리 채널에 앱이 들어가 있지 않습니다. 그 채널에서 /invite @{agent}를 하면 게시 안내가 올라갑니다",
+  "home.todo.effect.unknown": "에이전트의 Slack 탭에서 상태를 확인하세요",
   "home.requests.title": "답이 필요한 요청",
   "home.requests.all": "전체 보기",
   "home.requests.more": "다른 세션 {count}개 더 보기",
@@ -215,6 +217,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
   "home.todo.cta.channel_pending": "Approve channel",
   "home.todo.cta.managing_channel_unset": "Choose managing channel",
   "home.todo.cta.managing_channel_invite_needed": "See how to invite",
+  "home.todo.cta.unknown": "Open Slack tab",
   "home.todo.cta.parked": "View requests",
   "home.todo.parked": "{count} sessions paused, waiting for approval",
   "home.todo.effect.parked": "Answer to continue; with no answer, it expires.",
@@ -232,6 +235,7 @@ export const homeEn: Record<keyof typeof homeKo, string> = {
     "Pick the responsible team's managing channel so the publication notice can go out",
   "home.todo.effect.managing_channel_invite_needed":
     "The app is not in the managing channel. Run /invite @{agent} there and the publication notice goes out",
+  "home.todo.effect.unknown": "Check the state on the agent's Slack tab",
   "home.requests.title": "Requests waiting on you",
   "home.requests.all": "View all",
   "home.requests.more": "{count} more sessions",
@@ -341,6 +345,7 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
   "home.todo.cta.channel_pending": "チャンネルを承認",
   "home.todo.cta.managing_channel_unset": "管理チャンネルを選ぶ",
   "home.todo.cta.managing_channel_invite_needed": "招待方法を見る",
+  "home.todo.cta.unknown": "Slack タブを開く",
   "home.todo.cta.parked": "リクエストを見る",
   "home.todo.parked": "承認待ちで停止中のセッション {count} 件",
   "home.todo.effect.parked":
@@ -358,6 +363,8 @@ export const homeJa: Record<keyof typeof homeKo, string> = {
     "担当チームの管理チャンネルを選ぶと、公開のお知らせを投稿できます",
   "home.todo.effect.managing_channel_invite_needed":
     "管理チャンネルにアプリが入っていません。そのチャンネルで /invite @{agent} を実行すると、公開のお知らせが投稿されます",
+  "home.todo.effect.unknown":
+    "エージェントの Slack タブで状態を確認してください",
   "home.requests.title": "対応が必要なリクエスト",
   "home.requests.all": "すべて表示",
   "home.requests.more": "ほか {count} 件のセッション",

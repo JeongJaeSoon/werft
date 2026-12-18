@@ -847,7 +847,9 @@ const listChannelsAnswer = z.object({
     z.object({
       id: slackId,
       name: z.string().min(1).max(255),
-      is_private: z.boolean().default(false),
+      // A missing flag is private: it decides which names reach people who
+      // may not see a private channel.
+      is_private: z.boolean().default(true),
       is_member: z.boolean().default(false),
       is_archived: z.boolean().default(false),
     }),

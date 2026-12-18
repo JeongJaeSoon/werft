@@ -27,6 +27,7 @@ export {
   refusedUnlessUndecided,
   requireAllowed,
   requirePermitted,
+  requireSessionRead,
   wouldAllow,
 } from "./require-permitted.ts";
 export {

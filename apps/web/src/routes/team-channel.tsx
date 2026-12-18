@@ -1,5 +1,5 @@
 import type { TeamView } from "@werft-ai/contracts";
-import { Button, SettingsSection, StatusText, Text } from "@werft-ai/ui";
+import { Button, Field, SettingsSection, StatusText, Text } from "@werft-ai/ui";
 import { type FormEvent, useState } from "react";
 import { refusalText, useRole } from "../auth/guard.tsx";
 import { FormRow } from "../components/form-row.tsx";
@@ -96,16 +96,19 @@ export function TeamChannel({
           </StatusText>
         </Text>
         {canSet ? (
-          <SlackChannelPicker
-            teamId={team.id}
-            pick={pick}
-            label={t("teams.channel.label")}
-            invalid={invalid}
-            onChange={(picked) => {
-              setInvalid(false);
-              setDraft(picked);
-            }}
-          />
+          // A Field ties the picker's error text to its input.
+          <Field>
+            <SlackChannelPicker
+              teamId={team.id}
+              pick={pick}
+              label={t("teams.channel.label")}
+              invalid={invalid}
+              onChange={(picked) => {
+                setInvalid(false);
+                setDraft(picked);
+              }}
+            />
+          </Field>
         ) : null}
       </FormRow>
     </SettingsSection>

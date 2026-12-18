@@ -732,8 +732,10 @@ describe("every member reads the teams (item 2014)", () => {
     expect(read).toEqual(PUBLIC);
     expect(JSON.stringify(read)).not.toContain("@example.com");
     expect(JSON.stringify(read)).not.toContain(USERS.agent_admin);
-    // Probing for team.manage is no refusal to record.
-    expect(s.recorded).toEqual([]);
+    // Probing for team.manage is no refusal to record; the read itself is.
+    expect(s.recorded).toEqual([
+      { action: "workspace.read", outcome: "allow", reason: "ok" },
+    ]);
   });
 
   test("a personal key reads the public view, also one the team's member or an admin made", async () => {
@@ -1047,71 +1049,74 @@ describe("naming the channel a team's agents announce themselves in", () => {
   });
 });
 
-describe("searching the public Slack channels for a team's managing channel", () => {
-  const PAGE_OUT = {
-    items: [
-      { id: "C0DEPLOY1", name: "deploy", is_private: false, is_member: true },
-    ],
-    next_cursor: null,
-    truncated: false,
-    stale: false,
-  };
-  function picker(wired = true) {
-    const asked: string[] = [];
+describe("who may search the channels to pick a team's managing channel from", () => {
+  // The team is WORKSPACE's own, as the store answers: no one else's.
+  function guard(teamIsThere = true) {
     const { store, calls } = recordingStore();
     const teams = createTeamService({
       authorization: createAuthorizationPolicy({ agents }),
-      store,
-      ...(wired
-        ? {
-            slackChannels: {
-              searchPublic: async (
-                workspaceId: string,
-                query: { q: string },
-              ) => {
-                asked.push(`${workspaceId}:${query.q}`);
-                return PAGE_OUT;
-              },
-            },
-          }
-        : {}),
+      store: {
+        ...store,
+        get: async (workspaceId, teamId) =>
+          teamIsThere && workspaceId === WORKSPACE
+            ? store.get(workspaceId, teamId)
+            : null,
+      },
     });
-    return { teams, asked, calls };
+    return { teams, calls };
   }
-  const QUERY = { q: "dep", limit: 20 };
+  function adminOf(workspaceId: string): Caller {
+    return callerFor(
+      {
+        kind: "user",
+        id: USERS.admin,
+        workspace_id: workspaceId,
+        role: "admin",
+        scopes: [...scopesForRole("admin")],
+      },
+      { kind: "web" },
+      crypto.randomUUID(),
+    );
+  }
 
-  test("an admin and a member of the team may, and the page comes back as the Slack side gave it", async () => {
+  test("an admin and a member of the team may", async () => {
     for (const who of ["admin", "team_member"] as const) {
-      const { teams, asked } = picker();
-      expect(await teams.searchSlackChannels(caller(who), TEAM, QUERY)).toEqual(
-        PAGE_OUT,
+      const { teams, calls } = guard();
+      expect(await refusal(teams.requireChannelSearch(caller(who), TEAM))).toBe(
+        "allowed",
       );
-      expect(asked).toEqual([`${WORKSPACE}:dep`]);
+      expect(calls).toEqual([`get:${TEAM}`]);
     }
   });
 
-  test("anyone who may not name the team's channel may not search for it, and Slack is not asked", async () => {
+  test("anyone who may not name the team's channel may not search for it, and the team is not even looked up", async () => {
     for (const who of ["member", "agent_admin"] as const) {
-      const { teams, asked } = picker();
+      const { teams, calls } = guard();
       expect(
-        await refusal(teams.searchSlackChannels(caller(who), TEAM, QUERY)),
+        await refusal(teams.requireChannelSearch(caller(who), TEAM)),
       ).toEqual({ code: "FORBIDDEN", details: { reason_code: "role" } });
-      expect(asked).toEqual([]);
+      expect(calls).toEqual([]);
     }
     for (const key of [keyCaller(), storedKeyCaller("admin")]) {
-      const { teams, asked } = picker();
+      const { teams, calls } = guard();
       expect(
-        await refusal(teams.searchSlackChannels(key, TEAM, QUERY)),
+        await refusal(teams.requireChannelSearch(key, TEAM)),
       ).toMatchObject({ code: "FORBIDDEN" });
-      expect(asked).toEqual([]);
+      expect(calls).toEqual([]);
     }
   });
 
-  test("where Slack is not wired the answer is SLACK_NOT_INSTALLED", async () => {
-    const { teams } = picker(false);
+  test("a team that is not there, or is another workspace's, is not found even for an admin", async () => {
     expect(
-      await refusal(teams.searchSlackChannels(caller("admin"), TEAM, QUERY)),
-    ).toMatchObject({ code: "SLACK_NOT_INSTALLED" });
+      await refusal(
+        guard(false).teams.requireChannelSearch(caller("admin"), TEAM),
+      ),
+    ).toEqual({ code: "NOT_FOUND", details: null });
+    expect(
+      await refusal(
+        guard().teams.requireChannelSearch(adminOf(crypto.randomUUID()), TEAM),
+      ),
+    ).toEqual({ code: "NOT_FOUND", details: null });
   });
 });
 

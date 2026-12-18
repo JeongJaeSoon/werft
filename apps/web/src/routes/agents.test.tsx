@@ -1333,6 +1333,32 @@ describe("Slack 조치 링크", () => {
     });
   });
 
+  test("옛 화면이 모르는 새 Slack 조치 값의 행도 깨지지 않고 일반 문구로 이유를 적는다", async () => {
+    const [known] = listed();
+    const agent = {
+      ...known,
+      summary: { ...known?.summary, slack_action: "some_future_action" },
+    };
+    // Production only warns on an answer outside the contract; strict mode
+    // would refuse the value before the page ever saw it.
+    renderAt(
+      "/agents",
+      {
+        ...meOk,
+        "GET /v1/agents": () =>
+          json(200, { items: [agent], next_cursor: null }),
+      },
+      "ko",
+      "warn",
+    );
+    await screen.findByRole("link", { name: "에이전트 0" });
+    const link = slackLinkOf("에이전트 0");
+    expect(
+      document.getElementById(link?.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe("Slack 조치 필요: 설정 확인 필요");
+  });
+
   test("행의 Slack 경고 표시는 Tab으로 닿으면 이유를 열고, 누르면 Slack 탭으로 간다", async () => {
     const user = await setupUser();
     const agents = listed();
@@ -3146,6 +3172,10 @@ describe("게시 전 에이전트", () => {
       await confirm.findByLabelText("관리 Slack 채널");
       const publish = publishButton(confirm);
       expect(publish.disabled).toBe(true);
+      // Until the app turns out to be missing, the dialog offers the search.
+      expect(
+        confirm.getByText("공개 채널은 이름 일부를 입력해 찾아 고릅니다."),
+      ).toBeDefined();
       // A name, a direct message and a half id are no channel.
       for (const wrong of ["general", "#general", "D0123ABCD", "C01"]) {
         await user.clear(confirm.getByLabelText("관리 Slack 채널"));
@@ -3157,6 +3187,10 @@ describe("게시 전 에이전트", () => {
           ),
         ).toBeDefined();
       }
+      // With no app there is nothing to search: the search guidance is gone.
+      expect(
+        confirm.queryByText("공개 채널은 이름 일부를 입력해 찾아 고릅니다."),
+      ).toBeNull();
       // A link Slack's "Copy link" gives holds the id.
       await user.clear(confirm.getByLabelText("관리 Slack 채널"));
       await user.type(

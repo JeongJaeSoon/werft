@@ -90,6 +90,8 @@ function world(
     /** Every Slack call is answered `ok: false` with this code. */
     slackError?: string;
     tokenRevoked?: SlackTokenRevoked;
+    /** Channels whose `is_private` Slack's list answer leaves out. */
+    unflagged?: string[];
   } = {},
 ) {
   let clock = NOW.getTime();
@@ -152,14 +154,29 @@ function world(
     secrets: secrets.store,
     api: createSlackBotApi({
       apiUrl: "http://slack.test/api",
-      fetch: (async (input: RequestInfo | URL, init?: RequestInit) =>
-        options.slackError === undefined
-          ? ((await slack.handle(new Request(input, init))) ??
-            new Response("not found", { status: 404 }))
-          : Response.json({
-              ok: false,
-              error: options.slackError,
-            })) as typeof fetch,
+      fetch: (async (input: RequestInfo | URL, init?: RequestInit) => {
+        if (options.slackError !== undefined) {
+          return Response.json({ ok: false, error: options.slackError });
+        }
+        const answered =
+          (await slack.handle(new Request(input, init))) ??
+          new Response("not found", { status: 404 });
+        if (
+          options.unflagged === undefined ||
+          !String(input).endsWith("/conversations.list")
+        ) {
+          return answered;
+        }
+        const body = (await answered.json()) as {
+          channels: { name: string; is_private?: boolean }[];
+        };
+        for (const channel of body.channels) {
+          if (options.unflagged.includes(channel.name)) {
+            delete channel.is_private;
+          }
+        }
+        return Response.json(body);
+      }) as typeof fetch,
     }),
     cache,
     ...(options.tokenRevoked ? { tokenRevoked: options.tokenRevoked } : {}),
@@ -266,6 +283,25 @@ describe("searching an agent's Slack channels", () => {
       is_private: false,
       is_member: true,
     });
+  });
+
+  test("a channel Slack sends without is_private is taken as private: the workspace picker does not list it", async () => {
+    const { service } = world({ unflagged: ["general"] });
+    const publicNames = names(
+      await service.searchWorkspacePublicChannels(WORKSPACE, query("")),
+    );
+    expect(publicNames).toEqual([
+      "deploy",
+      "design",
+      "dev",
+      "dev-ops",
+      "random",
+    ]);
+    // The agent's own picker still shows it, and says it is private.
+    expect(
+      (await service.searchSlackChannels(admin, AGENT, query("general"))).page
+        .items[0],
+    ).toMatchObject({ name: "general", is_private: true });
   });
 
   test("the workspace picker pages over the public channels, never counting a private one", async () => {

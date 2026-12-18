@@ -40,7 +40,6 @@ import {
   createPostgresGitHubPinStore,
   createPostgresGitHubSettingsStore,
   createPostgresGitHubWebhookSettingsStore,
-  createPostgresImagePackages,
   createPostgresInstallationSettingsStore,
   createPostgresInviteStore,
   createPostgresJudgmentEgress,
@@ -322,6 +321,7 @@ import {
   egressTrustSource,
   installationHostsHeldRecorder,
   toolAuditLogger,
+  workerReportStores,
 } from "./gateway-wiring.ts";
 import {
   githubApiEnvWarnings,
@@ -1960,7 +1960,7 @@ const workers = createWorkerGateway({
   github,
   attachments: repositoryAttachmentStore,
   repositoryPins: repositoryPinStore,
-  imagePackages: { store: createPostgresImagePackages(db), logger },
+  ...workerReportStores(db, logger),
   memory: agentMemory,
   attribution: {
     store: sessionAttribution,
@@ -2391,7 +2391,7 @@ const app = createApiApp({
     registerSlackInstallRoutes(router, { service: slackInstall, logger });
     registerSlackNoticeRoutes(router, slackNotices);
     registerApiKeyRoutes(router, apiKeys);
-    registerTeamRoutes(router, teams, agentAdmins);
+    registerTeamRoutes(router, teams, agentAdmins, slackChannels);
     registerAgentUsageRoutes(router, agentUsage);
     registerAgentCallerLimitsRoutes(router, agentCallerLimits);
     registerCredentialBindingRoutes(router, credentialBindingService);

@@ -41,6 +41,7 @@ import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import { TEST_RUNTIMES } from "../testing/catalog.ts";
 import { liveSetupToken } from "../testing/setup-link.ts";
+import type { SlackChannelSearchService } from "../wiring/chat-slack.ts";
 import { createApiApp } from "./app.ts";
 import { DatabaseApiKeyStore } from "./keys.ts";
 import { PasswordChecks } from "./password-checks.ts";
@@ -119,6 +120,8 @@ integration("teams as agent admins over HTTP on PostgreSQL", () => {
             authorization,
             store: createPostgresAgentAdminStore(db),
           }),
+          // Nothing here searches Slack.
+          {} as SlackChannelSearchService,
         );
       },
     });

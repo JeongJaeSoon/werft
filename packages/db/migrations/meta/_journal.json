@@ -3265,24 +3265,45 @@
       "breakpoints": true
     },
     {
-      "idx": 597,
+      "idx": 596,
       "version": "7",
-      "when": 1797586492166,
-      "tag": "0597_team_managing_slack_channel",
+      "when": 1797585062599,
+      "tag": "0596_mcp_account_asks",
       "breakpoints": true
     },
     {
-      "idx": 598,
+      "idx": 597,
       "version": "7",
-      "when": 1797586600000,
-      "tag": "0598_channel_introduction_turns",
+      "when": 1797588298185,
+      "tag": "0597_team_managing_slack_channel",
       "breakpoints": true
     },
     {
       "idx": 599,
       "version": "7",
-      "when": 1797586696151,
-      "tag": "0599_publish_notice",
+      "when": 1797589968937,
+      "tag": "0599_worker_startup_totals",
+      "breakpoints": true
+    },
+    {
+      "idx": 602,
+      "version": "7",
+      "when": 1797590000000,
+      "tag": "0602_audit_nothing_dropped",
+      "breakpoints": true
+    },
+    {
+      "idx": 607,
+      "version": "7",
+      "when": 1797590448937,
+      "tag": "0607_channel_introduction_turns",
+      "breakpoints": true
+    },
+    {
+      "idx": 613,
+      "version": "7",
+      "when": 1797600000000,
+      "tag": "0613_publish_notice",
       "breakpoints": true
     }
   ]

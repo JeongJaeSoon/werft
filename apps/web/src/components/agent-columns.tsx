@@ -10,7 +10,7 @@ import {
   TooltipTrigger,
 } from "@werft-ai/ui";
 import { CircleAlert } from "lucide-react";
-import { useI18n } from "../i18n/i18n.tsx";
+import { knownCodeLabel, useI18n } from "../i18n/i18n.tsx";
 import { GitHubMark, SlackMark } from "./brand-marks.tsx";
 
 /*
@@ -120,7 +120,9 @@ export function SlackActionMark({ agent }: { readonly agent: AgentListItem }) {
   const [action] = actions;
   if (!action) return null;
   const label = t("agents.slackAction", {
-    reason: actions.map((each) => t(`agents.slackAction.${each}`)).join(", "),
+    reason: actions
+      .map((each) => knownCodeLabel(t, "agents.slackAction", each))
+      .join(", "),
   });
   return (
     <Tooltip>

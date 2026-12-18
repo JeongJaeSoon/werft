@@ -101,6 +101,7 @@ const AUDIT_TABLES: readonly {
   after: { fn: string; mark: string | null } | null;
 }[] = [
   { table: "receipts", after: null },
+  { table: "authz_decision_repeats", after: null },
   {
     table: "authz_decisions",
     after: { fn: "authz_decisions_expire(integer)", mark: null },
