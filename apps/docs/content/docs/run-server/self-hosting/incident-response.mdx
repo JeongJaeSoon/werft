@@ -102,7 +102,7 @@ kubectl -n werft logs -l app.kubernetes.io/component=egress-proxy --prefix --tai
 
 Kubernetes에서는 받은 `egress-proxy.log`에 위의 두 `grep`을 같은 꼴로 돌린다. `egress-no-session.log`에는 모든 세션의 줄이 섞여 있으므로 시각과 host로 이 세션의 것을 가린다.
 
-worker 컨테이너와 Pod는 종료 뒤 scheduler가 지우므로 worker 로그는 로그 수집기로 보내 둔 것만 남는다([관측·로그·트레이스](/run-server/self-hosting/observability)). 감사 기록은 workspace의 보존 기간이 지나면 지워지므로 내보내 둔다([감사 기록과 보존 기간](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간)).
+worker 컨테이너와 Pod는 종료 뒤 scheduler가 지우므로 worker 로그는 로그 수집기로 보내 둔 것만 남는다([관측·로그·트레이스](/run-server/self-hosting/observability)). 감사 기록은 workspace의 보존 기간이 지나도 DB에서 지워지지 않는다. 감사 기록 화면에는 그 기간 안의 것만 보인다([감사 기록과 보존 기간](/run-server/self-hosting/users-and-keys#6-감사-기록과-보존-기간)).
 
 ### 5. 세션을 닫고 새 세션으로
 

@@ -68,6 +68,7 @@ import {
 } from "./routes/login-providers.tsx";
 import { LoginSessionsScreen } from "./routes/login-sessions.tsx";
 import { MembersLayout, MembersScreen } from "./routes/members.tsx";
+import { MoreScreen } from "./routes/more.tsx";
 import { NetworkAccessScreen } from "./routes/network-access.tsx";
 import {
   type OperationsSearch,
@@ -283,6 +284,13 @@ const dmAgent = createRoute({
   validateSearch: (search: Record<string, unknown>): DmSearch =>
     dmSearch(search),
   component: DmAgentScreen,
+});
+
+// The phone's fourth tab: the admin rows and the account.
+const more = createRoute({
+  getParentRoute: () => authed,
+  path: "/more",
+  component: MoreScreen,
 });
 
 const linkedAccounts = createRoute({
@@ -614,6 +622,7 @@ const routeTree = root.addChildren([
     mySessions,
     dm,
     dmAgent,
+    more,
     linkedAccounts,
     slackLink,
     githubLink,

@@ -162,9 +162,15 @@ export type StoredLaunchIntent = Omit<
   | "launchSpec"
   | "issueBootstrapNonce"
   | "bootstrapCredentialState"
+  | "forPerson"
 > & {
   image: string | null;
   resources: ExecutionResources | null;
+  /**
+   * Whose share the launch was reserved for; null on a launch reserved
+   * before it was kept. Absent where a store does not read it.
+   */
+  queueOwner?: QueueOwnerKey | null;
 };
 
 /**
@@ -455,6 +461,11 @@ export type PendingWorkspaceReclaim = {
 /** Where the drain of a claimed launch stands (`requestDrain`). */
 export type DrainState = {
   /**
+   * Nothing was asked and nothing written (`replacementWaits`): the worker
+   * is left to capture and go by itself, and is handed turns as before.
+   */
+  awaitsCheckpoint: boolean;
+  /**
    * The worker is not at a boundary yet: a turn on the session it serves is
    * still open, or it has not asked for its first input (still starting up).
    */
@@ -590,11 +601,14 @@ export interface SchedulerStore {
    * the turn however long it runs. Answered under the lock a worker's
    * next-input takes, so `busy: false` means no turn can start on it any
    * more. Null when the launch holds no binding, has given its slot back,
-   * or was asked to go.
+   * or was asked to go. With `uncoveredWaitMs`, a worker `replacementWaits`
+   * leaves alone is not asked (`awaitsCheckpoint`), judged under the same
+   * lock; left out or null, every worker is asked.
    */
   requestDrain(
     ref: ExecutionRef,
     deadlineMs: number | null,
+    uncoveredWaitMs?: number | null,
   ): Promise<DrainState | null>;
   /**
    * The replacement landed: the resource built from the intent is up. Clears

@@ -144,7 +144,7 @@ describe("워크스페이스 설정", () => {
       },
     });
     const input = (await screen.findByLabelText(
-      "보존 기간(일)",
+      "보여 줄 기간(일)",
     )) as HTMLInputElement;
     expect(input.value).toBe("90");
     const unit = input.nextElementSibling;
@@ -155,7 +155,7 @@ describe("워크스페이스 설정", () => {
         .split(" ")
         .map((id) => document.getElementById(id)?.textContent),
     ).toEqual([
-      "허용·거절한 요청 기록을 이 기간 동안 보관합니다.",
+      "감사 기록 화면에 허용·거절한 요청을 이 기간만큼 보여 줍니다. 기록은 지우지 않습니다.",
       "30일보다 짧게 할 수 없고, 어드민만 바꿀 수 있습니다.",
     ]);
     const user = await setupUser();
@@ -163,7 +163,7 @@ describe("워크스페이스 설정", () => {
     await user.type(input, "180");
     await user.click(retentionSave());
     expect((await screen.findByRole("status")).textContent).toBe(
-      "감사 기록을 180일 보존합니다.",
+      "감사 기록 화면에 180일치를 보여 줍니다.",
     );
     expect(
       api.calls.filter((c) => c.method === "POST").map((c) => c.body),
@@ -191,7 +191,7 @@ describe("워크스페이스 설정", () => {
       "GET /v1/auth/me": () => json(200, ownerMe()),
     });
     const input = (await screen.findByLabelText(
-      "보존 기간(일)",
+      "보여 줄 기간(일)",
     )) as HTMLInputElement;
     expect(input.value).toBe("90");
     // Another owner raised it; the next read brings the new value.
@@ -213,7 +213,7 @@ describe("워크스페이스 설정", () => {
       },
     });
     const input = (await screen.findByLabelText(
-      "보존 기간(일)",
+      "보여 줄 기간(일)",
     )) as HTMLInputElement;
     const user = await setupUser();
     await user.clear(input);
@@ -223,7 +223,7 @@ describe("워크스페이스 설정", () => {
     await user.type(input, "200");
     release();
     expect((await screen.findByRole("status")).textContent).toBe(
-      "감사 기록을 180일 보존합니다.",
+      "감사 기록 화면에 180일치를 보여 줍니다.",
     );
     expect(input.value).toBe("200");
   });
@@ -231,9 +231,9 @@ describe("워크스페이스 설정", () => {
   for (const [typed, reason] of [
     [
       "29",
-      "감사 기록은 30일보다 짧게 보존할 수 없습니다. 30일 이상(최대 3650일)으로 정하세요.",
+      "감사 기록 화면에는 30일보다 짧게 보여 줄 수 없습니다. 30일 이상(최대 3650일)으로 정하세요.",
     ],
-    ["90.5", "보존 기간은 소수 없이 일 단위의 정수로 정하세요."],
+    ["90.5", "보여 줄 기간은 소수 없이 일 단위의 정수로 정하세요."],
   ] as const)
     test(`${typed}일은 서버에 보내지 않고 그 이유를 보인다`, async () => {
       const { api } = renderAt("/settings/workspace", {
@@ -241,7 +241,7 @@ describe("워크스페이스 설정", () => {
         [`POST ${RETENTION}`]: () =>
           apiError(400, "BAD_REQUEST", "Invalid request body"),
       });
-      const input = await screen.findByLabelText("보존 기간(일)");
+      const input = await screen.findByLabelText("보여 줄 기간(일)");
       const user = await setupUser();
       await user.clear(input);
       await user.type(input, typed);
@@ -267,13 +267,13 @@ describe("워크스페이스 설정", () => {
       [`POST ${RETENTION}`]: () =>
         apiError(400, "BAD_REQUEST", "Invalid request body"),
     });
-    const input = await screen.findByLabelText("보존 기간(일)");
+    const input = await screen.findByLabelText("보여 줄 기간(일)");
     const user = await setupUser();
     await user.clear(input);
     await user.type(input, "99999");
     await user.click(retentionSave());
     expect((await screen.findByRole("alert")).textContent).toBe(
-      "감사 기록은 최대 3650일까지 보존할 수 있습니다. 3650일 이하로 정하세요.",
+      "감사 기록 화면에는 최대 3650일까지 보여 줄 수 있습니다. 3650일 이하로 정하세요.",
     );
   });
 
@@ -648,7 +648,7 @@ describe("워크스페이스 설정", () => {
       "GET /v1/auth/me": () => json(200, memberMe()),
     });
     expect(
-      await screen.findByText("감사 기록을 90일 보존합니다."),
+      await screen.findByText("감사 기록 화면에 90일치를 보여 줍니다."),
     ).toBeDefined();
     expect(
       screen.getByText("Slack 게스트는 에이전트를 쓸 수 없습니다."),
