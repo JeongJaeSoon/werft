@@ -19,15 +19,12 @@ import {
 } from "../schema.ts";
 import { seedLoginProvider } from "../testing/login-provider.ts";
 import { listenForWakes } from "../testing/session-wakes.ts";
-import {
-  createWebSession,
-  resolveWebSession,
-  signInWithExternalIdentity,
-} from "./identity.ts";
+import { createWebSession, signInWithExternalIdentity } from "./identity.ts";
 import {
   createPostgresLoginProviderStore,
   disableLoginProvider,
 } from "./login-providers.ts";
+import { resolveWebSession } from "./login-sessions.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
 const KEY = SecretKey.fromHex("ab".repeat(32), "test");

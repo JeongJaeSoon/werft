@@ -578,6 +578,7 @@ describe("홈 요약", () => {
     expires_at: inDays(3),
     revoked_at: null,
     last_used_at: null,
+    lifetime_applied_at: null,
   };
   /** Each card as title, headline and its label/value rows. */
   const cards = (overview: HTMLElement) =>
@@ -1215,7 +1216,7 @@ describe("홈 요약", () => {
               "결제 담당",
               expect.stringMatching(/^(\d{4}\/)?\d{1,2}\/\d{1,2} 만료$/),
             ],
-            ["에이전트", "릴리스 1 · 초안 1"],
+            ["에이전트", "활성 1 · 초안 1"],
           ],
         },
       ]),
@@ -1263,7 +1264,7 @@ describe("홈 요약", () => {
         "에이전트 없음",
         "—",
         expect.stringMatching(/^작업 상태: 답변 대기\d+(분|시간|일)$/),
-        expect.stringMatching(/^\d+월 \d+일 (오전|오후) \d{2}:\d{2}$/),
+        "10월 1일 09:00",
         "진행 중",
       ],
       [
@@ -1271,7 +1272,7 @@ describe("홈 요약", () => {
         "에이전트 없음",
         "—",
         "작업 상태: 쉬는 중",
-        expect.stringMatching(/^\d+월 \d+일 (오전|오후) \d{2}:\d{2}$/),
+        "10월 1일 09:00",
         // No finished turn has a run time to show.
         "—",
       ],
@@ -1398,6 +1399,60 @@ describe("홈 요약", () => {
       expect(
         cards(overview).find((card) => card.title === "전체 사용량")?.rows,
       ).toContainEqual(["성과물 저장", "300 MB 이상"]),
+    );
+  });
+
+  const installationAt = (idle: number | null) =>
+    ({
+      ...homeRoutes(),
+      "GET /v1/limits": () =>
+        json(200, {
+          ...limits,
+          usage: {
+            ...limits.usage,
+            sessions: {
+              queued: 0,
+              running: 4,
+              needs_input: 2,
+              idle,
+              failed: 0,
+              stopped: 0,
+              total: idle,
+            },
+          },
+        }),
+    }) as const;
+  const progress = async () =>
+    cards(await screen.findByRole("region", { name: "한눈에 보기" })).find(
+      (card) => card.title === "진행 상황",
+    );
+
+  test("설치 관리자의 진행 상황은 /v1/limits의 설치 전체 수를 쓴다", async () => {
+    renderAt("/", installationAt(1_412_003));
+    await waitFor(async () =>
+      expect(await progress()).toMatchObject({
+        value: "1,412,009",
+        rows: [
+          ["답변 대기", "2"],
+          ["작업 중", "4"],
+          ["쉬는 중", "1,412,003"],
+        ],
+      }),
+    );
+    expect(screen.getByText("설치 전체 세션")).toBeTruthy();
+  });
+
+  test("설치 전체 쉬는 중이 null(1,000 넘음)이면 진행 상황은 1,000+로 쓴다", async () => {
+    renderAt("/", installationAt(null));
+    await waitFor(async () =>
+      expect(await progress()).toMatchObject({
+        value: "1,000+",
+        rows: [
+          ["답변 대기", "2"],
+          ["작업 중", "4"],
+          ["쉬는 중", "1,000+"],
+        ],
+      }),
     );
   });
 

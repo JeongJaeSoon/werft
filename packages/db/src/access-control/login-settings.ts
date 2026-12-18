@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import {
+  API_KEY_APPLY_GRACE_DAYS,
   isWorkspaceManager,
   parseRequestId,
   type ReceiptOperation,
@@ -22,9 +23,10 @@ import {
   sql,
 } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { DB_NOW } from "../db-clock.ts";
+import { DB_NOW, dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import {
+  apiKeys,
   loginMethods,
   loginProviders,
   loginSettings,
@@ -35,8 +37,8 @@ import {
 import {
   insertRequestReceipt,
   insertSystemReceipt,
+  secretOwnerWorkspace,
 } from "../sessions/index.ts";
-import { secretOwnerWorkspace } from "../sessions/installation-settings.ts";
 import { notDeleted } from "../soft-delete.ts";
 import { wakeRevokedWebSessions } from "./web-session-wake.ts";
 
@@ -346,6 +348,34 @@ export async function enablePasswordLoginAsOperator(
   });
 }
 
+/** The row's lifetime columns under the names the API gives them. */
+const lifetimeColumns = {
+  web_session_max_days: loginSettings.webSessionMaxDays,
+  personal_key_max_days: loginSettings.personalKeyMaxDays,
+  agent_key_max_days: loginSettings.agentKeyMaxDays,
+  operator_key_max_days: loginSettings.operatorKeyMaxDays,
+  org_admin_key_max_days: loginSettings.orgAdminKeyMaxDays,
+};
+
+type AppliedKind = "personal" | "agent";
+
+/** The kinds whose keys an apply moves: those with a maximum. */
+function kindsWithMaximum(row: {
+  personal: number | null;
+  agent: number | null;
+}): AppliedKind[] {
+  return (["personal", "agent"] as const).filter((kind) => row[kind] !== null);
+}
+
+/** The live keys of a workspace with no expiry, of the kinds given. */
+const keysWithoutExpiry = (workspaceId: string, kinds: AppliedKind[]) =>
+  and(
+    eq(apiKeys.workspaceId, workspaceId),
+    inArray(apiKeys.kind, kinds),
+    isNull(apiKeys.expiresAt),
+    isNull(apiKeys.revokedAt),
+  );
+
 export function createPostgresLoginSettingsStore(
   db: Database,
 ): LoginSettingsStore {
@@ -493,6 +523,130 @@ export function createPostgresLoginSettingsStore(
             emergencyAdminUserId: userId,
           }),
           sessionsRevoked,
+        };
+      });
+    },
+
+    async readCredentialLifetimes() {
+      const [row] = await db.select(lifetimeColumns).from(loginSettings);
+      if (!row) throw new Error("login_settings has no row");
+      return row;
+    },
+
+    setCredentialLifetimes({ change, audit }) {
+      return db.transaction(async (tx) => {
+        const [before] = await tx
+          .select(lifetimeColumns)
+          .from(loginSettings)
+          .for("update");
+        // Only this row is written: a key keeps the expiry it was issued
+        // with, and a sign-in is judged against the row when it is used.
+        const [after] = await tx
+          .update(loginSettings)
+          .set({
+            webSessionMaxDays: change.web_session_max_days,
+            personalKeyMaxDays: change.personal_key_max_days,
+            agentKeyMaxDays: change.agent_key_max_days,
+            operatorKeyMaxDays: change.operator_key_max_days,
+            orgAdminKeyMaxDays: change.org_admin_key_max_days,
+            updatedAt: DB_NOW,
+          })
+          .returning(lifetimeColumns);
+        if (!before || !after) throw new Error("login_settings has no row");
+        await writeUserWorkspaceReceipt(tx, audit, "set_credential_lifetimes", {
+          before,
+          after,
+        });
+        return after;
+      });
+    },
+
+    async previewCredentialLifetimeApply(workspaceId) {
+      const [maximum] = await db
+        .select({
+          personal: loginSettings.personalKeyMaxDays,
+          agent: loginSettings.agentKeyMaxDays,
+        })
+        .from(loginSettings);
+      if (!maximum) throw new Error("login_settings has no row");
+      const kinds = kindsWithMaximum(maximum);
+      const rows =
+        kinds.length === 0
+          ? []
+          : await db
+              .select({
+                kind: apiKeys.kind,
+                count: sql<number>`count(*)::int`,
+                lastUsedAt: sql`max(${apiKeys.lastUsedAt})`.mapWith(
+                  apiKeys.lastUsedAt,
+                ),
+              })
+              .from(apiKeys)
+              .where(keysWithoutExpiry(workspaceId, kinds))
+              .groupBy(apiKeys.kind);
+      const of = (kind: AppliedKind) => {
+        if (!kinds.includes(kind)) return null;
+        const row = rows.find((found) => found.kind === kind);
+        return {
+          count: row?.count ?? 0,
+          last_used_at: row?.lastUsedAt?.toISOString() ?? null,
+        };
+      };
+      return {
+        personal: of("personal"),
+        agent: of("agent"),
+        operator_without_expiry: await db.$count(
+          apiKeys,
+          and(
+            eq(apiKeys.kind, "operator"),
+            isNull(apiKeys.expiresAt),
+            isNull(apiKeys.revokedAt),
+          ),
+        ),
+      };
+    },
+
+    applyCredentialLifetimes(audit) {
+      return db.transaction(async (tx) => {
+        // Shared with a change of the lifetimes, which waits for this apply
+        // or is seen by it.
+        const [maximum] = await tx
+          .select({
+            personal: loginSettings.personalKeyMaxDays,
+            agent: loginSettings.agentKeyMaxDays,
+          })
+          .from(loginSettings)
+          .for("share");
+        if (!maximum) throw new Error("login_settings has no row");
+        const now = await dbNow(tx);
+        const expiresAt = new Date(
+          now.getTime() + API_KEY_APPLY_GRACE_DAYS * 86_400_000,
+        );
+        const kinds = kindsWithMaximum(maximum);
+        const moved =
+          kinds.length === 0
+            ? []
+            : await tx
+                .update(apiKeys)
+                .set({ expiresAt, lifetimeAppliedAt: now })
+                .where(keysWithoutExpiry(audit.workspaceId, kinds))
+                .returning({ kind: apiKeys.kind });
+        const counts = {
+          personal: moved.filter((key) => key.kind === "personal").length,
+          agent: moved.filter((key) => key.kind === "agent").length,
+        };
+        if (moved.length > 0) {
+          await writeUserWorkspaceReceipt(
+            tx,
+            audit,
+            "apply_credential_lifetimes",
+            { ...counts, expires_at: expiresAt.toISOString() },
+          );
+        }
+        return {
+          ...counts,
+          expires_at: expiresAt.toISOString(),
+          receipt_id: moved.length > 0 ? audit.receiptId : null,
         };
       });
     },

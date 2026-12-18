@@ -108,15 +108,22 @@ finish() {
 }
 trap finish EXIT
 
-# up.sh with the fake model.
+# up.sh with the fake model, as an install from before worker.namespace: its
+# scheduler names no worker namespace and launches workers in the release
+# namespace. Every upgrade below leaves worker.namespace unset and must keep
+# them there.
 step install
 mkdir -p "$STATE_DIR"
 chmod 700 "$STATE_DIR"
 rm -rf "${work:?}"
 mkdir -p "$work"
-"$here/up.sh"
+printf 'worker:\n  namespace:\n    name: %s\n' "$NAMESPACE" >"$work/legacy-values.yaml"
+EXTRA_VALUES="$work/legacy-values.yaml" "$here/up.sh"
 echo "kind: $(kind version)"
-helm get values "$RELEASE" --namespace "$NAMESPACE" -o json >"$work/release-values.json"
+k set env "deploy/${fullname}-scheduler" EXECUTION_K8S_NAMESPACE-
+k rollout status "deploy/${fullname}-scheduler" --timeout=600s
+helm get values "$RELEASE" --namespace "$NAMESPACE" -o json |
+  jq 'del(.worker.namespace)' >"$work/release-values.json"
 # A reused cluster may not start at revision 1; the rollback target is this one.
 base="$(helm status "$RELEASE" --namespace "$NAMESPACE" -o json | jq .version)"
 pass
@@ -158,6 +165,28 @@ open_api
 # Every session runs an agent release: the first owner releases the checks'
 # agent and its key, in a 0600 header file, starts the sessions.
 kind_release_key "http://127.0.0.1:${API_PORT}" "$auth" || fail "the checks' agent was not released"
+# Product timers the scenes outlast, each with its default and the longest a
+# scene spends under it, hooks included (S1 and S3 wait on a permission
+# across upgrades, S4 idles across one; the isolation-check hook adds about
+# 37 s to each upgrade):
+#   pending_request_park_after_sec 300: S1 waits up to 240 s, S3 up to 440 s.
+#     The request is to stay on its worker, so park no sooner than the
+#     request's own pending_request_ttl_sec (1800): such a request never
+#     parks, and expires after 30 minutes instead.
+#   worker_idle_sec 120: S4 idles up to 150 s before its second turn, in the
+#     worker the upgrade is to carry. Fixed when a worker starts, so saved
+#     before any scene launches one.
+# No scene waits for a park or an idle end; each frees a worker by pausing.
+# The rest (lease 30 s, pending_request_ttl_sec 1800, max_turn_seconds 3600,
+# turn_stall_after_sec 1800) are longer than any scene or not stretched by
+# a hook.
+sed -n 's/^Cookie: //p' "${auth}.approve" |
+  bun run "$root/scripts/lib/execution-settings.ts" "http://127.0.0.1:${API_PORT}" \
+    '{"pending_request_park_after_sec":1800,"worker_idle_sec":1800}' >/dev/null ||
+  fail "the scenes' execution settings were not saved"
+# Another api replica, and the scheduler, read a save within 10 s
+# (CATALOG_REFRESH_MS).
+sleep 11
 
 wait_turn() {
   local sid="$1" turn="$2" status="" _
@@ -176,6 +205,12 @@ wait_session() {
     sleep 1
   done
   fail "${sid}: ${what} never held ($(get "/v1/sessions/${sid}" | jq -c '{status, admission_state}'))"
+}
+# parks_late <sid>: its pending request does not park while the upgrades run.
+parks_late() {
+  get "/v1/sessions/$1/pending-requests" |
+    jq -e '.items[0].park_at | . == null or ((sub("\\.[0-9]+Z$"; "Z") | fromdateiso8601) - now > 1200)' >/dev/null ||
+    fail "$1's request parks before the upgrades are done"
 }
 # The event ids of a session as the stream gives them from the start.
 event_ids() {
@@ -214,12 +249,13 @@ new_session() {
   post /v1/sessions "$(jq -nc --arg m "GATE-SPEC ${spec}" --arg r "$KIND_RELEASE_ID" '{agent_release_id: $r, repository_id: "sample-app", message: $m}')" |
     jq -r .session_id
 }
-s1="$(new_session '{"id":"upgrade-wait","final":"approved turn done","steps":[{"tool":"Write","input":{"file_path":".claude/up.txt","content":"upgrade\n"}}]}')"
+s1="$(new_session '{"id":"upgrade-wait","final":"approved turn done","steps":[{"tool":"Write","input":{"file_path":".kube/up.txt","content":"upgrade\n"}}]}')"
 s2="$(new_session '{"id":"upgrade-paused","steps":[],"final":"turn one done"}')"
 echo "S1 ${s1} waits for an approval; S2 ${s2} gets paused"
 wait_session "waiting for input" '.status == "needs_input"' "$s1"
 request_before="$(get "/v1/sessions/${s1}/pending-requests" | jq -r '.items[0].request_id')"
 [ -n "$request_before" ] && [ "$request_before" != null ] || fail "S1 has no pending request"
+parks_late "$s1"
 worker_before="$(worker_pods "$s1")"
 [ "$(echo "$worker_before" | grep -c .)" = 1 ] || fail "S1 does not have exactly one worker Pod: ${worker_before}"
 echo "S1 waits on ${request_before} in ${worker_before}"
@@ -321,6 +357,15 @@ for component in api scheduler reconciler; do
   echo "${component}: first new Pod created ${first_new}"
   [ "$migrate_done" -le "$first_new" ] || fail "a new ${component} Pod was created before migrate finished"
 done
+# An install from before worker.namespace stays where it was: the upgrade
+# gives the scheduler the release namespace, nothing to move out of, and no
+# namespace of the workers' own.
+[ "$(kind_worker_namespace)" = "$NAMESPACE" ] ||
+  fail "the upgrade moved the workers to '$(kind_worker_namespace)'"
+[ -z "$(k get "deploy/${fullname}-scheduler" -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="EXECUTION_K8S_PREVIOUS_NAMESPACE")].value}')" ] ||
+  fail "the upgrade started a move out of the release namespace"
+[ -z "$(kubectl get namespace "${NAMESPACE}-workers" -o name --ignore-not-found)" ] ||
+  fail "the upgrade made a namespace ${NAMESPACE}-workers"
 open_api
 [ "$(get "/v1/sessions/${s1}" | jq -r .status)" = needs_input ] || fail "S1 no longer waits for input"
 request_now="$(get "/v1/sessions/${s1}/pending-requests" | jq -r '.items[0].request_id')"
@@ -480,9 +525,10 @@ pause_session() {
 pause_session "$s1"
 pause_session "$s2"
 checkpoint_list="$(get "/v1/sessions/${s2}" | jq '.durability.checkpoint_revision')"
-s3="$(new_session '{"id":"list-wait","final":"list turn done","steps":[{"tool":"Write","input":{"file_path":".claude/list.txt","content":"list\n"}}]}')"
+s3="$(new_session '{"id":"list-wait","final":"list turn done","steps":[{"tool":"Write","input":{"file_path":".kube/list.txt","content":"list\n"}}]}')"
 wait_session "waiting for input" '.status == "needs_input"' "$s3"
 request_s3="$(get "/v1/sessions/${s3}/pending-requests" | jq -r '.items[0].request_id')"
+parks_late "$s3"
 worker_s3="$(worker_pods "$s3")"
 [ "$(echo "$worker_s3" | grep -c .)" = 1 ] || fail "S3 does not have exactly one worker Pod: ${worker_s3}"
 echo "S2 paused at checkpoint revision ${checkpoint_list}; S3 ${s3} waits on ${request_s3} in ${worker_s3}"

@@ -439,16 +439,21 @@ export type SurfaceUnansweredTurn = SurfaceLinkedTurnTarget & {
    * A failed turn a budget account refused (recordBudgetAccountRefusal):
    * its notice says so in place of "try again". `first`: the session's first
    * refusal while the limit holds (no told refusal on an earlier turn since
-   * the last completed one, in the same UTC month), told in the thread; a
+   * the last completed one, in the same budget month), told in the thread; a
    * later one goes only to the person who asked, except in a direct message.
    * `reserveCost`: the call's reserved cost (a decimal string) when only that
    * reserve took the account over its line; null when it spent to the line,
-   * or an older image kept the refusal. Null or absent otherwise.
+   * or an older image kept the refusal. `timeZone`: the budget time zone its
+   * month lifts in; absent when an older image kept it, which lifts in UTC.
+   * `liftsOn`: the day it lifts on there, absent likewise.
+   * Null or absent otherwise.
    */
   budgetRefusal?: {
     owner: BudgetOwnerKind;
     first: boolean;
     reserveCost?: string | null;
+    timeZone?: string | null;
+    liftsOn?: string | null;
   } | null;
   /**
    * Which of the session's own limits refused a call of the turn, as
@@ -819,6 +824,8 @@ export type SurfaceCardRendered =
   | "rejected"
   | "expired"
   | "closed"
+  | "stopped"
+  | "workspaceStopped"
   | "done"
   | "started";
 

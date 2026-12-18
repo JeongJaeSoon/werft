@@ -14,7 +14,7 @@ API キーは `/v1` セッション API を呼ぶ Bearer トークン（`Authori
 | 種類 | 発行できる人 | アクセス範囲 |
 | --- | --- | --- |
 | 個人キー (`personal`) | すべてのメンバー（自分用のみ） | 発行者の現在のロールとキー scope の共通部分 |
-| エージェントキー (`agent`) | ワークスペース admin、対象エージェント管理者 | 指定したエージェントのリリース・セッションのみ |
+| エージェントキー (`agent`) | ワークスペース admin、対象エージェント管理者 | 指定したエージェントの設定・セッションのみ |
 
 個人キーは発行した人として動作し、そのアカウントが無効化されると `401` で止まります。エージェントキーはキー自体として動作するため、発行者が離れても有効です。
 
@@ -28,7 +28,7 @@ API キーは `/v1` セッション API を呼ぶ Bearer トークン（`Authori
 
 必要な scope がないと本文を読む前に `403 FORBIDDEN` が返ります。個人キー・エージェントキーのどちらも `sessions:approve` を付けて発行できますが、権限リクエストと質問に回答すると `403 FORBIDDEN`（`reason_code: role`）で拒否されます。回答は Webコンソールや Slack でログインした人のみ行え、開発用サーバーの運用者キー（`scripts/local.sh key`）だけが例外です。PR は `sessions:write`（セッション作成キー）か、共有範囲内の別キー（`sessions:read`・`sessions:approve`）で開けます（[権限](/agents/permissions)、[承認用のキーを分けて使う](/sdk#separate-approval-key)）。
 
-任意の `name` は前後空白を除き 1〜64 文字（未指定は `null`）です。`expires_at` を省略すると取り消すまで有効になり、Webコンソールの **新しいエージェントキー** 画面では既定で 90 日後が入力されます（空欄で期限なし）。**組織管理キー**（Terraform・CI・SCIM 用）は未提供で admin 画面に **準備中です** と表示され、提供時は有効期限が必須になります。
+任意の `name` は前後空白を除き 1〜64 文字（未指定は `null`）です。key の有効期限は発行時に決まります。`expires_at` を省略すると今から 90 日後に期限切れになり、それより先の日付は、その種類の key の最大有効期間（管理者が変えていなければ 365 日）まで受け付けます。最大有効期間を超える日付は `400 BAD_REQUEST` になり、`details.reason_code: expires_beyond_max` と最大日数（`details.max_days`）が付きます。Webコンソールの **新しいエージェントキー** 画面では既定で 90 日後が入力され、空欄にしても同じ 90 日です。管理者がその種類の最大有効期間をなしにしたインストールでのみ、`expires_at` なしで発行した key は取り消すまで有効です（[ログインとキーの最大有効期間](/run-server/self-hosting/users-and-keys#로그인과-키의-최대-수명)）。最大有効期間を変えると、その後に発行する key から効き、すでにある key の期限はそのままです。有効期限のない key は、管理者が最大有効期間を適用したときにだけ、その時点から 30 日後の期限を受け取ります。**組織管理キー**（Terraform・CI・SCIM 用）は未提供で admin 画面に **準備中です** と表示され、提供時は有効期限が必須になります。
 
 ## 1. API キーを発行する
 
@@ -45,7 +45,7 @@ curl -sS -w '\n' "$API/v1" -H "Authorization: Bearer $MY_KEY"
 
 ## 2. 一覧の確認と取り消し
 
-`GET /v1/api-keys` は自分の個人キーと管理対象エージェントのキーのみ返し、秘密値は含まれません。`last_used_at` は最終認証時刻でキーごとに 1 分に最大 1 回記録されます（同じキーでセッションへ書き込み中なら次回記録、記録なしは `null`）。`created_by_user` は発行者 ID と現在の表示名（離脱・無効化後も保持、運用者 CLI キーは `null`）です。
+`GET /v1/api-keys` は自分の個人キーと管理対象エージェントのキーのみ返し、秘密値は含まれません。`last_used_at` は最終認証時刻でキーごとに 1 分に最大 1 回記録されます（同じキーでセッションへ書き込み中なら次回記録、記録なしは `null`）。`created_by_user` は発行者 ID と現在の表示名（離脱・無効化後も保持、運用者 CLI キーは `null`）です。`lifetime_applied_at` は、管理者が最大有効期間を適用し、有効期限のなかったその key に今の `expires_at` を与えた時刻で、ほかの key では `null` です。
 
 ```bash
 curl -sS "$API/v1/api-keys" "${WEB[@]}" | jq -c --arg id "$KEY_ID" '.items[] | select(.id == $id) | {kind, name, scopes, revoked_at, used: (.last_used_at != null), issuer: .created_by_user.display_name}'
@@ -97,7 +97,7 @@ scripts/local.sh key <owner> --scopes sessions:read,sessions:write
 scripts/local.sh key --workspace <workspace-id> --personal <user-id> --scopes sessions:read,sessions:write
 ```
 
-`--workspace` は `--personal` と組でのみ使用でき、単独指定や `<owner>` へのワークスペース ID 指定は拒否されます。エージェントキーは Webコンソールか `POST /v1/api-keys` で発行し、セッション実行には `sessions:read`・`sessions:write`・`sessions:control` を付けます。
+`--workspace` は `--personal` と組でのみ使用でき、単独指定や `<owner>` へのワークスペース ID 指定は拒否されます。CLI で発行した key も発行から 90 日後に期限切れになり、別の長さはインストールの最大有効期間の範囲で `--expires-in-days <days>` で指定します。エージェントキーは Webコンソールか `POST /v1/api-keys` で発行し、セッション実行には `sessions:read`・`sessions:write`・`sessions:control` を付けます。
 
 ## 次のステップ
 

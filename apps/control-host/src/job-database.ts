@@ -1,7 +1,7 @@
 import * as schema from "@werft-ai/db";
 import { CommitNoticeSender, sendNoticesAfterCommit } from "@werft-ai/db";
 import { createEnforcedPool, JOB_POOL_TIMEOUTS } from "@werft-ai/db/pool";
-import type { StructuredLogger } from "@werft-ai/observability";
+import { type StructuredLogger, withheldParams } from "@werft-ai/observability";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Pool } from "pg";
 
@@ -82,5 +82,25 @@ export async function withRoleDatabase<T>(
     );
   } finally {
     await notices.close();
+  }
+}
+
+/**
+ * What a command did not catch, on stderr with exit 1 as an uncaught throw
+ * would, but without what the runtime prints of it: a failed query's
+ * parameter values, and every property of the error beside them.
+ */
+export function reportUncaught(error: unknown): void {
+  const text = error instanceof Error ? (error.stack ?? error.message) : error;
+  console.error(withheldParams(String(text)));
+  process.exitCode = 1;
+}
+
+/** Runs a command's entry point; what it throws is reportUncaught's. */
+export async function runReported(main: () => Promise<void>): Promise<void> {
+  try {
+    await main();
+  } catch (error) {
+    reportUncaught(error);
   }
 }

@@ -6,6 +6,7 @@ import { createLogger } from "@werft-ai/observability";
 import {
   LAUNCH_STARTS_AT_ONCE,
   messageOf,
+  passFailed,
   runScheduler,
   type SchedulerRunSummary,
 } from "@werft-ai/platform";
@@ -145,27 +146,7 @@ export async function main(
  */
 export function exitCodeFor(summary: SchedulerRunSummary): number {
   if (summary.skipped) return PASS_SKIPPED_EXIT;
-  if (
-    summary.failedLaunches.length > 0 ||
-    summary.imageUnresolved ||
-    summary.imagesRefused.length > 0 ||
-    summary.killFailed.length > 0 ||
-    // A network that could be neither removed nor repaired is a leaked
-    // address pool or a worker without egress; both need someone to look.
-    summary.networkScanFailed ||
-    summary.networksFailed.length > 0 ||
-    summary.orphansUnresolved.length > 0 ||
-    summary.reclaimFailed.length > 0 ||
-    summary.reconcileFailed.length > 0 ||
-    summary.settingsUnread ||
-    // A GC fault, not a GC judgement: `workspacesUnresolved` is deliberate
-    // and stays out of this, but a scan or a removal that threw means disk
-    // is being left behind for a reason nobody has looked at.
-    summary.workspaceScanFailed ||
-    summary.workspacesFailed.length > 0
-  ) {
-    return 1;
-  }
+  if (passFailed(summary)) return 1;
   // A launch waiting out its backoff is one that is failing; one given up
   // on failed its session's input; so did a session out of replacements.
   // Each is one session's trouble, kept in the database, that a restart of

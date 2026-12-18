@@ -299,9 +299,13 @@ export type InstallationHostsWatch = {
 
 /**
  * A wired host one call leaves out: its name and what it answered, but not
- * an address that anything else in the list holds. For the grant whose
- * upstream that host is (the object store's own route); still asked, so a
- * failure of it leaves no list as for any other call.
+ * an address that anything else in the list holds. Where its container's
+ * addresses are read in its place (`inspected`), the ones it answered this
+ * call with are left out of that read too, and no other: a name that
+ * answers with another read container's address leaves that one out. For
+ * the grant whose upstream that host is (the object store's own route, held
+ * to its one host:port); still asked, so a failure of it leaves no list as
+ * for any other call.
  */
 export type InstallationHostsExcept = { except?: string };
 
@@ -638,12 +642,33 @@ export function createInstallationHosts(deps: {
       ),
     );
     if (!configured || before === null) return null;
+    // What the left-out name answered this call's own question with: read
+    // of its container in its place, that is left out with it. Anything
+    // else that holds such an address (another name, a process still
+    // reporting, this process) keeps it in the list below.
+    const left = new Set<string>();
+    for (const [index, { name, key }] of wired.entries()) {
+      if (key !== skipped) continue;
+      const question = asked[index]?.question;
+      for (const answer of known.get(name)?.answers ?? []) {
+        if (answer.question !== question) continue;
+        for (const address of answer.keys) left.add(address);
+      }
+    }
+    const leftOut = (component: string | undefined, address: unknown) =>
+      component === INSPECTED_COMPONENT &&
+      typeof address === "string" &&
+      left.has(answerKey(address) ?? "");
     // After the names: a report that landed while they were asked counts.
     const reported =
       deps.reported === undefined
         ? []
         : await deps.reported().catch(() => null);
-    for (const { addresses } of reported ?? []) note(addresses);
+    for (const { addresses, component } of reported ?? []) {
+      if (Array.isArray(addresses)) {
+        note(addresses.filter((address) => !leftOut(component, address)));
+      }
+    }
     if (reported === null) return null;
     const hosts = new Set<string>(
       wired.flatMap(({ key }) => (key === skipped ? [] : [key])),
@@ -670,6 +695,7 @@ export function createInstallationHosts(deps: {
       for (const address of addresses) {
         const key = answerKey(address);
         if (key === null) return null;
+        if (leftOut(component, address)) continue;
         hosts.add(key);
         // What was read of another's containers is no process at them.
         if (!live || component === INSPECTED_COMPONENT) continue;

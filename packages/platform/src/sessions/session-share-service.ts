@@ -1,6 +1,7 @@
 import {
   ADMIN_SESSION_LIST_LIMIT,
   type ListAdminSessionsResponse,
+  type NewSessionShareScope,
   type SessionShareView,
   type SetSessionShareRequest,
   type SetSessionShareResponse,
@@ -20,6 +21,39 @@ import type {
 // Session share scopes. Reading a share is reading the session; changing it is
 // `session.share`, which the policy gives a person's session to its creator
 // alone and a key's session to its managers.
+
+/**
+ * How a new session starts shared. The place's own scope (a DM, a private
+ * channel) comes before the body's. Only a person signed in to the console
+ * has a choice remembered: a key is no one's hand, and a script would move
+ * the person's next start without them knowing. Omitted, nothing is
+ * remembered, and the remembered choice is never filled in here; nor is it
+ * kept when the body says not to, as a continued private session does.
+ */
+export function startShareOf(
+  input: {
+    shareScope?: "private" | "private_channel";
+    body: {
+      share_scope?: NewSessionShareScope | undefined;
+      remember_share_scope?: boolean | undefined;
+    };
+  },
+  signedInPerson: boolean,
+): {
+  shareScope?: "private" | "private_channel";
+  rememberShareScope?: NewSessionShareScope;
+} {
+  const sent = input.body.share_scope;
+  const scope = input.shareScope ?? (sent === "private" ? sent : undefined);
+  return {
+    ...(scope === undefined ? {} : { shareScope: scope }),
+    ...(signedInPerson &&
+    sent !== undefined &&
+    input.body.remember_share_scope !== false
+      ? { rememberShareScope: sent }
+      : {}),
+  };
+}
 
 function shareView(share: SessionShare): SessionShareView {
   return {
@@ -117,6 +151,13 @@ export function createSessionShareService(deps: {
             "A private channel's session is seen by the channel's members alone",
             undefined,
             { reason_code: "private_channel_session" },
+          );
+        case "private_fixed":
+          throw new SessionServiceError(
+            "REVISION_CONFLICT",
+            "A private session stays its owner's; open a new session to go on with the team",
+            undefined,
+            { reason_code: "private_session" },
           );
         case "unchanged":
           return { share: shareView(result.share), receipt_id: null };

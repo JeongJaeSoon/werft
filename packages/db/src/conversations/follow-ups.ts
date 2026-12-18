@@ -53,6 +53,7 @@ type FollowUpRow = {
   woken_turn_id: ConversationTurnId | null;
   created_at: Date | string;
   ended_at: Date | string | null;
+  held_at: Date | string | null;
 };
 
 const ms = (at: Date | string) => new Date(at).getTime();
@@ -75,6 +76,7 @@ function recordOf(row: FollowUpRow): FollowUpRecord {
     wokenTurnId: row.woken_turn_id,
     createdAt: ms(row.created_at),
     endedAt: row.ended_at === null ? null : ms(row.ended_at),
+    heldAt: row.held_at === null ? null : ms(row.held_at),
   };
 }
 
@@ -194,7 +196,7 @@ async function cancelOpen(
     await tx.execute(sql`
       UPDATE conversation_follow_ups
       SET state = 'cancelled', note = NULL, ended_at = now(),
-        end_reason = ${by.reason},
+        held_at = NULL, end_reason = ${by.reason},
         ended_by_user_id = ${by.userId}::uuid
       WHERE id = ${open.id}::uuid AND state IN ${OPEN}
       RETURNING *`),
@@ -329,7 +331,7 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
           await tx.execute(sql`
             UPDATE conversation_follow_ups f
             SET state = 'replaced', note = NULL, ended_at = now(),
-              end_reason = NULL
+              held_at = NULL, end_reason = NULL
             FROM conversation_follow_ups prev
             WHERE f.id = prev.id AND f.state IN ${OPEN}
               AND f.agent_id = ${turn.agent_id}::uuid
@@ -395,7 +397,7 @@ export function createPostgresFollowUpStore(db: Database): FollowUpStore {
         const [held] = rowsOf<FollowUpRow>(
           await tx.execute(sql`
             UPDATE conversation_follow_ups
-            SET state = 'held', end_reason = ${input.reason}
+            SET state = 'held', end_reason = ${input.reason}, held_at = now()
             WHERE id = ${pending.id}::uuid AND state = 'pending'
             RETURNING *`),
         );

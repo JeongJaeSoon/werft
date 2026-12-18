@@ -47,6 +47,7 @@ function followUp(over: Partial<FollowUp> = {}): FollowUp {
     due_at: DUE,
     created_at: "2026-12-16T00:00:00.000Z",
     ended_at: null,
+    held_at: null,
     asked_by: { kind: "user", user_id: USER_ID },
     ended_by_user_id: null,
     armed_turn_id: crypto.randomUUID(),

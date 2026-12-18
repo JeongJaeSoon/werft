@@ -91,7 +91,8 @@ finish() {
     k logs "job/${fullname}-migrate" --tail=60 >&2 || true
   fi
   if [ -f "$KUBECONFIG" ]; then
-    k delete pod replicas-probe --ignore-not-found --wait=false >/dev/null 2>&1 || true
+    [ -z "${worker_namespace:-}" ] ||
+      kubectl -n "$worker_namespace" delete pod replicas-probe --ignore-not-found --wait=false >/dev/null 2>&1 || true
   fi
   if [ -n "$created" ] && [ "${KEEP_CLUSTER:-}" != 1 ]; then
     "$here/up.sh" down || true
@@ -222,10 +223,10 @@ assert_once() {
 
 # Four turns' worth of permission questions: each Write step asks, the session
 # waits, and the answer goes to the other replica than the one reading.
-# A write under .claude/ goes to a person in every mode, auto included.
+# A write under .kube/ goes to a person in every mode, auto included.
 asks=4
 spec="$(jq -nc --argjson n "$asks" '{id: "replicas-flow", final: "replicas flow done",
-  steps: [range(0; $n) | {tool: "Write", input: {file_path: (".claude/hello" + tostring + ".txt"), content: "replicas\n"}}]}')"
+  steps: [range(0; $n) | {tool: "Write", input: {file_path: (".kube/hello" + tostring + ".txt"), content: "replicas\n"}}]}')"
 body="$(jq -nc --arg m "GATE-SPEC ${spec}" --arg r "$KIND_RELEASE_ID" '{agent_release_id: $r, repository_id: "sample-app", message: $m}')"
 created_session="$(post "$PORT_A" /v1/sessions "$body")"
 sid="$(echo "$created_session" | jq -r .session_id)"
@@ -347,8 +348,12 @@ pass
 step proxy
 installation="$(k get "deploy/${fullname}-scheduler" \
   -o jsonpath='{.spec.template.spec.containers[0].env[?(@.name=="EXECUTION_INSTALLATION_ID")].value}')"
-k delete pod replicas-probe --ignore-not-found --wait >/dev/null
-k apply -f - >/dev/null <<EOF
+# Where the proxy admits workers from.
+worker_namespace="$(kind_worker_namespace)"
+[ -n "$worker_namespace" ] || fail "the scheduler names no worker namespace"
+kw() { kubectl -n "$worker_namespace" "$@"; }
+kw delete pod replicas-probe --ignore-not-found --wait >/dev/null
+kw apply -f - >/dev/null <<EOF
 apiVersion: v1
 kind: Pod
 metadata:
@@ -368,11 +373,11 @@ spec:
         readOnlyRootFilesystem: true
         capabilities: {drop: [ALL]}
 EOF
-k wait --for=condition=Ready pod/replicas-probe --timeout=120s >/dev/null
+kw wait --for=condition=Ready pod/replicas-probe --timeout=120s >/dev/null
 for pod in "${proxy_pods[@]}"; do
   ip="$(k get "pod/${pod}" -o jsonpath='{.status.podIP}')"
   # Any HTTP status proves this replica took the connection.
-  k exec replicas-probe -- sh -c "http_proxy=http://${ip}:3128 wget -S -T 5 -O /dev/null http://localstack:4566/ 2>&1 | grep -q 'HTTP/'" ||
+  kw exec replicas-probe -- sh -c "http_proxy=http://${ip}:3128 wget -S -T 5 -O /dev/null http://localstack:4566/ 2>&1 | grep -q 'HTTP/'" ||
     fail "a worker-labelled Pod got no HTTP answer from ${pod} (${ip}:3128)"
   routes="$(k logs "pod/${pod}" | grep -c '"Credential route"' || true)"
   echo "${pod} (${ip}): answered the probe; served ${routes} credential route request(s) since the install"

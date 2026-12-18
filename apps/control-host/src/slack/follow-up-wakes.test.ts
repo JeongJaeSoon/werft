@@ -40,6 +40,7 @@ function dueFollowUp(): DueFollowUp {
     wokenTurnId: null,
     createdAt: NOW.getTime() - 3_600_000,
     endedAt: null,
+    heldAt: null,
   } as FollowUpRecord;
   return {
     followUp,

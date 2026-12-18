@@ -6,8 +6,14 @@ import {
   expect,
   test,
 } from "bun:test";
+import { randomBytes } from "node:crypto";
+import { join } from "node:path";
 import { PGlite } from "@electric-sql/pglite";
-import type { ConversationTurnPriorityClass } from "@werft-ai/contracts";
+import {
+  type ConversationTurnPriorityClass,
+  ENDED_ADMISSION_STATES,
+} from "@werft-ai/contracts";
+import { SEAT_RULES } from "@werft-ai/platform";
 import { sql } from "drizzle-orm";
 import { drizzle, type PgliteDatabase } from "drizzle-orm/pglite";
 import { createPostgresWorkerUnitOfWork } from "../index.ts";
@@ -16,6 +22,10 @@ import type { Database } from "../queries.ts";
 import * as schema from "../schema.ts";
 import { MAX_SESSION_COST_USD } from "../schema.ts";
 import { recordSchedulerPass } from "../sessions/index.ts";
+import {
+  RELEASE_SPEC_SQL_COLUMNS,
+  releaseSpecSqlValues,
+} from "../testing/spec-pins.ts";
 import { readPlatformMetrics } from "./metrics-reader.ts";
 import { createPostgresUsageReader } from "./usage-reader.ts";
 
@@ -262,6 +272,105 @@ describe("sessions", () => {
     await session({ status: "failed" });
     const rows = (await read()).sessions;
     expect(rows.reduce((sum, row) => sum + row.count, 0)).toBe(4);
+  });
+});
+
+describe("open sessions", () => {
+  async function release(slug: string): Promise<string> {
+    const agentId = crypto.randomUUID();
+    await client.query(
+      `INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status)
+       VALUES ($1, $2, $3, $4, $4, 'active')`,
+      [agentId, crypto.randomUUID(), crypto.randomUUID(), slug],
+    );
+    const id = `rel-${crypto.randomUUID()}`;
+    await client.query(
+      `INSERT INTO agent_releases (id, agent_id, version_id, card_sha256,
+         repository_id, runtime_config_snapshot, effective_tools, policy_pins,
+         ${RELEASE_SPEC_SQL_COLUMNS})
+       VALUES ($1, $2, $3, $4, 'sample-app', '{}', '{}', '{}', ${releaseSpecSqlValues()})`,
+      [id, agentId, crypto.randomUUID(), randomBytes(32).toString("hex")],
+    );
+    return id;
+  }
+  async function open(
+    releaseId: string | null,
+    seed: { admission?: string; dormant?: boolean; launches?: boolean[] } = {},
+  ): Promise<string> {
+    const id = await session({ admission: seed.admission ?? "active" });
+    await client.query(
+      `UPDATE sessions SET agent_release_id = $2,
+         dormant_since = CASE WHEN $3::boolean THEN now() END WHERE id = $1`,
+      [id, releaseId, seed.dormant ?? false],
+    );
+    // true: a launch still holding its slot; false: one that gave it back.
+    for (const [generation, held] of (seed.launches ?? []).entries()) {
+      await client.query(
+        `INSERT INTO worker_launches (execution_id, generation, session_id, backend, slot_released_at)
+         VALUES ($1, $2, $3, 'local_docker', CASE WHEN $4::boolean THEN NULL ELSE now() END)`,
+        [`exec-${crypto.randomUUID()}`, generation, id, held],
+      );
+    }
+    return id;
+  }
+  const rows = async () =>
+    (await read()).openSessions.sort((a, b) => {
+      const [x, y] = [`${a.agent} ${a.holding}`, `${b.agent} ${b.holding}`];
+      return x < y ? -1 : x > y ? 1 : 0;
+    });
+
+  test("every open session counted once, by its agent and the first thing it holds; ended ones count nowhere", async () => {
+    await client.exec("SET session_replication_role = replica");
+    try {
+      const helper = await release("helper");
+      const triage = await release("triage");
+      // seat: a held slot wins over a pause, and two held launches are one session.
+      await open(helper, { launches: [true] });
+      await open(helper, { launches: [false, true, true] });
+      await open(helper, { admission: "pausing", launches: [true] });
+      // paused: a pause wins over being set aside.
+      await open(helper, { admission: "paused" });
+      await open(helper, { admission: "paused", dormant: true });
+      // checkpoint: set aside with no slot held.
+      await open(triage, { dormant: true });
+      await open(triage, { dormant: true, launches: [false] });
+      // volume: anything else open, a slot given back included.
+      await open(triage);
+      await open(triage, { launches: [false] });
+      await open(triage, { admission: "resuming" });
+      await open(triage, { admission: "recovery_required" });
+      await open(null);
+      await open(`rel-${crypto.randomUUID()}`);
+      for (const admission of ENDED_ADMISSION_STATES) {
+        await open(helper, { admission, launches: [true] });
+        await open(triage, { admission, dormant: true });
+      }
+    } finally {
+      await client.exec("SET session_replication_role = origin");
+    }
+
+    expect(await rows()).toEqual([
+      { agent: "_none", holding: "volume", count: 1 },
+      { agent: "_unknown", holding: "volume", count: 1 },
+      { agent: "helper", holding: "paused", count: 2 },
+      { agent: "helper", holding: "seat", count: 3 },
+      { agent: "triage", holding: "checkpoint", count: 2 },
+      { agent: "triage", holding: "volume", count: 4 },
+    ]);
+    const [stored] = (
+      await client.query<{ open: number }>(
+        `SELECT count(*)::int AS open FROM sessions
+         WHERE admission_state NOT IN ('stopping', 'stopped', 'closing', 'closed')`,
+      )
+    ).rows;
+    const counted = (await rows()).reduce((sum, row) => sum + row.count, 0);
+    expect(counted).toBe(13);
+    expect(counted).toBe(stored?.open ?? -1);
+  });
+
+  test("no open session: no row", async () => {
+    await session({ status: "stopped", admission: "closed" });
+    expect(await rows()).toEqual([]);
   });
 });
 
@@ -574,6 +683,221 @@ describe("conversation turns", () => {
   });
 });
 
+describe("provider line waits", () => {
+  type LineRow = {
+    key: string;
+    grade: "first" | "second";
+    waitedSeconds: number;
+    askedSecondsAgo?: number;
+    passed?: boolean;
+  };
+  async function lineRow(row: LineRow) {
+    await client.query(
+      `INSERT INTO provider_call_line (connection_id, model, line_key, grade,
+         waiting_since, last_asked_at, passed_at)
+       VALUES ('anthropic-main', 'claude-sonnet-5-5', $1, $2,
+         now() - ($3 || ' seconds')::interval,
+         now() - ($4 || ' seconds')::interval,
+         CASE WHEN $5::boolean THEN now() END)`,
+      [
+        row.key,
+        row.grade,
+        row.waitedSeconds,
+        row.askedSecondsAgo ?? 0,
+        row.passed ?? false,
+      ],
+    );
+  }
+  const waits = async () =>
+    (await read()).providerLineWaits.sort((a, b) => {
+      const [x, y] = [`${a.grade} ${a.agent}`, `${b.grade} ${b.agent}`];
+      return x < y ? -1 : x > y ? 1 : 0;
+    });
+
+  beforeEach(async () => {
+    await client.query("DELETE FROM provider_call_line");
+  });
+
+  test("no call in a line: no row", async () => {
+    expect(await waits()).toEqual([]);
+  });
+
+  test("two first and three second asking: 2 and 3, each since its earliest first ask; calls let out or no longer asking count nowhere", async () => {
+    for (const row of [
+      { key: "call:a:m1", grade: "first", waitedSeconds: 10 },
+      { key: "call:b:m1", grade: "first", waitedSeconds: 30 },
+      { key: "call:c:m1", grade: "second", waitedSeconds: 5 },
+      { key: "call:d:m1", grade: "second", waitedSeconds: 50 },
+      { key: "call:e:m1", grade: "second", waitedSeconds: 20 },
+      { key: "call:f:m1", grade: "first", waitedSeconds: 100, passed: true },
+      // Its caller stopped asking past PROVIDER_LINE_ASKING_MS (15 s).
+      {
+        key: "call:g:m1",
+        grade: "second",
+        waitedSeconds: 200,
+        askedSecondsAgo: 60,
+      },
+    ] satisfies LineRow[]) {
+      await lineRow(row);
+    }
+    const rows = await waits();
+    expect(rows.map(({ oldestWaitSeconds: _, ...row }) => row)).toEqual([
+      {
+        connectionId: "anthropic-main",
+        model: "claude-sonnet-5-5",
+        grade: "first",
+        agent: "_unknown",
+        waiting: 2,
+      },
+      {
+        connectionId: "anthropic-main",
+        model: "claude-sonnet-5-5",
+        grade: "second",
+        agent: "_unknown",
+        waiting: 3,
+      },
+    ]);
+    const [first, second] = rows;
+    expect(first?.oldestWaitSeconds).toBeGreaterThanOrEqual(30);
+    expect(first?.oldestWaitSeconds).toBeLessThan(100);
+    expect(second?.oldestWaitSeconds).toBeGreaterThanOrEqual(50);
+    expect(second?.oldestWaitSeconds).toBeLessThan(200);
+  });
+
+  test("the agent is read back through the row's turn, attempt or input; no agent is _none, a call or a gone turn _unknown, and slugs none and unknown stay apart", async () => {
+    const workspaceId = crypto.randomUUID();
+    const agentOf = async (slug: string) => {
+      const agentId = crypto.randomUUID();
+      const releaseId = `rel-${crypto.randomUUID()}`;
+      await client.query(
+        `INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status)
+         VALUES ($1, $2, $3, $4, $4, 'active')`,
+        [agentId, workspaceId, crypto.randomUUID(), slug],
+      );
+      await client.query(
+        `INSERT INTO agent_releases (id, agent_id, version_id, card_sha256,
+           repository_id, runtime_config_snapshot, effective_tools, policy_pins,
+           ${RELEASE_SPEC_SQL_COLUMNS})
+         VALUES ($1, $2, $3, $4, 'sample-app', '{}', '{}', '{}', ${releaseSpecSqlValues()})`,
+        [
+          releaseId,
+          agentId,
+          crypto.randomUUID(),
+          randomBytes(32).toString("hex"),
+        ],
+      );
+      return { agentId, releaseId };
+    };
+    const sessionOf = async (releaseId: string | null) => {
+      const id = await session();
+      await client.query(
+        "UPDATE sessions SET agent_release_id = $2 WHERE id = $1",
+        [id, releaseId],
+      );
+      return id;
+    };
+    await client.exec("SET session_replication_role = replica");
+    try {
+      const helper = await agentOf("helper");
+      const none = await agentOf("none");
+      const unknown = await agentOf("unknown");
+      const helped = await sessionOf(helper.releaseId);
+      const inputId = crypto.randomUUID();
+      await client.query(
+        `INSERT INTO conversation_inputs (id, workspace_id, agent_id, topic_id,
+           seq, requester_kind, requester_id, slack_team_id, slack_channel_id,
+           slack_ts, body, buffer_expires_at)
+         VALUES ($1, $2, $3, $4, 1, 'slack_user', 'U0PERSON', 'T0METRIC',
+           'C0METRIC', '1700000000.000001', 'a post',
+           now() + interval '10 minutes')`,
+        [inputId, workspaceId, helper.agentId, crypto.randomUUID()],
+      );
+      for (const key of [
+        `turn:${await turn(helped, "running")}`,
+        `attempt:${await attempt(helped)}`,
+        `input:${inputId}`,
+        `turn:${await turn(await sessionOf(none.releaseId), "running")}`,
+        `turn:${await turn(await sessionOf(unknown.releaseId), "running")}`,
+        `turn:${await turn(await sessionOf(null), "running")}`,
+        `attempt:${await attempt(await sessionOf(null))}`,
+        "call:conversation-key:m1",
+        "turn:987654321",
+        `input:${crypto.randomUUID()}`,
+      ]) {
+        await lineRow({ key, grade: "second", waitedSeconds: 1 });
+      }
+    } finally {
+      await client.exec("SET session_replication_role = origin");
+    }
+    expect(
+      (await waits()).map(({ agent, waiting }) => ({ agent, waiting })),
+    ).toEqual([
+      { agent: "_none", waiting: 2 },
+      { agent: "_unknown", waiting: 3 },
+      { agent: "helper", waiting: 3 },
+      { agent: "none", waiting: 1 },
+      { agent: "unknown", waiting: 1 },
+    ]);
+  });
+});
+
+describe("provider line outs", () => {
+  async function out(
+    ownerKey: string | null,
+    secondsAgo = 1,
+    model = "claude-sonnet-5-5",
+  ) {
+    await client.query(
+      `INSERT INTO provider_line_outs (connection_id, model, owner_key, out_at)
+       VALUES ('anthropic-main', $1, $2, now() - ($3 || ' seconds')::interval)`,
+      [model, ownerKey, secondsAgo],
+    );
+  }
+  const outs = async () =>
+    (await read()).providerLineOuts.sort((a, b) => {
+      const [x, y] = [`${a.model} ${a.agent}`, `${b.model} ${b.agent}`];
+      return x < y ? -1 : x > y ? 1 : 0;
+    });
+
+  beforeEach(async () => {
+    await client.query("DELETE FROM provider_line_outs");
+  });
+
+  test("an agent's own calls of the last minute, by slug and model; an id no agent has is _unknown; a person's, a key's, a session's and none are left out", async () => {
+    const helper = crypto.randomUUID();
+    await client.exec("SET session_replication_role = replica");
+    try {
+      await client.query(
+        `INSERT INTO agents (id, workspace_id, managing_team_id, slug, name, status)
+         VALUES ($1, $2, $3, 'helper', 'helper', 'active')`,
+        [helper, crypto.randomUUID(), crypto.randomUUID()],
+      );
+    } finally {
+      await client.exec("SET session_replication_role = origin");
+    }
+    for (let i = 0; i < 3; i += 1) await out(`agent:${helper}`);
+    await out(`agent:${helper}`, 1, "claude-haiku-5");
+    // Past the minute.
+    await out(`agent:${helper}`, 61);
+    await out(`agent:${crypto.randomUUID()}`);
+    await out(`user:${crypto.randomUUID()}`);
+    await out(`key:${crypto.randomUUID()}`);
+    await out(`session:${crypto.randomUUID()}`);
+    await out("slack_user:U0PERSON");
+    await out(null);
+    const place = { connectionId: "anthropic-main" };
+    expect(await outs()).toEqual([
+      { ...place, model: "claude-haiku-5", agent: "helper", sent: 1 },
+      { ...place, model: "claude-sonnet-5-5", agent: "_unknown", sent: 1 },
+      { ...place, model: "claude-sonnet-5-5", agent: "helper", sent: 3 },
+    ]);
+  });
+
+  test("no call let out: no row", async () => {
+    expect(await outs()).toEqual([]);
+  });
+});
+
 describe("overheard posts dropped as listening stopped", () => {
   test("every channel's unlistened tally summed, other tallies left out; none reads 0", async () => {
     await client.query("DELETE FROM judgment_channel_tallies");
@@ -604,6 +928,127 @@ describe("overheard posts dropped as listening stopped", () => {
     }
     expect((await read()).overheardUnlistenedDropped).toBe(7);
     await client.query("DELETE FROM judgment_channel_tallies");
+  });
+});
+
+describe("refusals of the last ten minutes", () => {
+  let hosts = 0;
+  async function denial(sessionId: string, attemptId: string, minutesAgo = 0) {
+    await client.query(
+      `INSERT INTO egress_denials (id, session_id, attempt_id, host, port, created_at)
+       VALUES ($1, $2, $3, $4, 443, now() - $5::int * interval '1 minute')`,
+      [
+        crypto.randomUUID(),
+        sessionId,
+        attemptId,
+        `h${++hosts}.example.invalid`,
+        minutesAgo,
+      ],
+    );
+  }
+  async function audit(basis: string, decision: string, minutesAgo = 0) {
+    await client.query(
+      `INSERT INTO tool_call_audits (owner_id, session_id, turn_id, attempt_id,
+         call_key, phase, tool_name, decision, basis, source, record_version, at)
+       VALUES ('owner-a', $1, 1, 'att-x', $2, 'decided', 'Bash', $3, $4,
+         'worker_report', 1, now() - $5::int * interval '1 minute')`,
+      [crypto.randomUUID(), crypto.randomUUID(), decision, basis, minutesAgo],
+    );
+  }
+
+  test("blocked destinations of the window: their sum, and the most one session recorded", async () => {
+    expect((await read()).recentEgressDenials).toEqual({
+      total: 0,
+      topSession: 0,
+    });
+    const a = await session();
+    const b = await session();
+    const attemptA = await attempt(a);
+    const attemptB = await attempt(b);
+    // A's later attempt: the session's 5 is both of its attempts', above
+    // B's one attempt's 4.
+    const attemptA2 = await attempt(a);
+    for (let i = 0; i < 3; i++) await denial(a, attemptA);
+    for (let i = 0; i < 2; i++) await denial(a, attemptA2);
+    await denial(a, attemptA, 11);
+    await denial(a, attemptA, 30);
+    for (let i = 0; i < 3; i++) await denial(b, attemptB);
+    await denial(b, attemptB, 9);
+    expect((await read()).recentEgressDenials).toEqual({
+      total: 9,
+      topSession: 5,
+    });
+  });
+
+  test("tool refusals of the window by every denying basis; allowed calls and older refusals count nowhere", async () => {
+    await client.query("TRUNCATE tool_call_audits");
+    await audit("not_permitted", "deny");
+    await audit("not_permitted", "deny");
+    await audit("hook_deny", "deny");
+    await audit("approval_expired", "deny", 9);
+    await audit("approval_denied", "deny", 11);
+    await audit("trusted_tool", "allow");
+    expect((await read()).recentToolDenials).toEqual([
+      { basis: "not_permitted", count: 2 },
+      { basis: "hook_deny", count: 1 },
+      { basis: "approval_denied", count: 0 },
+      { basis: "approval_expired", count: 1 },
+      { basis: "approval_cancelled", count: 0 },
+    ]);
+    await client.query("TRUNCATE tool_call_audits");
+  });
+
+  // The Compose Datadog overlay's postgres check runs these, not the reader.
+  const datadogQuery = async (column: string) => {
+    const checks = Bun.YAML.parse(
+      await Bun.file(
+        join(
+          import.meta.dir,
+          "../../../../infra/datadog/conf.d/postgres.d/conf.yaml",
+        ),
+      ).text(),
+    ) as {
+      instances: {
+        custom_queries: { query: string; columns: { name: string }[] }[];
+      }[];
+    };
+    const found = checks.instances
+      .flatMap(({ custom_queries }) => custom_queries)
+      .find(({ columns }) => columns.some(({ name }) => name === column));
+    if (found === undefined) throw new Error(`no query makes ${column}`);
+    return (await client.query<Record<string, unknown>>(found.query)).rows;
+  };
+
+  test("the Datadog check's blocked destinations: the window's sum, and the most one attempt recorded, not one session's", async () => {
+    const a = await session();
+    const b = await session();
+    const attemptA = await attempt(a);
+    const attemptA2 = await attempt(a);
+    const attemptB = await attempt(b);
+    for (let i = 0; i < 3; i++) await denial(a, attemptA);
+    for (let i = 0; i < 2; i++) await denial(a, attemptA2);
+    for (let i = 0; i < 4; i++) await denial(b, attemptB);
+    await denial(b, attemptB, 11);
+    expect(await datadogQuery("egress.denials_top_attempt_10m")).toEqual([
+      { denials_10m: 9, denials_top_attempt_10m: 4 },
+    ]);
+  });
+
+  test("the Datadog check's tool refusals: one row per denying basis of the window", async () => {
+    await client.query("TRUNCATE tool_call_audits");
+    await audit("not_permitted", "deny");
+    await audit("not_permitted", "deny");
+    await audit("hook_deny", "deny");
+    await audit("hook_deny", "deny", 11);
+    await audit("trusted_tool", "allow");
+    const rows = await datadogQuery("tool.denials_10m");
+    expect(
+      rows.sort((x, y) => String(x.basis).localeCompare(String(y.basis))),
+    ).toEqual([
+      { denials_10m: 1, basis: "hook_deny" },
+      { denials_10m: 2, basis: "not_permitted" },
+    ]);
+    await client.query("TRUNCATE tool_call_audits");
   });
 });
 
@@ -708,6 +1153,92 @@ describe("input storage", () => {
         "INSERT INTO storage_usage (scope, bytes) VALUES ('installation', 0)",
       );
     }
+  });
+});
+
+describe("seat handovers", () => {
+  /**
+   * A launch asked `asked` seconds ago (null: the ask was taken back), told
+   * `told` seconds ago (null: never), its slot back `released` seconds ago
+   * (null: still held).
+   */
+  async function launch(times: {
+    asked: number | null;
+    told: number | null;
+    released: number | null;
+  }) {
+    // One clock read for the row: its times lie exactly as far apart as given.
+    const now = Date.now();
+    const ago = (seconds: number | null) =>
+      seconds === null ? null : new Date(now - seconds * 1_000);
+    await client.query(
+      `INSERT INTO worker_launches (execution_id, generation, session_id, backend,
+         handover_requested_at, handover_told_at, slot_released_at)
+       VALUES ($1, 1, $2, 'local_docker', $3, $4, $5)`,
+      [
+        `exec-${crypto.randomUUID()}`,
+        await session(),
+        ago(times.asked),
+        ago(times.told),
+        ago(times.released),
+      ],
+    );
+  }
+
+  test("with no handover ever told, everything reads zero", async () => {
+    await launch({ asked: null, told: null, released: null });
+    await launch({ asked: 30, told: null, released: null });
+
+    expect((await read()).seatHandovers).toEqual({
+      told: 0,
+      handed: 0,
+      seconds: 0,
+      le: [0, 0, 0, 0, 0, 0],
+      late: 0,
+    });
+  });
+
+  test("a slot that came back later than the untold time after its worker was told counts as late; one back exactly then, still held, or of a worker that stayed does not", async () => {
+    const UNTOLD_S = SEAT_RULES.handoverUntoldMs / 1_000;
+    // Told 400 s ago: back exactly the untold time later, and a second past it.
+    await launch({ asked: 401, told: 400, released: 400 - UNTOLD_S });
+    await launch({ asked: 401, told: 400, released: 400 - UNTOLD_S - 1 });
+    // Asked long before it was told, and back soon after that.
+    await launch({ asked: 900, told: 400, released: 390 });
+    // Told as long ago and still at it, and one that stayed and went later.
+    await launch({ asked: 401, told: 400, released: null });
+    await launch({ asked: null, told: 400, released: 10 });
+
+    expect((await read()).seatHandovers).toMatchObject({
+      told: 5,
+      handed: 3,
+      late: 1,
+    });
+  });
+
+  test("a launch counts once it was told, and as handed over only if its slot came back while the ask stood, timed from the ask", async () => {
+    // Told, gone 20 s and 100 s after the ask.
+    await launch({ asked: 120, told: 118, released: 100 });
+    await launch({ asked: 200, told: 199, released: 100 });
+    // Told and still stopping.
+    await launch({ asked: 10, told: 9, released: null });
+    // Told and stayed: the ask was taken back, here or gone later.
+    await launch({ asked: null, told: 300, released: null });
+    await launch({ asked: null, told: 300, released: 60 });
+    // Stayed once, asked again and not told yet.
+    await launch({ asked: 5, told: 300, released: null });
+    // Asked, never told, and gone by another way.
+    await launch({ asked: 50, told: null, released: 20 });
+
+    const { seatHandovers } = await read();
+
+    expect(seatHandovers).toMatchObject({
+      told: 6,
+      handed: 2,
+      le: [0, 0, 1, 1, 2, 2],
+      late: 0,
+    });
+    expect(seatHandovers.seconds).toBeCloseTo(120, 0);
   });
 });
 

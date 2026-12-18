@@ -151,13 +151,15 @@ export type BaseImage = { bun: string; digest: string };
 /** The upstream Git LFS release the worker Dockerfile builds from source. */
 export const GIT_LFS_VERSION = "3.8.1";
 /** The golang.org/x/net that build moves Git LFS to. */
-export const GIT_LFS_X_NET = "0.62.0";
+export const GIT_LFS_X_NET = "0.64.0";
 /** The github.com/klauspost/compress that build moves Git LFS to. */
 export const GIT_LFS_COMPRESS = "1.20.2";
 /** The Go toolchain that build uses. */
-export const GIT_LFS_GO = "1.27.4";
-/** The upstream GitHub CLI release binary the worker Dockerfile installs. */
-export const GH_VERSION = "2.103.3";
+export const GIT_LFS_GO = "1.27.5";
+/** The upstream GitHub CLI release the worker Dockerfile builds from source. */
+export const GH_VERSION = "2.107.0";
+/** The golang.org/x/net that build moves the GitHub CLI to. */
+export const GH_X_NET = "0.64.0";
 /** The upstream gitleaks release the control-host Dockerfile builds from source. */
 export const GITLEAKS_VERSION = "8.30.1";
 /** The modules that build moves gitleaks to. */
@@ -166,7 +168,7 @@ export const GITLEAKS_COMPRESS = "1.20.2";
 export const GITLEAKS_X_TEXT = "0.39.0";
 export const GITLEAKS_XZ = "0.5.15";
 /** The Go that builds gitleaks: the git-lfs one, same pins. */
-export const GITLEAKS_GO = "1.27.4";
+export const GITLEAKS_GO = "1.27.5";
 
 /** The `oven/bun:<version>@<digest>` every app Dockerfile builds on. */
 export function baseImageOf(dockerfile: string): BaseImage {
@@ -618,9 +620,9 @@ function baseSection(rows: readonly Row[], base: BaseImage): string {
     "",
     `### GitHub CLI ${GH_VERSION} (worker, \`/usr/local/bin/gh\`)`,
     "",
-    `- **라이선스.** GitHub CLI는 MIT다. 저작권 표시와 허가문 전문은 이미지 안 \`/usr/local/share/doc/gh/LICENSE\`(https://github.com/cli/cli/blob/v${GH_VERSION}/LICENSE)에 있다. 이미지의 실행 파일은 cli/cli 프로젝트가 배포한 v${GH_VERSION} linux 릴리스 바이너리(sha256 고정)를 수정 없이 넣은 것이다.`,
-    `- **정적으로 링크된 Go 코드.** 이 실행 파일은 Go 표준 라이브러리와 https://github.com/cli/cli/blob/v${GH_VERSION}/go.mod 에 적힌 모듈을 링크한다. 각 모듈의 라이선스는 그 모듈의 소스에 있다. 링크한 모듈과 버전은 실행 파일에 기록되어 있어, 이미지 밖의 Go로 \`go version -m <실행 파일>\`을 실행하면 보인다.`,
-    `- **소스.** https://github.com/cli/cli/tree/v${GH_VERSION}`,
+    `- **라이선스.** GitHub CLI는 MIT다. 저작권 표시와 허가문 전문은 이미지 안 \`/usr/local/share/doc/gh/LICENSE\`(https://github.com/cli/cli/blob/v${GH_VERSION}/LICENSE)에 있다. 이미지의 실행 파일은 worker Dockerfile이 cli/cli 프로젝트의 v${GH_VERSION} 태그 소스(sha256 고정)에서 Go ${GIT_LFS_GO}로 직접 빌드한 것이다. GitHub CLI 소스는 고치지 않았다. 바꾼 것은 의존 모듈 버전뿐이다: \`golang.org/x/net\`을 v${GH_X_NET}으로 올렸다(빌드가 go.mod·go.sum을 sha256으로 확인한다).`,
+    `- **정적으로 링크된 Go 코드.** 이 실행 파일은 Go 표준 라이브러리와 https://github.com/cli/cli/blob/v${GH_VERSION}/go.mod 에 적힌 모듈(위에서 올린 버전 포함)을 링크한다. 각 모듈의 라이선스는 그 모듈의 소스에 있다. 링크한 모듈과 버전은 실행 파일에 기록되어 있어, 이미지 밖의 Go로 \`go version -m <실행 파일>\`을 실행하면 보인다.`,
+    `- **대응 소스.** https://github.com/cli/cli/tree/v${GH_VERSION} 와 apps/worker/Dockerfile의 \`gh\` stage(모듈 버전 변경)`,
     "",
     `### Gitleaks ${GITLEAKS_VERSION} (control-host, \`/usr/local/bin/gitleaks\`)`,
     "",

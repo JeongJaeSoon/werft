@@ -38,6 +38,8 @@ export type FollowUpRecord = {
   wokenTurnId: ConversationTurnId | null;
   createdAt: number;
   endedAt: number | null;
+  /** When it was held; null unless it is held now. */
+  heldAt: number | null;
 };
 
 export type FollowUpArmInput = {

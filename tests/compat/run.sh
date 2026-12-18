@@ -78,7 +78,7 @@ case "$COMPAT_ENGINE" in
   *) echo "COMPAT_ENGINE is claude_agent_sdk" >&2; exit 2 ;;
 esac
 files=(-f infra/compose.yml -f tests/e2e/compose.yml
-  ${engine_files[@]+"${engine_files[@]}"} -f tests/conformance/compose.yml -f "$model_overlay")
+  ${engine_files[@]+"${engine_files[@]}"} -f "$model_overlay")
 old_mirror=""
 if [ "${COMPAT_MIRROR:-0}" = 1 ]; then
   old_mirror="$old/tests/e2e/compose.ci-mirror.yml"
@@ -111,9 +111,24 @@ roles() {
         else empty end'
 }
 
+# The object store as the API signs for it and workers reach it: a service
+# of its own (scripts/d2-gate/chaos.ts, with no rule armed, passing every
+# request on to localstack), as an operator's store beside the stack is.
+# The stack's own localstack service is one whose addresses the scheduler
+# reads and reports as the installation's (x-inspected-services). A release
+# up to v0.6.14 gives the grant for a store at such an address no mark, and
+# its proxy let it through by its credential list; a proxy without that list
+# refuses it. So the local stack's localstack with the proxy upgraded first
+# is not a supported order (the API goes first there, or both together), and
+# stage 3 is not asked for it.
+store=compat-s3:4566
+# What the old proxy lets through while the old API has not judged the store
+# yet; this checkout's API reads it only to keep the seeded rows as private.
+export EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST="fake-git:3000,fake-messages:4010,fake-mcp:4020,${store}"
+
 # An overlay naming `image` for every service of an app role, without its
 # build; the fakes run from this checkout. A role given no image keeps the
-# build of its own compose files.
+# build of its own compose files. The API signs for `store`, which it adds.
 overlay() {
   local dir="$1" control_host="$2" egress_proxy="$3" path="$4"
   shift 4
@@ -144,7 +159,20 @@ overlay() {
       if [ "$service" = scheduler ]; then
         printf '    environment:\n      WORKER_IMAGE: %s\n' "${worker_image:-$WORKER_IMAGE}"
       fi
+      if [ "$service" = api ]; then
+        printf '    environment:\n      AWS_ENDPOINT_URL: http://%s\n' "$store"
+        printf '    depends_on:\n      compat-s3:\n        condition: service_healthy\n'
+      fi
     done
+    # The same in every overlay, so no stage recreates it. The old
+    # control-host image has bun and is pulled before stage 1.
+    printf '  compat-s3:\n    image: %s\n' "$COMPAT_OLD_CONTROL_HOST"
+    printf '    entrypoint: ["bun", "run", "/app/scripts/d2-gate/chaos.ts"]\n'
+    printf '    environment:\n      CHAOS_LOG_MAX: "1"\n'
+    printf '    volumes:\n      - %s:/app:ro\n' "$root"
+    printf '    healthcheck:\n      test: ["CMD", "bun", "-e", "await fetch(%s)"]\n' \
+      "'http://127.0.0.1:8099/healthz'"
+    printf '      interval: 5s\n      timeout: 3s\n      retries: 12\n      start_period: 5s\n'
   } >"$path"
 }
 

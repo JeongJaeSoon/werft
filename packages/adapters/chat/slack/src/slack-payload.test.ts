@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import {
   type PendingQuestion,
+  type RoutineLocalTime,
   routineNoticeText,
   SLACK_NOTICE_MESSAGES,
   type SlackNoticeMessage,
@@ -49,6 +50,12 @@ import {
   slackQuestionView,
   slackSettledCard,
 } from "./slack-prompts.ts";
+import {
+  type SlackRoutineDraft,
+  slackExpiredRoutineProposalMessage,
+  slackRoutineProposalMessage,
+  slackStartedRoutineProposalMessage,
+} from "./slack-routine-proposal.ts";
 import {
   type SlackSessionStatusMaterial,
   slackSessionStatus,
@@ -396,6 +403,62 @@ describe("Slack payload fixtures: cards", () => {
         proposalId: SESSION,
         text: "x".repeat(3001),
       }).text.length,
+    });
+  });
+
+  test("a routine's draft card, expired and started, in every language and both places", () => {
+    const draft = (
+      threadTs: string | null,
+      runTokenMax: number | null,
+    ): SlackRoutineDraft => ({
+      name: "Weekly CI report",
+      instructions: "Sum up last week's failed CI runs and who fixed them.",
+      schedule: {
+        kind: "weekly",
+        days: [1, 3],
+        time: "09:00" as RoutineLocalTime,
+      },
+      timeZone: "Asia/Seoul",
+      nextRunAt: Date.parse("2026-12-21T00:00:00Z"),
+      threadTs,
+      counts: { on: 2, runsWithinDay: 5 },
+      runTokenMax,
+    });
+    const text = "I can post this every Monday and Wednesday, <@U0ASKER>.";
+    expectFixture("routine-proposal", {
+      channel: Object.fromEntries(
+        LOCALES.map((locale) => [
+          locale,
+          slackRoutineProposalMessage({
+            locale,
+            proposalId: SESSION,
+            text,
+            draft: draft(null, null),
+          }),
+        ]),
+      ),
+      "thread-token-max": Object.fromEntries(
+        LOCALES.map((locale) => [
+          locale,
+          slackRoutineProposalMessage({
+            locale,
+            proposalId: SESSION,
+            text,
+            draft: draft("100.000100", 2_000_000),
+          }),
+        ]),
+      ),
+      expired: slackExpiredRoutineProposalMessage({
+        locale: "ko",
+        text,
+        draft: draft(null, null),
+      }),
+      started: slackStartedRoutineProposalMessage({
+        locale: "ko",
+        text,
+        draft: draft("100.000100", null),
+        starterSlackUserId: "U0STARTER",
+      }),
     });
   });
 

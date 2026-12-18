@@ -16,6 +16,13 @@ outcome: "サポート範囲と worker pin を保ちつつ chart を入れ替え
 - [変更履歴](https://github.com/JeongJaeSoon/werft/blob/main/CHANGELOG.md)と[単一サーバーアップグレードのリリースごとの作業](/run-server/self-hosting/upgrade-compose#릴리스별-작업)で現在版から対象版までの運用者作業を先に確認します。
 - 環境別 values ファイル、`jq`・`helm`・`kubectl`、現行 deployed revision、`worker-previous.json`（単一イメージ設置）、DB・S3 バックアップを用意します。
 - [共通の実行前ゲート](/run-server/self-hosting/upgrade-compose#실행-전-게이트)と[Kubernetes 設置の準備](/run-server/self-hosting/kubernetes#준비물)（context・namespace・fullname）を確認します。
+- Secret に `APP_DATABASE_URL` がなければ、先に次の二つを行います。アプリはこの値で、表の行だけを扱う role `werft_app` に接続します。この値がないと、migrate Job が `APP_DATABASE_URL is required` でアップグレードを止め、前の release がそのまま動きます。
+  1. DBA が role `werft_app` を作ります。SQL と守る点は [DB リファレンス](/run-server/self-hosting/reference/database#앱이-db에-붙는-role)にあります。
+  2. Secret を作った `0700` ディレクトリに `APP_DATABASE_URL` ファイル（`postgresql://werft_app:<app-password>@<host>:5432/<db>`）を加え、Secret を適用し直します。External Secrets を使う場合は、ストアの項目に同じ名前のプロパティを加えます。
+
+```bash
+kubectl -n werft create secret generic werft --from-file=<secret-dir> --dry-run=client -o yaml | kubectl apply -f -
+```
 
 本番適用前の試験環境で新 control-host + 直前 worker の組み合わせにより turn `1` 完了 → worker Pod 削除 → checkpoint から turn `2` 完了および API の worker 要求 `400` なしを確認します。
 
@@ -49,7 +56,7 @@ echo '{"images": {"worker": {"runtime": null}}}' > worker-reset.json
 echo '{"images": {"workerPrevious": {"runtime": null}}}' > worker-previous-reset.json
 ```
 
-2. まず egress proxy のみ対象イメージへ入れ替えます（独自イメージを使う場合は先に環境別 values の `images.controlHost`・`images.egressProxy` を対象 digest へ更新します）。
+2. まず egress proxy のみ対象イメージへ入れ替えます（独自イメージを使う場合は先に環境別 values の `images.controlHost`・`images.egressProxy` を対象 digest へ更新します）。egress proxy は `WORKER_GATEWAY_URL` がないと起動しません。chart が scheduler と同じ値を渡すため、`scheduler.extraEnv`・`config.limits` で空にしないでください。古い `config.egress.privateAllowlist` のプライベートアドレスは `4` で api が起動するときに許可するアドレスへ移るため、それまでは拒否されます（[egress proxy が forward 一覧の二つを捨てるリリース](/run-server/self-hosting/upgrade-compose#egress-proxy가-forward-목록-둘을-버리는-릴리스)）。この proxy は credential 一覧も読まないため、古い api が表示なしで出した credential grant も `4` まで拒否されます（[egress proxy が credential 一覧の二つを捨てるリリース](/run-server/self-hosting/upgrade-compose#egress-proxy가-credential-목록-둘을-버리는-릴리스)）。chart は `credentialAllowlist` を api に渡さないため、二つの一覧の両方にあった host も `4` でプライベートとして移ります。プライベートアドレスに解決される行だけが移り、プライベートアドレスの規則で判定されるため、開く先は広がりません。
 
 ```bash
 KNOWN='{}'
@@ -213,6 +220,8 @@ Helm migrate は rollout より先に実行され、worker イメージ変更で
 | ノード障害・spot 回収・Pod 削除などの強制終了 | Pod 消失（SIGTERM drain または lease 満了で回収） | 最新 checkpoint から再開（実行中 turn は `worker_gone`、欠落時は `CONTEXT_GAP`） |
 | checkpoint bucket（`config.checkpoints.bucket`） | stale として交換 | 自動継続不可（未回収 checkpoint がある間は bucket 変更禁止） |
 
+scheduler は、worker が終了して 24 時間を過ぎた開いているセッションの作業領域 PVC を pass ごとに 100 個まで消し、そのセッションの次の入力は checkpoint から新しい PVC へ復元します(`.gitignore` が外したファイルは入れ直します)。この動作のない版から上げると、それまでに溜まった PVC は複数の pass にわたって減ります([リリース別の作業](/run-server/self-hosting/upgrade-compose#작업자가-떠난-지-24시간-지난-세션의-작업-공간을-지우는-릴리스))。
+
 サポート窓口・ローリング更新・checkpoint 復元契約の詳細は[単一サーバーアップグレードのアップグレード互換性](/run-server/self-hosting/upgrade-compose#업그레이드-호환성)、drain 規則は[実行隔離](/run-server/self-hosting/explanation/isolation#계약이-오를-때-claim된-worker의-drain)、空 bucket の起動拒否は[checkpoint bucket 準備](/run-server/self-hosting/prepare-storage#비워진-bucket)と[バックアップと復元](/run-server/self-hosting/backup-and-restore#kubernetes-설치)を参照してください。
 
 ### ノードを空にするときに実行中の turn を守る [#노드를-비울-때-도는-turn-지키기]
@@ -234,6 +243,23 @@ worker Pod は Deployment のようなコントローラを持たない Pod で�
 4. `kubectl drain <node> --force --ignore-daemonsets` で残りを空にします。
 
 Cluster Autoscaler・Karpenter の縮小は、この値にかかわらず worker があるノードに手を付けません。ノード障害や spot 回収は退避ではないため、値が `true` でも worker は終了します。
+
+## worker namespace の移動 [#worker-namespace-옮기기]
+
+worker namespace を置く前に設置した release は、アップグレードしても worker を release namespace に置きます。ただしそのアップグレードで scheduler Deployment に worker namespace の値（`EXECUTION_K8S_NAMESPACE`）が加わり、scheduler Pod が一度再起動します。専用の namespace に移すには、値を一つ決めてアップグレードします（[worker namespace](/run-server/self-hosting/explanation/isolation#worker-namespace)）。
+
+```yaml
+worker:
+  namespace:
+    name: werft-workers
+```
+
+1. `imagePullSecrets` を使う場合は、同じ名前の Secret を先に新しい namespace に作成します。作成済みの namespace を使うときは `worker.namespace.create: false` も決め、release namespace の Pod Security Admission ラベル（`pod-security.kubernetes.io/*`）をその namespace に直接付けます。chart が作る namespace には chart が移します。
+2. 上の手順どおり `helm upgrade` します。実行中の session は workspace がある旧 namespace で続き、新しい session の worker から新しい namespace に起動します。移動中、chart は旧 namespace の Role・ServiceAccount・NetworkPolicy を残します。
+3. 旧 namespace にこの設置の worker Pod・workspace PVC が残らなくなると、scheduler はそこを見なくなります。`kubectl -n <old-namespace> get pods,pvc -l app.kubernetes.io/part-of=werft,werft.installation=<installationId>` が空になったら、もう一度アップグレードして旧 namespace の権限を削除します。
+   - isolation-check Pod（`<fullname>-isolation-check-…`）は数えません。この一覧にその Pod だけが残っていれば空です。
+
+旧 namespace が空になる前に名前を再び変えると、アップグレードは理由を示して止まります。一度に一か所へだけ移します。`helm template` で描く GitOps 設置はデプロイ済みの値を読めず旧 namespace を残せないため、実行中の session をすべて終えてから移し、残った worker Pod・workspace PVC を削除します。
 
 ## 確認 [#확인]
 

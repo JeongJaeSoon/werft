@@ -7,7 +7,7 @@ import {
   userIdSchema,
 } from "../shared/ids.ts";
 import { timestampSchema } from "../shared/index.ts";
-import { conversationTurnIdSchema } from "../worker-protocol/conversation-runtime.ts";
+import { conversationTurnIdSchema } from "../worker-protocol/conversation-turn.ts";
 import {
   FOLLOW_UP_END_REASON_VALUES,
   FOLLOW_UP_STATE_VALUES,
@@ -33,6 +33,8 @@ export const followUpItemSchema = z
     due_at: timestampSchema,
     created_at: timestampSchema,
     ended_at: timestampSchema.nullable(),
+    /** When it was held; null unless `held`. */
+    held_at: timestampSchema.nullable(),
     /** The person who asked first; only a Werft user is named. */
     asked_by: z.discriminatedUnion("kind", [
       z.object({ kind: z.literal("user"), user_id: userIdSchema }).strict(),

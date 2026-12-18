@@ -132,6 +132,11 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 <a id="v0615로-올릴-때" />
 ### `v0.6.15` へ上げるとき
 
+<a id="작업자가-떠난-지-24시간-지난-세션의-작업-공간을-지우는-릴리스" />
+#### worker が離れて 24 時間を過ぎたセッションの作業領域を消すリリース
+
+このリリースから scheduler は、worker が終了して 24 時間を過ぎた開いているセッションの作業領域(Docker volume、Kubernetes では PVC)を pass ごとに 100 個まで消し、そのセッションの次の入力は checkpoint から新しい作業領域へ復元します(`.gitignore` が外したファイルは入れ直します)。消すのは、最後に動いた turn まで checkpoint が覆い、その checkpoint の復元が失敗したことのないセッションだけで、24 時間は設定ではありません。上げるときも戻すときもすることはなく、migration もありません。
+
 <a id="스냅샷-단가를-운영자-단가로-옮겨-적는-릴리스" />
 #### スナップショットの単価を運用者の単価へ写すリリース
 
@@ -183,6 +188,33 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 - **api を egress proxy より先に、または同時に上げます。** `v0.6.13` より前の api は grant に一覧を載せないため、その api につながるこのリリースの proxy はどこにも追跡しません。
 - 値が残っていると migrate のログと egress proxy の起動ログに `Ignored removed settings: EGRESS_PACKAGES_REDIRECT_ALLOWLIST` が出ます。Compose の env と Helm の `config.egress.packagesRedirectAllowlist` から消します。release の compose ファイルはこの警告のため、migrate にだけその名前をもう一版渡します。
 
+<a id="egress-proxy가-credential-목록-둘을-버리는-릴리스" />
+#### egress proxy が credential 一覧の二つを捨てるリリース
+
+このリリースの egress proxy は `EGRESS_CREDENTIAL_ALLOWLIST`・`EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` を読みません。credential route は API が grant ごとに付ける表示だけで開きます。モデル接続・リポジトリ・MCP サーバーは登録された network（プライベートならプライベートアドレスの規則、それ以外は公開 https）、object store は object store 設定、パッケージレジストリは packages route が決めます。表示のない grant は拒否します。コンソールはこれらのホストをワークスペースの許可するアドレスとして受け付けません。migration はありません。
+
+- **network が空の行は公開アドレスとして判断します。** 公開アドレスだけに解決される https でなければ、その行にはキーを送りません。コンソールで登録する接続・MCP サーバーと、API で取り込む設定文書のリポジトリは追加時に判断するため、作業はありません。
+- **プライベートアドレスの行は、このリリースまで api の `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST` で移します。** api は起動時に、このリストの `host:port` にある接続・リポジトリ・MCP サーバーのうち network が空の行だけを一度プライベートとして残します。すでに network がある行には触れません。コマンドライン（`bun run settings import`）や `PLATFORM_SETTINGS_DOCUMENT` のシードで加えたプライベート GHES のリポジトリは network が空のまま残り、次に api が起動するときに移り、それまでは拒否されます。
+- **object store は api がそのアドレスを判断した後に開きます。** 公開アドレスの `http` object store は拒否します。判断がまだない間(api が起動した直後や、インストール自身のアドレスを一時的に確定できないとき)、worker の object store リクエストは拒否ではなく再送を求める `503`(`object_store_unjudged`)を受け取り、api は 5 秒ごとに判断し直します。判断が最後まで出ない場合、worker は起動待ちの上限で停止し、`worker.checkpoint.store_wait_ended` のログにその理由を残します。
+- **ローカルスタックの `localstack` サービスが object store の場合、egress proxy だけを先に上げません。** scheduler がアドレスを代わりに報告するコンテナのため、インストール自身のアドレスとして扱われますが、このリリースの api は object store の grant に限り、その名前が今答えたアドレスを object store の `host:port` で開きます。ほかの grant と接続・MCP サーバーの登録は、そのアドレスを引き続き拒否します。以前の api はこの object store の grant に表示を付けないため、このリリースの proxy が拒否します。この順序はサポートしません。api を先に、または同時に上げます。
+- **`EGRESS_CREDENTIAL_ALLOWLIST` は何も開きません。** api はプライベートリストの移行から外すホストを選ぶときだけ読みます。
+- 値が残っていると egress proxy の起動ログに `Ignored removed settings` が、api の起動ログに `EGRESS_CREDENTIAL_PRIVATE_ALLOWLIST opens nothing …` の警告が残ります。移した後、Compose env と Helm の `config.egress.credentialAllowlist`・`config.egress.credentialPrivateAllowlist` から二つのリストを一緒に削除します。chart は `credentialPrivateAllowlist` をもう一リリース api にだけ渡し、`credentialAllowlist` はどこにも渡しません。release の compose ファイルはローカルの偽サーバーをプライベートに保つため、もう一リリース api にだけプライベートリストを渡します。
+- **api を egress proxy より先に、または同時に上げます。** 以前の api が表示なしで出した grant は、このリリースの proxy が拒否します。Kubernetes は egress proxy を先に上げるため、二つの `helm upgrade` の間はその grant が拒否されます。
+- 戻すと以前の proxy は二つのリストを再び読みます。削除したリストは戻す前に書き直します。
+
+<a id="egress-proxy가-forward-목록-둘을-버리는-릴리스" />
+#### egress proxy が forward 一覧の二つを捨てるリリース
+
+このリリースの egress proxy は `EGRESS_ALLOWLIST`・`EGRESS_PRIVATE_ALLOWLIST` を読みません。worker が API に問い合わせずに届くのは `WORKER_GATEWAY_URL` のホストとポート、そして値があるときの `TRACE_INGEST_URL` のホストとポートだけで、それ以外の forward 接続はワークスペースの[許可するアドレス](/agents/network-access)でだけ開きます。migration はありません。
+
+- **egress proxy は `WORKER_GATEWAY_URL` がないと起動しません。** release の compose ファイルと chart はすでに渡しています。自前の Compose ファイルで egress proxy を起動するインストールは、その `environment` に `WORKER_GATEWAY_URL: ${WORKER_GATEWAY_URL:-http://api:3200}` を加えます。api をホストで起動する場合は `.env` に `WORKER_GATEWAY_URL=http://host.docker.internal:3200` を書きます。
+- **`EGRESS_PRIVATE_ALLOWLIST` は api の起動時に一度、すべてのワークスペースのプライベート許可アドレスへ移します。** 移した行はすべてのエージェントにかかり、出どころは `env_import` です。古い一覧がインストール全体にかかっていたのと同じ範囲です。worker gateway の古い compose 既定値 `api:3200`・`host.docker.internal:3200` と trace ingest(`TRACE_INGEST_URL` のホストとポート)は黙って外します。`WORKER_GATEWAY_URL` が指す worker gateway の項目(Helm の古い既定値を含む)はインストール自身のアドレスとして拒否され、警告に何番目の項目かが残ります。コンソールがプライベートアドレスとして受け付けない項目(host:port でないもの、トレース収集先のホスト、loopback、インストール自身のアドレス、解決できない名前や公開アドレスに解決される名前、package download host と重なるもの、credential route のホスト)は移さず、ログには何番目の項目かだけを残します。credential route のホストは、そのホストが credential route の upstream であるワークスペースにだけ移しません。一度移したあとは二度と移さないため、コンソールで消したアドレスは戻りません。
+- **OTLP トレースを有効にしたインストールは特にすることはありません。** これまで `EGRESS_PRIVATE_ALLOWLIST` に入れて開いていた trace ingest(`api:4319` など)は proxy が `TRACE_INGEST_URL` で開きます。release の compose ファイルと chart(`api.extraEnv`)が proxy に同じ値を渡します。自前の Compose ファイルで egress proxy を起動するインストールは、その `environment` に `TRACE_INGEST_URL: ${TRACE_INGEST_URL:-}` も加えます。
+- **`EGRESS_ALLOWLIST` は `v0.6.13` から migrate が移しています。** それより前の版から直接上げると、このリリースの migrate が移します。そのワークスペースでコンソールが受け付けない項目(モデル接続・リポジトリの Git ホスト・MCP サーバー・パッケージレジストリのアドレス、パッケージのダウンロード先と重なるもの)は移さず、ログには何番目の項目かだけを残します。すでに保存されたそのような許可するアドレス(migrate が知らない object store のホストを含み、公開・プライベートとも)は消さず、実行設定のパッケージのダウンロード先の欄に警告として表示します。そのワークスペースの許可するアドレスから消してください。
+- 上げたあと api のログに `EGRESS_PRIVATE_ALLOWLIST … is no longer read; remove it`、migrate のログに `EGRESS_ALLOWLIST … is no longer read; remove it` が出たら、Compose の env と Helm の `config.egress.allowlist`・`config.egress.privateAllowlist` から消します。release の compose ファイルは移すために migrate に `EGRESS_ALLOWLIST` を、api に `EGRESS_PRIVATE_ALLOWLIST` をもう一版渡します。egress proxy に値が残っていると起動ログに `Ignored removed settings` が出ます。
+- **forward 一覧にだけあった credential route の upstream は設定行が開きます。** 以前の proxy は forward 一覧の Git ホスト・object store・provider を credential route でも受け付けていました。このリリースはモデル接続・リポジトリ・object store の設定で API が grant に付けた表示だけに従います（[egress proxy が credential 一覧の二つを捨てるリリース](#egress-proxy가-credential-목록-둘을-버리는-릴리스)）。
+- **api を egress proxy より先に、または同時に上げます。** プライベート一覧は api の起動時に移すため、それまでこのリリースの proxy は古い一覧のプライベートアドレスを拒否します。Kubernetes は egress proxy を先に上げるため、二つの `helm upgrade` の間はそのアドレスが拒否されます。
+
 <a id="실행-설정으로-옮긴-다섯-env를-버리는-릴리스" />
 #### 実行設定に移した五つの env を捨てるリリース
 
@@ -191,6 +223,15 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 - **`v0.6.14` より前の版から直接上げると古い値は移りません。** 代わりに既定値(120 秒、オフ、オフ、オン、3600 秒)で動きます。上げたあとコンソールで保存します。
 - 値が残っていると migrate のログに `Ignored removed settings: <名前>` が出ます。Compose の env と Helm の `worker.idleTimeoutSeconds`・`worker.workspace.gcMinAgeSec`・`checkpointGc.dryRun`、そして `extraEnv`・`config.limits` に書いた同じ名前から消します。release の compose ファイルと chart はこの警告のため、migrate にだけその名前をもう一版渡します。compose はこれまでどおり `RECONCILER_DRY_RUN` を渡しません。
 - 自分の Compose ファイルで role を起動するインストールは、scheduler・maintenance・slack のその行を消します。残しても読むところはありません。
+
+<a id="처음-실행-설정으로-옮긴-열한-env를-버리는-릴리스" />
+#### 最初に実行設定へ移した十一の env を捨てるリリース
+
+このリリースから migrate は `PENDING_REQUEST_TTL_SEC`・`STORAGE_LIMIT_BYTES`・`SESSION_COST_LIMIT_USD`・`SESSION_TOKEN_LIMIT`・`WORKSPACE_ENFORCE`・`MAX_TURN_SECONDS`・`PROVIDER_MAX_RETRIES`・`SESSION_ARCHIVE_AFTER_DAYS`・`SESSION_ARCHIVE_DRY_RUN`・`EXECUTION_WORKSPACE_STOPPED_TTL_SEC`・`EXECUTION_WORKSPACE_PAUSED_TTL_SEC` を移しません。十一の値は `v0.4.0` からコンソールの実行設定(「人の応答」「入力の保管」「セッションの費用」「セッションのトークン」「作業領域の容量」「ターンの時間」「モデル呼び出しの再試行」、セッション記録の保管の二つ、「停止したセッションの作業領域」「一時停止したセッションの作業領域」)が決め、role はそのときからこの env を読んでいません。migration はありません。
+
+- **このリリースの前に `v0.4.0` 以降の版へ一度上げていれば、古い値は移っています。** その版の migrate が、保存した値のないキーに一度だけ移しました。`v0.4.0` より前の版から直接上げると古い値は移らず、既定値(1800 秒、1073741824 bytes、25 USD、トークンは見ない、`warn`、3600 秒、2 回、180 日、件数のみ、86400 秒、86400 秒)で動きます。上げたあとコンソールで保存します。保存したかどうかは `GET /v1/installation-config` の各キーの `saved` で確かめます。
+- 以前の migrate が範囲外の値のため移せずブロックしたキーは、このリリースでもブロックされたままです。コンソールで値を保存すると解けます。
+- 値が残っていると migrate のログに `Ignored removed settings: <名前>` が出ます。Compose の env と Helm の `config.limits`・`api.extraEnv`・`scheduler.extraEnv`・`api.workspaceEnforce`・`sessionArchive.afterDays`・`sessionArchive.dryRun` から消します。release の compose ファイルと chart はこの警告のため、migrate にだけその名前をもう一版渡します。
 
 <a id="쉬는-작업자-대기-시간-기본값을-120초로-내리는-릴리스" />
 #### 休んでいる worker の待ち時間の既定値を 120 秒に下げるリリース
@@ -201,6 +242,25 @@ SDK が上がるとイメージ搭載のランタイムバージョンが変わ�
 - ターンの終わりに動かしておいたバックグラウンドのコマンド(ビルド、開発サーバー)も worker が終わるときに止まります。最後のターンの保存がまだ終わっていなければ、30 分待ってから止めます。
 - **30 分を保つには、コンソールの設定 > ワークスペース > 実行設定「休んでいる worker」に 1800 を保存します。** 保存したかどうかは `GET /v1/installation-config` の `worker_idle_sec.saved` で確かめます。
 - 戻すと、新しく起動する worker は再び 1800 秒を使います。別途することはありません。
+
+<a id="로그인과-api-key에-최대-수명을-두는-릴리스" />
+#### ログインと API key に最大有効期間を設けるリリース
+
+このリリースから、インストールにはログインと API key の種類ごとに日数で決めた最大有効期間があります。ログインは 90 日、個人・エージェント・運用者 key は 365 日です([ログインとキーの最大有効期間](/run-server/self-hosting/users-and-keys#로그인과-키의-최대-수명))。migration `0537_credential_lifetimes` が設定の 1 行に値を足し、key とログインには書き込みません。
+
+- **上げた日に 90 日を超えているログインは、次のリクエストで再ログインになります。** エージェントセッションはサーバーで動き続けるため、失うものはありません。
+- **期限なしで発行した key は、これからは 90 日後に期限切れになります。** API、コンソール、`keys create` のどれも同じで、365 日より先の期限は `400` で拒否されます。key を発行して期限がないことを前提にするスクリプトは、最大有効期間の範囲の日付か `--expires-in-days` を指定します。
+- **すでにある key には触れません。** 期限があってもなくても同じです。
+- ある種類を以前の動作のままにするには、admin が `PATCH /v1/credential-lifetimes` でその種類に `null` を保存します。
+- 戻すと、以前のリリースはこの値を読まないため、ログインは以前のようにスライドし、key は要求した期限で発行されます。その間に発行した key の期限はそのまま残ります。
+
+<a id="이미-시작한-세션도-다음-턴부터-스킬-지정을-따르는-릴리스" />
+#### すでに始まったセッションも次のターンからスキル指定に従うリリース
+
+このリリースから、すでに始まったセッションもターンを始めるときに、その時点のスキル指定からスキル一覧を決め直します。スキル指定を変える、新しいバージョンを承認する、スキルをオフにすると、次のターンから変わった一覧を受け取ります([セッションのスキル一覧](/agents/skills#skills-in-a-session))。migration はありません。
+
+- **web を api より先に、または同時に上げます。** 新しい一覧を決められずセッションが前の一覧のまま動き続けるとき、api はセッション応答の `agent.release_unapplied_reason` に新しい値 `skills_unresolved` を送ります。前の web はこの値を知らず、セッション画面に理由を表示しません。
+- 戻すときに消すものはありません。戻したあとのセッションは、その時点で持っているスキル一覧を最後まで使います。
 
 <a id="v0614로-올릴-때" />
 ### `v0.6.14` へ上げるとき

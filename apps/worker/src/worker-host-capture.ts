@@ -86,10 +86,32 @@ export class OwedCapture {
   private drainCapturing = false;
   /** The background_tasks_stopped notice went out for this attempt. */
   private backgroundStopAnnounced = false;
+  /**
+   * Commands a stop named before a drain cut it short, in the order they were
+   * named; the one notice the drain's pass sends carries them too.
+   */
+  private cutShortCommands: string[] = [];
   /** The last capture was given up for an answer the engine began during it. */
   private captureCutInto = false;
+  /**
+   * Why nothing this run holds can be checkpointed again: its mirror answered
+   * the engine for a batch and then lost it to a storage outage. Unlike a
+   * mirror error it is not recorded against the session, which goes on from
+   * its last checkpoint once this attempt is gone.
+   */
+  storageLost: string | undefined;
+  private tellStorageLost: () => void = () => {};
+  private readonly storageGone = new Promise<null>((resolve) => {
+    this.tellStorageLost = () => resolve(null);
+  });
 
   constructor(private readonly deps: OwedCaptureDeps) {}
+
+  /** Told once: the mirror tells of its first lost batch only. */
+  loseStorage(reason: string): void {
+    this.storageLost = reason;
+    this.tellStorageLost();
+  }
 
   /**
    * Takes the checkpoint lease with the verdict, so nothing
@@ -104,7 +126,9 @@ export class OwedCapture {
     // A run that takes no checkpoints finalizes without one, not as a
     // capture that failed.
     const { effective } = await run.ready();
-    if (!effective.checkpoint) return { lease: null, ref: null };
+    if (!effective.checkpoint || this.storageLost !== undefined) {
+      return { lease: null, ref: null };
+    }
     const { lease, preparation: runPreparation } =
       await run.leaseCheckpoint("turn_end");
     // Whatever the engine said on its own before the lease is in this capture.
@@ -139,7 +163,7 @@ export class OwedCapture {
           detail: preparation.detail,
         });
       }
-      ref = await this.deps.checkpoints.capture(preparation, {
+      const capturing = this.deps.checkpoints.capture(preparation, {
         scope: { ...this.deps.scope },
         recheck: () => run.prepareCheckpoint("turn_end"),
         ...(workerState === undefined ? {} : { workerState }),
@@ -149,6 +173,11 @@ export class OwedCapture {
         },
         abandoned: this.deps.abandonment.signal,
       });
+      // Not waited for once the mirror is lost to a storage outage: what it
+      // still uploads commits nothing, and against a store that does not
+      // answer its requests would first run out their own bounds.
+      capturing.catch(() => {});
+      ref = await Promise.race([capturing, this.storageGone]);
       // The lease keeps tools and input out, not the engine's own answer to
       // a task that ended meanwhile (the order of a task leaving the run's
       // list and its notification is not promised). A capture that answer
@@ -446,6 +475,7 @@ export class OwedCapture {
       return;
     }
     owed.failures += 1;
+    owed.refused = refusal.reason;
     if (mode !== "hold") {
       owed.mode = mode;
       return;
@@ -580,6 +610,7 @@ export class OwedCapture {
         (overMs !== null && overMs < config.idleBackgroundGraceMs) ||
         config.afterIdleGrace === "wait"
       ) {
+        if (overMs === null) this.handoverKept("not_stopped");
         if (!this.idleGraceLogged) {
           this.idleGraceLogged = true;
           this.deps.logger.info("worker.idle.background_grace", {
@@ -616,7 +647,27 @@ export class OwedCapture {
       metric: "idle_stop_blocked_total",
       value: 1,
     });
+    if (overMs === null) this.handoverKept("capture_failed", owed);
     return "uncovered";
+  }
+
+  /**
+   * Counts a seat handover this worker kept its slot through: it is set to
+   * stop its background work for no one, or the capture after the stop
+   * failed, for the reason the last capture gave when it gave one.
+   */
+  private handoverKept(
+    reason: "capture_failed" | "not_stopped",
+    owed?: OwedCheckpoint,
+  ): void {
+    this.deps.logger.info("worker.handover.kept", {
+      reason,
+      ...(owed === undefined
+        ? {}
+        : { turn_id: owed.turnId, capture_refused: owed.refused ?? null }),
+      metric: "seat_handover_kept_total",
+      value: 1,
+    });
   }
 
   /**
@@ -688,9 +739,16 @@ export class OwedCapture {
     });
     // A stop that cut this short leaves the work to the drain's own pass,
     // which announces it; an attempt announces it once.
-    if (this.halted) return;
+    if (this.halted) {
+      this.cutShortCommands = [
+        ...new Set([...this.cutShortCommands, ...commands]),
+      ];
+      return;
+    }
     if (below.length > 0 && !this.backgroundStopAnnounced) {
       this.backgroundStopAnnounced = true;
+      const named = [...new Set([...this.cutShortCommands, ...commands])];
+      this.cutShortCommands = [];
       this.deps.publisher?.publish(
         [
           {
@@ -699,7 +757,7 @@ export class OwedCapture {
             data: {
               type: "system",
               subtype: BACKGROUND_TASKS_STOPPED_SUBTYPE,
-              commands,
+              commands: named,
               ...(reason === undefined ? {} : { reason }),
             },
           },

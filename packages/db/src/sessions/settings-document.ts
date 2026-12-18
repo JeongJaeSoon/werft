@@ -44,7 +44,7 @@ import {
 } from "@werft-ai/platform";
 import { and, asc, eq, isNull, ne, type SQL, sql } from "drizzle-orm";
 import { lockPeople } from "../access-control/index.ts";
-import { lockCatalogWrites } from "../github/catalog-repositories.ts";
+import { lockCatalogWrites } from "../github/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -57,7 +57,7 @@ import {
   secretValues,
   settingsGeneration,
 } from "../schema.ts";
-import { writeSecretInTx } from "../secrets/secret-values.ts";
+import { writeSecretInTx } from "../secrets/index.ts";
 import { sqlLiterals } from "../sql-literals.ts";
 import { rowsOf } from "../statement-rows.ts";
 import { writeSucceededReceipt } from "../succeeded-receipt.ts";
@@ -191,6 +191,7 @@ async function insertRow(
         source: authKind === "github_app" ? "seed" : origin,
         createdBy,
         updatedBy: createdBy,
+        network,
       });
       return;
     }
@@ -512,6 +513,7 @@ async function importIn(
   options: {
     dryRun: boolean;
     actor: TeamActor | null;
+    repositoryNetworks?: ReadonlyMap<string, "public" | "private">;
   },
 ): Promise<SettingsImportResult> {
   const { actor } = options;
@@ -530,7 +532,11 @@ async function importIn(
     actor === null ? null : receiptActorOf(actor.principal);
   const receipt_ids: string[] = [];
   for (const add of plan.add) {
-    await insertRow(tx, add, actor?.userId ?? null);
+    const network =
+      add.kind === "repository"
+        ? (options.repositoryNetworks?.get(add.id) ?? null)
+        : null;
+    await insertRow(tx, add, actor?.userId ?? null, "import", network);
     const target = actor?.workspaceId ?? workspaceId;
     // Before bootstrap there is no workspace to keep a receipt for.
     if (target === null) continue;
@@ -546,7 +552,7 @@ async function importIn(
           resource: { kind: "workspace", id: target },
           workspace_id: target,
         },
-        result: auditOf(add),
+        result: { ...auditOf(add), ...(network === null ? {} : { network }) },
         status: "succeeded",
       }),
     );

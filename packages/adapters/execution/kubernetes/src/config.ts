@@ -24,6 +24,12 @@ export type KubernetesBackendConfig = {
   /** Where worker Pods, their nonce Secrets and workspace PVCs live. */
   namespace: string;
   /**
+   * Where they lived before the chart moved them to `namespace`. Read until
+   * it holds none of this installation's workers or workspaces; a session
+   * whose workspace is still there keeps launching there.
+   */
+  previousNamespace?: string | null;
+  /**
    * Identifies this control host in a namespace other installations may
    * share. Only resources labelled with it are listed, adopted or removed.
    * A DNS label, since it goes into every resource name.
@@ -53,6 +59,11 @@ export type KubernetesBackendConfig = {
    * the Pod on the node's default runtime.
    */
   runtimeClassName: string | null;
+  /**
+   * true sets `hostUsers: false` on the worker Pod, so its root is an
+   * unprivileged user on the node. Absent or false leaves the field out.
+   */
+  userNamespace?: boolean;
   /** The workspace PVC's requested size; enforcement depends on storage. */
   workspaceSizeBytes: number;
   /** Operator declaration covering all workspace PVCs, including existing ones. */
@@ -156,6 +167,7 @@ export function kubernetesConfigFromEnv(
       nonEmpty(environment.EXECUTION_INSTALLATION_ID) ??
       DEFAULT_INSTALLATION_ID,
     namespace,
+    previousNamespace: nonEmpty(environment.EXECUTION_K8S_PREVIOUS_NAMESPACE),
     nodeSelector: jsonSetting(
       environment,
       "EXECUTION_K8S_WORKER_NODE_SELECTOR",
@@ -176,11 +188,18 @@ export function kubernetesConfigFromEnv(
       [],
     ) as Toleration[],
     user: DEFAULT_WORKER_USER,
+    userNamespace: booleanFromEnv(
+      "EXECUTION_K8S_WORKER_USER_NAMESPACE",
+      environment.EXECUTION_K8S_WORKER_USER_NAMESPACE,
+    ),
     workerServiceAccount: nonEmpty(
       environment.EXECUTION_K8S_WORKER_SERVICE_ACCOUNT,
     ),
     workspaceDir: "/workspace",
-    workspaceEnforcedByStorage: workspaceEnforcedByStorageFromEnv(environment),
+    workspaceEnforcedByStorage: booleanFromEnv(
+      "EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE",
+      environment.EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE,
+    ),
     workspaceSizeBytes: quotaMb * 1024 * 1024,
     volumeNamePrefix:
       nonEmpty(environment.EXECUTION_VOLUME_NAME_PREFIX) ??
@@ -195,6 +214,15 @@ export function validateKubernetesConfig(
   if (!DNS_LABEL.test(config.namespace)) {
     throw new Error(
       `EXECUTION_K8S_NAMESPACE ${config.namespace} is not a namespace name`,
+    );
+  }
+  const previous = config.previousNamespace ?? null;
+  if (
+    previous !== null &&
+    (!DNS_LABEL.test(previous) || previous === config.namespace)
+  ) {
+    throw new Error(
+      `EXECUTION_K8S_PREVIOUS_NAMESPACE ${previous} is not a namespace name other than EXECUTION_K8S_NAMESPACE`,
     );
   }
   if (!INSTALLATION_ID.test(config.installationId)) {
@@ -300,13 +328,8 @@ function nonEmpty(value: string | undefined): string | null {
   return value === undefined || value.trim() === "" ? null : value.trim();
 }
 
-function workspaceEnforcedByStorageFromEnv(
-  environment: KubernetesBackendEnvironment,
-): boolean {
-  const value = environment.EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE;
+function booleanFromEnv(name: string, value: string | undefined): boolean {
   if (value === undefined || value === "false") return false;
   if (value === "true") return true;
-  throw new Error(
-    "EXECUTION_WORKSPACE_ENFORCED_BY_STORAGE must be true or false",
-  );
+  throw new Error(`${name} must be true or false`);
 }

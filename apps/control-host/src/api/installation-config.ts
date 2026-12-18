@@ -4,17 +4,28 @@ import type {
   UpdateInstallationConfigRequest,
   UpdateInstallationConfigResponse,
 } from "@werft-ai/contracts";
-import type { InstallationConfigStore } from "@werft-ai/db";
+import {
+  createPostgresInstallationConfigStore,
+  type Database,
+  type InstallationConfigStore,
+} from "@werft-ai/db";
+import { parseTracingSettings } from "@werft-ai/observability";
 import {
   type AuthorizationPolicy,
   type Caller,
   type ConversationRuntimeReport,
+  egressHostOf,
   redirectHostOverlaps,
   requireSignInAdmin,
   SessionServiceError,
 } from "@werft-ai/platform";
 import type { InstallationConfigSource } from "../wiring/installation-config.ts";
 import type { CheckpointStorageConfig } from "./checkpoints.ts";
+import {
+  type SavedAddressRefusal,
+  savedAddressRefusals,
+} from "./egress/egress-allowlist.ts";
+import { freshLookup } from "./installation/installation-hosts.ts";
 
 /** Whether this API's object store could hold archived events. */
 export function sessionArchiveStatusOf(
@@ -28,11 +39,43 @@ export function sessionArchiveStatusOf(
     : { available: false, reason: "unversioned" };
 }
 
+/**
+ * The installation settings' store, with what the settings warn of beside
+ * it: saved allowed addresses the console would refuse now. `objectStoreUrl`
+ * is where the object store route sends, null with checkpoints off; the
+ * trace collector is read from this process's own settings, which server
+ * startup has already parsed.
+ */
+export function installationConfigStoreOf(
+  db: Database,
+  objectStoreUrl: string | null,
+) {
+  const tracing = parseTracingSettings(process.env);
+  const rules = {
+    objectStoreUrl,
+    resolve: async (host: string) =>
+      (await freshLookup(host)).map((answer) => answer.address),
+    collectorHost:
+      tracing === undefined
+        ? null
+        : egressHostOf(new URL(tracing.endpoint).hostname),
+  };
+  return {
+    ...createPostgresInstallationConfigStore(db),
+    savedAddressRefusals: () => savedAddressRefusals(db, rules),
+  };
+}
+
 /** The admins' view of the installation settings, and saving them. */
 export function createInstallationConfigAdmin(deps: {
   authorization: AuthorizationPolicy;
   source: InstallationConfigSource;
-  store: Pick<InstallationConfigStore, "setValues" | "allowedAddresses">;
+  store: Pick<
+    InstallationConfigStore,
+    "setValues" | "allowedAddresses" | "budgetTimeZoneChange"
+  > & {
+    savedAddressRefusals(): Promise<SavedAddressRefusal[]>;
+  };
   sessionArchive: SessionArchiveStatus;
   /** What the conversation runtime last said when asking for a turn. */
   runtimeReport: () => Promise<ConversationRuntimeReport | null>;
@@ -54,6 +97,8 @@ export function createInstallationConfigAdmin(deps: {
         view.packages_redirect_hosts.value,
         await deps.store.allowedAddresses(),
       ),
+      allowed_address_refusals: await deps.store.savedAddressRefusals(),
+      budget_time_zone_change: await deps.store.budgetTimeZoneChange(),
     };
   };
   return {
@@ -70,8 +115,18 @@ export function createInstallationConfigAdmin(deps: {
       const values = Object.fromEntries(
         Object.entries(body).filter(([, value]) => value !== undefined),
       );
-      const { changed, redirectOverlaps: hosts = [] } =
-        await deps.store.setValues({ values, audit });
+      const {
+        changed,
+        redirectOverlaps: hosts = [],
+        unknownTimeZone,
+      } = await deps.store.setValues({ values, audit });
+      if (unknownTimeZone !== undefined) {
+        const message = `The database does not know the time zone ${unknownTimeZone}; choose another IANA time zone name`;
+        throw new SessionServiceError("BAD_REQUEST", message, undefined, {
+          reason_code: "unknown_time_zone",
+          issues: [{ path: "budget_time_zone", message }],
+        });
+      }
       // A worker would reach a host the packages route alone follows to.
       if (hosts.length > 0) {
         const message = `Package download hosts that a workspace also allows its agents to reach directly: ${hosts.join(", ")}. Remove them there, or leave them off this list`;

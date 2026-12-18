@@ -1,3 +1,9 @@
+import {
+  CONVERSATION_REPOSITORY_READ_TOOL_VALUES,
+  type ConversationRepositoryReadTool,
+  REPOSITORY_READ_OUTCOME_VALUES,
+  type RepositoryReadOutcome,
+} from "@werft-ai/contracts/repository-reads";
 import { sql } from "drizzle-orm";
 import {
   bigint,
@@ -13,6 +19,7 @@ import {
   uuid,
 } from "drizzle-orm/pg-core";
 import { agentUsage, memberships, memberTeams, users } from "../schema.ts";
+import { sqlList } from "../schema-shared.ts";
 
 // provider_usage summed per session and model by the provider_usage insert
 // trigger (migration usage_breakdown_rollup), so the usage breakdown reads a row per pair
@@ -68,6 +75,36 @@ export const providerUsageTotals = pgTable(
     firstAt: timestamp("first_at", { withTimezone: true }).notNull(),
   },
   (table) => [primaryKey({ columns: [table.model, table.pricedBy] })],
+);
+
+// Agents' own conversation turns' repository reads counted by tool and what
+// each came to, every agent's alike, for the platform metrics. Never deleted,
+// so a count only grows.
+export const conversationRepositoryReadTallies = pgTable(
+  "conversation_repository_read_tallies",
+  {
+    tool: text().$type<ConversationRepositoryReadTool>().notNull(),
+    outcome: text().$type<RepositoryReadOutcome>().notNull(),
+    count: bigint({ mode: "number" }).notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: "conversation_repository_read_tallies_pk",
+      columns: [table.tool, table.outcome],
+    }),
+    check(
+      "conversation_repository_read_tallies_tool_check",
+      sql`${table.tool} IN (${sql.raw(sqlList(CONVERSATION_REPOSITORY_READ_TOOL_VALUES))})`,
+    ),
+    check(
+      "conversation_repository_read_tallies_outcome_check",
+      sql`${table.outcome} IN (${sql.raw(sqlList(REPOSITORY_READ_OUTCOME_VALUES))})`,
+    ),
+    check(
+      "conversation_repository_read_tallies_count_check",
+      sql`${table.count} > 0`,
+    ),
+  ],
 );
 
 // The part of a session's cost_usd no metered call explains: the engine's

@@ -54,7 +54,7 @@ export const followUpSourceOfTurn = (turnId: SQL) => sql<string | null>`(
   WHERE woke.woken_turn_id = ${turnId})`;
 
 const dropped = (reason: FollowUpDropReason) =>
-  sql`state = 'dropped', note = NULL, ended_at = now(), end_reason = ${reason}`;
+  sql`state = 'dropped', note = NULL, ended_at = now(), held_at = NULL, end_reason = ${reason}`;
 
 /**
  * Drops the open follow-ups, pending or held, that rest on a post Slack
@@ -140,7 +140,7 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
     if (seen === undefined) return { outcome: "gone" };
     // As the agent's own turn of a judgment takes them: the agent's row,
     // the posts' marks, the channel's binding.
-    await shareAgentRow(tx, seen.agent_id);
+    const { stopped } = await shareAgentRow(tx, seen.agent_id);
     const [armed] = rowsOf<{ state: string; sources: StoredSourceSet | null }>(
       await tx.execute(sql`
         SELECT state, sources FROM conversation_turns
@@ -241,7 +241,12 @@ function wake(db: Database, input: FollowUpWakeInput): Promise<FollowUpWake> {
     }
     if (armed?.state !== "decided") return drop("arming_turn_unfinished");
     if (deleted !== null) return drop("source_deleted");
-    if (agent?.status !== "active" || input.block === "agent_stopped") {
+    // `stopped`: an emergency stop of the agent or of its whole workspace.
+    if (
+      agent?.status !== "active" ||
+      stopped ||
+      input.block === "agent_stopped"
+    ) {
       return drop("agent_stopped");
     }
     if (bindings.some((binding) => binding.stopped)) {

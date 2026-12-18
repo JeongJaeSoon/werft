@@ -230,6 +230,8 @@ Changes to providers and sign-in settings are recorded in the database's `receip
 | `test_login_provider` | A test sign-in that passed |
 | `enable_login_provider`, `disable_login_provider` | Turning on, turning off (with the number of sessions ended) |
 | `set_password_login`, `set_emergency_admin` | Opening or closing password sign-in, changing the emergency admin |
+| `set_credential_lifetimes` | Changing the maximum lifetime of sign-ins and API keys |
+| `apply_credential_lifetimes` | Giving API keys with no expiry one 30 days out |
 | `link_login_method`, `unlink_login_method` | Linking and removing an account |
 | `accept_invite` | Accepting an invite (including sign-up through a provider) |
 | `issue_password_reset`, `reset_password` | Issuing and using a reset token |
