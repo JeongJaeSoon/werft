@@ -137,9 +137,13 @@ describe("how the Slack role's pass writes an introduction's turn", () => {
       attempt: 2,
       priorityClass: "scheduled",
       requester: { kind: "agent", id: intro.agentId },
-      takeBy: new Date(NOW.getTime() + OPERATOR_TURN_TAKE_MS),
-      leaseBy: new Date("2026-12-19T01:00:00.000Z"),
     });
+    // Bun's toMatchObject takes any two dates as equal.
+    const by = queued?.how as { takeBy: Date; leaseBy: Date };
+    expect(by.takeBy.getTime()).toBe(NOW.getTime() + OPERATOR_TURN_TAKE_MS);
+    expect(by.leaseBy.getTime()).toBe(
+      new Date("2026-12-19T01:00:00.000Z").getTime(),
+    );
   });
 
   test.each<[string, Parameters<typeof wiring>[0]]>([

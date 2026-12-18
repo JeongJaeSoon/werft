@@ -186,12 +186,8 @@ describe("an introduction's turn and post", () => {
     return { intro, placed, turn, woke };
   }
 
-  /** The turn leased to a runtime, and its decision called as the tool. */
-  async function decided(
-    turnId: ConversationTurnId,
-    topicId: string,
-    tool: "introduce" | "no_reply",
-  ) {
+  /** The turn leased to a runtime. */
+  async function leased(turnId: ConversationTurnId, topicId: string) {
     const leaseId = conversationTurnLeaseIdSchema.parse(randomUUID());
     const runtimeId = conversationRuntimeIdSchema.parse(randomUUID());
     await db.execute(sql`
@@ -200,6 +196,16 @@ describe("an introduction's turn and post", () => {
       VALUES (${turnId}::uuid, ${randomUUID()}::uuid, 1, ${topicId}::uuid,
         'leased', now(), 0, ${leaseId}::uuid, ${runtimeId}::uuid,
         now() + interval '150 seconds')`);
+    return { leaseId, runtimeId };
+  }
+
+  /** The turn leased to a runtime, and its decision called as the tool. */
+  async function decided(
+    turnId: ConversationTurnId,
+    topicId: string,
+    tool: "introduce" | "no_reply",
+  ) {
+    const { leaseId, runtimeId } = await leased(turnId, topicId);
     return createPostgresConversationReadToolStore(db).recordDecision({
       turnId,
       leaseId,
@@ -281,6 +287,65 @@ describe("an introduction's turn and post", () => {
       .from(conversationTopics)
       .where(eq(conversationTopics.id, placed.topicId));
     expect(topic).toEqual({ ts: null });
+  });
+
+  test("two passes that read the row alike write one topic, and its turn runs in it", async () => {
+    const w = await world();
+    const first = await w.due();
+    const second = await w.due();
+    const placed = await store().placeAtomic(first);
+    expect(await store().placeAtomic(second)).toEqual(placed);
+    if (placed === null) throw new Error("not placed");
+    const topics = await db
+      .select({ id: conversationTopics.id })
+      .from(conversationTopics)
+      .where(eq(conversationTopics.agentId, w.agentId));
+    expect(topics).toEqual([{ id: placed.topicId }]);
+    const turn = turnWrite();
+    const woke = await store().wakeAtomic({
+      intro: { ...second, ...placed },
+      sources: [],
+      turn,
+    });
+    expect(woke.outcome).toBe("issued");
+    const [written] = await db
+      .select({ topicId: conversationTurns.topicId })
+      .from(conversationTurns)
+      .where(eq(conversationTurns.id, turn.turnId));
+    expect(written).toEqual({ topicId: placed.topicId });
+    expect((await w.due()).topicId).toBe(placed.topicId);
+  });
+
+  test("an agent stopped since its invite, its workspace's stop held, is withdrawn at its wake, with no turn", async () => {
+    const w = await world();
+    await db
+      .update(workspaces)
+      .set({ settings: { kill_switch: true } })
+      .where(eq(workspaces.id, w.workspaceId));
+    const { placed, woke } = await woken(w);
+    expect(woke).toEqual({ outcome: "withdrawn" });
+    expect(await w.row()).toMatchObject({ state: "withdrawn", attempt: 0 });
+    const turns = await db
+      .select({ id: conversationTurns.id })
+      .from(conversationTurns)
+      .where(eq(conversationTurns.topicId, placed.topicId));
+    expect(turns).toEqual([]);
+  });
+
+  test("the read tools take an introduction's turn as one", async () => {
+    const w = await world();
+    const { placed, turn } = await woken(w);
+    const lease = await leased(turn.turnId, placed.topicId);
+    const admitted = await createPostgresConversationReadToolStore(db).admit({
+      turnId: turn.turnId,
+      ...lease,
+      tool: "introduce",
+      now: new Date(),
+    });
+    expect(admitted).toMatchObject({
+      outcome: "admitted",
+      turn: { introduction: true },
+    });
   });
 
   test("a channel that stopped listening is withdrawn at its wake, with no turn", async () => {

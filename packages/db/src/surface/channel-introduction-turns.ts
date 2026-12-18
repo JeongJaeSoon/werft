@@ -89,9 +89,14 @@ const asRead = (intro: DueChannelIntroduction): SQL => sql`
   AND turn_id IS NOT DISTINCT FROM ${intro.turnId}::uuid`;
 
 const lockAsRead = async (tx: Database, intro: DueChannelIntroduction) =>
-  rowsOf<{ drafts: ChannelIntroductionDraft[] | null }>(
+  rowsOf<{
+    drafts: ChannelIntroductionDraft[] | null;
+    conversation_id: ConversationId | null;
+    topic_id: ConversationTopicId | null;
+  }>(
     await tx.execute(sql`
-      SELECT drafts FROM channel_introductions WHERE ${asRead(intro)}
+      SELECT drafts, conversation_id, topic_id FROM channel_introductions
+      WHERE ${asRead(intro)}
       FOR UPDATE`),
   )[0];
 
@@ -169,11 +174,14 @@ export function createPostgresChannelIntroductionTurns(
 
     placeAtomic: (intro) =>
       db.transaction(async (tx) => {
-        if ((await lockAsRead(tx, intro)) === undefined) return null;
-        if (intro.conversationId !== null && intro.topicId !== null) {
+        const locked = await lockAsRead(tx, intro);
+        if (locked === undefined) return null;
+        // As the row stands under its lock, not as the pass read it: a pass
+        // that read it alongside another takes the topic the other wrote.
+        if (locked.conversation_id !== null && locked.topic_id !== null) {
           return {
-            conversationId: intro.conversationId,
-            topicId: intro.topicId,
+            conversationId: locked.conversation_id,
+            topicId: locked.topic_id,
           };
         }
         const conversation = await createPostgresConversationStore(
