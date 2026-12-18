@@ -166,10 +166,14 @@ describe("API connections as stored", () => {
   const create = (ws: WorkspaceId, input: Parameters<typeof inputOf>[1] = {}) =>
     db.transaction((tx) => createApiConnection(tx, inputOf(ws, input)));
 
-  /** The transaction's reads take rows as they lie, not in an index's order. */
+  /**
+   * The transaction's reads take rows as they lie, not in an index's order.
+   * Sequential scans are turned on too: with every scan off the planner
+   * still takes an index, whose `= ANY` scan comes back sorted.
+   */
   const withoutIndexes = (tx: Database) =>
     tx.execute(
-      sql`SELECT set_config('enable_indexscan', 'off', true), set_config('enable_bitmapscan', 'off', true), set_config('enable_indexonlyscan', 'off', true)`,
+      sql`SELECT set_config('enable_seqscan', 'on', true), set_config('enable_indexscan', 'off', true), set_config('enable_bitmapscan', 'off', true), set_config('enable_indexonlyscan', 'off', true)`,
     );
 
   const switchesOf = async (connectionId: string) =>
