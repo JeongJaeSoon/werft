@@ -10,6 +10,7 @@ import * as schema from "../schema.ts";
 import { receipts, routineRuns, sessions, turns, users } from "../schema.ts";
 import { fixtureAgent } from "../testing/fixture-agent.ts";
 import { fixtureTeam } from "../testing/fixture-team.ts";
+import { newPartitionedSession } from "../testing/sessions.ts";
 import {
   type RoutineWorld,
   routineInput,
@@ -44,13 +45,14 @@ const startDue = ({ routine }: ClaimedRoutine) => ({
 async function routineRun(
   turnSequence = 1,
   agentId = world.agentId,
+  sessionId = world.sessionId,
 ): Promise<{ routine: RoutineRecord; runId: string }> {
   const store = createPostgresRoutineStore(db);
   const routine = await store.create(routineInput(world, { agentId }));
   const claim = await store.claim(startDue, { routineId: routine.id });
   if (claim?.run == null) throw new Error("no run");
   await store.attachRunSession(claim.run.id, {
-    sessionId: world.sessionId,
+    sessionId,
     sessionTokensAtStart: 0,
     turnSequence,
     noticeTs: null,
@@ -189,6 +191,55 @@ describe("who a session's GitHub MCP calls act as", () => {
       agent_id: world.agentId,
     });
   });
+
+  test("a person's turn in another session, or one that has ended, does not name the person for a later turn", async () => {
+    await routineRun();
+    await startedBy(null);
+    const sender = await person();
+    const store = createPostgresGitHubMcpStore(db);
+    const installation = {
+      principal: { kind: "installation", id: world.installationId },
+      actor_user_id: null,
+      agent_id: world.agentId,
+    };
+    // Another session is running that person's turn.
+    const other = await newPartitionedSession(db, "other");
+    await db
+      .update(turns)
+      .set({
+        status: "running",
+        attemptId: crypto.randomUUID(),
+        startedAt: new Date(),
+        requesterKind: "user",
+        requesterId: sender,
+      })
+      .where(eq(turns.sessionId, other.sessionId));
+    await runningTurn(crypto.randomUUID(), {
+      kind: "slack_bot",
+      id: crypto.randomUUID(),
+    });
+    expect((await store.sessionState(world.sessionId))?.actor).toEqual(
+      installation,
+    );
+    // This session's person turn has ended; a slack_bot turn runs after it.
+    await db
+      .update(turns)
+      .set({
+        status: "completed",
+        requesterKind: "user",
+        requesterId: sender,
+      })
+      .where(eq(turns.sessionId, world.sessionId));
+    await secondTurn();
+    await runningTurn(
+      crypto.randomUUID(),
+      { kind: "slack_bot", id: crypto.randomUUID() },
+      2,
+    );
+    expect((await store.sessionState(world.sessionId))?.actor).toEqual(
+      installation,
+    );
+  });
 });
 
 describe("a routine's turn", () => {
@@ -231,6 +282,39 @@ describe("a routine's turn", () => {
     await runningTurn(attemptId, { kind: "agent", id: await otherAgent() });
     expect(
       await store.routineTurn({ sessionId: world.sessionId, attemptId }),
+    ).toBeNull();
+  });
+
+  test("the agent's own turn is not blocked by a run of its routine on another session", async () => {
+    const other = await newPartitionedSession(db, "other");
+    await routineRun(1, world.agentId, other.sessionId);
+    const attemptId = crypto.randomUUID();
+    await runningTurn(attemptId, { kind: "agent", id: world.agentId });
+    expect(
+      await createPostgresGitHubMcpStore(db).routineTurn({
+        sessionId: world.sessionId,
+        attemptId,
+      }),
+    ).toBeNull();
+  });
+
+  test("a routine's turn that has ended does not block a person's turn of the same attempt", async () => {
+    const { routine } = await routineRun();
+    await secondTurn();
+    const attemptId = crypto.randomUUID();
+    await runningTurn(attemptId, { kind: "routine", id: routine.id });
+    await db
+      .update(turns)
+      .set({ status: "completed" })
+      .where(
+        and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 1)),
+      );
+    await runningTurn(attemptId, { kind: "user", id: await person() }, 2);
+    expect(
+      await createPostgresGitHubMcpStore(db).routineTurn({
+        sessionId: world.sessionId,
+        attemptId,
+      }),
     ).toBeNull();
   });
 
