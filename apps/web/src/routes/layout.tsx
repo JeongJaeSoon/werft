@@ -65,6 +65,7 @@ import { MAIN_CONTENT_ID, Main } from "../components/main.tsx";
 import { SettingsLayout } from "../components/settings-nav.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
 import { applyTheme, storedTheme } from "../components/theme.ts";
+import { isWorkPath } from "../components/work-nav.tsx";
 import {
   errorKey,
   LOCALE_NAMES,
@@ -248,8 +249,10 @@ function AuthedShell() {
         {phone ? (
           <ShellPhoneHeader
             head={head}
-            // The conversations list is where the button leads.
-            work={WORK_PATH.test(pathname) && !/^\/dm\/?$/.test(pathname)}
+            // A phone's header starts a new conversation on the work side's
+            // screens: it has no sidebar to hold the button. The
+            // conversations list is where the button leads.
+            work={isWorkPath(pathname) && !DM_LIST_PATH.test(pathname)}
           />
         ) : null}
         <AppSidebar
@@ -288,9 +291,7 @@ export function useShellLogout() {
 // The conversation screens fill the phone; they have their own way back and
 // no tab line under the message box.
 const DM_AGENT_PATH = /^\/dm\/[^/]+\/?$/;
-// The work side's screens, where a phone's header starts a new conversation:
-// it has no sidebar to hold the button.
-const WORK_PATH = /^\/(?:inbox|my-sessions|dm)(?:\/|$)|^\/sessions\/[^/]+\/?$/;
+const DM_LIST_PATH = /^\/dm\/?$/;
 
 // Under these items every address is a tab of one page, under the item's
 // title, not a screen of its own.
@@ -325,18 +326,21 @@ function usePhoneHead(
     [...groups, ...settings, PERSONAL_SETTINGS_GROUP],
     pathname,
   );
+  // The conversations are no row of the nav (the work side draws them), so
+  // the h1's own word stands for them: a list, and a conversation that leads
+  // back to it.
+  if (DM_LIST_PATH.test(pathname)) return { title: t("dm.title"), own: true };
+  if (DM_AGENT_PATH.test(pathname)) {
+    return { title: t("dm.title"), own: true, back: "/dm" };
+  }
   // A page no item names for this person still leads back to where the
   // phone reaches the admin side, unless it is the work side's.
   if (!here) {
-    return WORK_PATH.test(pathname)
+    return isWorkPath(pathname)
       ? { own: false }
       : { own: false, back: "/more" };
   }
   const title = t(here.item.label);
-  // A conversation's h1 is the conversations' own word, so it is their page.
-  if (DM_AGENT_PATH.test(pathname)) {
-    return { title, own: true, back: here.item.to };
-  }
   const own =
     pathname === here.item.to ||
     pathname === `${here.item.to}/` ||
@@ -391,23 +395,21 @@ function ShellPhoneHeader({
 
 type PhoneTabId = "inbox" | "agents" | "sessions" | "more";
 
-// /inbox and /my-sessions come with the work side's own screens. Until the
-// router has them, their tabs lead there by address, past the route types.
 const PHONE_TABS: readonly {
   readonly id: PhoneTabId;
-  readonly to: "/";
+  readonly to: "/inbox" | "/dm" | "/my-sessions" | "/more";
   readonly label: MessageKey;
   readonly icon: typeof Inbox;
 }[] = [
-  { id: "inbox", to: "/inbox" as "/", label: "shell.tab.inbox", icon: Inbox },
-  { id: "agents", to: "/dm" as "/", label: "shell.tab.agents", icon: Bot },
+  { id: "inbox", to: "/inbox", label: "shell.tab.inbox", icon: Inbox },
+  { id: "agents", to: "/dm", label: "shell.tab.agents", icon: Bot },
   {
     id: "sessions",
-    to: "/my-sessions" as "/",
+    to: "/my-sessions",
     label: "shell.tab.sessions",
     icon: List,
   },
-  { id: "more", to: "/more" as "/", label: "shell.tab.more", icon: Menu },
+  { id: "more", to: "/more", label: "shell.tab.more", icon: Menu },
 ];
 
 /** The tab a path belongs to: the work side's three, and "More" for the rest. */
@@ -521,7 +523,20 @@ function PageTrail({ groups }: { readonly groups: readonly NavGroup[] }) {
       </PageBreadcrumb>
     );
   }
-  if (!here || !leaf) return null;
+  if (!leaf) return null;
+  // A session is opened from the work side; it leads back to the person's own.
+  if (SESSION_PATH.test(pathname)) {
+    return (
+      <PageBreadcrumb label={t("shell.breadcrumb")}>
+        <PageBreadcrumbLink asChild>
+          <Link to="/sessions" search={{ relation: "started" }}>
+            {t("shell.mySessions")}
+          </Link>
+        </PageBreadcrumbLink>
+      </PageBreadcrumb>
+    );
+  }
+  if (!here) return null;
   // A screen under an item leads back to the item's list, in the sidebar
   // item's own words.
   return (

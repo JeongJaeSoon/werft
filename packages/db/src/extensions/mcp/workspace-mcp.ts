@@ -1,16 +1,19 @@
-import type { SecretPurpose, WorkspaceRole } from "@werft-ai/contracts";
+import type { SecretPurpose, UserId, WorkspaceRole } from "@werft-ai/contracts";
 import {
   MANAGEMENT_ROLES,
   type Principal,
   type SecretKey,
   type SecretOwnerRef,
   type SecretSlot,
+  WORKSPACE_MCP_WORKSPACE_REF as SUBJECT,
   secretOwnerRef,
   type WorkspaceMcpCredential,
   type WorkspaceMcpOAuthPin,
   type WorkspaceMcpRevocation,
   type WorkspaceMcpServerRecord,
   type WorkspaceMcpStore,
+  type WorkspaceMcpSubject,
+  workspaceMcpSubjectRef,
 } from "@werft-ai/platform";
 import { and, asc, eq, inArray, isNull, ne, or, sql } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
@@ -40,7 +43,6 @@ import { toolsReadOnlyOf } from "./tool-rules.ts";
 // lock and writes a receipt in the same transaction; no receipt or error
 // carries a credential.
 
-const SUBJECT = "workspace";
 const MANAGERS: readonly WorkspaceRole[] =
   MANAGEMENT_ROLES["workspace.manage"] ?? [];
 /** The person's: they go on disconnect and on a new client. */
@@ -55,15 +57,27 @@ const ALL_PURPOSES = [
   "mcp_bearer_token",
 ] as const satisfies readonly SecretPurpose[];
 
-const ownerOf = (serverId: string) => ({
+// Every subject below is named by the caller. None defaults to the
+// workspace's: a subject left out must not read the workspace's credential.
+const ownerOf = (serverId: string, subject: string) => ({
   kind: "workspace_mcp" as const,
-  id: `${serverId.toLowerCase()}:${SUBJECT}`,
+  id: `${serverId.toLowerCase()}:${subject}`,
 });
 const slotOf = (
   workspaceId: string,
   serverId: string,
   purpose: SecretPurpose,
-): SecretSlot => ({ workspaceId, owner: ownerOf(serverId), purpose });
+  subject: string,
+): SecretSlot => ({ workspaceId, owner: ownerOf(serverId, subject), purpose });
+/** The one connection row a write to `subject`'s connection may touch. */
+const connectionOf = (
+  serverId: string | typeof workspaceMcpServers.id,
+  subject: string,
+) =>
+  and(
+    eq(workspaceMcpConnections.serverId, serverId),
+    eq(workspaceMcpConnections.subject, subject),
+  );
 
 async function stillManager(
   tx: Database,
@@ -102,6 +116,7 @@ async function readRecords(
   db: Database,
   workspaceId: string,
   serverId: string | null,
+  subject: string,
 ): Promise<WorkspaceMcpServerRecord[]> {
   const ws = workspaceId.toLowerCase();
   const rows = await db
@@ -114,10 +129,7 @@ async function readRecords(
     .from(workspaceMcpServers)
     .leftJoin(
       workspaceMcpConnections,
-      and(
-        eq(workspaceMcpConnections.serverId, workspaceMcpServers.id),
-        eq(workspaceMcpConnections.subject, SUBJECT),
-      ),
+      connectionOf(workspaceMcpServers.id, subject),
     )
     .leftJoin(creator, eq(creator.id, workspaceMcpServers.createdByUserId))
     .leftJoin(
@@ -135,8 +147,12 @@ async function readRecords(
     )
     .orderBy(asc(workspaceMcpServers.name));
   if (rows.length === 0) return [];
-  const refs = rows.map(
-    (row) => secretOwnerRef(ownerOf(row.server.id)) as SecretOwnerRef,
+  // The OAuth client is the server's, so its secret is under the workspace.
+  const refs = rows.flatMap((row) =>
+    [subject, SUBJECT].map(
+      (owner) =>
+        secretOwnerRef(ownerOf(row.server.id, owner)) as SecretOwnerRef,
+    ),
   );
   const secrets = await db
     .select({
@@ -158,8 +174,13 @@ async function readRecords(
   const secretOf = (serverId: string, purpose: SecretPurpose) =>
     secrets.find(
       (secret) =>
-        secret.ownerRef === secretOwnerRef(ownerOf(serverId)) &&
-        secret.purpose === purpose,
+        secret.ownerRef ===
+          secretOwnerRef(
+            ownerOf(
+              serverId,
+              purpose === "mcp_client_secret" ? SUBJECT : subject,
+            ),
+          ) && secret.purpose === purpose,
     );
   return rows.map(({ server, connection, creatorName, connectorName }) => ({
     id: server.id,
@@ -208,8 +229,9 @@ async function readRecord(
   db: Database,
   workspaceId: string,
   serverId: string,
+  subject: string,
 ): Promise<WorkspaceMcpServerRecord | null> {
-  return (await readRecords(db, workspaceId, serverId))[0] ?? null;
+  return (await readRecords(db, workspaceId, serverId, subject))[0] ?? null;
 }
 
 /** The server row of the workspace, locked, or null. */
@@ -228,17 +250,22 @@ async function heldServer(tx: Database, workspaceId: string, serverId: string) {
   return row ?? null;
 }
 
-async function heldConnection(tx: Database, serverId: string) {
+/** `subject`'s connection row, locked, or null. */
+async function lockedConnection(
+  tx: Database,
+  serverId: string,
+  subject: string,
+) {
   const [row] = await tx
     .select()
     .from(workspaceMcpConnections)
-    .where(
-      and(
-        eq(workspaceMcpConnections.serverId, serverId),
-        eq(workspaceMcpConnections.subject, SUBJECT),
-      ),
-    )
+    .where(connectionOf(serverId, subject))
     .for("update");
+  return row ?? null;
+}
+
+async function heldConnection(tx: Database, serverId: string) {
+  const row = await lockedConnection(tx, serverId, SUBJECT);
   if (!row) throw new Error("a workspace MCP server has no connection row");
   return row;
 }
@@ -272,14 +299,14 @@ async function revocationOf(
   const refresh = await readSecretInTx(
     tx,
     key,
-    slotOf(workspaceId, serverId, "mcp_refresh_token"),
+    slotOf(workspaceId, serverId, "mcp_refresh_token", SUBJECT),
   );
   const token =
     refresh ??
     (await readSecretInTx(
       tx,
       key,
-      slotOf(workspaceId, serverId, "mcp_access_token"),
+      slotOf(workspaceId, serverId, "mcp_access_token", SUBJECT),
     ));
   if (token === null) return null;
   return {
@@ -289,7 +316,7 @@ async function revocationOf(
     clientSecret: await readSecretInTx(
       tx,
       key,
-      slotOf(workspaceId, serverId, "mcp_client_secret"),
+      slotOf(workspaceId, serverId, "mcp_client_secret", SUBJECT),
     ),
   };
 }
@@ -299,10 +326,51 @@ async function deleteSecrets(
   workspaceId: string,
   serverId: string,
   purposes: readonly SecretPurpose[],
+  subject: string,
 ): Promise<void> {
   for (const purpose of purposes) {
-    await deleteSecretInTx(tx, slotOf(workspaceId, serverId, purpose));
+    await deleteSecretInTx(tx, slotOf(workspaceId, serverId, purpose, subject));
   }
+}
+
+/**
+ * Drops `subject`'s connections, row and secrets, in one workspace or (null)
+ * all of them: the agent is deleted, or the person's access ends. Nothing is
+ * revoked, as on offboarding: there is no outbound call in the transaction.
+ */
+export async function dropWorkspaceMcpConnectionsOf(
+  tx: Database,
+  workspaceId: string | null,
+  subject: Exclude<WorkspaceMcpSubject, { kind: "workspace" }>,
+): Promise<number> {
+  const ref = workspaceMcpSubjectRef(subject);
+  const held = await tx
+    .select({
+      serverId: workspaceMcpConnections.serverId,
+      workspaceId: workspaceMcpServers.workspaceId,
+    })
+    .from(workspaceMcpConnections)
+    .innerJoin(
+      workspaceMcpServers,
+      eq(workspaceMcpServers.id, workspaceMcpConnections.serverId),
+    )
+    .where(
+      and(
+        eq(workspaceMcpConnections.subject, ref),
+        workspaceId === null
+          ? undefined
+          : eq(workspaceMcpServers.workspaceId, workspaceId.toLowerCase()),
+      ),
+    )
+    .orderBy(asc(workspaceMcpConnections.serverId))
+    .for("update", { of: workspaceMcpConnections });
+  for (const row of held) {
+    await deleteSecrets(tx, row.workspaceId, row.serverId, ALL_PURPOSES, ref);
+    await tx
+      .delete(workspaceMcpConnections)
+      .where(connectionOf(row.serverId, ref));
+  }
+  return held.length;
 }
 
 /**
@@ -328,6 +396,7 @@ export async function disconnectWorkspaceMcpOf(
     )
     .where(
       and(
+        eq(workspaceMcpConnections.subject, SUBJECT),
         or(
           and(
             eq(workspaceMcpConnections.connectedByUserId, userId),
@@ -348,34 +417,32 @@ export async function disconnectWorkspaceMcpOf(
     const [connection] = await tx
       .select()
       .from(workspaceMcpConnections)
-      .where(
-        and(
-          eq(workspaceMcpConnections.serverId, row.serverId),
-          eq(workspaceMcpConnections.subject, SUBJECT),
-        ),
-      );
+      .where(connectionOf(row.serverId, SUBJECT));
     if (!connection) continue;
     if (
       connection.connectedByUserId === userId &&
       connection.state !== "none"
     ) {
-      await deleteSecrets(tx, row.workspaceId, row.serverId, [
-        ...PERSON_PURPOSES,
-        "mcp_bearer_token",
-      ]);
+      await deleteSecrets(
+        tx,
+        row.workspaceId,
+        row.serverId,
+        [...PERSON_PURPOSES, "mcp_bearer_token"],
+        SUBJECT,
+      );
       await tx
         .update(workspaceMcpConnections)
         .set({
           ...DISCONNECTED,
           generation: sql`${workspaceMcpConnections.generation} + 1`,
         })
-        .where(eq(workspaceMcpConnections.serverId, row.serverId));
+        .where(connectionOf(row.serverId, SUBJECT));
       disconnected += 1;
     } else {
       // Only a sign-in they started: it can no longer finish anyway.
       await deleteSecretInTx(
         tx,
-        slotOf(row.workspaceId, row.serverId, "mcp_pkce_verifier"),
+        slotOf(row.workspaceId, row.serverId, "mcp_pkce_verifier", SUBJECT),
       );
       await tx
         .update(workspaceMcpConnections)
@@ -385,9 +452,14 @@ export async function disconnectWorkspaceMcpOf(
           pendingStartedByUserId: null,
           pendingExpiresAt: null,
         })
-        .where(eq(workspaceMcpConnections.serverId, row.serverId));
+        .where(connectionOf(row.serverId, SUBJECT));
     }
   }
+  // Their own connections go with them, not only the ones they made.
+  await dropWorkspaceMcpConnectionsOf(tx, workspaceId, {
+    kind: "user",
+    userId: userId as UserId,
+  });
   return disconnected;
 }
 
@@ -402,8 +474,9 @@ export function createPostgresWorkspaceMcpStore(
   };
 
   return {
-    list: (workspaceId) => readRecords(db, workspaceId, null),
-    get: (workspaceId, serverId) => readRecord(db, workspaceId, serverId),
+    list: (workspaceId) => readRecords(db, workspaceId, null, SUBJECT),
+    get: (workspaceId, serverId) =>
+      readRecord(db, workspaceId, serverId, SUBJECT),
 
     create(input) {
       const secretKey = sealed();
@@ -458,7 +531,7 @@ export function createPostgresWorkspaceMcpStore(
           await writeSecretInTx(
             tx,
             secretKey,
-            slotOf(workspaceId, id, "mcp_bearer_token"),
+            slotOf(workspaceId, id, "mcp_bearer_token", SUBJECT),
             bearer,
             input.actorUserId,
           );
@@ -480,7 +553,7 @@ export function createPostgresWorkspaceMcpStore(
               : {}),
           },
         );
-        const record = await readRecord(tx, workspaceId, id);
+        const record = await readRecord(tx, workspaceId, id, SUBJECT);
         if (record === null) throw new Error("the new server is not readable");
         return { outcome: "created" as const, record };
       });
@@ -503,12 +576,22 @@ export function createPostgresWorkspaceMcpStore(
           server.id,
           server.oauth,
         );
-        await deleteSecrets(tx, workspaceId, server.id, ALL_PURPOSES);
+        // Every subject's connection goes with the server, secrets too.
+        const subjects = await tx
+          .delete(workspaceMcpConnections)
+          .where(eq(workspaceMcpConnections.serverId, server.id))
+          .returning({ subject: workspaceMcpConnections.subject });
+        for (const { subject } of subjects) {
+          await deleteSecrets(
+            tx,
+            workspaceId,
+            server.id,
+            ALL_PURPOSES,
+            subject,
+          );
+        }
         // What the row's foreign keys used to cascade to; the row itself
         // stays without its OAuth settings.
-        await tx
-          .delete(workspaceMcpConnections)
-          .where(eq(workspaceMcpConnections.serverId, server.id));
         await tx
           .delete(agentWorkspaceMcpServers)
           .where(eq(agentWorkspaceMcpServers.serverId, server.id));
@@ -554,7 +637,7 @@ export function createPostgresWorkspaceMcpStore(
         await writeSecretInTx(
           tx,
           secretKey,
-          slotOf(workspaceId, server.id, "mcp_bearer_token"),
+          slotOf(workspaceId, server.id, "mcp_bearer_token", SUBJECT),
           input.token,
           input.actorUserId,
         );
@@ -567,7 +650,7 @@ export function createPostgresWorkspaceMcpStore(
             connectedAt: DB_NOW,
             generation: sql`${workspaceMcpConnections.generation} + 1`,
           })
-          .where(eq(workspaceMcpConnections.serverId, server.id));
+          .where(connectionOf(server.id, SUBJECT));
         await writeReceipt(
           tx,
           input.principal,
@@ -578,7 +661,7 @@ export function createPostgresWorkspaceMcpStore(
             credential: "bearer_token",
           },
         );
-        const record = await readRecord(tx, workspaceId, server.id);
+        const record = await readRecord(tx, workspaceId, server.id, SUBJECT);
         if (record === null) throw new Error("the server is not readable");
         return { outcome: "saved" as const, record };
       });
@@ -599,7 +682,12 @@ export function createPostgresWorkspaceMcpStore(
           .update(workspaceMcpServers)
           .set({ oauth: { ...server.oauth, client: input.client } })
           .where(eq(workspaceMcpServers.id, server.id));
-        const secretSlot = slotOf(workspaceId, server.id, "mcp_client_secret");
+        const secretSlot = slotOf(
+          workspaceId,
+          server.id,
+          "mcp_client_secret",
+          SUBJECT,
+        );
         if (input.clientSecret === null) {
           await deleteSecretInTx(tx, secretSlot);
         } else {
@@ -611,14 +699,20 @@ export function createPostgresWorkspaceMcpStore(
             input.actorUserId,
           );
         }
-        await deleteSecrets(tx, workspaceId, server.id, PERSON_PURPOSES);
+        await deleteSecrets(
+          tx,
+          workspaceId,
+          server.id,
+          PERSON_PURPOSES,
+          SUBJECT,
+        );
         await tx
           .update(workspaceMcpConnections)
           .set({
             ...DISCONNECTED,
             generation: sql`${workspaceMcpConnections.generation} + 1`,
           })
-          .where(eq(workspaceMcpConnections.serverId, server.id));
+          .where(connectionOf(server.id, SUBJECT));
         await writeReceipt(
           tx,
           input.principal,
@@ -631,7 +725,7 @@ export function createPostgresWorkspaceMcpStore(
             has_client_secret: input.clientSecret !== null,
           },
         );
-        const record = await readRecord(tx, workspaceId, server.id);
+        const record = await readRecord(tx, workspaceId, server.id, SUBJECT);
         if (record === null) throw new Error("the server is not readable");
         return { outcome: "saved" as const, record };
       });
@@ -667,6 +761,7 @@ export function createPostgresWorkspaceMcpStore(
             workspaceId,
             server.id,
             "mcp_client_secret",
+            SUBJECT,
           );
           if (registered.clientSecret === null) {
             await deleteSecretInTx(tx, secretSlot);
@@ -683,7 +778,7 @@ export function createPostgresWorkspaceMcpStore(
         await writeSecretInTx(
           tx,
           secretKey,
-          slotOf(workspaceId, server.id, "mcp_pkce_verifier"),
+          slotOf(workspaceId, server.id, "mcp_pkce_verifier", SUBJECT),
           input.verifier,
           input.actorUserId,
         );
@@ -695,7 +790,7 @@ export function createPostgresWorkspaceMcpStore(
             pendingStartedByUserId: input.actorUserId,
             pendingExpiresAt: input.expiresAt,
           })
-          .where(eq(workspaceMcpConnections.serverId, server.id));
+          .where(connectionOf(server.id, SUBJECT));
         return { outcome: "started" as const };
       });
     },
@@ -739,7 +834,7 @@ export function createPostgresWorkspaceMcpStore(
         const verifier = await readSecretInTx(
           tx,
           secretKey,
-          slotOf(ws, server.id, "mcp_pkce_verifier"),
+          slotOf(ws, server.id, "mcp_pkce_verifier", SUBJECT),
         );
         if (verifier === null) return null;
         return {
@@ -752,7 +847,7 @@ export function createPostgresWorkspaceMcpStore(
           clientSecret: await readSecretInTx(
             tx,
             secretKey,
-            slotOf(ws, server.id, "mcp_client_secret"),
+            slotOf(ws, server.id, "mcp_client_secret", SUBJECT),
           ),
         };
       });
@@ -786,11 +881,16 @@ export function createPostgresWorkspaceMcpStore(
         await writeSecretInTx(
           tx,
           secretKey,
-          slotOf(workspaceId, server.id, "mcp_access_token"),
+          slotOf(workspaceId, server.id, "mcp_access_token", SUBJECT),
           tokens.accessToken,
           input.actorUserId,
         );
-        const refreshSlot = slotOf(workspaceId, server.id, "mcp_refresh_token");
+        const refreshSlot = slotOf(
+          workspaceId,
+          server.id,
+          "mcp_refresh_token",
+          SUBJECT,
+        );
         if (tokens.refreshToken === null) {
           await deleteSecretInTx(tx, refreshSlot);
         } else {
@@ -804,7 +904,7 @@ export function createPostgresWorkspaceMcpStore(
         }
         await deleteSecretInTx(
           tx,
-          slotOf(workspaceId, server.id, "mcp_pkce_verifier"),
+          slotOf(workspaceId, server.id, "mcp_pkce_verifier", SUBJECT),
         );
         const generation = connection.generation + 1;
         await tx
@@ -818,7 +918,7 @@ export function createPostgresWorkspaceMcpStore(
             accessExpiresAt: tokens.expiresAt,
             grantedScope: tokens.scope,
           })
-          .where(eq(workspaceMcpConnections.serverId, server.id));
+          .where(connectionOf(server.id, SUBJECT));
         await writeReceipt(
           tx,
           input.principal,
@@ -831,7 +931,7 @@ export function createPostgresWorkspaceMcpStore(
             granted_scope: tokens.scope,
           },
         );
-        const record = await readRecord(tx, workspaceId, server.id);
+        const record = await readRecord(tx, workspaceId, server.id, SUBJECT);
         if (record === null) throw new Error("the server is not readable");
         return { outcome: "connected" as const, record };
       });
@@ -866,15 +966,18 @@ export function createPostgresWorkspaceMcpStore(
         );
         // A static token is the person's who put it in, as an OAuth
         // sign-in is: it goes with them.
-        await deleteSecrets(tx, workspaceId, server.id, [
-          ...PERSON_PURPOSES,
-          "mcp_bearer_token",
-        ]);
+        await deleteSecrets(
+          tx,
+          workspaceId,
+          server.id,
+          [...PERSON_PURPOSES, "mcp_bearer_token"],
+          SUBJECT,
+        );
         const generation = connection.generation + 1;
         await tx
           .update(workspaceMcpConnections)
           .set({ ...DISCONNECTED, generation })
-          .where(eq(workspaceMcpConnections.serverId, server.id));
+          .where(connectionOf(server.id, SUBJECT));
         await writeReceipt(
           tx,
           input.principal,
@@ -886,7 +989,7 @@ export function createPostgresWorkspaceMcpStore(
             generation,
           },
         );
-        const record = await readRecord(tx, workspaceId, server.id);
+        const record = await readRecord(tx, workspaceId, server.id, SUBJECT);
         if (record === null) throw new Error("the server is not readable");
         return { outcome: "disconnected" as const, record, revocation };
       });
@@ -895,9 +998,11 @@ export function createPostgresWorkspaceMcpStore(
     async credentialOf(
       workspaceId,
       serverId,
+      subject,
     ): Promise<WorkspaceMcpCredential | null> {
       const secretKey = sealed();
-      const record = await readRecord(db, workspaceId, serverId);
+      const ref = workspaceMcpSubjectRef(subject);
+      const record = await readRecord(db, workspaceId, serverId, ref);
       if (record === null || record.connection.state !== "active") return null;
       if (record.authKind === "none") return { kind: "none" };
       // A kind this release does not know sends nothing.
@@ -910,14 +1015,14 @@ export function createPostgresWorkspaceMcpStore(
           const token = await readSecretInTx(
             tx,
             secretKey,
-            slotOf(ws, record.id, "mcp_bearer_token"),
+            slotOf(ws, record.id, "mcp_bearer_token", ref),
           );
           return token === null ? null : { kind: "bearer" as const, token };
         }
         const accessToken = await readSecretInTx(
           tx,
           secretKey,
-          slotOf(ws, record.id, "mcp_access_token"),
+          slotOf(ws, record.id, "mcp_access_token", ref),
         );
         if (accessToken === null) return null;
         const [refresh] = await tx
@@ -926,7 +1031,10 @@ export function createPostgresWorkspaceMcpStore(
           .where(
             and(
               eq(secretValues.workspaceId, ws),
-              eq(secretValues.ownerRef, secretOwnerRef(ownerOf(record.id))),
+              eq(
+                secretValues.ownerRef,
+                secretOwnerRef(ownerOf(record.id, ref)),
+              ),
               eq(secretValues.purpose, "mcp_refresh_token"),
             ),
           );
@@ -939,26 +1047,28 @@ export function createPostgresWorkspaceMcpStore(
       });
     },
 
-    refresh(workspaceId, serverId, decide) {
+    refresh(workspaceId, serverId, subject, decide) {
       const secretKey = sealed();
       const ws = workspaceId.toLowerCase();
+      const ref = workspaceMcpSubjectRef(subject);
       return db.transaction(async (tx) => {
         const server = await heldServer(tx, ws, serverId);
         if (server === null || server.oauth === null) return null;
-        const connection = await heldConnection(tx, server.id);
-        if (connection.state !== "active") return null;
-        const record = await readRecord(tx, ws, server.id);
+        const connection = await lockedConnection(tx, server.id, ref);
+        if (connection?.state !== "active") return null;
+        const record = await readRecord(tx, ws, server.id, ref);
         if (record === null) return null;
-        const read = (purpose: SecretPurpose) =>
-          readSecretInTx(tx, secretKey, slotOf(ws, server.id, purpose));
+        // The client is the server's: its secret is under the workspace.
+        const read = (purpose: SecretPurpose, owner = ref) =>
+          readSecretInTx(tx, secretKey, slotOf(ws, server.id, purpose, owner));
         const decision = await decide({
           server: record,
           oauth: server.oauth,
           refreshToken: await read("mcp_refresh_token"),
           accessToken: await read("mcp_access_token"),
-          clientSecret: await read("mcp_client_secret"),
+          clientSecret: await read("mcp_client_secret", SUBJECT),
         });
-        const where = eq(workspaceMcpConnections.serverId, server.id);
+        const where = connectionOf(server.id, ref);
         switch (decision.kind) {
           case "keep":
             return record;
@@ -973,14 +1083,14 @@ export function createPostgresWorkspaceMcpStore(
             await writeSecretInTx(
               tx,
               secretKey,
-              slotOf(ws, server.id, "mcp_access_token"),
+              slotOf(ws, server.id, "mcp_access_token", ref),
               tokens.accessToken,
             );
             if (tokens.refreshToken !== null) {
               await writeSecretInTx(
                 tx,
                 secretKey,
-                slotOf(ws, server.id, "mcp_refresh_token"),
+                slotOf(ws, server.id, "mcp_refresh_token", ref),
                 tokens.refreshToken,
               );
             }
@@ -995,14 +1105,17 @@ export function createPostgresWorkspaceMcpStore(
             break;
           }
           case "reauth": {
-            await deleteSecrets(tx, ws, server.id, [
-              "mcp_access_token",
-              "mcp_refresh_token",
-            ]);
+            await deleteSecrets(
+              tx,
+              ws,
+              server.id,
+              ["mcp_access_token", "mcp_refresh_token"],
+              ref,
+            );
             if (decision.dropClient) {
               await deleteSecretInTx(
                 tx,
-                slotOf(ws, server.id, "mcp_client_secret"),
+                slotOf(ws, server.id, "mcp_client_secret", SUBJECT),
               );
               await tx
                 .update(workspaceMcpServers)
@@ -1021,7 +1134,7 @@ export function createPostgresWorkspaceMcpStore(
             break;
           }
         }
-        return readRecord(tx, ws, server.id);
+        return readRecord(tx, ws, server.id, ref);
       });
     },
 
@@ -1122,7 +1235,7 @@ export function createPostgresWorkspaceMcpStore(
             toolsHintsReadAt: input.readAt,
           })
           .where(eq(workspaceMcpServers.id, server.id));
-        const record = await readRecord(tx, ws, server.id);
+        const record = await readRecord(tx, ws, server.id, SUBJECT);
         if (record === null) throw new Error("the server is not readable");
         return { outcome: "saved" as const, record };
       });
@@ -1172,7 +1285,7 @@ export function createPostgresWorkspaceMcpStore(
             result: { server_id: server.id, name: server.name, before, after },
           });
         }
-        const record = await readRecord(tx, ws, server.id);
+        const record = await readRecord(tx, ws, server.id, SUBJECT);
         if (record === null) throw new Error("the server is not readable");
         return { outcome: "saved" as const, record, receiptId };
       });
@@ -1204,7 +1317,7 @@ export function createPostgresWorkspaceMcpStore(
             },
           });
         }
-        const record = await readRecord(tx, ws, server.id);
+        const record = await readRecord(tx, ws, server.id, SUBJECT);
         if (record === null) throw new Error("the server is not readable");
         return { outcome: "saved" as const, record, receiptId };
       });

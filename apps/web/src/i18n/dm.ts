@@ -1,6 +1,5 @@
 /** A person's one-to-one conversations with agents, under 작업 > 대화. */
 export const dmKo = {
-  "nav.dm": "대화",
   "dm.title": "대화",
   "dm.description":
     "에이전트와 1:1로 나눈 대화입니다. 에이전트가 개인 대화를 받지 않을 때도 지난 대화는 읽을 수 있습니다.",
@@ -107,7 +106,6 @@ export const dmKo = {
 };
 
 export const dmEn: Record<keyof typeof dmKo, string> = {
-  "nav.dm": "Conversations",
   "dm.title": "Conversations",
   "dm.description":
     "Your one-to-one conversations with agents. Past conversations stay readable even when an agent is not taking one-to-one conversations.",
@@ -217,7 +215,6 @@ export const dmEn: Record<keyof typeof dmKo, string> = {
 };
 
 export const dmJa: Record<keyof typeof dmKo, string> = {
-  "nav.dm": "会話",
   "dm.title": "会話",
   "dm.description":
     "エージェントとの1対1の会話です。エージェントが1対1の会話を受け付けていないときも、過去の会話は読めます。",

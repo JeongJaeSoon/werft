@@ -313,7 +313,7 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     passes === null ? [] : [{ labels: {}, value: value(passes) }];
   const passDurations: Sample[] = [];
   if (passes !== null) {
-    const count = passes.completed + passes.more;
+    const count = passes.completed + passes.more + passes.failed;
     SCHEDULER_PASS_DURATION_BUCKETS.forEach((bound, i) => {
       passDurations.push({
         suffix: "_bucket",
@@ -334,6 +334,15 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
       type: "gauge",
       help: "Sessions by state, with the public status and the admission state it is read from.",
       samples: sessions.samples(),
+    },
+    {
+      name: "sessions_open",
+      type: "gauge",
+      help: "Sessions not stopping, stopped, closing or closed, by the agent's slug and what each holds, under the first that fits: seat (a launch holds a worker slot), paused (pausing or paused), checkpoint (set aside by a task's time rules, its volume reclaimable once a restore point covers it), volume (its workspace volume and no worker). Only agents with an open session. agent _none is a session no agent runs, _unknown one whose agent is not read back.",
+      samples: snapshot.openSessions.map((row) => ({
+        labels: { agent: row.agent, holding: row.holding },
+        value: row.count,
+      })),
     },
     {
       name: "sessions_by_worker_image",
@@ -498,13 +507,14 @@ export function metricFamilies(snapshot: PlatformMetricsSnapshot): Family[] {
     {
       name: "scheduler_passes_total",
       type: "counter",
-      help: "Scheduler passes that ran under the pass lock: completed, or more (it stopped launching at its time with sessions still in line).",
+      help: "Scheduler passes that ran under the pass lock: completed, more (it stopped launching at its time with sessions still in line), or failed (a step failed, the pass exited non-zero; it outranks more).",
       samples:
         passes === null
           ? []
           : [
               { labels: { outcome: "completed" }, value: passes.completed },
               { labels: { outcome: "more" }, value: passes.more },
+              { labels: { outcome: "failed" }, value: passes.failed },
             ],
     },
     {

@@ -41,6 +41,16 @@ const SECOND = "1a2b3c4d-5e6f-4a7b-8c9d-0e1f2a3b4c5d";
 
 const signedIn = { "GET /v1/auth/me": () => json(200, me()) };
 
+// The work side with no agent and no session: the inbox, then each list's
+// heading link and the row that stands for it folded.
+const WORK_ROWS = [
+  ["수신함", "/inbox"],
+  ["전체 0", "/dm"],
+  ["에이전트 모두 보기 0", "/dm"],
+  ["전체 0", "/my-sessions"],
+  ["세션 모두 보기 0", "/my-sessions"],
+];
+
 // The column inside <main> that centres up to the screen's width.
 const contentColumn = () =>
   document.getElementById("main")?.firstElementChild as HTMLElement | null;
@@ -101,7 +111,7 @@ describe("app shell", () => {
   test("an address on the work side shows the work rows alone", async () => {
     renderAt("/dm", signedIn);
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
-    await waitFor(() => expect(rows(nav)).toEqual([["대화", "/dm"]]));
+    await waitFor(() => expect(rows(nav)).toEqual(WORK_ROWS));
     expect(pressed()).toEqual([
       ["업무", "true"],
       ["관리", "false"],
@@ -128,7 +138,7 @@ describe("app shell", () => {
       await screen.findByRole("heading", { level: 1, name: "세션" });
       const user = await setupUser();
       await user.click(screen.getByRole("button", { name: "업무" }));
-      await waitFor(() => expect(history.location.pathname).toBe("/dm"));
+      await waitFor(() => expect(history.location.pathname).toBe("/inbox"));
       await waitFor(() =>
         expect(pressed()).toEqual([
           ["업무", "true"],
@@ -774,7 +784,7 @@ describe("app shell", () => {
     expect(classes).not.toContain("overflow-visible");
   });
 
-  test("the box around the sidebar is no landmark and no stop: Tab runs head, switch, rows, person", async () => {
+  test("the box around the sidebar is no landmark and no stop: Tab runs head, switch, search, rows, person", async () => {
     renderAt("/", signedIn);
     const nav = await screen.findByRole("navigation", { name: "주요 메뉴" });
     await waitFor(() =>
@@ -792,7 +802,7 @@ describe("app shell", () => {
     const user = await setupUser();
     screen.getByRole("button", { name: "사이드바 접기" }).focus();
     const stops = ["사이드바 접기"];
-    for (let stop = 0; stop < 10; stop++) {
+    for (let stop = 0; stop < 11; stop++) {
       await user.tab();
       const active = document.activeElement as HTMLElement;
       expect(box.contains(active)).toBe(true);
@@ -802,6 +812,8 @@ describe("app shell", () => {
       "사이드바 접기",
       "업무",
       "관리",
+      // The key hint is hidden from screen readers but is the row's text.
+      "검색Ctrl K",
       "홈",
       "에이전트",
       "세션",

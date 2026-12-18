@@ -31,6 +31,7 @@ describe("kubernetesConfigFromEnv", () => {
       tmpfsSizeBytes: 256 * 1024 * 1024,
       tolerations: [],
       user: "1000:1000",
+      userNamespace: false,
       volumeNamePrefix: "werft-ws-",
       workerServiceAccount: null,
       workspaceDir: "/workspace",
@@ -38,6 +39,32 @@ describe("kubernetesConfigFromEnv", () => {
       workspaceSizeBytes: 4096 * 1024 * 1024,
     });
   });
+
+  test.each([undefined, "false", "true"])(
+    "reads the user namespace setting %s",
+    (value) => {
+      expect(
+        kubernetesConfigFromEnv(
+          { ...BASE, EXECUTION_K8S_WORKER_USER_NAMESPACE: value },
+          () => "agents",
+        ).userNamespace,
+      ).toBe(value === "true");
+    },
+  );
+
+  test.each(["", "TRUE", "1", "yes"])(
+    "refuses user namespace setting %j",
+    (value) => {
+      expect(() =>
+        kubernetesConfigFromEnv(
+          { ...BASE, EXECUTION_K8S_WORKER_USER_NAMESPACE: value },
+          () => "agents",
+        ),
+      ).toThrow(
+        new Error("EXECUTION_K8S_WORKER_USER_NAMESPACE must be true or false"),
+      );
+    },
+  );
 
   test("an install whose claims were named under another prefix points the setting at it", () => {
     const config = kubernetesConfigFromEnv(

@@ -1794,6 +1794,45 @@ describe("the active release of the agent a release names", () => {
   });
 });
 
+describe("the active release of an agent named by its id", () => {
+  const ACTIVE = `sha256:${new Bun.CryptoHasher("sha256").update(crypto.randomUUID()).digest("hex")}`;
+  const readersOver = (activeReleaseId: string | null) => {
+    const asked: [string, string][] = [];
+    const readers = agentReleaseReaders(
+      {
+        ...memoryStore().store,
+        get: async (workspace, agentId) => {
+          asked.push([workspace, agentId]);
+          return workspace === WORKSPACE && agentId === AGENT
+            ? {
+                ...detail,
+                agent: { ...detail.agent, active_release_id: activeReleaseId },
+              }
+            : null;
+        },
+      },
+      catalogOf(CONNECTION),
+    );
+    return { asked, readers };
+  };
+
+  test("an agent of the workspace leads to its active release; the same id in another workspace leads nowhere", async () => {
+    const { asked, readers } = readersOver(ACTIVE);
+    const elsewhere = crypto.randomUUID();
+    expect(await readers.activeReleaseOfAgent(WORKSPACE, AGENT)).toBe(ACTIVE);
+    expect(await readers.activeReleaseOfAgent(elsewhere, AGENT)).toBeNull();
+    expect(asked).toEqual([
+      [WORKSPACE, AGENT],
+      [elsewhere, AGENT],
+    ]);
+  });
+
+  test("an agent with no active release leads nowhere", async () => {
+    const { readers } = readersOver(null);
+    expect(await readers.activeReleaseOfAgent(WORKSPACE, AGENT)).toBeNull();
+  });
+});
+
 describe("each store outcome keeps its code, words, status and receipt byte for byte", () => {
   const RECEIPT = crypto.randomUUID();
   const PREVIOUS = crypto.randomUUID();
