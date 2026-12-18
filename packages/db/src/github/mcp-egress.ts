@@ -100,13 +100,22 @@ async function ceilingFor(
 
 /**
  * A session a routine opened names no person: it acts as the routine's
- * installation, for its agent, as its create_session receipt does.
+ * installation, for its agent, as its create_session receipt does. A turn a
+ * person sent there is that person's, as in a session they started.
  */
 function routineActorOf(
   installationId: string | null,
+  personTurnUserId: string | null,
   agentId: string,
 ): ReceiptActor | null {
   if (installationId === null) return null;
+  if (personTurnUserId !== null) {
+    return {
+      principal: { kind: "user", id: personTurnUserId },
+      actor_user_id: personTurnUserId,
+      agent_id: agentId,
+    };
+  }
   return {
     principal: { kind: "installation", id: installationId },
     actor_user_id: null,
@@ -135,6 +144,12 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
             WHERE rr.session_id = ${sessions.id}
               AND r.agent_id = ${agentReleases.agentId}
             LIMIT 1)`,
+          personTurnUserId: sql<string | null>`(
+            SELECT t.requester_id FROM ${turns} t
+            WHERE t.session_id = ${sessions.id}
+              AND t.status = 'running'
+              AND t.requester_kind = 'user'
+            ORDER BY t.sequence DESC LIMIT 1)`,
         })
         .from(sessions)
         .innerJoin(agentReleases, eq(agentReleases.id, sessions.agentReleaseId))
@@ -161,7 +176,11 @@ export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {
         )),
         actor:
           creatorOf(session, session.agentId) ??
-          routineActorOf(session.routineInstallationId, session.agentId),
+          routineActorOf(
+            session.routineInstallationId,
+            session.personTurnUserId,
+            session.agentId,
+          ),
       };
     },
 

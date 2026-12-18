@@ -8,6 +8,8 @@ import type { Database } from "../queries.ts";
 import { createPostgresRoutineStore } from "../routines/routine-store.ts";
 import * as schema from "../schema.ts";
 import { receipts, routineRuns, sessions, turns, users } from "../schema.ts";
+import { fixtureAgent } from "../testing/fixture-agent.ts";
+import { fixtureTeam } from "../testing/fixture-team.ts";
 import {
   type RoutineWorld,
   routineInput,
@@ -38,12 +40,13 @@ const startDue = ({ routine }: ClaimedRoutine) => ({
   nextRunAt: (routine.nextRunAt ?? Date.now()) + 86_400_000,
 });
 
-/** A routine of the world's agent, with a run on the world's session at `turnSequence`. */
+/** A routine of the agent (the world's unless told), with a run on the world's session at `turnSequence`. */
 async function routineRun(
   turnSequence = 1,
+  agentId = world.agentId,
 ): Promise<{ routine: RoutineRecord; runId: string }> {
   const store = createPostgresRoutineStore(db);
-  const routine = await store.create(routineInput(world));
+  const routine = await store.create(routineInput(world, { agentId }));
   const claim = await store.claim(startDue, { routineId: routine.id });
   if (claim?.run == null) throw new Error("no run");
   await store.attachRunSession(claim.run.id, {
@@ -62,10 +65,11 @@ async function startedBy(createdByUserId: string | null) {
     .where(eq(sessions.id, world.sessionId));
 }
 
-/** The session's first turn, running for `attemptId`, asked by `requester`. */
+/** The session's turn at `sequence` (the first unless told), running for `attemptId`, asked by `requester`. */
 async function runningTurn(
   attemptId: string,
   requester: { kind: string; id: string } | null,
+  sequence = 1,
 ) {
   await db
     .update(turns)
@@ -76,7 +80,42 @@ async function runningTurn(
       requesterKind: requester?.kind ?? null,
       requesterId: requester?.id ?? null,
     })
-    .where(and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 1)));
+    .where(
+      and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, sequence)),
+    );
+}
+
+async function secondTurn() {
+  await db.insert(turns).values({
+    sessionId: world.sessionId,
+    sequence: 2,
+    message: "the second turn",
+    status: "queued",
+  });
+}
+
+async function person(): Promise<string> {
+  const [row] = await db
+    .insert(users)
+    .values({
+      id: crypto.randomUUID(),
+      email: `${crypto.randomUUID()}@x`,
+      displayName: "A person",
+    })
+    .returning({ id: users.id });
+  if (row === undefined) throw new Error("no user");
+  return row.id;
+}
+
+/** Another agent of the world's workspace. */
+async function otherAgent(): Promise<string> {
+  return fixtureAgent(db, {
+    id: crypto.randomUUID(),
+    workspaceId: world.workspaceId,
+    managingTeamId: await fixtureTeam(db, world.workspaceId),
+    slug: "other",
+    name: "other",
+  });
 }
 
 describe("who a session's GitHub MCP calls act as", () => {
@@ -122,6 +161,34 @@ describe("who a session's GitHub MCP calls act as", () => {
     );
     expect(state?.actor).toBeNull();
   });
+
+  test("a run of another agent's routine on the session names no one", async () => {
+    await routineRun(1, await otherAgent());
+    await startedBy(null);
+    const state = await createPostgresGitHubMcpStore(db).sessionState(
+      world.sessionId,
+    );
+    expect(state?.actor).toBeNull();
+  });
+
+  test("a turn a person sent in a session a routine opened acts as that person; the routine's turn as its installation", async () => {
+    const { routine } = await routineRun();
+    await startedBy(null);
+    const sender = await person();
+    const store = createPostgresGitHubMcpStore(db);
+    await runningTurn(crypto.randomUUID(), { kind: "user", id: sender });
+    expect((await store.sessionState(world.sessionId))?.actor).toEqual({
+      principal: { kind: "user", id: sender },
+      actor_user_id: sender,
+      agent_id: world.agentId,
+    });
+    await runningTurn(crypto.randomUUID(), { kind: "routine", id: routine.id });
+    expect((await store.sessionState(world.sessionId))?.actor).toEqual({
+      principal: { kind: "installation", id: world.installationId },
+      actor_user_id: null,
+      agent_id: world.agentId,
+    });
+  });
 });
 
 describe("a routine's turn", () => {
@@ -144,6 +211,21 @@ describe("a routine's turn", () => {
     expect(
       await store.routineTurn({ sessionId: world.sessionId, attemptId }),
     ).toBeNull();
+  });
+
+  test("with two routines' runs on the session, carries the run of the routine that asked", async () => {
+    const first = await routineRun(1);
+    await secondTurn();
+    const second = await routineRun(2);
+    const attemptId = crypto.randomUUID();
+    await runningTurn(attemptId, { kind: "routine", id: first.routine.id }, 2);
+    expect(
+      await createPostgresGitHubMcpStore(db).routineTurn({
+        sessionId: world.sessionId,
+        attemptId,
+      }),
+    ).toEqual({ routineId: first.routine.id, runId: first.runId });
+    expect(second.runId).not.toBe(first.runId);
   });
 
   test("a write it may not make leaves a refused receipt naming the routine and its run, and marks the run once", async () => {

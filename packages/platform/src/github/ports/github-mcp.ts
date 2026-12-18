@@ -26,8 +26,9 @@ export type GitHubMcpSessionState = {
   /**
    * The credential that created the session, with the release's agent: who
    * an MCP call acts as. A session a routine of the same agent opened names
-   * no person; it acts as the routine's installation, for that agent. Null
-   * when the session records neither.
+   * no person; it acts as the routine's installation, for that agent, except
+   * in a turn a person sent there, which acts as that person. Null when the
+   * session records neither.
    */
   actor: ReceiptActor | null;
 };
