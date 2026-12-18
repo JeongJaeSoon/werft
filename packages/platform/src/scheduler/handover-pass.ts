@@ -66,7 +66,11 @@ export async function requestSeatHandovers(
     // As many as could be given a slot at all, and every session a person
     // waits on that a worker could be asked for, however far back it stands.
     const could = candidates.length + waits.asked.length;
-    ({ waiting, owners, warm = 0 } = await store.inspectDemand({
+    ({
+      waiting,
+      owners,
+      warm = 0,
+    } = await store.inspectDemand({
       limit: returning + could,
       longWork: { turnSec: line.long.longTurnSec },
       personFirst: could,
