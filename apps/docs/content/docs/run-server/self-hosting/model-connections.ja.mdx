@@ -117,7 +117,7 @@ models:
 - **費用と予算上限**: `billing: none` 接続の呼び出し（下のモデル別課金で `per_token` にしたモデルを除く）は、応答モデル名にかかわらず費用 0、台帳 `priced_by=unmetered` として記録されます。費用が増えないため、4 か所の費用上限判定（egress 認可、`nextInput`、メッセージ受付、エンジン）にはかかりません。
 - **ワーカーと使用量 API**: claim の `remaining_budget_usd` は `null` になり、worker は SDK へ `maxBudgetUsd` を渡さないため、`/clear` 等で SDK 側の費用集計がリセットされても worker は drain しません。`GET /v1/sessions/{id}/usage` は `cost.kind: "unmetered"`、`amount_usd: "0.000000"`、`cost_limit_usd: null` を返し、`attention.reason` にドル上限は出ず、`budget_exceeded` はトークン上限に達したときのみ `true` になります。
 - **引き続き適用される上限**: セッションのトークン上限、ターン時間、同時実行上限（`EXECUTION_SLOT_LIMIT`）はそのまま適用されます（[Web で決める実行の設定](/run-server/self-hosting/reference/configuration#웹에서-정하는-실행-한도)）。`unmetered` 行のトークンも `sessions.provider_tokens` に加算されます。
-- **適用タイミングと不変性**: 呼び出しが 0 円かどうかは呼び出し開始時の値（モデル別課金、なければ接続の `billing`）で行に固定され、精算にその値が使われます。セッションの usage 表示・claim 予算・費用上限の対象有無はセッション作成時に `sessions.unmetered` へ固定されます。接続の endpoint・種類・`billing`・資格情報の出どころは変更できないため、別の endpoint が必要な場合は新しい id で接続を追加し、エージェントの設定で新しい接続を選んで保存します。保存すると、新しいセッションはすぐに、進行中のセッションは次のターンからこの設定を使います（**保存だけしてテスト**は保存するだけで現在の設定は変えません）。
+- **適用タイミングと不変性**: 呼び出しが 0 円かどうかは呼び出し開始時の値（モデル別課金、なければ接続の `billing`）で行に固定され、精算にその値が使われます。セッションの usage 表示・claim 予算・費用上限の対象有無はセッション作成時に `sessions.unmetered` へ固定されます。接続の endpoint・種類・`billing`・資格情報の出どころは変更できないため、別の endpoint が必要な場合は新しい id で接続を追加し、エージェントの設定で新しい接続を選んで保存します。保存すると、新しいセッションはすぐに、進行中のセッションは次のターンからこの設定を使います（公開前のエージェントは**保存**しても保存するだけで現在の設定は変えません）。
 
 <a id="모델별-과금-설정하기" />
 #### モデル別課金を設定する

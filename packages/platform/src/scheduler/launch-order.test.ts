@@ -17,9 +17,26 @@ import {
   ownerThreshold,
   planLaunches,
   SEAT_RULES,
+  startedWithNoOneWaiting,
   type Vacate,
   type WaitingSession,
 } from "./launch-order.ts";
+
+describe("startedWithNoOneWaiting", () => {
+  test("a bot's turn and a turn a wait woke stand as long work; a person's, a key's and the agent's other turns do not", () => {
+    const wait = { method: "wait", wait_id: crypto.randomUUID(), root: {} };
+    expect(
+      [
+        { requesterKind: "slack_bot", requesterAuth: null },
+        { requesterKind: "agent", requesterAuth: wait },
+        { requesterKind: "user", requesterAuth: null },
+        { requesterKind: "api_key", requesterAuth: { method: "service_key" } },
+        { requesterKind: "agent", requesterAuth: { method: "push_decision" } },
+        { requesterKind: null, requesterAuth: "wait" },
+      ].map(startedWithNoOneWaiting),
+    ).toEqual([true, true, false, false, false, false]);
+  });
+});
 
 const T0 = Date.parse("2026-12-06T00:00:00Z");
 const at = (seconds: number) => new Date(T0 + seconds * 1_000);

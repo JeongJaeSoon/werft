@@ -578,6 +578,7 @@ describe("홈 요약", () => {
     expires_at: inDays(3),
     revoked_at: null,
     last_used_at: null,
+    lifetime_applied_at: null,
   };
   /** Each card as title, headline and its label/value rows. */
   const cards = (overview: HTMLElement) =>
@@ -1263,7 +1264,7 @@ describe("홈 요약", () => {
         "에이전트 없음",
         "—",
         expect.stringMatching(/^작업 상태: 답변 대기\d+(분|시간|일)$/),
-        expect.stringMatching(/^\d+월 \d+일 (오전|오후) \d{2}:\d{2}$/),
+        "10월 1일 09:00",
         "진행 중",
       ],
       [
@@ -1271,7 +1272,7 @@ describe("홈 요약", () => {
         "에이전트 없음",
         "—",
         "작업 상태: 쉬는 중",
-        expect.stringMatching(/^\d+월 \d+일 (오전|오후) \d{2}:\d{2}$/),
+        "10월 1일 09:00",
         // No finished turn has a run time to show.
         "—",
       ],
@@ -1378,6 +1379,35 @@ describe("홈 요약", () => {
         "에이전트",
       ]);
       expect(check?.rows[0]).toEqual(["30분 넘게 대기", "0개 세션"]);
+    });
+  });
+
+  test("관리자가 최대 수명을 적용한 key는 만료가 멀어도 확인할 항목에 그렇게 보인다", async () => {
+    renderAt("/", {
+      ...homeRoutes(),
+      ...pending(waitingSession.id, new Date().toISOString()),
+      "GET /v1/api-keys": () =>
+        json(200, {
+          items: [
+            {
+              ...expiringKey,
+              expires_at: inDays(30),
+              lifetime_applied_at: new Date().toISOString(),
+            },
+          ],
+          next_cursor: null,
+        }),
+    });
+    const overview = await screen.findByRole("region", { name: "한눈에 보기" });
+    await waitFor(() => {
+      const check = cards(overview)[4];
+      expect(check?.value).toBe("1");
+      expect(check?.rows[2]).toEqual([
+        "결제 담당",
+        expect.stringMatching(
+          /^최대 수명 적용 · (\d{4}\/)?\d{1,2}\/\d{1,2} 만료$/,
+        ),
+      ]);
     });
   });
 

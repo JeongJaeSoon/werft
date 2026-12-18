@@ -91,38 +91,32 @@ import {
 import {
   agentNamedInSession,
   agentReachable,
-} from "../access-control/administers.ts";
-import {
   inputRefusal,
-  lockCallerLimit,
-  pinnedLimitOf,
-  recordCallerLimited,
-  sessionReach,
-  startReach,
-} from "../access-control/agent-caller-limits.ts";
-import {
-  lockUnboundRefs,
-  recordUnboundRefusal,
-} from "../access-control/credential-bindings.ts";
-import {
   keyReaches,
   lockAgentUsage,
   lockAgentUse,
+  lockCallerLimit,
   lockPreviewManager,
   lockRequester,
   lockSessionReach,
+  lockUnboundRefs,
   NO_REQUESTER,
+  pinnedLimitOf,
   type Requester,
+  recordCallerLimited,
+  recordUnboundRefusal,
+  sessionReach,
   sessionVisibilityBranches,
+  startReach,
   writeStartShare,
 } from "../access-control/index.ts";
 import {
   pushFollowUpQueued,
   pushFollowUpRefusal,
   pushFollowUpRequester,
-} from "../action/push-follow-ups.ts";
-import { earlierInSecond, releaseLabel } from "../agents/release-labels.ts";
-import { workerRuntimeView } from "../checkpoints/checkpoint-runtime.ts";
+} from "../action/index.ts";
+import { earlierInSecond, releaseLabel } from "../agents/index.ts";
+import { workerRuntimeView } from "../checkpoints/index.ts";
 import {
   findIdempotent,
   type IdempotencyScope,
@@ -139,13 +133,13 @@ import {
   encodeTurnCursor,
   rethrowCursorCastError,
 } from "../cursors.ts";
-import { captureWorkspaceMcpStart } from "../extensions/mcp/agent-workspace-mcp.ts";
-import { captureGitHubPolicyStart } from "../github/github-settings.ts";
+import { captureWorkspaceMcpStart } from "../extensions/index.ts";
+import { captureGitHubPolicyStart } from "../github/index.ts";
 import {
   budgetAccountRefused,
+  readWorkspaceLimitMode,
   sessionLimitRefused,
-} from "../limits/exchange-budget.ts";
-import { readWorkspaceLimitMode } from "../limits/workspace-limit.ts";
+} from "../limits/index.ts";
 import type { Database } from "../queries.ts";
 import {
   agentReleases,
@@ -220,6 +214,7 @@ import { recordStatus } from "./session-events.ts";
 import { sessionFilter } from "./session-fleet.ts";
 import { forkLinksOf, lockCopiedFork, openFork } from "./session-forks.ts";
 import { newSessionPin, pinRefusesLive } from "./session-spec-pin.ts";
+import { sessionWakeups } from "./session-wakeups.ts";
 import {
   refuseWithoutSources,
   type SessionSourceParticipation,
@@ -227,7 +222,11 @@ import {
 import { readSessionTask } from "./task-close.ts";
 import { writeTaskRequest } from "./task-open.ts";
 import { wakeForInput } from "./token-pause.ts";
-import { turnContextOf, turnTimingOf } from "./turn-timing.ts";
+import {
+  finishedTurnTimes,
+  turnContextOf,
+  turnTimingOf,
+} from "./turn-timing.ts";
 import { usageRecord } from "./usage-record.ts";
 import { withheldEventPayload, withoutTitle } from "./withheld-events.ts";
 
@@ -1628,26 +1627,7 @@ export function createPostgresSessionReader(
       })
       .from(turns)
       .where(and(inArray(turns.sessionId, ids), eq(turns.sequence, 1)));
-    // What the finished turns ran, summed per session: idle, paused and
-    // waiting time between turns falls outside every turn.
-    const turnTimes = new Map(
-      (
-        await executor
-          .select({
-            sessionId: turns.sessionId,
-            ms: sql<string>`coalesce(sum(extract(epoch from ${turns.endedAt} - ${turns.startedAt}) * 1000), 0)`,
-          })
-          .from(turns)
-          .where(
-            and(
-              inArray(turns.sessionId, ids),
-              isNotNull(turns.startedAt),
-              isNotNull(turns.endedAt),
-            ),
-          )
-          .groupBy(turns.sessionId)
-      ).map((row) => [row.sessionId, Math.max(0, Math.round(Number(row.ms)))]),
-    );
+    const turnTimes = await finishedTurnTimes(executor, ids);
     const cutOff = new Set(
       (
         await executor
@@ -1735,6 +1715,7 @@ export function createPostgresSessionReader(
                 )
             ).map((agent) => agent.id),
           );
+    const wakeups = await sessionWakeups(executor, ids);
     return rows.map(({ session: row, awaitingInput, lastEventAt }) => {
       const mine = openTurns.filter((turn) => turn.sessionId === row.id);
       const current = mine
@@ -1783,6 +1764,7 @@ export function createPostgresSessionReader(
           .length,
         turn_time_ms: turnTimes.get(row.id) ?? 0,
         last_turn_cut_off: cutOff.has(row.id),
+        wakeup: wakeups.get(row.id) ?? null,
         admin_termination: row.adminStop,
         parent_conversation_id:
           row.parentConversationId as ConversationId | null,

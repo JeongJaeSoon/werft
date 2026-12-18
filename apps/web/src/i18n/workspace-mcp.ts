@@ -76,6 +76,22 @@ export const workspaceMcpKo = {
   "workspaceMcp.tokenReplaced": "{name}의 token을 바꿨습니다.",
   "workspaceMcp.client": "client 설정",
   "workspaceMcp.clientFor": "{name} client 설정",
+  "workspaceMcp.useToken": "token으로 바꾸기",
+  "workspaceMcp.useTokenFor": "{name}을(를) token으로 바꾸기",
+  "workspaceMcp.useTokenBody":
+    "워크스페이스가 OAuth로 붙인 연결을 이 token으로 바꿉니다. 앞 로그인은 지우고 인가 서버에 폐기를 요청합니다. 에이전트는 이 token을 발급한 계정으로 동작합니다.",
+  "workspaceMcp.useOauth": "OAuth로 바꾸기",
+  "workspaceMcp.useOauthFor": "{name}을(를) OAuth로 바꾸기",
+  "workspaceMcp.accepted": "받는 방식",
+  "workspaceMcp.acceptedFor": "{name}이(가) 받는 방식",
+  "workspaceMcp.accepted.title": "{name}이(가) 받는 인증 방식",
+  "workspaceMcp.accepted.body":
+    "이 서버에 연결할 때 쓸 수 있는 방식을 고릅니다. 방식을 빼면 그 방식으로 붙은 연결이 모두 끊깁니다.",
+  "workspaceMcp.accepted.wouldDisconnect":
+    "저장하면 연결 {count}개가 끊깁니다. 끊고 저장하려면 한 번 더 누르세요.",
+  "workspaceMcp.accepted.confirm": "끊고 저장",
+  "workspaceMcp.accepted.saved": "{name}이(가) 받는 방식을 바꿨습니다.",
+  "workspaceMcp.accepted.unchanged": "{name}이(가) 받는 방식은 그대로입니다.",
   "workspaceMcp.clientTitle": "{name}의 OAuth client",
   "workspaceMcp.clientBody":
     "인가 서버에 아래 redirect URI로 client를 등록한 뒤 client id(와 secret)를 넣으세요. 바꾸면 지금 연결은 끊기고 다시 연결해야 합니다.",
@@ -114,6 +130,8 @@ export const workspaceMcpKo = {
   "workspaceMcp.register.nameHint":
     "도구 이름 앞에 mcp__이름__으로 붙습니다. 소문자, 숫자, -, _로 32자까지 씁니다. github, browser, memory, werft는 쓸 수 없습니다.",
   "workspaceMcp.register.authKind": "인증 방식",
+  "workspaceMcp.register.alsoOauth": "OAuth로도 연결할 수 있게 합니다",
+  "workspaceMcp.register.alsoBearer": "정적 token으로도 연결할 수 있게 합니다",
   "workspaceMcp.register.scope": "요청할 scope",
   "workspaceMcp.register.scopeHint":
     "공백으로 구분합니다. 서버가 알린 것보다 넓힐 수 없습니다. 비우면 기본값을 씁니다.",
@@ -358,6 +376,23 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.tokenReplaced": "Replaced the token of {name}.",
   "workspaceMcp.client": "Set client",
   "workspaceMcp.clientFor": "Set the client of {name}",
+  "workspaceMcp.useToken": "Switch to a token",
+  "workspaceMcp.useTokenFor": "Switch {name} to a token",
+  "workspaceMcp.useTokenBody":
+    "Replaces the workspace's OAuth sign-in with this token. The sign-in is deleted and the authorization server is asked to revoke it. Agents act as the account the token belongs to.",
+  "workspaceMcp.useOauth": "Switch to OAuth",
+  "workspaceMcp.useOauthFor": "Switch {name} to OAuth",
+  "workspaceMcp.accepted": "Sign-in methods",
+  "workspaceMcp.acceptedFor": "Sign-in methods of {name}",
+  "workspaceMcp.accepted.title": "Sign-in methods {name} takes",
+  "workspaceMcp.accepted.body":
+    "Choose the methods a connection to this server may use. Taking a method out disconnects every connection made with it.",
+  "workspaceMcp.accepted.wouldDisconnect":
+    "Connections this disconnects: {count}. Press once more to disconnect them and save.",
+  "workspaceMcp.accepted.confirm": "Disconnect and save",
+  "workspaceMcp.accepted.saved": "Changed the sign-in methods {name} takes.",
+  "workspaceMcp.accepted.unchanged":
+    "The sign-in methods {name} takes are unchanged.",
   "workspaceMcp.clientTitle": "OAuth client of {name}",
   "workspaceMcp.clientBody":
     "Register a client for the redirect URI below at the authorization server, then enter its id (and secret). Changing it ends the current connection; connect again afterwards.",
@@ -395,6 +430,8 @@ export const workspaceMcpEn: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.register.nameHint":
     "Tool names get mcp__name__ in front. Up to 32 lowercase letters, digits, - and _; github, browser, memory and werft are taken.",
   "workspaceMcp.register.authKind": "Authentication",
+  "workspaceMcp.register.alsoOauth": "Also take OAuth sign-ins",
+  "workspaceMcp.register.alsoBearer": "Also take static tokens",
   "workspaceMcp.register.scope": "Scope to ask for",
   "workspaceMcp.register.scopeHint":
     "Space-separated, no wider than the server offers. Leave empty for its default.",
@@ -641,6 +678,23 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.tokenReplaced": "{name} の token を変更しました。",
   "workspaceMcp.client": "client を設定",
   "workspaceMcp.clientFor": "{name} の client を設定",
+  "workspaceMcp.useToken": "token に切り替え",
+  "workspaceMcp.useTokenFor": "{name} を token に切り替え",
+  "workspaceMcp.useTokenBody":
+    "ワークスペースの OAuth ログインをこの token に置き換えます。ログインは削除し、認可サーバーに失効を依頼します。エージェントはこの token を発行したアカウントとして動作します。",
+  "workspaceMcp.useOauth": "OAuth に切り替え",
+  "workspaceMcp.useOauthFor": "{name} を OAuth に切り替え",
+  "workspaceMcp.accepted": "受け付ける方式",
+  "workspaceMcp.acceptedFor": "{name} が受け付ける方式",
+  "workspaceMcp.accepted.title": "{name} が受け付ける認証方式",
+  "workspaceMcp.accepted.body":
+    "このサーバーへの接続に使える方式を選びます。方式を外すと、その方式で接続したものはすべて切断されます。",
+  "workspaceMcp.accepted.wouldDisconnect":
+    "保存すると {count} 件の接続が切断されます。切断して保存するには、もう一度押してください。",
+  "workspaceMcp.accepted.confirm": "切断して保存",
+  "workspaceMcp.accepted.saved": "{name} が受け付ける方式を変更しました。",
+  "workspaceMcp.accepted.unchanged":
+    "{name} が受け付ける方式は変わっていません。",
   "workspaceMcp.clientTitle": "{name} の OAuth client",
   "workspaceMcp.clientBody":
     "認可サーバーに下の redirect URI で client を登録し、client id（と secret）を入れてください。変更すると今の接続は切れ、再接続が必要です。",
@@ -680,6 +734,8 @@ export const workspaceMcpJa: Record<keyof typeof workspaceMcpKo, string> = {
   "workspaceMcp.register.nameHint":
     "ツール名の前に mcp__名前__ が付きます。小文字・数字・-・_ で 32 文字まで。github、browser、memory、werft は使えません。",
   "workspaceMcp.register.authKind": "認証方式",
+  "workspaceMcp.register.alsoOauth": "OAuth でも接続できるようにする",
+  "workspaceMcp.register.alsoBearer": "静的 token でも接続できるようにする",
   "workspaceMcp.register.scope": "要求する scope",
   "workspaceMcp.register.scopeHint":
     "空白区切りです。サーバーが示したものより広げられません。空ならデフォルトを使います。",

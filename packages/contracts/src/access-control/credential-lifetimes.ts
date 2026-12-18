@@ -1,6 +1,6 @@
 import { z } from "zod";
 
-import { receiptIdSchema } from "../shared/index.ts";
+import { receiptIdSchema, timestampSchema } from "../shared/index.ts";
 
 // How long a sign-in or an API key may live at most, for the whole
 // installation and by kind. Null is no maximum: that kind behaves as it did
@@ -60,7 +60,56 @@ export const updateCredentialLifetimesResponseSchema = z
   .object({ lifetimes: credentialLifetimesSchema, receipt_id: receiptIdSchema })
   .strict();
 
+/**
+ * How far out an admin's apply puts the expiry of a key that has none, so
+ * no key ends on the day it is pressed.
+ */
+export const API_KEY_APPLY_GRACE_DAYS = 30;
+
+const keysWithoutExpirySchema = z
+  .object({
+    count: z.number().int().min(0),
+    /** The latest recorded use among them; null when none has one. */
+    last_used_at: timestampSchema.nullable(),
+  })
+  .strict()
+  .nullable();
+
+/**
+ * What applying the lifetimes would move, read before it is pressed: the
+ * live keys of the admin's workspace that have no expiry, by kind. A kind
+ * with no maximum is null, as apply leaves its keys alone.
+ */
+export const credentialLifetimeApplyPreviewSchema = z
+  .object({
+    personal: keysWithoutExpirySchema,
+    agent: keysWithoutExpirySchema,
+    /**
+     * Live keys from the key CLI with no expiry, across the installation.
+     * Apply never moves them; they show nowhere else.
+     */
+    operator_without_expiry: z.number().int().min(0),
+  })
+  .strict();
+
+export const applyCredentialLifetimesResponseSchema = z
+  .object({
+    /** How many keys of each kind now end at `expires_at`. */
+    personal: z.number().int().min(0),
+    agent: z.number().int().min(0),
+    expires_at: timestampSchema,
+    /** Null when no key had to move and nothing was written. */
+    receipt_id: receiptIdSchema.nullable(),
+  })
+  .strict();
+
 export type CredentialLifetimes = z.infer<typeof credentialLifetimesSchema>;
+export type CredentialLifetimeApplyPreview = z.infer<
+  typeof credentialLifetimeApplyPreviewSchema
+>;
+export type ApplyCredentialLifetimesResponse = z.infer<
+  typeof applyCredentialLifetimesResponseSchema
+>;
 export type CredentialLifetimesResponse = z.infer<
   typeof credentialLifetimesResponseSchema
 >;

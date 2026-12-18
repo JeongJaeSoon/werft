@@ -9,12 +9,9 @@ import { transactionWithBindingRetry } from "../control-shared.ts";
 import { dbNow } from "../db-clock.ts";
 import type { Database } from "../queries.ts";
 import { sessions } from "../schema.ts";
-import {
-  awaitingInputAt,
-  controlClock,
-  lockSessionForControl,
-  recordStatus,
-} from "../sessions/index.ts";
+import { controlClock, lockSessionForControl } from "./control-locks.ts";
+import { awaitingInputAt } from "./pending-status.ts";
+import { recordStatus } from "./session-events.ts";
 
 export function renameAtomic(
   db: Database,

@@ -35,7 +35,7 @@ POST 요청에는 `Idempotency-Key` 헤더도 붙인다. 예시는 `$(uuidgen)`�
 scripts/local.sh up --fake-model
 KEY=$(scripts/local.sh demo-key \
   --scopes sessions:read,sessions:write,sessions:approve,sessions:control,sessions:recover)
-AGENT=$(scripts/local.sh demo-release release-notes)
+AGENT=$(scripts/local.sh demo-agent release-notes)
 # The receipt of a push request is read with a second key, not the key that opened the session.
 APPROVER_KEY=$(scripts/local.sh demo-key --scopes sessions:read,sessions:approve)
 API=http://127.0.0.1:3000
@@ -116,20 +116,20 @@ OpenAPI: [`listUsableAgents`](/reference/http-api/agents/listUsableAgents), [`cr
 먼저 이 키로 시작할 수 있는 에이전트와 그 id를 본다.
 
 ```bash
-curl -sS "$API/v1/usable-agents" "${H[@]}" | jq '.items[] | {slug, active_release_id}'
+curl -sS "$API/v1/usable-agents" "${H[@]}" | jq '.items[] | {slug, id}'
 ```
 
-받은 id를 넣어 세션을 만든다. 세션은 언제나 그 에이전트의 지금 설정으로 돈다.
+받은 `id`를 `agent_id`에 넣어 세션을 만든다. 세션은 언제나 그 에이전트의 지금 설정, 곧 마지막으로 저장한 설정으로 돈다.
 
 ```sh
 curl -sS "$API/v1/sessions" "${H[@]}" -H "Idempotency-Key: $(uuidgen)" \
-  -d '{"agent_release_id":"<agent-release-id>","message":"Summarize the meeting notes in three lines."}'
+  -d '{"agent_id":"<agent-id>","message":"Summarize the meeting notes in three lines."}'
 ```
 
 {/*
 ```bash
-CREATE_BODY=$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-permission","steps":[{"tool":"Write","input":{"file_path":".claude/api-guide.txt","content":"guide\n"}}],"final":"wrote .claude/api-guide.txt"}' \
-  '{agent_release_id:$agent, repository_id:"sample-app", message:$message}')
+CREATE_BODY=$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-permission","steps":[{"tool":"Write","input":{"file_path":".kube/api-guide.txt","content":"guide\n"}}],"final":"wrote .kube/api-guide.txt"}' \
+  '{agent_id:$agent, repository_id:"sample-app", message:$message}')
 created=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" --data "$CREATE_BODY")
 echo "$created" | jq -e '.status == "queued" and .turn_id == "1"'
@@ -141,6 +141,8 @@ SID=$(echo "$created" | jq -r .session_id)
 - `repository_id`를 넣으면 그 저장소에서 일한다. 빼면 GitHub 설정이 있는 에이전트는 저장소 없이 시작한다([세션 시작](/sessions/start)).
 - `model`을 넣으면 에이전트 카드의 모델 대신 그 모델을 쓴다.
 - 일할 자리가 비지 않으면 거절하지 않고 `queued`로 기다린다.
+- 다른 워크스페이스의 에이전트, 쓸 수 없는 비공개 에이전트, 아직 게시하지 않은 에이전트는 없는 에이전트와 같이 `404 NOT_FOUND`다.
+- 예전의 `agent_release_id`도 한 릴리스 동안 받는다. 이 필드로 만든 세션의 `201` 응답에는 `Deprecation: true` 헤더가 붙고 다음 릴리스에서 빠지므로 `agent_id`로 옮긴다. 두 필드를 함께 보내거나 둘 다 빼면 `400 BAD_REQUEST`다. 미리보기(`preview: true`)만은 시험할 release를 `agent_release_id`로 정한다.
 
 흔한 오류:
 
@@ -378,7 +380,7 @@ curl -sS "$API/v1/sessions/$SID/close" "${H[@]}" -H "Idempotency-Key: $(uuidgen)
 close_session=$(curl -sS "$API/v1/sessions" "${AUTH[@]}" \
   -H "Idempotency-Key: $(uuidgen)" \
   --data "$(jq -nc --arg agent "$AGENT" --arg message 'GATE-SPEC {"id":"guide-close","steps":[],"final":"work is done"}' \
-    '{agent_release_id:$agent, repository_id:"sample-app", message:$message}')")
+    '{agent_id:$agent, repository_id:"sample-app", message:$message}')")
 CSID=$(echo "$close_session" | jq -r .session_id)
 wait_for "/v1/sessions/$CSID/turns/1" .status completed
 CLOSE_KEY=$(uuidgen)
@@ -452,6 +454,8 @@ receipt의 `result.resumable`이 `true`면 `resume`으로 세션을 다시 돌�
 OpenAPI: [`getSessionUsage`](/reference/http-api/sessions/getSessionUsage), [`getUsageSummary`](/reference/http-api/limits-and-receipts/getUsageSummary)
 
 세션 하나나 기간 전체에 비용이 얼마나 들었는지 본다.
+
+비용 추이 `GET /v1/usage/series`의 `bucket`은 `hour`·`day`·`week`·`auto`이고 생략하면 `day`다. `auto`는 기간이 하루 이하면 `hour`, 31일 이하면 `day`, 그보다 길면 `week`로 묶으며, `hour`는 31일 이하 기간에만 쓸 수 있다(더 길면 `400 BAD_REQUEST`).
 
 ```bash
 curl -sS "$API/v1/sessions/$SID/usage" "${H[@]}"

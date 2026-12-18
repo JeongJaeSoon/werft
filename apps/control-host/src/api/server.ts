@@ -183,7 +183,6 @@ import {
   createSettingsDocumentService,
   createSkillRepositoryService,
   createSkillService,
-  createSurfaceBindingService,
   createTaskClose,
   createTeamService,
   createThreadPostTexts,
@@ -243,6 +242,7 @@ import { renderedHostExtractor } from "../wiring/skill-hosts.ts";
 import {
   type SlackServicesStageDeps,
   slackEventsStores,
+  wireSlackBindings,
   wireSlackBot,
   wireSlackChannels,
   wireSlackConfig,
@@ -356,6 +356,7 @@ import {
   noDiskQuotaFromEnv,
   noDiskQuotaWarning,
   objectStoreOnBeat,
+  privateConnectionAllowsUrl,
   privateConnectionOutbound,
   proxyAddressesDirect,
   proxyAddressesEndpoint,
@@ -872,7 +873,7 @@ const { tokenRevoked: slackTokenRevoked, channelKinds: slackChannelKinds } =
         error: messageOf(error),
       }),
   });
-const slackBindings = createSurfaceBindingService({
+const slackBindings = wireSlackBindings(db, logger, {
   authorization,
   store: surfaceBindingStore,
   channels: slackChannelKinds,
@@ -1349,11 +1350,9 @@ const workspaceMcp = createWorkspaceMcpService({
   },
   privateRemote: {
     http: privateConnectionOutbound(installationHosts),
-    allowsUrl: (url) => {
-      const { protocol } = new URL(url);
-      return protocol === "https:" || protocol === "http:";
-    },
+    allowsUrl: privateConnectionAllowsUrl,
   },
+  logger: { warn: (message, fields) => logger.warn(message, fields) },
   redirectUriFor: (serverId) =>
     workspaceMcpRedirectUri(consoleOrigin, serverId),
 });

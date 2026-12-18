@@ -1,4 +1,5 @@
 import { type GitHubMcpTool, githubMcpToolNames } from "@werft-ai/contracts";
+import { REPEAT_RUN_STOP_TIMES, repeatRunTimes } from "../../repeat-run.ts";
 
 // The next two values are thresholds for telling that bot talk repeats or has
 // stalled, not a cap on how much work is taken.
@@ -7,7 +8,7 @@ import { type GitHubMcpTool, githubMcpToolNames } from "@werft-ai/contracts";
  * How many times one shape of bot talk in a row (turn on turn, or every
  * other turn) makes the thread's next bot mention wait for a person.
  */
-export const BOT_TALK_SAME_SHAPE_TIMES = 3;
+export const BOT_TALK_SAME_SHAPE_TIMES = REPEAT_RUN_STOP_TIMES;
 
 /**
  * How long bot talk may go on with no person and no progress before the
@@ -119,22 +120,13 @@ function shapeOf(turn: BotTalkTurn): string | null {
 }
 
 /**
- * How many times the last shape came in the run that ends with it: from the
- * run's third turn on, each is the shape of the turn before it or of the one
- * before that (A A A, or A B A B A). A turn that only waited is passed over.
+ * How many times the last turn's shape came in the run that ends with it
+ * (repeatRunTimes). A turn that only waited is passed over.
  */
 export function sameShapeTimes(turns: readonly BotTalkTurn[]): number {
-  const shapes = turns
-    .map(shapeOf)
-    .filter((shape): shape is string => shape !== null);
-  let start = 0;
-  for (let i = 2; i < shapes.length; i += 1) {
-    if (shapes[i] !== shapes[i - 1] && shapes[i] !== shapes[i - 2]) {
-      start = i - 1;
-    }
-  }
-  const last = shapes.at(-1);
-  return shapes.slice(start).filter((shape) => shape === last).length;
+  return repeatRunTimes(
+    turns.map(shapeOf).filter((shape): shape is string => shape !== null),
+  );
 }
 
 /**

@@ -705,6 +705,34 @@ describe("routine store", () => {
     ]);
   });
 
+  test("a run page says an open run is paused for its tokens only while its session is paused or pausing for heavy token use", async () => {
+    const open = await openRun(1_000);
+    const ended = await openRun(1_000);
+    await store.finishRun(ended.id, "ended");
+    const paused = () =>
+      Promise.all(
+        [open, ended].map(
+          async ({ routineId }) =>
+            (await store.runPage(routineId, { size: 10 })).runs[0]
+              ?.pausedForTokens,
+        ),
+      );
+    const pauseAs = (admission: string, reason: string | null) =>
+      client.query(
+        "UPDATE sessions SET admission_state = $2, pause_reason = $3 WHERE id = $1",
+        [world.sessionId, admission, reason],
+      );
+    expect(await paused()).toEqual([false, false]);
+    await pauseAs("pausing", "heavy_token_use");
+    expect(await paused()).toEqual([true, false]);
+    await pauseAs("paused", "heavy_token_use");
+    expect(await paused()).toEqual([true, false]);
+    await pauseAs("paused", "awaiting_input");
+    expect(await paused()).toEqual([false, false]);
+    await pauseAs("paused", null);
+    expect(await paused()).toEqual([false, false]);
+  });
+
   test("a run page goes back by scheduled time from its cursor, and a forged cursor is refused", async () => {
     const routine = await created();
     for (let i = 0; i < 3; i++) {

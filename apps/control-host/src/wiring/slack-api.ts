@@ -6,6 +6,7 @@
 // the database handle, so where it is built changes nothing observable.
 import {
   createPostgresAgentStore,
+  createPostgresChannelIntroductionStore,
   createPostgresLinkedAccountStore,
   createPostgresSlackInboundEventStore,
   createPostgresSlackOutboxStore,
@@ -18,17 +19,18 @@ import {
   formatTraceparent,
   type StructuredLogger,
 } from "@werft-ai/observability";
-import type {
-  AgentIdentityStore,
-  ChannelMemberStore,
-  ConversationThreadReader,
-  RoutineThreadFinder,
-  SecretStore,
-  SessionPlaceObserver,
-  SessionService,
-  SurfaceAppStore,
-  SurfaceBindingStore,
-  SurfaceInstallStore,
+import {
+  type AgentIdentityStore,
+  type ChannelMemberStore,
+  type ConversationThreadReader,
+  createSurfaceBindingService,
+  type RoutineThreadFinder,
+  type SecretStore,
+  type SessionPlaceObserver,
+  type SessionService,
+  type SurfaceAppStore,
+  type SurfaceBindingStore,
+  type SurfaceInstallStore,
 } from "@werft-ai/platform";
 import type { ApiRouter } from "../api/app.ts";
 import { registerTaskProposalStartRoutes } from "../api/routes/surface/task-proposal-start.ts";
@@ -367,6 +369,19 @@ export function slackEventsStores(
     mirrorEchoes: createPostgresSlackOutboxStore(db),
     people: createPostgresSlackPeopleKindStore(db),
   };
+}
+
+/** The binding service, with the introductions store that only closes over `db`. */
+export function wireSlackBindings(
+  db: Database,
+  logger: StructuredLogger,
+  deps: Param<typeof createSurfaceBindingService>,
+) {
+  return createSurfaceBindingService({
+    ...deps,
+    introductions: createPostgresChannelIntroductionStore(db),
+    logger,
+  });
 }
 
 export interface SlackServicesStage {

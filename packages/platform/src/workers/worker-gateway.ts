@@ -216,10 +216,7 @@ import {
   type McpEgressRequest,
 } from "./mcp-egress/mcp-egress.ts";
 import { mcpServerRefusalRecorder } from "./mcp-egress/mcp-server-refusal.ts";
-import {
-  createWorkspaceMcpEgress,
-  type WorkspaceMcpCallCredential,
-} from "./mcp-egress/workspace-mcp-egress.ts";
+import { createWorkspaceMcpEgress } from "./mcp-egress/workspace-mcp-egress.ts";
 import {
   GITHUB_PACKAGE_REGISTRIES,
   PACKAGES_BINDING,
@@ -553,10 +550,9 @@ export function createWorkerGateway(deps: {
   // server's and `github` stay as they are.
   workspaceMcp?: {
     store: WorkspaceMcpEgressStore;
-    credentialFor: (
-      workspaceId: string,
-      serverId: string,
-    ) => Promise<WorkspaceMcpCallCredential | null>;
+    credentialFor: Parameters<
+      typeof createWorkspaceMcpEgress
+    >[0]["credentialFor"];
     /** A server registered as public, judged again on every exchange. */
     publicUpstream?: PublicUpstreamGate;
     /** Asks Slack again about a session's channels told so long ago. */

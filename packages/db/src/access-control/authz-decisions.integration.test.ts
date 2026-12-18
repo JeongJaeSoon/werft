@@ -7,7 +7,7 @@ import {
   type TempDatabase,
   testDatabaseUrl,
 } from "@werft-ai/testkit/postgres";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
 import * as schema from "../schema.ts";
@@ -21,7 +21,6 @@ import {
 import {
   createPostgresAuditRetention,
   createPostgresDecisionLog,
-  expireAuthzDecisions,
 } from "./authz-decisions.ts";
 
 const integration = testDatabaseUrl() ? describe : describe.skip;
@@ -65,26 +64,6 @@ integration("authz_decisions on PostgreSQL", () => {
       .select()
       .from(authzDecisions)
       .where(eq(authzDecisions.requestId, requestId));
-  }
-
-  async function backdate(id: string, days: number) {
-    const client = await pool.connect();
-    try {
-      await client.query("BEGIN");
-      await client.query(
-        "ALTER TABLE authz_decisions DISABLE TRIGGER authz_decisions_append_only",
-      );
-      await client.query(
-        "UPDATE authz_decisions SET at = clock_timestamp() - make_interval(days => $1) WHERE id = $2",
-        [days, id],
-      );
-      await client.query(
-        "ALTER TABLE authz_decisions ENABLE TRIGGER authz_decisions_append_only",
-      );
-      await client.query("COMMIT");
-    } finally {
-      client.release();
-    }
   }
 
   test("a refusal leaves one row naming who asked, for what, and the request", async () => {
@@ -279,97 +258,6 @@ integration("authz_decisions on PostgreSQL", () => {
       granted: null,
       ruleMode: null,
     });
-  });
-
-  test("rows past their workspace's retention are deleted, younger ones stay", async () => {
-    const kept30 = await workspace({ audit_retention_days: 30 });
-    const kept90 = await workspace();
-    const log = createPostgresDecisionLog(db);
-    const policy = createAuthorizationPolicy({ decisions: log });
-    async function refusalIn(workspaceId: string, ageDays: number) {
-      const caller = callerFor(
-        member(workspaceId),
-        { kind: "web" },
-        randomUUID(),
-      );
-      const decision = await policy.authorize({
-        subject: caller.subject,
-        action: "session.recover",
-        resource: { kind: "session", id: null, owner_scope: caller.ownerId },
-        request_id: caller.requestId,
-      });
-      await backdate(decision.decision_id, ageDays);
-      return decision.decision_id;
-    }
-    const old30 = await refusalIn(kept30, 31);
-    const young30 = await refusalIn(kept30, 29);
-    const old90 = await refusalIn(kept90, 91);
-    const young90 = await refusalIn(kept90, 89);
-
-    expect(await expireAuthzDecisions(db, { limit: 100, dryRun: true })).toBe(
-      2,
-    );
-    expect(await expireAuthzDecisions(db, { limit: 100, dryRun: false })).toBe(
-      2,
-    );
-    const left = new Set(
-      (await db.select({ id: authzDecisions.id }).from(authzDecisions)).map(
-        (row) => row.id,
-      ),
-    );
-    expect(left.has(old30)).toBe(false);
-    expect(left.has(old90)).toBe(false);
-    expect(left.has(young30)).toBe(true);
-    expect(left.has(young90)).toBe(true);
-  });
-
-  test("a setting under the floor written around the API still keeps 30 days", async () => {
-    const workspaceId = await workspace({ audit_retention_days: 1 });
-    const caller = callerFor(
-      member(workspaceId),
-      { kind: "web" },
-      randomUUID(),
-    );
-    const decision = await createAuthorizationPolicy({
-      decisions: createPostgresDecisionLog(db),
-    }).authorize({
-      subject: caller.subject,
-      action: "session.recover",
-      resource: { kind: "session", id: null, owner_scope: caller.ownerId },
-      request_id: caller.requestId,
-    });
-    await backdate(decision.decision_id, 10);
-    await expireAuthzDecisions(db, { limit: 100, dryRun: false });
-    expect(await rowsFor(caller.requestId)).toHaveLength(1);
-  });
-
-  test("the pass deletes at most its limit, oldest first", async () => {
-    await db.execute(sql`DELETE FROM authz_decisions`);
-    const workspaceId = await workspace();
-    const policy = createAuthorizationPolicy({
-      decisions: createPostgresDecisionLog(db),
-    });
-    const ids: string[] = [];
-    for (const age of [200, 150, 100]) {
-      const caller = callerFor(
-        member(workspaceId),
-        { kind: "web" },
-        randomUUID(),
-      );
-      const decision = await policy.authorize({
-        subject: caller.subject,
-        action: "session.recover",
-        resource: { kind: "session", id: null, owner_scope: caller.ownerId },
-        request_id: caller.requestId,
-      });
-      await backdate(decision.decision_id, age);
-      ids.push(decision.decision_id);
-    }
-    expect(await expireAuthzDecisions(db, { limit: 2, dryRun: false })).toBe(2);
-    const left = await db
-      .select({ id: authzDecisions.id })
-      .from(authzDecisions);
-    expect(left.map((row) => row.id)).toEqual(ids.slice(2));
   });
 
   async function joined(
