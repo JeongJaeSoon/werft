@@ -198,6 +198,7 @@ describe("worker startup totals", () => {
   test("an attempt that no longer holds its fence is refused and adds nothing", async () => {
     const gateway = gatewayWith(createPostgresWorkerStartups(db));
     const { worker } = await claimed(gateway);
+    if (worker.principal.kind !== "session") throw new Error("not a session");
     const stale = {
       ...worker.scope,
       lease_epoch: worker.scope.lease_epoch + 1,
