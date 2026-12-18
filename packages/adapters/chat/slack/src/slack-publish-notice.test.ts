@@ -62,6 +62,7 @@ function harness(
     now: 1_000_000,
   };
   const calls: string[] = [];
+  const warns: string[] = [];
   const holds: [string, string, PublishNoticeHold | null][] = [];
   const rows: SurfaceOutboxEntry[] = [];
   const dues: [number, string | null][] = [];
@@ -124,12 +125,17 @@ function harness(
       calls.push("guests");
       return options.guestsFn ? options.guestsFn(question) : state.guests;
     },
-    logger: { info() {}, warn() {} },
+    logger: {
+      info() {},
+      warn(message) {
+        warns.push(message);
+      },
+    },
     retryAt,
     now: () => state.now,
     retryAfterMs: 60_000,
   });
-  return { state, calls, holds, rows, dues, retryAt, notice };
+  return { state, calls, warns, holds, rows, dues, retryAt, notice };
 }
 
 const sweep = (h: ReturnType<typeof harness>, after: string | null = null) =>
@@ -285,6 +291,8 @@ describe("the publish notice goes to the team's channel", () => {
     expect(await sweep(down)).toMatchObject({ sent: 0, waiting: 1 });
     expect(down.holds).toEqual([]);
     expect(down.rows).toEqual([]);
+    // An unanswered Slack is waited out, not a failure of the agent's pass.
+    expect(down.warns).toEqual([]);
 
     const noToken = harness({ token: null });
     expect(await sweep(noToken)).toMatchObject({ sent: 0, waiting: 1 });
