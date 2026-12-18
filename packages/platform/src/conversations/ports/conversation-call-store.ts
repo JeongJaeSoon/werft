@@ -435,7 +435,8 @@ export type ConversationTurnPermitIssue =
   | { outcome: "unknown_agent" }
   // The conversation is not the agent's, or the topic not the conversation's.
   | { outcome: "unknown_conversation" }
-  // An admin stopped the agent in the conversation's channel.
+  // An admin stopped the agent in the conversation's channel, or the agent
+  // as a whole.
   | { outcome: "channel_stopped" };
 
 /** The limit that ended a turn, and who held the turn there. */

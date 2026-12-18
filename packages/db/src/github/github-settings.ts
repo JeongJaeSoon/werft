@@ -272,11 +272,14 @@ export async function ensureRepositoryCeilingWhenUnset(
  * The snapshot an `agent` session starts with, read inside the transaction
  * that creates it. The settings row is locked FOR SHARE, so a save waits for
  * the session to exist instead of landing between the read and the insert.
- * A row that is gone or cannot be read yields a closed snapshot.
+ * A row that is gone or cannot be read yields a closed snapshot. Without
+ * `lock`, as a turn boundary reads it after the session row: a save landing
+ * after the read reaches the next boundary.
  */
 export async function captureGitHubPolicyStart(
   tx: Database,
   releaseId: string,
+  lock = true,
 ): Promise<GitHubPolicyStart> {
   // `push_approval: false` is for an image from before the switch was
   // retired, whose snapshot schema requires it; this image drops it.
@@ -287,22 +290,26 @@ export async function captureGitHubPolicyStart(
   };
   // The agent row first, then its settings: the order lockAgentUse already
   // takes, so a switch change waits for the session to exist, as a save does.
-  const [agent] = await tx
-    .select({ id: agents.id })
-    .from(agentReleases)
-    .innerJoin(agents, eq(agents.id, agentReleases.agentId))
-    .where(eq(agentReleases.id, releaseId))
-    .limit(1)
-    .for("share", { of: agents });
-  if (agent === undefined) return closed;
-  const [row] = await tx
+  if (lock) {
+    const [agent] = await tx
+      .select({ id: agents.id })
+      .from(agentReleases)
+      .innerJoin(agents, eq(agents.id, agentReleases.agentId))
+      .where(eq(agentReleases.id, releaseId))
+      .limit(1)
+      .for("share", { of: agents });
+    if (agent === undefined) return closed;
+  }
+  const settings = tx
     .select({ enabled: agents.githubEnabled, ...agentPolicyColumns })
     .from(agentReleases)
     .innerJoin(agents, eq(agents.id, agentReleases.agentId))
     .innerJoin(agentGitHubSettings, eq(agentGitHubSettings.agentId, agents.id))
     .where(eq(agentReleases.id, releaseId))
-    .limit(1)
-    .for("share", { of: agentGitHubSettings });
+    .limit(1);
+  const [row] = lock
+    ? await settings.for("share", { of: agentGitHubSettings })
+    : await settings;
   if (row === undefined) return closed;
   const read = newSessionGitHubPolicy(agentGitHubSettingsRowOf(row), null);
   if (

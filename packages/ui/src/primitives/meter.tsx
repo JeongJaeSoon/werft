@@ -11,8 +11,11 @@ export type MeterProps = Omit<
   readonly max: number;
   /** Names what is measured, e.g. "동시 실행 slot 사용률". */
   readonly label: string;
-  /** `inline` is the thin bar under a table cell's text. */
-  readonly size?: "default" | "inline" | undefined;
+  /**
+   * `inline` is the thin bar under a table cell's text; `share` is the
+   * usage screen's one bar, 6px whether its row is nested or not.
+   */
+  readonly size?: "default" | "inline" | "share" | undefined;
   /** A share close to its limit. */
   readonly tone?: "caution" | undefined;
 };
@@ -40,8 +43,8 @@ export function Meter({
       data-slot="meter"
       data-size={size}
       className={cn(
-        "block overflow-hidden rounded-full bg-chart-track",
-        size === "inline" ? "h-1" : "h-2",
+        "block overflow-hidden rounded-(--werft-radius-pill) bg-chart-track",
+        { default: "h-2", inline: "h-1", share: "h-(--werft-space-1-5)" }[size],
         className,
       )}
       {...props}
@@ -49,7 +52,7 @@ export function Meter({
       <span
         data-slot="meter-mark"
         className={cn(
-          "block h-full w-(--meter-share) rounded-full",
+          "block h-full w-(--meter-share) rounded-(--werft-radius-pill)",
           tone === "caution"
             ? "bg-(color:--werft-tone-caution-fg)"
             : "bg-chart-mark",

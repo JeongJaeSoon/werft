@@ -155,6 +155,9 @@ export const modelRatesSchema = z
  * endpoint, which no metered session calls; `admin` an operator set it, who
  * and when beside; `admin_carried` the connection was made `billing: none`.
  * `rates` are the operator's own for the model, absent when none are set.
+ * `not_carried` beside `litellm`: why migrate left the snapshot's rates out
+ * of the operator's own, so the model needs rates before the snapshot leaves
+ * the release; `prompt_tiers`, its rates change with the prompt's length.
  */
 export const settingsModelBillingSchema = z
   .object({
@@ -169,6 +172,7 @@ export const settingsModelBillingSchema = z
       "admin",
       "admin_carried",
     ]),
+    not_carried: z.enum(["prompt_tiers"]).optional(),
     changed_by: z.string().uuid().nullable(),
     changed_at: z.string().nullable(),
   })
@@ -198,9 +202,9 @@ export const listSettingsConnectionsResponseSchema = z
   .object({
     items: z.array(settingsConnectionSchema),
     /**
-     * The egress proxy's credential allowlist (`host:port`) when the API
-     * was given it, else null: an endpoint outside it is warned about,
-     * not refused.
+     * Always null: the egress proxy keeps no credential allowlist, and a
+     * connection's endpoint is judged by its registered network. Kept for
+     * consoles that read it.
      */
     credential_hosts: z.array(z.string()).nullable(),
     /** The endpoint a kind takes when it is left empty, by kind. */

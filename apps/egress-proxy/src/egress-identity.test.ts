@@ -16,14 +16,22 @@ import {
   installationRefusal,
   privateRefusal,
 } from "./credential.ts";
+import { createEgressBind } from "./egress-bind.ts";
 import {
   createAllowedLine,
   createEgressWho,
+  createWorkerAddresses,
   type EgressIdentity,
   type EgressWho,
   identityOf,
+  WORKER_ADDRESS_MS,
+  type WorkerAddresses,
 } from "./egress-identity.ts";
-import { createForwardAllow } from "./forward-allow.ts";
+import {
+  createForwardAllow,
+  type ForwardAllow,
+  type ForwardBound,
+} from "./forward-allow.ts";
 import { createProxyLogger, type ProxyLogger } from "./logger.ts";
 import type { EgressResolver } from "./policy.ts";
 import {
@@ -55,6 +63,9 @@ const authority = {
   }),
   asked: [] as Asked[],
   answered: 0,
+  mark: (_body: Record<string, unknown>): unknown => ({ decision: "allow" }),
+  /** Each mark question, token or none. */
+  marked: [] as Array<Record<string, unknown>>,
 };
 
 const silent: ProxyLogger = { debug() {}, error() {}, info() {}, warn() {} };
@@ -87,9 +98,12 @@ beforeAll(async () => {
     port: 0,
     async fetch(request) {
       const body = (await request.json()) as Asked & { mark?: true };
-      // A listed destination's turn is marked before it opens; these tests
+      // A listed destination is asked about before it opens; these tests
       // are of the line written once it stands (listed-mark.test.ts).
-      if (body.mark === true) return Response.json({ decision: "allow" });
+      if (body.mark === true) {
+        authority.marked.push(body);
+        return Response.json(authority.mark(body));
+      }
       authority.asked.push(body);
       const served = body.who === true ? authority.who() : authority.forward();
       if (served.afterMs !== undefined) await Bun.sleep(served.afterMs);
@@ -167,6 +181,8 @@ beforeEach(() => {
   });
   authority.asked.length = 0;
   authority.answered = 0;
+  authority.mark = () => ({ decision: "allow" });
+  authority.marked.length = 0;
   lines.length = 0;
   // A fresh memory, so one test's answer is not another's.
   who = whoAt(`http://127.0.0.1:${authorizer.port}`);
@@ -294,7 +310,11 @@ const expectUnnamed = (missing: string | undefined) => {
     method: "connect",
     port: 443,
     scope: "public",
-    ...(missing === undefined ? {} : { identity_missing: missing }),
+    // Which, depends on what earlier tests named from this peer: see the
+    // source's own tests below.
+    ...(missing === undefined
+      ? {}
+      : { identity_missing: missing, source: expect.any(String) }),
   });
 };
 
@@ -439,10 +459,32 @@ describe.skipIf(Bun.which("git") === null && process.env.CI === undefined)(
       ]);
     }, 20_000);
 
-    test("left to its default it sends no token until a 407 asks: no_token", async () => {
+    test("git left to its default sends no token until a 407 asks, and is seen as its address's attempt's", async () => {
+      authority.mark = (body) => ({
+        decision: "allow",
+        marked: body.token === undefined ? "address" : "token",
+      });
       await gitThrough(reportToken(), {});
-      expectUnnamed("no_token");
       expect(authority.asked).toEqual([]);
+      expect(allowedLines()).toHaveLength(1);
+      expect(allowedLines()[0]?.fields).toEqual({
+        address: "93.184.216.34",
+        host: "listed.example.com",
+        method: "connect",
+        port: 443,
+        scope: "public",
+        identity_missing: "no_token",
+        source: "worker",
+        mark: "address",
+      });
+      expect(authority.marked).toEqual([
+        {
+          host: "listed.example.com",
+          port: 443,
+          client: "127.0.0.1",
+          mark: true,
+        },
+      ]);
     }, 20_000);
   },
 );
@@ -566,6 +608,141 @@ describe("the question's memory", () => {
   });
 });
 
+describe("an unnamed line's source, by a peer address it never carries", () => {
+  const peer = "10.0.3.2";
+  let clock = 0;
+
+  /** One line from `client` through `workers`; `auth` unset sends no token. */
+  async function sourceFor(
+    workers: WorkerAddresses,
+    client: string,
+    auth?: string,
+    answer: Awaited<ReturnType<EgressWho>> = identity,
+  ): Promise<Record<string, unknown> | undefined> {
+    const written: Array<Record<string, unknown>> = [];
+    createAllowedLine(
+      {
+        ...silent,
+        info: (message, fields) => void written.push({ message, ...fields }),
+      },
+      async () => answer,
+      1_000,
+      workers,
+    )(
+      {
+        kind: "connect",
+        host: "listed.example.com",
+        port: 443,
+        proxyAuthorization: () => auth,
+      },
+      client,
+      "93.184.216.34",
+      "public",
+    );
+    await until(() => written.length === 1, 1_000);
+    return written[0];
+  }
+
+  const binding = (workers: WorkerAddresses, bound: ForwardBound) =>
+    createEgressBind(
+      { bind: async () => bound } as unknown as ForwardAllow,
+      workers.vouch,
+    );
+
+  beforeEach(() => {
+    clock = 1_000_000;
+  });
+
+  test("worker only for a peer this proxy answered a bind 200 for: not one that never bound, was refused, or bound elsewhere", async () => {
+    const workers = createWorkerAddresses(() => clock);
+    expect((await sourceFor(workers, peer))?.source).toBe("unknown");
+
+    for (const bound of ["refused", "revoked", "unread"] as const) {
+      const reply = await binding(workers, bound)(
+        () => basic(reportToken()),
+        peer,
+      );
+      expect(reply.status).not.toBe(200);
+      expect((await sourceFor(workers, peer))?.source).toBe("unknown");
+    }
+
+    const reply = await binding(workers, "bound")(
+      () => basic(reportToken()),
+      peer,
+    );
+    expect(reply.status).toBe(200);
+    const line = await sourceFor(workers, peer);
+    expect(line?.source).toBe("worker");
+    expect(line?.identity_missing).toBe("no_token");
+    expect(JSON.stringify(line)).not.toContain(peer);
+    expect((await sourceFor(workers, "10.0.3.3"))?.source).toBe("unknown");
+  });
+
+  test("a token the authorizer names from that peer renews it; one it does not name, or merely carried, does not", async () => {
+    const workers = createWorkerAddresses(() => clock);
+    for (const missing of ["not_named", "unanswered"] as const) {
+      const line = await sourceFor(
+        workers,
+        peer,
+        basic(reportToken()),
+        missing,
+      );
+      expect(line?.identity_missing).toBe(missing);
+      expect(line?.source).toBe("unknown");
+    }
+    expect((await sourceFor(workers, peer))?.source).toBe("unknown");
+
+    const named = await sourceFor(workers, peer, basic(reportToken()));
+    expect(named?.attempt_id).toBe(identity.attempt_id);
+    expect((await sourceFor(workers, peer))?.source).toBe("worker");
+  });
+
+  test("ten minutes after the last bind or naming the peer is unknown again; either renews it", async () => {
+    const workers = createWorkerAddresses(() => clock);
+    await binding(workers, "bound")(() => basic(reportToken()), peer);
+    clock += WORKER_ADDRESS_MS - 1;
+    expect((await sourceFor(workers, peer))?.source).toBe("worker");
+    clock += 1;
+    expect((await sourceFor(workers, peer))?.source).toBe("unknown");
+
+    await sourceFor(workers, peer, basic(reportToken()));
+    clock += WORKER_ADDRESS_MS - 1;
+    expect((await sourceFor(workers, peer))?.source).toBe("worker");
+    await binding(workers, "bound")(() => basic(reportToken()), peer);
+    clock += WORKER_ADDRESS_MS - 1;
+    expect((await sourceFor(workers, peer))?.source).toBe("worker");
+    clock += 1;
+    expect((await sourceFor(workers, peer))?.source).toBe("unknown");
+  });
+
+  test("the window is ten minutes", () => {
+    expect(WORKER_ADDRESS_MS).toBe(600_000);
+  });
+
+  test("worker up to 599,999 ms after the bind; unknown at 600,000 ms and after", () => {
+    for (const [after, source] of [
+      [599_999, "worker"],
+      [600_000, "unknown"],
+      [660_000, "unknown"],
+    ] as const) {
+      clock = 0;
+      const workers = createWorkerAddresses(() => clock);
+      workers.vouch(peer);
+      clock = after;
+      expect([after, workers.sourceOf(peer)]).toEqual([after, source]);
+    }
+  });
+
+  test("a bind from a second peer keeps the first a worker's", () => {
+    const workers = createWorkerAddresses(() => clock);
+    workers.vouch(peer);
+    clock += 60_000;
+    workers.vouch("10.0.3.3");
+    expect(workers.sourceOf(peer)).toBe("worker");
+    expect(workers.sourceOf("10.0.3.3")).toBe("worker");
+  });
+});
+
 describe("the line's deadline", () => {
   test("unanswered: an answer that never comes leaves the line unnamed, written at the deadline", async () => {
     const written: Array<Record<string, unknown>> = [];
@@ -599,6 +776,7 @@ describe("the line's deadline", () => {
         port: 443,
         scope: "public",
         identity_missing: "unanswered",
+        source: "unknown",
       },
     ]);
   });

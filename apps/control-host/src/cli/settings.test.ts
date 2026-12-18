@@ -2,6 +2,7 @@ import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { PARAMS_WITHHELD, setLogIdentity } from "@werft-ai/observability";
 import * as platform from "@werft-ai/platform";
 import {
   parseSettingsDocument,
@@ -12,9 +13,12 @@ import {
   type SettingsSeedStep,
 } from "@werft-ai/platform";
 import { assertProperty, fc } from "@werft-ai/testkit/property";
+import type { withJobDatabase } from "../job-database.ts";
+import * as databaseCommand from "./database-command.ts";
 import {
   inputRefusal,
   parseSettingsCommand,
+  runCommand,
   runSettingsCommand,
   type SettingsCommand,
 } from "./settings.ts";
@@ -29,6 +33,7 @@ import {
   withoutOption,
   withPositionals,
 } from "./test-support/cli-argv.ts";
+import { failedQuery } from "./test-support/failed-query.ts";
 
 const SETTINGS_USAGE =
   "Usage: bun run apps/control-host/src/cli/settings.ts export";
@@ -749,5 +754,54 @@ describe("settings CLI", () => {
     expect(err).toEqual([
       expect.stringMatching(/^digest sha256:[0-9a-f]{64}$/),
     ]);
+  });
+});
+
+describe("settings CLI faults", () => {
+  test("a failed query is on stderr with its statement, never a parameter's value", async () => {
+    const planted = `planted-${crypto.randomUUID()}`;
+    const failure = await failedQuery(planted);
+    const run = databaseCommand.runParsedDatabaseCommand;
+    const withDatabase: typeof withJobDatabase = (_name, _url, _log, work) =>
+      work({ db: undefined as never, pool: undefined as never });
+    // The command as settings hands it over, refusal included, over a query
+    // that fails.
+    const command = spyOn(
+      databaseCommand,
+      "runParsedDatabaseCommand",
+    ).mockImplementation((name, _parse, _work, options) =>
+      run(
+        name,
+        () => ({}),
+        async () => {
+          throw failure;
+        },
+        { ...options, withDatabase },
+      ),
+    );
+    const stderr = spyOn(console, "error").mockImplementation(() => {});
+    const exitCode = process.exitCode;
+    const databaseUrl = process.env.DATABASE_URL;
+    process.env.DATABASE_URL = "unused";
+    try {
+      await runCommand();
+      expect(command).toHaveBeenCalledTimes(1);
+      const printed = stderr.mock.calls
+        .map((call) => call.map(String).join(" "))
+        .join("\n");
+      expect(process.exitCode).toBe(1);
+      expect(printed).not.toContain(planted);
+      expect(printed).toBe(
+        `Error: Failed query: select $1::int4\nparams: ${PARAMS_WITHHELD}`,
+      );
+    } finally {
+      command.mockRestore();
+      stderr.mockRestore();
+      // Bun keeps a set exit code when it is set back to undefined.
+      process.exitCode = exitCode ?? 0;
+      if (databaseUrl === undefined) delete process.env.DATABASE_URL;
+      else process.env.DATABASE_URL = databaseUrl;
+      setLogIdentity(undefined);
+    }
   });
 });

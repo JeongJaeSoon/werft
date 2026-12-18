@@ -1,0 +1,103 @@
+import type { AgentId, UserId } from "@werft-ai/contracts";
+
+/** Whether anyone in a channel is a guest or of another organization. */
+export type McpChannelGuests = "absent" | "present" | "unknown";
+
+/**
+ * Where a session runs, as far as whose account its MCP calls may use.
+ * - `channel`: a Slack channel, with its per-channel switch.
+ * - `external`: a channel shared with another organization, or a turn a
+ *   Slack guest or a person of another organization asked for.
+ * - `team_web`: a web session only the agent's managing team sees.
+ * - `wide_web`: a web session seen past that team (named people or teams,
+ *   or the workspace of an agent that had no managing team).
+ * - `personal`: a Slack DM, a web DM, or a web session only its owner sees.
+ *   Every turn in it, the agent's own follow-ups included. Never an API
+ *   key's turn: that one takes its session's shared place.
+ */
+export type McpAccountPlace =
+  | { kind: "channel"; switchedOn: boolean; guests: McpChannelGuests }
+  | { kind: "external" }
+  | { kind: "team_web" }
+  | { kind: "wide_web" }
+  | { kind: "personal" };
+
+/** The connections the server has: the person's, the agent's, the workspace's. */
+export type McpServerConnections = {
+  user: UserId | null;
+  agent: AgentId | null;
+  workspace: boolean;
+};
+
+export type McpAccount =
+  | { kind: "user"; userId: UserId }
+  | { kind: "agent"; agentId: AgentId }
+  | { kind: "workspace" };
+
+export type McpAccountRefusal = "place_external" | "no_connection";
+
+export type McpAccountChoice =
+  | {
+      outcome: "use";
+      account: McpAccount;
+      /**
+       * A personal account was first in line and another was used: the
+       * reply says so in one line.
+       */
+      announceSharedAccount: boolean;
+    }
+  | { outcome: "refused"; reason: McpAccountRefusal };
+
+/**
+ * Whose account one MCP call uses. A personal session, or the one request
+ * a person chose to run on their own account, goes person, agent,
+ * workspace. A switched-on channel with no guest and a team-only web
+ * session go agent, workspace. Anywhere else only the workspace's. The
+ * tool's kind and who asked do not matter, so a session keeps its account
+ * from turn to turn.
+ */
+export function chooseMcpAccount(input: {
+  place: McpAccountPlace;
+  personalChosen: boolean;
+  connections: McpServerConnections;
+}): McpAccountChoice {
+  const { place, personalChosen, connections } = input;
+  let placeIsPersonal = false;
+  let placeIsAgentFirst = false;
+  switch (place.kind) {
+    case "external":
+      return { outcome: "refused", reason: "place_external" };
+    case "personal":
+      placeIsPersonal = true;
+      break;
+    case "team_web":
+      placeIsAgentFirst = true;
+      break;
+    case "channel":
+      placeIsAgentFirst =
+        place.switchedOn === true && place.guests === "absent";
+      break;
+    case "wide_web":
+      break;
+    default: {
+      const unknownPlace: never = place;
+      throw new Error(`unknown MCP account place: ${String(unknownPlace)}`);
+    }
+  }
+  const personal = personalChosen === true || placeIsPersonal;
+  const agentFirst = personal || placeIsAgentFirst;
+  const account: McpAccount | null =
+    personal && connections.user !== null
+      ? { kind: "user", userId: connections.user }
+      : agentFirst && connections.agent !== null
+        ? { kind: "agent", agentId: connections.agent }
+        : connections.workspace
+          ? { kind: "workspace" }
+          : null;
+  if (account === null) return { outcome: "refused", reason: "no_connection" };
+  return {
+    outcome: "use",
+    account,
+    announceSharedAccount: personal && account.kind !== "user",
+  };
+}

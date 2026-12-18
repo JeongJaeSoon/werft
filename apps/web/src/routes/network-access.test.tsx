@@ -17,6 +17,7 @@ const PAGE = "/settings/workspace/network-access";
 const LIST = "/v1/workspace/egress-destinations";
 const AT = "2026-12-01T09:00:00.000Z";
 const AGENT = crypto.randomUUID();
+const READ_ONLY = ["GET", "HEAD", "OPTIONS"];
 
 function destination(over: Partial<EgressDestination>): EgressDestination {
   return {
@@ -115,7 +116,7 @@ describe("허용 주소 화면", () => {
     expect((await list()).textContent).toContain("10.0.0.5:8443");
   });
 
-  test("더하기: 포트를 비우면 body는 host와 443뿐이고, 201 뒤 목록을 한 번 다시 읽는다", async () => {
+  test("더하기: 포트를 비우면 443이고, 고급을 열지 않으면 읽기 전용으로 보내며, 201 뒤 목록을 한 번 다시 읽는다", async () => {
     const { api } = renderAt(PAGE, {
       ...routes([]),
       [`POST ${LIST}`]: () => json(201, PUBLIC),
@@ -132,7 +133,7 @@ describe("허용 주소 화면", () => {
       ),
     ).toBeDefined();
     expect(posts(api.calls).map((call) => call.body)).toEqual([
-      { host: "api.example.com", port: 443 },
+      { host: "api.example.com", port: 443, methods: READ_ONLY },
     ]);
     await waitFor(() => expect(listReads(api.calls)).toBe(before + 1));
   });
@@ -154,7 +155,12 @@ describe("허용 주소 화면", () => {
     await user.click(within(dialog).getByRole("button", { name: "더하기" }));
     await waitFor(() => expect(screen.queryByRole("dialog")).toBe(null));
     expect(posts(api.calls).map((call) => call.body)).toEqual([
-      { host: "api.example.com", port: 8443, agent_id: AGENT },
+      {
+        host: "api.example.com",
+        port: 8443,
+        agent_id: AGENT,
+        methods: READ_ONLY,
+      },
     ]);
   });
 
@@ -185,7 +191,7 @@ describe("허용 주소 화면", () => {
     expect(ask.textContent).toContain("10.0.0.5:443");
     // The first ask carried no acknowledgement, and nothing went again yet.
     expect(posts(api.calls).map((call) => call.body)).toEqual([
-      { host: "10.0.0.5", port: 443 },
+      { host: "10.0.0.5", port: 443, methods: READ_ONLY },
     ]);
     await user.click(
       within(ask).getByRole("button", { name: "사설 주소 허용" }),
@@ -196,8 +202,13 @@ describe("허용 주소 화면", () => {
       ),
     ).toBeDefined();
     expect(posts(api.calls).map((call) => call.body)).toEqual([
-      { host: "10.0.0.5", port: 443 },
-      { host: "10.0.0.5", port: 443, acknowledge_private: true },
+      { host: "10.0.0.5", port: 443, methods: READ_ONLY },
+      {
+        host: "10.0.0.5",
+        port: 443,
+        methods: READ_ONLY,
+        acknowledge_private: true,
+      },
     ]);
   });
 
@@ -233,7 +244,19 @@ describe("허용 주소 화면", () => {
       400,
       "BAD_REQUEST",
       "credential_route_host",
-      "이 주소와 포트로는 자격 증명이 실려 갑니다(모델 연결, MCP 서버, 패키지 레지스트리, 운영자의 자격 증명 목록). 에이전트는 그 길로만 닿으므로 허용 주소에 넣을 수 없습니다.",
+      "이 주소와 포트로는 자격 증명이 실려 갑니다(모델 연결, 저장소의 Git 호스트, object store, MCP 서버, 패키지 레지스트리). 에이전트는 그 길로만 닿으므로 허용 주소에 넣을 수 없습니다.",
+    ],
+    [
+      400,
+      "BAD_REQUEST",
+      "packages_redirect_host",
+      "이 주소와 포트는 실행 설정의 패키지 다운로드 주소 목록에 있습니다. 패키지 저장소가 넘겨줄 때만 받아 오는 주소라 허용 주소에 넣을 수 없습니다.",
+    ],
+    [
+      400,
+      "BAD_REQUEST",
+      "resolves_to_private",
+      "이 이름은 사설 주소로 풀려서 허용할 수 없습니다. 이름이 가리키는 주소는 나중에 바뀔 수 있기 때문입니다. 사설 목적지는 IP 주소로 적고 사설 주소 허용을 확인하세요.",
     ],
     [
       400,

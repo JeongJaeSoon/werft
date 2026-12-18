@@ -37,10 +37,10 @@ export const skillAttachmentModeSchema = z.enum(["required", "forbidden"]);
 /**
  * Whether a new session may take the skill an attachment names. Only a skill
  * of a registered repository is ever anything but `ok`: `hidden` while its
- * switch is off, `withdrawn` once its repository is removed. A new session
- * leaves such an attachment out, but a `forbidden` one still keeps the name
- * out. A session that already runs keeps the version it started with either
- * way.
+ * switch is off, `withdrawn` once its repository is removed. A session leaves
+ * such an attachment out from its next turn, but a `forbidden` one still
+ * keeps the name out. The turn running when it changed keeps what it started
+ * with.
  */
 export const SKILL_AVAILABILITY_VALUES = ["ok", "hidden", "withdrawn"] as const;
 export type SkillAvailability = (typeof SKILL_AVAILABILITY_VALUES)[number];
@@ -141,20 +141,6 @@ export const skillIssueSchema = z
   .object({ path: z.string(), code: z.string(), message: z.string() })
   .strict();
 
-export const SKILL_AUTO_APPROVAL_REASON_VALUES = [
-  // The version failed a fixed-rule check; `checks` says which.
-  "checks_failed",
-  // Another version was approved while the checks ran; the next check
-  // judges it again.
-  "baseline_changed",
-] as const;
-export const skillAutoApprovalReasonSchema = z.enum(
-  SKILL_AUTO_APPROVAL_REASON_VALUES,
-);
-export type SkillAutoApprovalReason = z.infer<
-  typeof skillAutoApprovalReasonSchema
->;
-
 export const SKILL_CHECK_RULE_VALUES = [
   // A file under `scripts/`, with the execute bit or not a document, that the approved version did not run.
   "scripts_added",
@@ -186,18 +172,6 @@ export const skillCheckFindingSchema = z
   .strict();
 export type SkillCheckFinding = z.infer<typeof skillCheckFindingSchema>;
 
-export const skillAutoApprovalSchema = z
-  .object({
-    result: z.enum(["approved", "pending"]),
-    /** Why it stayed `pending`; null once approved. */
-    reason: skillAutoApprovalReasonSchema.nullable(),
-    checks: z.array(skillCheckFindingSchema).meta({
-      description:
-        "The fixed-rule checks the version failed against the approved version before it; empty when it failed none or was not checked.",
-    }),
-  })
-  .strict();
-
 export const skillSyncCheckSchema = z
   .object({
     at: timestampSchema,
@@ -209,10 +183,6 @@ export const skillSyncCheckSchema = z
     version_id: skillVersionIdSchema.nullable(),
     issues: z.array(skillIssueSchema).meta({
       description: "Why the checker refused the tree; empty otherwise.",
-    }),
-    auto_approval: skillAutoApprovalSchema.nullable().meta({
-      description:
-        "How auto-approve judged the version this content is, while it is on: a new version (`created`) or one still `pending` (`unchanged`); null otherwise.",
     }),
   })
   .strict();
@@ -279,7 +249,7 @@ export const skillVersionSchema = z
     archived_at: timestampSchema.nullable(),
     current: z.boolean().meta({
       description:
-        "The skill's current version: what a following attachment uses in a new session.",
+        "The skill's current version: what a following attachment uses in a session's next turn.",
     }),
   })
   .strict();
@@ -420,7 +390,7 @@ export const putSkillAttachmentRequestSchema = z.union([
     .object({
       follow: z.literal(true).meta({
         description:
-          "Follow the skill's current version: each new session takes the one current when it starts.",
+          "Follow the skill's current version: each turn of a session takes the one current when the turn starts.",
       }),
       mode: z.enum(["required"]),
     })
@@ -463,7 +433,7 @@ export const agentSkillListSchema = z
           }),
           availability: skillAvailabilitySchema.meta({
             description:
-              "Anything but `ok` and a new session leaves the attachment out, even a `required` one, while a `forbidden` one still keeps the name out; it can still be taken back.",
+              "Anything but `ok` and a session's next turn leaves the attachment out, even a `required` one, while a `forbidden` one still keeps the name out; it can still be taken back.",
           }),
         })
         .strict(),

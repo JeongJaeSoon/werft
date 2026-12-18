@@ -1,6 +1,11 @@
 {
+<<<<<<<< HEAD:packages/db/migrations/meta/0526_snapshot.json
   "id": "9fbc0f1c-15f1-494b-a89e-b5bec50abb13",
   "prevId": "3bcd7a87-a681-4e56-9098-192ed746a930",
+========
+  "id": "9f7c59f2-dad6-4363-bc68-f10d1b9ca020",
+  "prevId": "f7e021fb-90c0-49ad-96ae-49614444a7d1",
+>>>>>>>> origin/main:packages/db/migrations/meta/0575_snapshot.json
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -717,6 +722,12 @@
         },
         "last_used_at": {
           "name": "last_used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "lifetime_applied_at": {
+          "name": "lifetime_applied_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -2608,6 +2619,41 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "web_session_max_days": {
+          "name": "web_session_max_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "default": 90
+        },
+        "personal_key_max_days": {
+          "name": "personal_key_max_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "default": 365
+        },
+        "agent_key_max_days": {
+          "name": "agent_key_max_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "default": 365
+        },
+        "operator_key_max_days": {
+          "name": "operator_key_max_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "default": 365
+        },
+        "org_admin_key_max_days": {
+          "name": "org_admin_key_max_days",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 90
         }
       },
       "indexes": {},
@@ -2629,6 +2675,10 @@
         "login_settings_single_row_check": {
           "name": "login_settings_single_row_check",
           "value": "\"login_settings\".\"id\""
+        },
+        "login_settings_lifetime_days_check": {
+          "name": "login_settings_lifetime_days_check",
+          "value": "\"login_settings\".\"web_session_max_days\" BETWEEN 1 AND 365 AND \"login_settings\".\"personal_key_max_days\" BETWEEN 1 AND 365 AND \"login_settings\".\"agent_key_max_days\" BETWEEN 1 AND 365 AND \"login_settings\".\"operator_key_max_days\" BETWEEN 1 AND 365 AND \"login_settings\".\"org_admin_key_max_days\" BETWEEN 1 AND 365"
         },
         "login_settings_password_login_check": {
           "name": "login_settings_password_login_check",
@@ -2933,6 +2983,12 @@
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
+        },
+        "new_session_share_scope": {
+          "name": "new_session_share_scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -2984,6 +3040,10 @@
         "memberships_role_check": {
           "name": "memberships_role_check",
           "value": "\"memberships\".\"role\" IN ('admin', 'member')"
+        },
+        "memberships_new_session_share_scope_check": {
+          "name": "memberships_new_session_share_scope_check",
+          "value": "\"memberships\".\"new_session_share_scope\" IN ('private', 'workspace')"
         }
       },
       "isRLSEnabled": false
@@ -5102,6 +5162,24 @@
           "notNull": true,
           "default": "'active'"
         },
+        "emergency_stopped_at": {
+          "name": "emergency_stopped_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "emergency_stopped_by": {
+          "name": "emergency_stopped_by",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "emergency_stop_reason": {
+          "name": "emergency_stop_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "active_release_id": {
           "name": "active_release_id",
           "type": "text",
@@ -5308,6 +5386,15 @@
           "onDelete": "no action",
           "onUpdate": "no action"
         },
+        "agents_emergency_stopped_by_users_id_fk": {
+          "name": "agents_emergency_stopped_by_users_id_fk",
+          "tableFrom": "agents",
+          "tableTo": "users",
+          "columnsFrom": ["emergency_stopped_by"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
         "agents_created_by_users_id_fk": {
           "name": "agents_created_by_users_id_fk",
           "tableFrom": "agents",
@@ -5375,6 +5462,10 @@
         "agents_draft_check": {
           "name": "agents_draft_check",
           "value": "(\"agents\".\"draft_version_id\" IS NULL) = (\"agents\".\"draft_connection_id\" IS NULL) AND (\"agents\".\"draft_failure\" IS NULL OR \"agents\".\"draft_version_id\" IS NOT NULL)"
+        },
+        "agents_emergency_stop_check": {
+          "name": "agents_emergency_stop_check",
+          "value": "(\"agents\".\"emergency_stopped_at\" IS NULL) = (\"agents\".\"emergency_stopped_by\" IS NULL) AND (\"agents\".\"emergency_stopped_at\" IS NULL) = (\"agents\".\"emergency_stop_reason\" IS NULL) AND (\"agents\".\"emergency_stopped_at\" IS NULL OR \"agents\".\"status\" IN ('paused', 'archived'))"
         },
         "agents_status_check": {
           "name": "agents_status_check",
@@ -5664,6 +5755,12 @@
         },
         "objects_purged_at": {
           "name": "objects_purged_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "context_retired_at": {
+          "name": "context_retired_at",
           "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
@@ -7401,6 +7498,12 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "runtime_token_id": {
+          "name": "runtime_token_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {
@@ -9344,6 +9447,135 @@
       },
       "isRLSEnabled": false
     },
+    "public.conversation_runtime_tokens": {
+      "name": "conversation_runtime_tokens",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "seat": {
+          "name": "seat",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "token_hash": {
+          "name": "token_hash",
+          "type": "bytea",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "origin": {
+          "name": "origin",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "enrolled_via": {
+          "name": "enrolled_via",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "pod_uid": {
+          "name": "pod_uid",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "runtime_id": {
+          "name": "runtime_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "first_used_at": {
+          "name": "first_used_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "turns_at_once": {
+          "name": "turns_at_once",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "reported_at": {
+          "name": "reported_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revoked_at": {
+          "name": "revoked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "revoke_reason": {
+          "name": "revoke_reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {
+        "conversation_runtime_tokens_hash_uniq": {
+          "name": "conversation_runtime_tokens_hash_uniq",
+          "columns": [
+            {
+              "expression": "token_hash",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "conversation_runtime_tokens_seat_check": {
+          "name": "conversation_runtime_tokens_seat_check",
+          "value": "char_length(\"conversation_runtime_tokens\".\"seat\") BETWEEN 1 AND 253"
+        },
+        "conversation_runtime_tokens_origin_check": {
+          "name": "conversation_runtime_tokens_origin_check",
+          "value": "\"conversation_runtime_tokens\".\"origin\" IN ('enrolled', 'env') AND (\"conversation_runtime_tokens\".\"origin\" = 'enrolled') = (\"conversation_runtime_tokens\".\"enrolled_via\" IS NOT NULL) AND (\"conversation_runtime_tokens\".\"origin\" = 'enrolled') = (\"conversation_runtime_tokens\".\"runtime_id\" IS NOT NULL)"
+        },
+        "conversation_runtime_tokens_enrolled_via_check": {
+          "name": "conversation_runtime_tokens_enrolled_via_check",
+          "value": "\"conversation_runtime_tokens\".\"enrolled_via\" IS NULL AND \"conversation_runtime_tokens\".\"pod_uid\" IS NULL OR \"conversation_runtime_tokens\".\"enrolled_via\" IS NOT NULL AND \"conversation_runtime_tokens\".\"enrolled_via\" IN ('kubernetes', 'socket') AND (\"conversation_runtime_tokens\".\"enrolled_via\" = 'kubernetes') = (\"conversation_runtime_tokens\".\"pod_uid\" IS NOT NULL)"
+        },
+        "conversation_runtime_tokens_revoke_reason_check": {
+          "name": "conversation_runtime_tokens_revoke_reason_check",
+          "value": "\"conversation_runtime_tokens\".\"revoke_reason\" IS NULL OR \"conversation_runtime_tokens\".\"revoke_reason\" IN ('reenrolled', 'left', 'operator', 'misuse') AND \"conversation_runtime_tokens\".\"revoked_at\" IS NOT NULL"
+        },
+        "conversation_runtime_tokens_turns_at_once_check": {
+          "name": "conversation_runtime_tokens_turns_at_once_check",
+          "value": "\"conversation_runtime_tokens\".\"turns_at_once\" >= 1"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.extension_attachments": {
       "name": "extension_attachments",
       "schema": "",
@@ -10262,7 +10494,7 @@
       "checkConstraints": {
         "workspace_mcp_connections_subject_check": {
           "name": "workspace_mcp_connections_subject_check",
-          "value": "\"workspace_mcp_connections\".\"subject\" = 'workspace'"
+          "value": "\"workspace_mcp_connections\".\"subject\" = 'workspace' OR \"workspace_mcp_connections\".\"subject\" ~ '^(agent|user):[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'"
         },
         "workspace_mcp_connections_state_check": {
           "name": "workspace_mcp_connections_state_check",
@@ -12612,7 +12844,7 @@
       "checkConstraints": {
         "budget_accounts_owner_kind_check": {
           "name": "budget_accounts_owner_kind_check",
-          "value": "\"budget_accounts\".\"owner_kind\" IN ('user','team')"
+          "value": "\"budget_accounts\".\"owner_kind\" IN ('user','team','agent')"
         },
         "budget_accounts_period_check": {
           "name": "budget_accounts_period_check",
@@ -12802,7 +13034,7 @@
       "checkConstraints": {
         "budget_limits_subject_check": {
           "name": "budget_limits_subject_check",
-          "value": "\"budget_limits\".\"subject\" IN ('person_default','user','team')"
+          "value": "\"budget_limits\".\"subject\" IN ('person_default','user','team','agent')"
         },
         "budget_limits_subject_id_check": {
           "name": "budget_limits_subject_id_check",
@@ -13480,6 +13712,12 @@
           "primaryKey": false,
           "notNull": true
         },
+        "owner_key": {
+          "name": "owner_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "waiting_since": {
           "name": "waiting_since",
           "type": "timestamp with time zone",
@@ -13670,6 +13908,77 @@
           "value": "\"provider_exchanges\".\"budget_account_id\" IS NULL OR \"provider_exchanges\".\"budget_root_kind\" IS NOT NULL"
         }
       },
+      "isRLSEnabled": false
+    },
+    "public.provider_line_outs": {
+      "name": "provider_line_outs",
+      "schema": "",
+      "columns": {
+        "connection_id": {
+          "name": "connection_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "model": {
+          "name": "model",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "owner_key": {
+          "name": "owner_key",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "out_at": {
+          "name": "out_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {
+        "provider_line_outs_line_idx": {
+          "name": "provider_line_outs_line_idx",
+          "columns": [
+            {
+              "expression": "connection_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "model",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "owner_key",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "out_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
       "isRLSEnabled": false
     },
     "public.provider_throttles": {
@@ -15266,7 +15575,7 @@
         },
         "routine_runs_reason_check": {
           "name": "routine_runs_reason_check",
-          "value": "(\"routine_runs\".\"state\" = 'skipped') = (\"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('previous_run_open','server_down','failed','agent_stopped','no_agent_admin','place_unreachable','thread_work_stopped','budget_refused','membership_unconfirmed'))"
+          "value": "(\"routine_runs\".\"state\" <> 'skipped' OR \"routine_runs\".\"reason\" IS NOT NULL) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"state\" IN ('skipped', 'failed')) AND (\"routine_runs\".\"reason\" IS NULL OR \"routine_runs\".\"reason\" IN ('previous_run_open','server_down','failed','agent_stopped','no_agent_admin','place_unreachable','thread_work_stopped','budget_refused','membership_unconfirmed'))"
         },
         "routine_runs_missed_check": {
           "name": "routine_runs_missed_check",
@@ -17795,9 +18104,21 @@
           "primaryKey": false,
           "notNull": false
         },
+        "execution_revoked_by": {
+          "name": "execution_revoked_by",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "source_deleted_at": {
           "name": "source_deleted_at",
           "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "admin_stop": {
+          "name": "admin_stop",
+          "type": "jsonb",
           "primaryKey": false,
           "notNull": false
         },
@@ -18116,6 +18437,38 @@
           "method": "btree",
           "with": {}
         },
+        "sessions_owner_awaiting_input_idx": {
+          "name": "sessions_owner_awaiting_input_idx",
+          "columns": [
+            {
+              "expression": "owner_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"sessions\".\"admission_state\" = 'paused' AND \"sessions\".\"pause_reason\" = 'awaiting_input'",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "sessions_forked_from_idx": {
+          "name": "sessions_forked_from_idx",
+          "columns": [
+            {
+              "expression": "forked_from_session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"sessions\".\"forked_from_session_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
         "sessions_input_announced_idx": {
           "name": "sessions_input_announced_idx",
           "columns": [
@@ -18236,7 +18589,7 @@
         },
         "sessions_execution_revoked_check": {
           "name": "sessions_execution_revoked_check",
-          "value": "(\"sessions\".\"execution_revoked_at\" IS NULL) = (\"sessions\".\"execution_revoked_reason\" IS NULL)"
+          "value": "(\"sessions\".\"execution_revoked_at\" IS NULL) = (\"sessions\".\"execution_revoked_reason\" IS NULL) AND (\"sessions\".\"execution_revoked_by\" IS NULL OR (\"sessions\".\"execution_revoked_at\" IS NOT NULL AND \"sessions\".\"execution_revoked_by\" IN ('operator', 'admin')))"
         },
         "sessions_task_closed_reason_check": {
           "name": "sessions_task_closed_reason_check",
@@ -19540,7 +19893,7 @@
         },
         "turns_prepend_skip_reason_check": {
           "name": "turns_prepend_skip_reason_check",
-          "value": "\"turns\".\"prepend_skip_reason\" IS NULL OR (\"turns\".\"prepended_turn\" IS NOT NULL AND \"turns\".\"prepend_skip_reason\" IN ('continuation','deleted_source','unreadable_web_input','emergency_stopped'))"
+          "value": "\"turns\".\"prepend_skip_reason\" IS NULL OR (\"turns\".\"prepended_turn\" IS NOT NULL AND \"turns\".\"prepend_skip_reason\" IN ('continuation','deleted_source','unreadable_web_input','emergency_stopped','retry','left_trace'))"
         }
       },
       "isRLSEnabled": false
@@ -20778,6 +21131,246 @@
       },
       "isRLSEnabled": false
     },
+    "public.audit_export_backfills": {
+      "name": "audit_export_backfills",
+      "schema": "",
+      "columns": {
+        "table_name": {
+          "name": "table_name",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "through_at": {
+          "name": "through_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "after_id": {
+          "name": "after_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "done_at": {
+          "name": "done_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.audit_export_bundles": {
+      "name": "audit_export_bundles",
+      "schema": "",
+      "columns": {
+        "object_key": {
+          "name": "object_key",
+          "type": "text",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "version_id": {
+          "name": "version_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "sha256": {
+          "name": "sha256",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "table_name": {
+          "name": "table_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "row_count": {
+          "name": "row_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "first_at": {
+          "name": "first_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_at": {
+          "name": "last_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "audit_export_bundles_table_idx": {
+          "name": "audit_export_bundles_table_idx",
+          "columns": [
+            {
+              "expression": "table_name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "first_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "audit_export_bundles_rows_check": {
+          "name": "audit_export_bundles_rows_check",
+          "value": "\"audit_export_bundles\".\"row_count\" > 0 AND \"audit_export_bundles\".\"first_at\" <= \"audit_export_bundles\".\"last_at\""
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.audit_export_marks": {
+      "name": "audit_export_marks",
+      "schema": "",
+      "columns": {
+        "table_name": {
+          "name": "table_name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "row_id": {
+          "name": "row_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "version": {
+          "name": "version",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "marked_at": {
+          "name": "marked_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "audit_export_marks_oldest_idx": {
+          "name": "audit_export_marks_oldest_idx",
+          "columns": [
+            {
+              "expression": "table_name",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "marked_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "audit_export_marks_table_name_row_id_pk": {
+          "name": "audit_export_marks_table_name_row_id_pk",
+          "columns": ["table_name", "row_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.audit_export_start": {
+      "name": "audit_export_start",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "audit_export_start_single_row_check": {
+          "name": "audit_export_start_single_row_check",
+          "value": "\"audit_export_start\".\"id\""
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.session_cleanup_sweep": {
       "name": "session_cleanup_sweep",
       "schema": "",
@@ -21117,6 +21710,18 @@
         "image_packages_digest": {
           "name": "image_packages_digest",
           "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "egress_ca_fingerprints": {
+          "name": "egress_ca_fingerprints",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "forward_allowed_at": {
+          "name": "forward_allowed_at",
+          "type": "timestamp with time zone",
           "primaryKey": false,
           "notNull": false
         }
@@ -21619,6 +22224,270 @@
       },
       "isRLSEnabled": false
     },
+    "public.egress_access_reporters": {
+      "name": "egress_access_reporters",
+      "schema": "",
+      "columns": {
+        "instance_id": {
+          "name": "instance_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "last_sequence": {
+          "name": "last_sequence",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reported_at": {
+          "name": "reported_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
+    "public.egress_accesses": {
+      "name": "egress_accesses",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "attempt_id": {
+          "name": "attempt_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "turn_id": {
+          "name": "turn_id",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "route": {
+          "name": "route",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "route_ref": {
+          "name": "route_ref",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "host": {
+          "name": "host",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "host_truncated": {
+          "name": "host_truncated",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
+        },
+        "port": {
+          "name": "port",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "network": {
+          "name": "network",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "first_allowed_at": {
+          "name": "first_allowed_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "last_at": {
+          "name": "last_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "connections": {
+          "name": "connections",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "bytes_sent": {
+          "name": "bytes_sent",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "bytes_received": {
+          "name": "bytes_received",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        }
+      },
+      "indexes": {
+        "egress_accesses_agent_idx": {
+          "name": "egress_accesses_agent_idx",
+          "columns": [
+            {
+              "expression": "workspace_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "agent_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "last_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "egress_accesses_session_idx": {
+          "name": "egress_accesses_session_idx",
+          "columns": [
+            {
+              "expression": "session_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "first_allowed_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "egress_accesses_session_id_sessions_id_fk": {
+          "name": "egress_accesses_session_id_sessions_id_fk",
+          "tableFrom": "egress_accesses",
+          "tableTo": "sessions",
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "egress_accesses_attempt_id_attempts_id_fk": {
+          "name": "egress_accesses_attempt_id_attempts_id_fk",
+          "tableFrom": "egress_accesses",
+          "tableTo": "attempts",
+          "columnsFrom": ["attempt_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        },
+        "egress_accesses_turn_id_turns_id_fk": {
+          "name": "egress_accesses_turn_id_turns_id_fk",
+          "tableFrom": "egress_accesses",
+          "tableTo": "turns",
+          "columnsFrom": ["turn_id"],
+          "columnsTo": ["id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {
+        "egress_accesses_turn_route_key": {
+          "name": "egress_accesses_turn_route_key",
+          "nullsNotDistinct": true,
+          "columns": [
+            "attempt_id",
+            "turn_id",
+            "route",
+            "route_ref",
+            "host",
+            "port"
+          ]
+        }
+      },
+      "policies": {},
+      "checkConstraints": {
+        "egress_accesses_route_check": {
+          "name": "egress_accesses_route_check",
+          "value": "\"egress_accesses\".\"route\" IN ('forward', 'repository', 'packages') AND (\"egress_accesses\".\"route\" = 'forward') = (\"egress_accesses\".\"route_ref\" IS NULL)"
+        },
+        "egress_accesses_network_check": {
+          "name": "egress_accesses_network_check",
+          "value": "\"egress_accesses\".\"network\" IN ('public', 'private')"
+        },
+        "egress_accesses_port_check": {
+          "name": "egress_accesses_port_check",
+          "value": "\"egress_accesses\".\"port\" BETWEEN 1 AND 65535"
+        },
+        "egress_accesses_host_check": {
+          "name": "egress_accesses_host_check",
+          "value": "char_length(\"egress_accesses\".\"host\") <= 253"
+        },
+        "egress_accesses_totals_check": {
+          "name": "egress_accesses_totals_check",
+          "value": "\"egress_accesses\".\"connections\" >= 0 AND \"egress_accesses\".\"bytes_sent\" >= 0 AND \"egress_accesses\".\"bytes_received\" >= 0"
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.egress_allow_request_agents": {
       "name": "egress_allow_request_agents",
       "schema": "",
@@ -21670,6 +22539,12 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "denied_methods": {
+          "name": "denied_methods",
+          "type": "text[]",
+          "primaryKey": false,
+          "notNull": false
         },
         "created_at": {
           "name": "created_at",
@@ -22345,6 +23220,31 @@
           "primaryKey": false,
           "notNull": true,
           "default": "now()"
+        },
+        "reason": {
+          "name": "reason",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "method": {
+          "name": "method",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "hint": {
+          "name": "hint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "host_truncated": {
+          "name": "host_truncated",
+          "type": "boolean",
+          "primaryKey": false,
+          "notNull": true,
+          "default": false
         }
       },
       "indexes": {
@@ -22424,9 +23324,17 @@
       },
       "policies": {},
       "checkConstraints": {
+        "egress_denials_reason_check": {
+          "name": "egress_denials_reason_check",
+          "value": "(\"egress_denials\".\"reason\" IS NULL OR \"egress_denials\".\"reason\" IN ('blocked', 'method', 'path', 'traversal', 'rule_error', 'websocket', 'tls_handshake_failed')) AND (\"egress_denials\".\"method\" IS NULL OR \"egress_denials\".\"method\" ~ '^[A-Za-z]{1,32}$') AND (\"egress_denials\".\"hint\" IS NULL OR \"egress_denials\".\"hint\" IN ('git_fetch'))"
+        },
         "egress_denials_port_check": {
           "name": "egress_denials_port_check",
           "value": "\"egress_denials\".\"port\" BETWEEN 1 AND 65535"
+        },
+        "egress_denials_host_check": {
+          "name": "egress_denials_host_check",
+          "value": "char_length(\"egress_denials\".\"host\") <= 253"
         }
       },
       "isRLSEnabled": false
@@ -22458,6 +23366,30 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true
+        },
+        "sessions_idle": {
+          "name": "sessions_idle",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sessions_failed": {
+          "name": "sessions_failed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sessions_stopped": {
+          "name": "sessions_stopped",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "sessions_total": {
+          "name": "sessions_total",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false
         }
       },
       "indexes": {},
@@ -23172,6 +24104,109 @@
       "checkConstraints": {},
       "isRLSEnabled": false
     },
+    "public.scheduler_pass_totals": {
+      "name": "scheduler_pass_totals",
+      "schema": "",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "boolean",
+          "primaryKey": true,
+          "notNull": true,
+          "default": true
+        },
+        "completed": {
+          "name": "completed",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "more": {
+          "name": "more",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "duration_seconds": {
+          "name": "duration_seconds",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "duration_le": {
+          "name": "duration_le",
+          "type": "bigint[]",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "launches": {
+          "name": "launches",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reconciled": {
+          "name": "reconciled",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "idle_stops": {
+          "name": "idle_stops",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspaces_scanned": {
+          "name": "workspaces_scanned",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "reconcile_seconds": {
+          "name": "reconcile_seconds",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "make_room_seconds": {
+          "name": "make_room_seconds",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "fill_seconds": {
+          "name": "fill_seconds",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspaces_seconds": {
+          "name": "workspaces_seconds",
+          "type": "double precision",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "last_pass_end_at": {
+          "name": "last_pass_end_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "scheduler_pass_totals_single_row_check": {
+          "name": "scheduler_pass_totals_single_row_check",
+          "value": "\"scheduler_pass_totals\".\"id\""
+        }
+      },
+      "isRLSEnabled": false
+    },
     "public.session_commit_attributions": {
       "name": "session_commit_attributions",
       "schema": "",
@@ -23596,6 +24631,12 @@
           "primaryKey": false,
           "notNull": false
         },
+        "start_bound_at": {
+          "name": "start_bound_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "expires_at": {
           "name": "expires_at",
           "type": "timestamp with time zone",
@@ -23651,6 +24692,22 @@
           ],
           "isUnique": true,
           "where": "\"worker_credentials\".\"revoked_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "worker_credentials_egress_address_idx": {
+          "name": "worker_credentials_egress_address_idx",
+          "columns": [
+            {
+              "expression": "binding",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"worker_credentials\".\"purpose\" = 'egress_report' AND \"worker_credentials\".\"revoked_at\" IS NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -23933,6 +24990,18 @@
           "primaryKey": false,
           "notNull": false
         },
+        "handover_requested_at": {
+          "name": "handover_requested_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "handover_told_at": {
+          "name": "handover_told_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
         "slot_reserved_at": {
           "name": "slot_reserved_at",
           "type": "timestamp with time zone",
@@ -24021,6 +25090,22 @@
           ],
           "isUnique": false,
           "where": "\"worker_launches\".\"slot_released_at\" IS NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        },
+        "worker_launches_handover_told_idx": {
+          "name": "worker_launches_handover_told_idx",
+          "columns": [
+            {
+              "expression": "slot_released_at",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"worker_launches\".\"handover_told_at\" IS NOT NULL",
           "concurrently": false,
           "method": "btree",
           "with": {}
@@ -27731,6 +28816,333 @@
       },
       "isRLSEnabled": false
     },
+    "public.thread_personal_sessions": {
+      "name": "thread_personal_sessions",
+      "schema": "",
+      "columns": {
+        "session_id": {
+          "name": "session_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "thread_ts": {
+          "name": "thread_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "requester_user_id": {
+          "name": "requester_user_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "post_mode": {
+          "name": "post_mode",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {
+        "thread_personal_sessions_thread_requester_uniq": {
+          "name": "thread_personal_sessions_thread_requester_uniq",
+          "columns": [
+            {
+              "expression": "installation_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "channel_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "thread_ts",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            },
+            {
+              "expression": "requester_user_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": true,
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
+      "foreignKeys": {
+        "thread_personal_sessions_session_id_sessions_id_fk": {
+          "name": "thread_personal_sessions_session_id_sessions_id_fk",
+          "tableFrom": "thread_personal_sessions",
+          "tableTo": "sessions",
+          "columnsFrom": ["session_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "thread_personal_sessions_agent_fk": {
+          "name": "thread_personal_sessions_agent_fk",
+          "tableFrom": "thread_personal_sessions",
+          "tableTo": "agents",
+          "columnsFrom": ["workspace_id", "agent_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "thread_personal_sessions_installation_fk": {
+          "name": "thread_personal_sessions_installation_fk",
+          "tableFrom": "thread_personal_sessions",
+          "tableTo": "slack_installations",
+          "columnsFrom": ["workspace_id", "installation_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "thread_personal_sessions_post_mode_check": {
+          "name": "thread_personal_sessions_post_mode_check",
+          "value": "\"thread_personal_sessions\".\"post_mode\" IN ('allow', 'review')"
+        },
+        "thread_personal_sessions_slack_check": {
+          "name": "thread_personal_sessions_slack_check",
+          "value": "\"thread_personal_sessions\".\"channel_id\" ~ '^[A-Za-z0-9]{1,64}$' AND \"thread_personal_sessions\".\"thread_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.channel_introductions": {
+      "name": "channel_introductions",
+      "schema": "",
+      "columns": {
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "channel_id": {
+          "name": "channel_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "workspace_id": {
+          "name": "workspace_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "agent_id": {
+          "name": "agent_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "inviter_slack_user_id": {
+          "name": "inviter_slack_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "state": {
+          "name": "state",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "now()"
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "channel_introductions_agent_fk": {
+          "name": "channel_introductions_agent_fk",
+          "tableFrom": "channel_introductions",
+          "tableTo": "agents",
+          "columnsFrom": ["workspace_id", "agent_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        },
+        "channel_introductions_installation_fk": {
+          "name": "channel_introductions_installation_fk",
+          "tableFrom": "channel_introductions",
+          "tableTo": "slack_installations",
+          "columnsFrom": ["workspace_id", "installation_id"],
+          "columnsTo": ["workspace_id", "id"],
+          "onDelete": "no action",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "channel_introductions_pkey": {
+          "name": "channel_introductions_pkey",
+          "columns": ["installation_id", "channel_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "channel_introductions_state_check": {
+          "name": "channel_introductions_state_check",
+          "value": "\"channel_introductions\".\"state\" IN ('awaiting_approval', 'queued')"
+        },
+        "channel_introductions_slack_check": {
+          "name": "channel_introductions_slack_check",
+          "value": "\"channel_introductions\".\"channel_id\" ~ '^[A-Za-z0-9]{1,64}$' AND \"channel_introductions\".\"inviter_slack_user_id\" ~ '^[A-Za-z0-9]{1,64}$'"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.slack_people_kinds": {
+      "name": "slack_people_kinds",
+      "schema": "",
+      "columns": {
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "slack_user_id": {
+          "name": "slack_user_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "seen_at": {
+          "name": "seen_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "slack_people_kinds_installation_fk": {
+          "name": "slack_people_kinds_installation_fk",
+          "tableFrom": "slack_people_kinds",
+          "tableTo": "slack_installations",
+          "columnsFrom": ["installation_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {
+        "slack_people_kinds_pk": {
+          "name": "slack_people_kinds_pk",
+          "columns": ["installation_id", "slack_user_id"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "slack_people_kinds_kind_check": {
+          "name": "slack_people_kinds_kind_check",
+          "value": "\"slack_people_kinds\".\"kind\" IN ('member','guest','external')"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.slack_people_reads": {
+      "name": "slack_people_reads",
+      "schema": "",
+      "columns": {
+        "installation_id": {
+          "name": "installation_id",
+          "type": "uuid",
+          "primaryKey": true,
+          "notNull": true
+        },
+        "read_at": {
+          "name": "read_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "slack_people_reads_installation_fk": {
+          "name": "slack_people_reads_installation_fk",
+          "tableFrom": "slack_people_reads",
+          "tableTo": "slack_installations",
+          "columnsFrom": ["installation_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "no action"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {},
+      "isRLSEnabled": false
+    },
     "public.agent_usage_targets": {
       "name": "agent_usage_targets",
       "schema": "",
@@ -27886,6 +29298,55 @@
         "agent_usage_targets_one_target_check": {
           "name": "agent_usage_targets_one_target_check",
           "value": "(\"agent_usage_targets\".\"user_id\" IS NULL) <> (\"agent_usage_targets\".\"team_id\" IS NULL)"
+        }
+      },
+      "isRLSEnabled": false
+    },
+    "public.conversation_repository_read_tallies": {
+      "name": "conversation_repository_read_tallies",
+      "schema": "",
+      "columns": {
+        "tool": {
+          "name": "tool",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "outcome": {
+          "name": "outcome",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true
+        },
+        "count": {
+          "name": "count",
+          "type": "bigint",
+          "primaryKey": false,
+          "notNull": true
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {
+        "conversation_repository_read_tallies_pk": {
+          "name": "conversation_repository_read_tallies_pk",
+          "columns": ["tool", "outcome"]
+        }
+      },
+      "uniqueConstraints": {},
+      "policies": {},
+      "checkConstraints": {
+        "conversation_repository_read_tallies_tool_check": {
+          "name": "conversation_repository_read_tallies_tool_check",
+          "value": "\"conversation_repository_read_tallies\".\"tool\" IN ('list_repositories','read_repository_tree','read_repository_file','read_pull_request','read_ci_status','read_ci_log')"
+        },
+        "conversation_repository_read_tallies_outcome_check": {
+          "name": "conversation_repository_read_tallies_outcome_check",
+          "value": "\"conversation_repository_read_tallies\".\"outcome\" IN ('read','tool_not_allowed','channel_not_bound','external_shared_channel','audience_unconfirmed','private_repository','blocked_path','repository_not_allowed','github_disabled','ci_read_disabled','not_found','unavailable')"
+        },
+        "conversation_repository_read_tallies_count_check": {
+          "name": "conversation_repository_read_tallies_count_check",
+          "value": "\"conversation_repository_read_tallies\".\"count\" > 0"
         }
       },
       "isRLSEnabled": false
@@ -28146,6 +29607,16 @@
     },
     "public.setup_link_epoch": {
       "name": "setup_link_epoch",
+      "schema": "public",
+      "increment": "1",
+      "startWith": "1",
+      "minValue": "1",
+      "maxValue": "9223372036854775807",
+      "cache": "1",
+      "cycle": false
+    },
+    "public.audit_export_version_seq": {
+      "name": "audit_export_version_seq",
       "schema": "public",
       "increment": "1",
       "startWith": "1",

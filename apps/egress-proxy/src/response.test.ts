@@ -61,6 +61,18 @@ describe("response head rewriter", () => {
     );
   });
 
+  test("an upstream's copy of the proxy's unreached mark is dropped, however it is spelled", () => {
+    expect(
+      rewrite(
+        "HTTP/1.1 502 Bad Gateway\r\nx-werft-upstream-unreached: 1\r\n" +
+          "X-Werft-Upstream-Unreached: 1\r\nX-WERFT-UPSTREAM-UNREACHED: 1\r\n" +
+          "Content-Length: 2\r\n\r\nno",
+      ),
+    ).toBe(
+      "HTTP/1.1 502 Bad Gateway\r\nContent-Length: 2\r\nconnection: close\r\n\r\nno",
+    );
+  });
+
   test("the client gets every head without its hop-by-hop fields and the body up to its end, however the upstream cut the answer, and nothing after it", () => {
     const example = (
       answer: string,

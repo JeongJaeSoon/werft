@@ -9,9 +9,11 @@ export type { SessionCloseParticipation } from "./close-participation.ts";
 export { contextCoverage, contextGap } from "./context-gap.ts";
 export { controlClock, lockSessionForControl } from "./control-locks.ts";
 export { expireOverdueTerminations } from "./control-unit-of-work.ts";
+export type { CutTurnRequesterParticipation } from "./cut-turn-retry.ts";
 export { keptWithoutClaim, setAsideReclaimable } from "./dormant.ts";
 export { CLOSE, openDrainReceipt } from "./drain.ts";
 export {
+  cancelWaitingRequests,
   cutTurnsOf,
   type SessionStopParticipation,
   sessionMadeUnderLinkKey,
@@ -21,7 +23,7 @@ export {
 } from "./emergency-stop.ts";
 export { enqueueWithin } from "./enqueue.ts";
 export { eventWithNeutralFields } from "./event-payload.ts";
-export { executionQueueFlow } from "./execution-queue.ts";
+export { executionQueueFlow, withModelLine } from "./execution-queue.ts";
 export {
   attemptHolds,
   attemptStartedAt,
@@ -32,8 +34,13 @@ export {
   hiddenSession,
   sessionHidden,
 } from "./hidden-session.ts";
+export { INSTALLATION_STORAGE_SCOPE } from "./input-limits.ts";
 export type { SessionInputParticipation } from "./input-participation.ts";
-export { secretOwnerWorkspace } from "./installation-settings.ts";
+export {
+  lockSettingsGeneration,
+  repositoryNetworkOf,
+  secretOwnerWorkspace,
+} from "./installation-settings.ts";
 export { createJudgmentExchangeLedger } from "./judgment-exchanges.ts";
 export { launchable, launchRefusal } from "./launch-gate.ts";
 export { earlierConfigs } from "./legacy-configs.ts";
@@ -65,7 +72,10 @@ export {
   sessionNeedsInput,
 } from "./pending-status.ts";
 export { liveSessionsPinning } from "./pinned-bundles.ts";
-export { lockConversationTurnInput } from "./postgres-unit-of-work.ts";
+export {
+  lockConversationTurnInput,
+  receiptFromRow,
+} from "./postgres-unit-of-work.ts";
 export {
   lockSessionsOf,
   moveSessionShare,
@@ -74,8 +84,15 @@ export {
   sessionScopes,
 } from "./private-channel-scope.ts";
 export { usageEstimated } from "./provider-usage.ts";
-export { newTurnQueue, runningTurnPersonFlags } from "./queue-keys.ts";
-export { recordQueueSample } from "./queue-samples.ts";
+export {
+  attemptEndedTurn,
+  newTurnQueue,
+  runningTurnPersonFlags,
+} from "./queue-keys.ts";
+export {
+  installationSessionCounts,
+  recordQueueSample,
+} from "./queue-samples.ts";
 export {
   insertAcceptance,
   insertPrincipalReceipt,
@@ -86,6 +103,7 @@ export {
   insertUnlinkedReceipt,
   principalReceipt,
   requestIdOf,
+  systemReceipt,
   unlinkedReceipt,
 } from "./receipt-writes.ts";
 export { lastWorkspaceMcpCalls } from "./recent-mcp-calls.ts";
@@ -102,6 +120,11 @@ export {
   returnSlotAfterRoomWait,
   waitedSinceCapacityWait,
 } from "./room-wait.ts";
+export {
+  readSchedulerPassTotals,
+  recordSchedulerPass,
+  type SchedulerPassTotals,
+} from "./scheduler-pass-totals.ts";
 export {
   sessionCallTarget,
   sessionCallTargetOf,
@@ -168,6 +191,8 @@ export {
 export {
   idleSince,
   idleWorkerCondition,
+  seatHandoverStore,
+  seatsHandedOver,
   turnYieldStore,
 } from "./slot-room.ts";
 export { stopSessionsOnDeletedSource } from "./source-deletion.ts";
@@ -191,7 +216,11 @@ export {
   releaseAwaitingTakeover,
   takeOverSession,
 } from "./takeover-marks.ts";
-export { sessionProviderTokens } from "./token-pause.ts";
+export {
+  HEAVY_TOKEN_USE,
+  type RoutineRunTokensParticipation,
+  sessionProviderTokens,
+} from "./token-pause.ts";
 export { toolCallDays, toolCallPage } from "./tool-call-pages.ts";
 export {
   toolCallFindings,
@@ -214,6 +243,7 @@ export {
   budgetRefusalOfTurn,
   capacityWaitMark,
   closedReasonMark,
+  cutTurnRetryOf,
   executionsJoined,
   firstAnswerableTurn,
   firstAnswerableTurnRow,
@@ -232,6 +262,7 @@ export {
   previousAfterTurnResult,
   releaseOfSession,
   requestsAskedIn,
+  retryRunAgain,
   sessionAwaitsRecovery,
   sessionClosed,
   sessionIsTask,
@@ -242,6 +273,7 @@ export {
   sourcedTurnsOf,
   sourcesThroughTurn,
   turnCompleted,
+  turnIsRetry,
   turnRequester,
   turnsJoined,
   turnsNamingSource,
