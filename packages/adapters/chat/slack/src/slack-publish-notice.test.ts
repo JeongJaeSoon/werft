@@ -434,6 +434,14 @@ describe("the card", () => {
     expect(cut).not.toContain("a".repeat(100));
   });
 
+  test("a description of only blanks is no description", () => {
+    for (const locale of ["ko", "en", "ja"] as const) {
+      expect(words(body({ locale, agentSummary: " \n " }))).toBe(
+        words(body({ locale, agentSummary: null })),
+      );
+    }
+  });
+
   test("the introduction is in a code block, which Slack gives a copy button, and says the agent's one line", () => {
     const card = body({ agentSummary: "Triages issues" });
     const copy = (card.blocks as { text?: { text: string } }[]).find((block) =>
