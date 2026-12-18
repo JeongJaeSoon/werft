@@ -496,6 +496,20 @@ describe("the key that tells an inbound event from the same one seen again", () 
     expect(inboundDedupeKey(checks(1))).not.toBe(inboundDedupeKey(checks(2)));
   });
 
+  test("what was seen tells two events of one arming and one kind apart", () => {
+    const keyOf = (seen: Extract<InboundSeen, { source: "github_read" }>["seen"]) =>
+      inboundDedupeKey({ source: "github_read", armNumber: 1, seen });
+    expect(keyOf({ kind: "pr_review", reviewId: "r1" })).not.toBe(
+      keyOf({ kind: "pr_review", reviewId: "r2" }),
+    );
+    expect(keyOf({ kind: "pr_checks", headSha: randomUUID() })).not.toBe(
+      keyOf({ kind: "pr_checks", headSha: randomUUID() }),
+    );
+    expect(keyOf({ kind: "pr_merged", pullRequestNumber: 1 })).not.toBe(
+      keyOf({ kind: "pr_merged", pullRequestNumber: 2 }),
+    );
+  });
+
   test("the same number from another source, or of another kind, is another key", () => {
     expect(
       inboundDedupeKey({
@@ -525,6 +539,29 @@ describe("the key that tells an inbound event from the same one seen again", () 
     ).not.toBe(
       inboundDedupeKey({ source: "slack", appId: "A2", eventId: "Ev1" }),
     );
+  });
+
+  test("an app id and an event id that hold the separator never read as another pair", () => {
+    expect(
+      inboundDedupeKey({ source: "slack", appId: "A:B", eventId: "C" }),
+    ).not.toBe(
+      inboundDedupeKey({ source: "slack", appId: "A", eventId: "B:C" }),
+    );
+    expect(
+      inboundDedupeKey({ source: "slack", appId: 'A","E', eventId: "x" }),
+    ).not.toBe(
+      inboundDedupeKey({ source: "slack", appId: "A", eventId: 'E","x' }),
+    );
+  });
+
+  test("each source's key opens with the source's own name", () => {
+    const slack = inboundDedupeKey({
+      source: "slack",
+      appId: "A1",
+      eventId: "Ev1",
+    });
+    expect(JSON.parse(slack)[0]).toBe("slack");
+    expect(JSON.parse(inboundDedupeKey(checks(1)))[0]).toBe("github_read");
   });
 
   test("an inbound event's kinds are the words a wait waits for", () => {
