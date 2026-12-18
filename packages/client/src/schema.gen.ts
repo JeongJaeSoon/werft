@@ -4602,7 +4602,7 @@ export interface paths {
         };
         /**
          * The agent's conversation turns, newest first
-         * @description The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: the call's model has no known price, or a call of its account, with none of its agent, was marked as of unknown price this month; null otherwise), the `end_reason` of a `no_decision` turn (its runtime's report: `completed_no_decision`, `engine_failed`, `runtime_failed`, `interrupted` or the limit it cut at; the queue's own end: `not_taken`, `stale`, `lease_expired`, `emergency_stopped`, `rollout_lowered` or `dm_turned_off`; `not_queued` when it was never queued; `budget` or `concurrency` when its permit refused a call; `gave_up_after_retries` on the last try of a message whose tries were all used, in place of why that try ended) and its `end_detail`, the engine's own word for it (never a message body); both null for any other turn and for one that ended before they were kept, its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; `propose_task` for the agent's own turn that proposed a task in its thread, which starts nothing until a person starts it; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens` and `output_tokens` (uncached input and output, cache reads and writes not included) sum its settled calls, `cost_usd` those and the late reports of calls closed with their end unknown (a report that came after the close, as the usage reads add it), and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown and no report since), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. `place` is `channel` or `dm`. `read_tools` are the read tools the turn was let use (such as `read_thread`, `read_turns`), each once, first used first: names alone, never what they read; null for a turn from before they were kept. `decision_reason` is the one line the agent wrote on its decision; null without a decision, or when `withheld` is true: the turn's text is not the caller's to see (a DM is its person's alone; a private channel's turn, or one of a channel no binding calls public, is its members' now), and then nothing it said is returned. No message or reply is returned here; GET /v1/agents/{id}/conversation-turns/{turn_id} returns them. An unasked message the agent stepped in for and then left unanswered is not listed (the judgments' list links it); one it answered, or still running, is. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn. Every place's turns are listed alike, a private channel's and a DM's too, whether or not the caller is in it, as metadata; their text only as `withheld` says. Admins and the agent's admins; API keys are refused. It changes nothing.
+         * @description The agent's conversation turns, newest `started_at` first (ties by `id`, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. A turn that is still `running` shows with what it has so far. Each item says when the turn started and ended, its `state` (`running`, `decided`, `no_decision` or `voided_by_delete`: a message it read was deleted before its result was written), the `limit` that ended a `no_decision` turn and who held it there (`runner` or `server`), the `refusal` of a `no_decision` turn whose provider call was refused for its budget (`budget`: its budget account's limit; `unknown_price_tokens`: the call's model has no known price, or a call of its account, with none of its agent, was marked as of unknown price this month; null otherwise), the `end_reason` of a `no_decision` turn (its runtime's report: `completed_no_decision`, `engine_failed`, `runtime_failed`, `interrupted` or the limit it cut at; the queue's own end: `not_taken`, `stale`, `lease_expired`, `emergency_stopped`, `rollout_lowered` or `dm_turned_off`; `not_queued` when it was never queued; `budget` or `concurrency` when its permit refused a call; `gave_up_after_retries` on the last try of a message whose tries were all used, in place of why that try ended) and its `end_detail`, the engine's own word for it (never a message body); both null for any other turn and for one that ended before they were kept, its `decision` (`reply`, `route_to_task`, `spawn_task` or `no_reply`; `propose_task` for the agent's own turn that proposed a task in its thread, which starts nothing until a person starts it; `introduce` for the agent's own turn that introduced it in a channel a person invited it to, which starts nothing; null without one) and its `requester`: `kind` always (`user`, `slack_user`, `slack_bot`, `operator` or `agent`, or a kind a later release added, as stored and with nothing beside it), and `user_id` only for a Werft user; no Slack id is returned. `models` are its provider calls' models, first used first (a call whose token was released unused is not one); `input_tokens` and `output_tokens` (uncached input and output, cache reads and writes not included) sum its settled calls, `cost_usd` those and the late reports of calls closed with their end unknown (a report that came after the close, as the usage reads add it), and `unpriced_calls` counts the calls with no usage report yet (reserved, in flight, or closed with their end unknown and no report since), so the sums can still grow. `slack_thread` is the Slack thread the turn is in, with its `url`; null for a web topic. `thread_task_session_id` is, for a `route_to_task` turn whose message was handed on, the task session it went to; for any other turn, the task session open in that thread now (its open Slack link); null when there is none. `place` is `channel` or `dm`. `read_tools` are the read tools the turn was let use (such as `read_thread`, `read_turns`), each once, first used first: names alone, never what they read; null for a turn from before they were kept. `decision_reason` is the one line the agent wrote on its decision; null without a decision, or when `withheld` is true: the turn's text is not the caller's to see (a DM is its person's alone; a private channel's turn, or one of a channel no binding calls public, is its members' now), and then nothing it said is returned. No message or reply is returned here; GET /v1/agents/{id}/conversation-turns/{turn_id} returns them. An unasked message the agent stepped in for and then left unanswered is not listed (the judgments' list links it); one it answered, or still running, is. `initiator` keeps the turns of one side of the usage split, by the budget root the turn is charged to: `person` is root `user` and `key` (a key a person made), `agent` is root `none` and `slack_bot` (no person asked); the two add up to every turn. Every place's turns are listed alike, a private channel's and a DM's too, whether or not the caller is in it, as metadata; their text only as `withheld` says. Admins and the agent's admins; API keys are refused. It changes nothing.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -5032,7 +5032,7 @@ export interface paths {
         };
         /**
          * The agent's routines
-         * @description The agent's routines that are on or paused, newest first, with `on_count`, how many are on, and `runs_within_day`, how many runs those have in the next 24 hours. The counts are only shown: no number of routines or runs is refused. Whoever may read the agent sees its routines, instructions included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` null in the answer to stopping or making one. Signed in; API keys are refused. It changes nothing.
+         * @description The agent's routines that are on or paused, newest first, with `on_count`, how many are on, and `runs_within_day`, how many runs those have in the next 24 hours. A `look_around` routine does not run yet and is not counted. The counts are only shown: no number of routines or runs is refused. Whoever may read the agent sees its routines, instructions and watched places included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -5040,7 +5040,7 @@ export interface paths {
         put?: never;
         /**
          * Make a routine: the agent's task on a schedule in a channel
-         * @description Turns a routine on: at each scheduled time the agent is asked `instructions` in the binding's Slack channel, in a new thread under a notice each run, or in `thread_ts` when given. A `thread_ts` is asked of Slack with the agent's app: one that is not a message of the channel is 400 `thread_not_found`, and 503 when Slack could not be asked. `run_token_max` (default null: none) is the tokens one run may use before its session pauses; it must be a whole number above zero. Judged as a start through the binding (`session.submit` on it); the binding must be the agent's and live, in a Slack channel (a DM binding is 400 `binding_not_channel`). However many routines the agent has, making one is not refused. A one-time routine whose time is past is 400 `no_run_left`; a time zone, date or schedule that cannot run is 400 with `details.reason_code`. Writes a `create_routine` receipt. A replayed Idempotency-Key answers the routine it made with 200. Signed in; API keys are refused.
+         * @description Turns a routine on: at each scheduled time the agent is asked `instructions` in the binding's Slack channel, in a new thread under a notice each run, or in `thread_ts` when given. A `thread_ts` is asked of Slack with the agent's app: one that is not a message of the channel is 400 `thread_not_found`, and 503 when Slack could not be asked. `run_token_max` (default null: none) is the tokens one run may use before its session pauses; it must be a whole number above zero. Judged as a start through the binding (`session.submit` on it); the binding must be the agent's and live, in a Slack channel (a DM binding is 400 `binding_not_channel`). However many routines the agent has, making one is not refused. A one-time routine whose time is past is 400 `no_run_left`; a time zone, date or schedule that cannot run is 400 with `details.reason_code`. `kind` `look_around` (default `task`) makes one whose runs only read the places in `sources`, each given an `id`; such runs do not start yet. Only whoever may also read the agent makes one; anyone else is 404 before its places are looked at. It is made in a channel, not a thread (400 `look_around_in_thread`), never one another organization shares (400 `look_around_shared_channel`), with one place or more (400 `no_sources`), none named twice (400 `source_repeated`), and each one the agent may read now: a repository its GitHub settings turn on while GitHub is on, or a workspace MCP server it has on (400 `source_unreadable`). A `task` routine takes no `sources` (400 `sources_not_look_around`). Writes a `create_routine` receipt. A replayed Idempotency-Key answers the routine it made with 200. Signed in; API keys are refused.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** required.
          */
@@ -5062,7 +5062,7 @@ export interface paths {
         put?: never;
         /**
          * The counts the agent would show with one more routine
-         * @description `on_count` and `runs_within_day` as the agent's routine list would show them with this routine on, counted in. Nothing is saved and nothing is refused for its count. Judged as making it: whoever may start work through the binding (`session.submit` on it). The binding must be the agent's and live, in a Slack channel; a DM binding is 400 `binding_not_channel`. A time zone not known here, a date not on the calendar, or a schedule that can never run is 400 with `details.reason_code`. Signed in; API keys are refused.
+         * @description `on_count` and `runs_within_day` as the agent's routine list would show them with this routine on, counted in; a `look_around` routine is not counted. Nothing is saved and nothing is refused for its count. Judged as making it: whoever may start work through the binding (`session.submit` on it). The binding must be the agent's and live, in a Slack channel; a DM binding is 400 `binding_not_channel`. A time zone not known here, a date not on the calendar, or a schedule that can never run is 400 with `details.reason_code`. Signed in; API keys are refused.
          *
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
@@ -5082,7 +5082,7 @@ export interface paths {
         };
         /**
          * A routine and its runs
-         * @description The routine and its runs, newest scheduled time first, `limit` per page; pass `next_cursor` back as `cursor` for the next page. Each run's `tokens_used` is what its session used from the run's start: to now while it is `open`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A `skipped` run with `reason` `server_down` stands for `missed_count` scheduled times the server was down for. A `failed` run says why in `reason` too: `budget_refused` when a budget refused its model call, what was in the way when that stopped it, else `failed`; null only on one that failed before reasons were kept. A paused routine's `next_run_at` is null: it does not run until it is on again. Whoever may read the agent sees its routines, instructions included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` null in the answer to stopping or making one. A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.
+         * @description The routine and its runs, newest scheduled time first, `limit` per page; pass `next_cursor` back as `cursor` for the next page. Each run's `tokens_used` is what its session used from the run's start: to now while it is `open`, to its end once ended; null for a skipped run, one with no session, and one that ended before this was kept. A `skipped` run with `reason` `server_down` stands for `missed_count` scheduled times the server was down for. A `failed` run says why in `reason` too: `budget_refused` when a budget refused its model call, what was in the way when that stopped it, else `failed`; null only on one that failed before reasons were kept. A paused routine's `next_run_at` is null: it does not run until it is on again. Whoever may read the agent sees its routines, instructions and watched places included. Someone who may start work in the routine's channel, or who made the routine, but not read the agent gets `instructions` and `sources` null in the answer to stopping or making one. A deleted routine, or one of another workspace, is 404. Signed in; API keys are refused. It changes nothing.
          *
          *     **Auth:** cookie session only; no scope.
          */
@@ -5959,6 +5959,28 @@ export interface paths {
          *     **Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.
          */
         patch: operations["updateTeam"];
+        trace?: never;
+    };
+    "/v1/teams/{team_id}/slack-channels": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Search the public Slack channels for a team's managing channel
+         * @description For the picker of the team's managing channel (`PUT /v1/teams/{team_id}/managing-slack-channel`), open to whoever may name it: a workspace admin or a live member of the team. Channels whose name starts with `q` (any case, a leading `#` ignored), `limit` per page (default 20, at most 50), read with the bot of an agent app of the workspace that is installed. Only public channels are listed: a private channel's name is not shown to everyone who may name the team's, so a private channel is named by its id or link. `is_member` says whether that bot is in the channel. When no agent's Slack app is installed the answer is 409 SLACK_NOT_INSTALLED and the id is pasted instead. Pages and cursors work as in `GET /v1/agents/{id}/slack/channels`.
+         *
+         *     **Auth:** cookie session only; no scope.
+         */
+        get: operations["searchTeamSlackChannels"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/v1/teams/{team_id}/managing-slack-channel": {
@@ -18357,7 +18379,7 @@ export interface components {
                 }) | {
                     kind: string;
                 };
-                decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task") | null;
+                decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "introduce") | null;
                 models: string[];
                 input_tokens: number;
                 output_tokens: number;
@@ -18421,7 +18443,7 @@ export interface components {
                 }) | {
                     kind: string;
                 };
-                decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task") | null;
+                decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "introduce") | null;
                 models: string[];
                 input_tokens: number;
                 output_tokens: number;
@@ -18582,7 +18604,7 @@ export interface components {
                 last_turn: {
                     /** @enum {string} */
                     state: "waiting" | "running" | "ended";
-                    decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task") | null;
+                    decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "introduce") | null;
                     end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
                 } | null;
                 slack_thread: {
@@ -18641,7 +18663,7 @@ export interface components {
                     /** Format: date-time */
                     started_at: string;
                     ended_at: string | null;
-                    decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task") | null;
+                    decision: ("reply" | "route_to_task" | "spawn_task" | "no_reply" | "propose_task" | "introduce") | null;
                     end_reason: ("decided" | "deleted" | "budget" | "unknown_price_tokens" | "model_call_limit" | "tool_call_limit" | "time_limit" | "not_taken" | "lease_expired" | "stopped" | "dm_turned_off" | "failed") | null;
                     refusal_reserve_cost_usd?: string | null;
                     answer: string | null;
@@ -18859,6 +18881,43 @@ export interface components {
                 channel_id: string;
                 thread_ts: string | null;
                 run_token_max: number | null;
+                /**
+                 * @default task
+                 * @enum {string}
+                 */
+                kind: "task" | "look_around";
+                /** @default null */
+                sources: ({
+                    /** @constant */
+                    kind: "code";
+                    repository_id: string;
+                    /** Format: uuid */
+                    id: string;
+                } | {
+                    /** @constant */
+                    kind: "issues";
+                    repository_id: string;
+                    /** Format: uuid */
+                    id: string;
+                } | {
+                    /** @constant */
+                    kind: "ci";
+                    repository_id: string;
+                    /** Format: uuid */
+                    id: string;
+                } | {
+                    /** @constant */
+                    kind: "connector";
+                    /** Format: uuid */
+                    server_id: string;
+                    /** Format: uuid */
+                    id: string;
+                } | {
+                    /** @constant */
+                    kind: "past_tasks";
+                    /** Format: uuid */
+                    id: string;
+                })[] | null;
                 /** @enum {string} */
                 state: "on" | "paused";
                 paused_reason: ("person" | "misses") | null;
@@ -18950,6 +19009,33 @@ export interface components {
             thread_ts: string | null;
             /** @default null */
             run_token_max: number | null;
+            /**
+             * @default task
+             * @enum {string}
+             */
+            kind: "task" | "look_around";
+            /** @default null */
+            sources: ({
+                /** @constant */
+                kind: "code";
+                repository_id: string;
+            } | {
+                /** @constant */
+                kind: "issues";
+                repository_id: string;
+            } | {
+                /** @constant */
+                kind: "ci";
+                repository_id: string;
+            } | {
+                /** @constant */
+                kind: "connector";
+                /** Format: uuid */
+                server_id: string;
+            } | {
+                /** @constant */
+                kind: "past_tasks";
+            })[] | null;
         };
         RoutineReceiptResponse: {
             routine: {
@@ -18993,6 +19079,43 @@ export interface components {
                 channel_id: string;
                 thread_ts: string | null;
                 run_token_max: number | null;
+                /**
+                 * @default task
+                 * @enum {string}
+                 */
+                kind: "task" | "look_around";
+                /** @default null */
+                sources: ({
+                    /** @constant */
+                    kind: "code";
+                    repository_id: string;
+                    /** Format: uuid */
+                    id: string;
+                } | {
+                    /** @constant */
+                    kind: "issues";
+                    repository_id: string;
+                    /** Format: uuid */
+                    id: string;
+                } | {
+                    /** @constant */
+                    kind: "ci";
+                    repository_id: string;
+                    /** Format: uuid */
+                    id: string;
+                } | {
+                    /** @constant */
+                    kind: "connector";
+                    /** Format: uuid */
+                    server_id: string;
+                    /** Format: uuid */
+                    id: string;
+                } | {
+                    /** @constant */
+                    kind: "past_tasks";
+                    /** Format: uuid */
+                    id: string;
+                })[] | null;
                 /** @enum {string} */
                 state: "on" | "paused";
                 paused_reason: ("person" | "misses") | null;
@@ -19051,6 +19174,43 @@ export interface components {
                 channel_id: string;
                 thread_ts: string | null;
                 run_token_max: number | null;
+                /**
+                 * @default task
+                 * @enum {string}
+                 */
+                kind: "task" | "look_around";
+                /** @default null */
+                sources: ({
+                    /** @constant */
+                    kind: "code";
+                    repository_id: string;
+                    /** Format: uuid */
+                    id: string;
+                } | {
+                    /** @constant */
+                    kind: "issues";
+                    repository_id: string;
+                    /** Format: uuid */
+                    id: string;
+                } | {
+                    /** @constant */
+                    kind: "ci";
+                    repository_id: string;
+                    /** Format: uuid */
+                    id: string;
+                } | {
+                    /** @constant */
+                    kind: "connector";
+                    /** Format: uuid */
+                    server_id: string;
+                    /** Format: uuid */
+                    id: string;
+                } | {
+                    /** @constant */
+                    kind: "past_tasks";
+                    /** Format: uuid */
+                    id: string;
+                })[] | null;
                 /** @enum {string} */
                 state: "on" | "paused";
                 paused_reason: ("person" | "misses") | null;
@@ -54975,6 +55135,8 @@ export interface operations {
                      *           "channel_id": "C0123456789",
                      *           "thread_ts": null,
                      *           "run_token_max": 200000,
+                     *           "kind": "task",
+                     *           "sources": null,
                      *           "state": "on",
                      *           "paused_reason": null,
                      *           "next_run_at": "2026-12-15T00:00:00.000Z",
@@ -55108,6 +55270,8 @@ export interface operations {
                      *         "channel_id": "C0123456789",
                      *         "thread_ts": null,
                      *         "run_token_max": 200000,
+                     *         "kind": "task",
+                     *         "sources": null,
                      *         "state": "on",
                      *         "paused_reason": null,
                      *         "next_run_at": "2026-12-15T00:00:00.000Z",
@@ -55437,6 +55601,8 @@ export interface operations {
                      *         "channel_id": "C0123456789",
                      *         "thread_ts": null,
                      *         "run_token_max": 200000,
+                     *         "kind": "task",
+                     *         "sources": null,
                      *         "state": "on",
                      *         "paused_reason": null,
                      *         "next_run_at": "2026-12-15T00:00:00.000Z",
@@ -55685,6 +55851,8 @@ export interface operations {
                      *         "channel_id": "C0123456789",
                      *         "thread_ts": null,
                      *         "run_token_max": 200000,
+                     *         "kind": "task",
+                     *         "sources": null,
                      *         "state": "paused",
                      *         "paused_reason": "person",
                      *         "next_run_at": "2026-12-15T00:00:00.000Z",
@@ -55813,6 +55981,8 @@ export interface operations {
                      *         "channel_id": "C0123456789",
                      *         "thread_ts": null,
                      *         "run_token_max": 200000,
+                     *         "kind": "task",
+                     *         "sources": null,
                      *         "state": "on",
                      *         "paused_reason": null,
                      *         "next_run_at": "2026-12-15T00:00:00.000Z",
@@ -62138,6 +62308,146 @@ export interface operations {
             };
             500: components["responses"]["InternalError"];
             /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. */
+            503: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    "Retry-After": components["headers"]["RetryAfter"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BACKEND_UNAVAILABLE";
+                        };
+                    };
+                };
+            };
+        };
+    };
+    searchTeamSlackChannels: {
+        parameters: {
+            query?: {
+                q?: string;
+                /** @description The `next_cursor` of the page before; omit it for the first page. */
+                cursor?: string;
+                /** @description How many items a page holds at most. */
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                /** @description The team's id. */
+                team_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description One page of matching public channels. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "C0DEPLOY1",
+                     *           "name": "deploy",
+                     *           "is_private": false,
+                     *           "is_member": true
+                     *         }
+                     *       ],
+                     *       "next_cursor": null,
+                     *       "truncated": false,
+                     *       "stale": false
+                     *     }
+                     */
+                    "application/json": components["schemas"]["SearchSlackChannelsResponse"];
+                };
+            };
+            /**
+             * @description - `BAD_REQUEST`: The request is malformed: a query parameter or the page cursor is invalid. Fix the request before retrying.
+             *     - `CURSOR_EXPIRED`: The cursor fell outside retained history; reread the resource state and start a new stream. Reserved: alpha does not trim events.
+             */
+            400: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "BAD_REQUEST" | "CURSOR_EXPIRED";
+                        };
+                    };
+                };
+            };
+            /** @description - `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie. */
+            401: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "UNAUTHORIZED";
+                        };
+                    };
+                };
+            };
+            /** @description - `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. */
+            403: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "FORBIDDEN";
+                        };
+                    };
+                };
+            };
+            /** @description - `NOT_FOUND`: The resource does not exist, its id is malformed, or it belongs to another owner. All three answer the same, so a response never reveals whether someone else's resource exists. */
+            404: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "NOT_FOUND";
+                        };
+                    };
+                };
+            };
+            /** @description - `SLACK_NOT_INSTALLED`: The workspace has no verified Slack install for this team. */
+            409: {
+                headers: {
+                    "X-Request-Id": components["headers"]["RequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiErrorResponse"] & {
+                        error?: {
+                            /** @enum {string} */
+                            code?: "SLACK_NOT_INSTALLED";
+                        };
+                    };
+                };
+            };
+            500: components["responses"]["InternalError"];
+            /** @description - `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`. Also when Slack is rate limiting with no list read yet (`Retry-After` is Slack's), or when Slack does not answer. */
             503: {
                 headers: {
                     "X-Request-Id": components["headers"]["RequestId"];

@@ -1,6 +1,6 @@
 {
-  "id": "3acc147b-ccdc-484e-84b9-b555b5da4d4f",
-  "prevId": "2d8d06bb-c3f8-46c0-96dd-5aa13d798a43",
+  "id": "95d4328f-ad02-46d4-8271-861eb04c24fc",
+  "prevId": "ca30b45d-60e2-42b9-a5ff-e6d77470253f",
   "version": "7",
   "dialect": "postgresql",
   "tables": {
@@ -8242,7 +8242,7 @@
         },
         "conversation_turns_decision_check": {
           "name": "conversation_turns_decision_check",
-          "value": "\"conversation_turns\".\"decision\" IN ('reply','route_to_task','spawn_task','no_reply','propose_task')"
+          "value": "\"conversation_turns\".\"decision\" IN ('reply','route_to_task','spawn_task','no_reply','propose_task','introduce')"
         },
         "conversation_turns_limit_check": {
           "name": "conversation_turns_limit_check",
@@ -16404,6 +16404,19 @@
           "primaryKey": false,
           "notNull": false
         },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "default": "'task'"
+        },
+        "sources": {
+          "name": "sources",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
         "state": {
           "name": "state",
           "type": "text",
@@ -16518,6 +16531,10 @@
         "routines_value_check": {
           "name": "routines_value_check",
           "value": "\"routines\".\"name\" <> '' AND \"routines\".\"instructions\" <> '' AND \"routines\".\"time_zone\" <> '' AND \"routines\".\"schedule\"->>'kind' IN ('once','daily','weekdays','weekly','monthly','every_hours') AND \"routines\".\"channel_id\" ~ '^[A-Za-z0-9_-]{1,64}$' AND (\"routines\".\"thread_ts\" IS NULL OR \"routines\".\"thread_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$') AND \"routines\".\"consecutive_misses\" >= 0"
+        },
+        "routines_kind_check": {
+          "name": "routines_kind_check",
+          "value": "\"routines\".\"kind\" IN ('task','look_around') AND CASE WHEN \"routines\".\"kind\" = 'look_around' THEN \"routines\".\"thread_ts\" IS NULL AND \"routines\".\"sources\" IS NOT NULL AND CASE WHEN jsonb_typeof(\"routines\".\"sources\") = 'array' THEN jsonb_array_length(\"routines\".\"sources\") >= 1 ELSE false END ELSE \"routines\".\"sources\" IS NULL END"
         },
         "routines_run_token_max_check": {
           "name": "routines_run_token_max_check",
@@ -28828,11 +28845,11 @@
         },
         "slack_outbox_kind_check": {
           "name": "slack_outbox_kind_check",
-          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice')"
+          "value": "\"slack_outbox\".\"kind\" IN ('instruction', 'reply', 'notice', 'failure_notice', 'input_notice', 'welcome', 'action_notice', 'model_notice', 'input_mirror', 'channel_notice', 'progress', 'reaction', 'conversation_reply', 'emergency_stop_notice', 'approval_dm', 'task_proposal', 'routine_notice', 'channel_introduction')"
         },
         "slack_outbox_conversation_reply_check": {
           "name": "slack_outbox_conversation_reply_check",
-          "value": "(\"slack_outbox\".\"kind\" IN ('conversation_reply', 'task_proposal')) = (\"slack_outbox\".\"conversation_turn_id\" IS NOT NULL) AND (\"slack_outbox\".\"kind\" NOT IN ('conversation_reply', 'task_proposal') OR (\"slack_outbox\".\"session_id\" IS NULL AND \"slack_outbox\".\"session_link_id\" IS NULL AND \"slack_outbox\".\"thread_ts\" <> ''))"
+          "value": "(\"slack_outbox\".\"kind\" IN ('conversation_reply', 'task_proposal', 'channel_introduction')) = (\"slack_outbox\".\"conversation_turn_id\" IS NOT NULL) AND (\"slack_outbox\".\"kind\" NOT IN ('conversation_reply', 'task_proposal') OR (\"slack_outbox\".\"session_id\" IS NULL AND \"slack_outbox\".\"session_link_id\" IS NULL AND \"slack_outbox\".\"thread_ts\" <> '')) AND (\"slack_outbox\".\"kind\" <> 'channel_introduction' OR (\"slack_outbox\".\"session_id\" IS NULL AND \"slack_outbox\".\"session_link_id\" IS NULL AND \"slack_outbox\".\"thread_ts\" = ''))"
         },
         "slack_outbox_progress_check": {
           "name": "slack_outbox_progress_check",
@@ -29864,6 +29881,49 @@
           "primaryKey": false,
           "notNull": true
         },
+        "queued_at": {
+          "name": "queued_at",
+          "type": "timestamp with time zone",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "attempt": {
+          "name": "attempt",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "default": 0
+        },
+        "turn_id": {
+          "name": "turn_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "conversation_id": {
+          "name": "conversation_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "topic_id": {
+          "name": "topic_id",
+          "type": "uuid",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "drafts": {
+          "name": "drafts",
+          "type": "jsonb",
+          "primaryKey": false,
+          "notNull": false
+        },
+        "posted_ts": {
+          "name": "posted_ts",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false
+        },
         "created_at": {
           "name": "created_at",
           "type": "timestamp with time zone",
@@ -29879,7 +29939,24 @@
           "default": "now()"
         }
       },
-      "indexes": {},
+      "indexes": {
+        "channel_introductions_turn_idx": {
+          "name": "channel_introductions_turn_idx",
+          "columns": [
+            {
+              "expression": "turn_id",
+              "isExpression": false,
+              "asc": true,
+              "nulls": "last"
+            }
+          ],
+          "isUnique": false,
+          "where": "\"channel_introductions\".\"turn_id\" IS NOT NULL",
+          "concurrently": false,
+          "method": "btree",
+          "with": {}
+        }
+      },
       "foreignKeys": {
         "channel_introductions_agent_fk": {
           "name": "channel_introductions_agent_fk",
@@ -29911,11 +29988,15 @@
       "checkConstraints": {
         "channel_introductions_state_check": {
           "name": "channel_introductions_state_check",
-          "value": "\"channel_introductions\".\"state\" IN ('awaiting_approval', 'queued')"
+          "value": "\"channel_introductions\".\"state\" IN ('awaiting_approval', 'queued', 'turn_queued', 'recorded', 'posting', 'posted', 'silent', 'guests_present', 'withdrawn', 'expired')"
         },
         "channel_introductions_slack_check": {
           "name": "channel_introductions_slack_check",
           "value": "\"channel_introductions\".\"channel_id\" ~ '^[A-Za-z0-9]{1,64}$' AND \"channel_introductions\".\"inviter_slack_user_id\" ~ '^[A-Za-z0-9]{1,64}$'"
+        },
+        "channel_introductions_turn_check": {
+          "name": "channel_introductions_turn_check",
+          "value": "(\"channel_introductions\".\"queued_at\" IS NULL) = (\"channel_introductions\".\"state\" = 'awaiting_approval') AND (\"channel_introductions\".\"turn_id\" IS NOT NULL OR \"channel_introductions\".\"state\" NOT IN ('turn_queued', 'recorded', 'posting', 'posted', 'silent')) AND \"channel_introductions\".\"attempt\" BETWEEN 0 AND 3 AND (\"channel_introductions\".\"posted_ts\" IS NULL OR \"channel_introductions\".\"posted_ts\" ~ '^[0-9]{1,20}\\.[0-9]{1,20}$')"
         }
       },
       "isRLSEnabled": false
