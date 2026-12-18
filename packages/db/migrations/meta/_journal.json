@@ -3242,6 +3242,13 @@
       "when": 1797572264718,
       "tag": "0581_scheduler_pass_failed",
       "breakpoints": true
+    },
+    {
+      "idx": 591,
+      "version": "7",
+      "when": 1797574683136,
+      "tag": "0591_worker_startup_totals",
+      "breakpoints": true
     }
   ]
 }
