@@ -1318,6 +1318,32 @@ describe("Slack 조치 링크", () => {
     });
   });
 
+  test("옛 화면이 모르는 새 Slack 조치 값의 행도 깨지지 않고 일반 문구로 이유를 적는다", async () => {
+    const [known] = listed();
+    const agent = {
+      ...known,
+      summary: { ...known?.summary, slack_action: "some_future_action" },
+    };
+    // Production only warns on an answer outside the contract; strict mode
+    // would refuse the value before the page ever saw it.
+    renderAt(
+      "/agents",
+      {
+        ...meOk,
+        "GET /v1/agents": () =>
+          json(200, { items: [agent], next_cursor: null }),
+      },
+      "ko",
+      "warn",
+    );
+    await screen.findByRole("link", { name: "에이전트 0" });
+    const link = slackLinkOf("에이전트 0");
+    expect(
+      document.getElementById(link?.getAttribute("aria-describedby") ?? "")
+        ?.textContent,
+    ).toBe("Slack 조치 필요: 설정 확인 필요");
+  });
+
   test("행의 Slack 경고 표시는 Tab으로 닿으면 이유를 열고, 누르면 Slack 탭으로 간다", async () => {
     const user = await setupUser();
     const agents = listed();
