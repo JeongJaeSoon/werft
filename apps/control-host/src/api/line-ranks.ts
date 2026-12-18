@@ -38,6 +38,10 @@ const CONVERSATION_RUNTIME_ROUTE_RANKS: Record<string, LineRank> = {
   "/next-turn": "other",
   "/turn-result": "finishing",
   "/heartbeat": "finishing",
+  // Enrolling starts a runtime as a claim starts a worker, and leaving ends
+  // what it holds as a release does: each takes that route's rank.
+  "/enroll": WORKER_ROUTE_RANKS["/bootstrap-claim"],
+  "/leave": WORKER_ROUTE_RANKS["/release"],
   "/read-tool": "other",
   "/decision-tool": "other",
 };

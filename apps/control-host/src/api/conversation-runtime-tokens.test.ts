@@ -204,7 +204,7 @@ describe("the internal listener's runtime routes at start", () => {
         },
       });
       const routes = await conversationRuntimeRoutes(
-        late,
+        schema.createPostgresConversationRuntimeTokenStore(late),
         configOf([current]),
         new StructuredLogger({ sinks: [new MemoryLogSink()] }),
         {
