@@ -53,6 +53,7 @@ const createdKey = (extra: Record<string, unknown> = {}) => ({
     expires_at: null,
     revoked_at: null,
     last_used_at: null,
+    lifetime_applied_at: null,
   },
   secret: SECRET,
   receipt_id: RECEIPT_ID,

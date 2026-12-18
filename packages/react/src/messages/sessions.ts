@@ -48,11 +48,8 @@ export const sessionsKo = {
   "sessions.admission.closing": "보관 중",
   "sessions.admission.closed": "보관됨",
 
-  "session.tabs.label": "세션 상세",
   "session.id.copy": "세션 ID 복사",
   "session.id.copied": "세션 ID를 복사했습니다.",
-  "session.info.agent": "에이전트",
-  "session.info.id": "세션 ID",
   "session.agent.none": "에이전트 없음",
   "session.agent.hidden": "볼 수 없는 에이전트",
   "session.agent.archived": "보관됨",
@@ -66,7 +63,6 @@ export const sessionsKo = {
   "session.cleanedUp": "이 세션은 {at}에 정리되었습니다.",
   "session.queuedTurns": "대기 중인 작업",
 
-  "session.usage": "사용량",
   "session.usage.unmetered": "과금 없음",
   "session.usage.unknownPrice": "금액 미상 (단가 미상 {count}건)",
   "session.usage.knownAndUnknownPrice": "{amount} + 단가 미상 {count}건",
@@ -92,9 +88,7 @@ export const sessionsKo = {
   "session.steps.title": "단계",
   "session.steps.progress": "단계 {current}/{total}",
   "session.steps.count": "단계 {total}개",
-  "session.steps.toggle": "단계 목록",
   "session.steps.step": "{number}단계",
-  "session.steps.now": "지금 단계",
   "session.steps.state.queued": "대기 중",
   "session.steps.state.running": "진행 중",
   "session.steps.state.approval": "승인 대기",
@@ -105,13 +99,6 @@ export const sessionsKo = {
   "session.steps.state.stopped": "멈춤",
   "session.steps.state.went_on": "시간이 길어 이어 감",
   "session.steps.state.unknown": "결과 모름",
-  "session.steps.took": "걸린 시간 {duration}",
-  "session.steps.since": "시작한 지 {duration}",
-  "session.steps.tools": "도구 호출 {count}개",
-  "session.steps.toolsAtLeast": "도구 호출 {count}개 이상",
-  "session.steps.approvalOf": "승인을 기다리는 도구: {tool}",
-  "session.steps.questions": "질문 {count}개에 답을 기다립니다.",
-  "session.steps.waitingHint": "대화의 요청에 답하면 이 단계가 이어집니다.",
   "session.steps.cutOff": "작업자가 세션을 놓쳐 이 단계가 중간에 끊겼습니다.",
   "session.steps.blocked": "다음 단계를 시작하지 못합니다.",
   "session.steps.openAgent": "에이전트 설정 열기",
@@ -229,8 +216,6 @@ export const sessionsKo = {
     "작업 공간이 한도를 넘어 이 요청을 멈췄습니다. 파일을 줄인 뒤 다시 요청해 주세요.",
   "session.chat.input": "입력",
   "session.chat.result": "결과",
-  "session.info.channel": "채널",
-  "session.info.started": "시작 시각",
   "session.info.tokens": "토큰",
   "session.share.title": "공유 범위",
   "session.share.private": "나만 보기",
@@ -261,11 +246,6 @@ export const sessionsKo = {
   "session.release.unapplied.skillsUnresolved":
     "새 설정을 적용하지 못함: 스킬을 실을 수 없음",
   "session.controls.title": "세션 조작",
-  "session.tabs.chat": "대화",
-  "session.tabs.outputs": "성과물",
-  "session.tabs.outputs.count": "{count}개",
-  "session.tabs.outputs.refused": "{count}개, GitHub 거절 있음",
-  "session.tabs.outputs.refusedUncounted": "GitHub 거절 있음",
   "session.composer.placeholder": "메시지를 입력하세요",
   "session.answer.notAnswerer":
     "이 요청을 시킨 사람, 에이전트 관리자, 워크스페이스 어드민만 답할 수 있습니다. 비공개 채널에서는 그 채널에 있는 사람만, DM에서는 시킨 사람만 답합니다.",
@@ -309,8 +289,7 @@ export const sessionsKo = {
   "session.control.restart.done":
     "새로 시작했습니다. 앞 대화는 이어받지 않고, 작업 파일은 그대로입니다. 할 일을 다시 보내 주세요.",
   "session.control.cancel": "취소",
-  "session.control.sent":
-    "요청을 보냈습니다. 바뀐 상태는 제목 옆 배지에 보입니다.",
+  "session.control.sent": "요청을 보냈습니다. 바뀐 상태는 제목 옆에 보입니다.",
 
   "session.composer.label": "다음 지시",
   "session.composer.send": "보내기",
@@ -526,11 +505,8 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "sessions.admission.closing": "Archiving",
   "sessions.admission.closed": "Archived",
 
-  "session.tabs.label": "Session detail",
   "session.id.copy": "Copy session ID",
   "session.id.copied": "Copied the session ID.",
-  "session.info.agent": "Agent",
-  "session.info.id": "Session ID",
   "session.agent.none": "No agent",
   "session.agent.hidden": "Agent you can't view",
   "session.agent.archived": "Archived",
@@ -544,7 +520,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.cleanedUp": "This session was cleaned up on {at}.",
   "session.queuedTurns": "Queued turns",
 
-  "session.usage": "Usage",
   "session.usage.unmetered": "Not billed",
   "session.usage.unknownPrice":
     "Cost unknown (calls of unknown price: {count})",
@@ -574,9 +549,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.steps.title": "Steps",
   "session.steps.progress": "Step {current}/{total}",
   "session.steps.count": "{total} steps",
-  "session.steps.toggle": "Step list",
   "session.steps.step": "Step {number}",
-  "session.steps.now": "Current step",
   "session.steps.state.queued": "Queued",
   "session.steps.state.running": "In progress",
   "session.steps.state.approval": "Awaiting approval",
@@ -587,14 +560,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.steps.state.stopped": "Stopped",
   "session.steps.state.went_on": "Carried on after a long run",
   "session.steps.state.unknown": "Outcome unknown",
-  "session.steps.took": "Took {duration}",
-  "session.steps.since": "Started {duration} ago",
-  "session.steps.tools": "{count} tool calls",
-  "session.steps.toolsAtLeast": "{count} or more tool calls",
-  "session.steps.approvalOf": "Tool awaiting approval: {tool}",
-  "session.steps.questions": "Waiting for answers to {count} questions.",
-  "session.steps.waitingHint":
-    "Answer the request in the chat and this step goes on.",
   "session.steps.cutOff":
     "The worker lost the session, so this step was cut off partway.",
   "session.steps.blocked": "The next step cannot start.",
@@ -720,8 +685,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
     "The workspace passed its limit, so this request stopped. Remove some files, then ask again.",
   "session.chat.input": "Input",
   "session.chat.result": "Result",
-  "session.info.channel": "Channel",
-  "session.info.started": "Started",
   "session.info.tokens": "Tokens",
   "session.share.title": "Shared with",
   "session.share.private": "Only me",
@@ -752,11 +715,6 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.release.unapplied.skillsUnresolved":
     "New settings not applied: their skills cannot be loaded",
   "session.controls.title": "Session controls",
-  "session.tabs.chat": "Conversation",
-  "session.tabs.outputs": "Outputs",
-  "session.tabs.outputs.count": "{count}",
-  "session.tabs.outputs.refused": "{count}, with GitHub refusals",
-  "session.tabs.outputs.refusedUncounted": "with GitHub refusals",
   "session.composer.placeholder": "Type a message",
   "session.answer.notAnswerer":
     "Only the person who asked for this, the agent's admins and the workspace's admins can answer. In a private channel only those in it answer; in a DM, only the person who asked.",
@@ -800,8 +758,7 @@ export const sessionsEn: Record<keyof typeof sessionsKo, string> = {
   "session.control.restart.done":
     "Started over. The conversation so far is not carried over, and the work files are as they were. Send what you want done again.",
   "session.control.cancel": "Cancel",
-  "session.control.sent":
-    "Request sent. The new state shows in the badges beside the title.",
+  "session.control.sent": "Request sent. The new state shows beside the title.",
 
   "session.composer.label": "Next instruction",
   "session.composer.send": "Send",
@@ -1019,11 +976,8 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "sessions.admission.closing": "アーカイブ中",
   "sessions.admission.closed": "アーカイブ済み",
 
-  "session.tabs.label": "セッション詳細",
   "session.id.copy": "セッションIDをコピー",
   "session.id.copied": "セッションIDをコピーしました。",
-  "session.info.agent": "エージェント",
-  "session.info.id": "セッション ID",
   "session.agent.none": "エージェントなし",
   "session.agent.hidden": "表示できないエージェント",
   "session.agent.archived": "アーカイブ済み",
@@ -1037,7 +991,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.cleanedUp": "このセッションは{at}に整理されました。",
   "session.queuedTurns": "待機中の作業",
 
-  "session.usage": "使用量",
   "session.usage.unmetered": "課金なし",
   "session.usage.unknownPrice": "金額不明（単価不明 {count}件）",
   "session.usage.knownAndUnknownPrice": "{amount} + 単価不明 {count}件",
@@ -1066,9 +1019,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.steps.title": "ステップ",
   "session.steps.progress": "ステップ {current}/{total}",
   "session.steps.count": "ステップ {total}件",
-  "session.steps.toggle": "ステップ一覧",
   "session.steps.step": "ステップ{number}",
-  "session.steps.now": "現在のステップ",
   "session.steps.state.queued": "待機中",
   "session.steps.state.running": "進行中",
   "session.steps.state.approval": "承認待ち",
@@ -1079,14 +1030,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.steps.state.stopped": "停止",
   "session.steps.state.went_on": "長時間のため継続",
   "session.steps.state.unknown": "結果不明",
-  "session.steps.took": "所要時間 {duration}",
-  "session.steps.since": "開始から {duration}",
-  "session.steps.tools": "ツール呼び出し {count}件",
-  "session.steps.toolsAtLeast": "ツール呼び出し {count}件以上",
-  "session.steps.approvalOf": "承認を待っているツール: {tool}",
-  "session.steps.questions": "{count}件の質問への回答を待っています。",
-  "session.steps.waitingHint":
-    "会話のリクエストに答えると、このステップが続きます。",
   "session.steps.cutOff":
     "ワーカーがセッションを失ったため、このステップは途中で中断されました。",
   "session.steps.blocked": "次のステップを開始できません。",
@@ -1208,8 +1151,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "作業スペースが上限を超えたため、この依頼を止めました。ファイルを減らしてから、もう一度依頼してください。",
   "session.chat.input": "入力",
   "session.chat.result": "結果",
-  "session.info.channel": "チャネル",
-  "session.info.started": "開始時刻",
   "session.info.tokens": "トークン",
   "session.share.title": "共有範囲",
   "session.share.private": "自分だけ",
@@ -1240,11 +1181,6 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
   "session.release.unapplied.skillsUnresolved":
     "新しい設定は未適用: スキルを読み込めない",
   "session.controls.title": "セッション操作",
-  "session.tabs.chat": "会話",
-  "session.tabs.outputs": "成果物",
-  "session.tabs.outputs.count": "{count}件",
-  "session.tabs.outputs.refused": "{count}件、GitHub の拒否あり",
-  "session.tabs.outputs.refusedUncounted": "GitHub の拒否あり",
   "session.composer.placeholder": "メッセージを入力",
   "session.answer.notAnswerer":
     "このリクエストを依頼した人、エージェント管理者、ワークスペースのアドミンのみ回答できます。プライベートチャンネルではそのチャンネルにいる人だけ、DM では依頼した人だけが回答します。",
@@ -1289,7 +1225,7 @@ export const sessionsJa: Record<keyof typeof sessionsKo, string> = {
     "新しく始めました。これまでの会話は引き継がず、作業ファイルはそのままです。やりたいことをもう一度送ってください。",
   "session.control.cancel": "キャンセル",
   "session.control.sent":
-    "リクエストを送信しました。変更後の状態はタイトル横のバッジに表示されます。",
+    "リクエストを送信しました。変更後の状態はタイトルの横に表示されます。",
 
   "session.composer.label": "次の指示",
   "session.composer.send": "送信",
