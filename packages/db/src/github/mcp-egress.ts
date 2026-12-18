@@ -127,13 +127,27 @@ function routineActorOf(
  * The routine a session was opened by, for a call's receipt to name: the run
  * the running turn follows, else (no run at that turn) only the routine of
  * the agent's latest run on the session. Nothing when no routine of this
- * agent ran there.
+ * agent ran there, or when a person sent the running turn: that turn is the
+ * person's, whoever opened the session.
  */
 async function routineOfCall(
   db: Database,
   input: { sessionId: string; agentId: string | null; turnId: string | null },
 ): Promise<{ routine_id?: string; routine_run_id?: string }> {
   if (input.agentId === null) return {};
+  if (input.turnId !== null) {
+    const [turn] = await db
+      .select({ requesterKind: turns.requesterKind })
+      .from(turns)
+      .where(
+        and(
+          eq(turns.sessionId, input.sessionId),
+          eq(turns.sequence, Number(input.turnId)),
+        ),
+      )
+      .limit(1);
+    if (turn?.requesterKind === "user") return {};
+  }
   const runs = await db
     .select({
       id: routineRuns.id,

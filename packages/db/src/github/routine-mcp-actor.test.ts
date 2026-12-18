@@ -212,6 +212,64 @@ describe("the record a call leaves in a session a routine opened", () => {
     await startedBy(await person());
     expect((await callReceipt(attemptId)).result).toEqual(base);
   });
+
+  test("a run of the agent's routine on another session alone names no routine here", async () => {
+    const other = await newPartitionedSession(db, "other");
+    await routineRun(1, world.agentId, other.sessionId);
+    await startedBy(await person());
+    const attemptId = crypto.randomUUID();
+    await runningTurn(attemptId, { kind: "api_key", id: crypto.randomUUID() });
+    expect((await callReceipt(attemptId)).result).toEqual({
+      attempt_id: attemptId,
+      server_id: "github",
+      tool: "dispatch_workflow",
+    });
+  });
+
+  test("with several runs on the session, names the latest one at or before the running turn", async () => {
+    const first = await routineRun(1);
+    await secondTurn();
+    await db.insert(turns).values({
+      sessionId: world.sessionId,
+      sequence: 3,
+      message: "the third turn",
+      status: "queued",
+    });
+    const third = await routineRun(3);
+    await startedBy(null);
+    const attemptId = crypto.randomUUID();
+    const requester = { kind: "api_key", id: crypto.randomUUID() };
+    await runningTurn(attemptId, requester, 2);
+    expect((await callReceipt(attemptId)).result).toMatchObject({
+      routine_id: first.routine.id,
+      routine_run_id: first.runId,
+    });
+    await db
+      .update(turns)
+      .set({ status: "completed" })
+      .where(and(eq(turns.sessionId, world.sessionId), eq(turns.sequence, 2)));
+    await runningTurn(attemptId, requester, 3);
+    expect((await callReceipt(attemptId)).result).toMatchObject({
+      routine_id: third.routine.id,
+      routine_run_id: third.runId,
+    });
+  });
+
+  test("a person's turn after a routine's run in their thread session names no routine", async () => {
+    await routineRun(1);
+    const sender = await person();
+    await startedBy(sender);
+    await secondTurn();
+    const attemptId = crypto.randomUUID();
+    await runningTurn(attemptId, { kind: "user", id: sender }, 2);
+    const row = await callReceipt(attemptId);
+    expect(row.result).toEqual({
+      attempt_id: attemptId,
+      server_id: "github",
+      tool: "dispatch_workflow",
+    });
+    expect(row.actor).toMatchObject({ actor_user_id: sender });
+  });
 });
 
 describe("who a session's GitHub MCP calls act as", () => {
