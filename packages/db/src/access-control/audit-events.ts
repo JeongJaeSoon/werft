@@ -31,8 +31,8 @@ function atText(column: PgColumn): SQL<string> {
   return sql<string>`to_char(${column} AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`;
 }
 
-// The same window expireByAuditRetention deletes outside of, so a listed row
-// is one the reconciler keeps.
+// Rows older than the workspace's retention stay in the table; this window is
+// what the list shows of them.
 async function retentionStart(db: Database, ownerId: string): Promise<string> {
   const rows = rowsOf<{ start: string }>(
     await db.execute(sql`

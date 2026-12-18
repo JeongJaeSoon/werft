@@ -17309,6 +17309,7 @@
               "set_password_login",
               "set_emergency_admin",
               "set_credential_lifetimes",
+              "apply_credential_lifetimes",
               "update_slack_settings",
               "update_github_webhook_settings",
               "update_installation_config",
@@ -19484,6 +19485,129 @@
         },
         "required": [
           "lifetimes",
+          "receipt_id"
+        ],
+        "additionalProperties": false
+      },
+      "CredentialLifetimeApplyPreview": {
+        "type": "object",
+        "properties": {
+          "personal": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "count": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "last_used_at": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "count",
+                  "last_used_at"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "agent": {
+            "anyOf": [
+              {
+                "type": "object",
+                "properties": {
+                  "count": {
+                    "type": "integer",
+                    "minimum": 0,
+                    "maximum": 9007199254740991
+                  },
+                  "last_used_at": {
+                    "anyOf": [
+                      {
+                        "type": "string",
+                        "format": "date-time",
+                        "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                      },
+                      {
+                        "type": "null"
+                      }
+                    ]
+                  }
+                },
+                "required": [
+                  "count",
+                  "last_used_at"
+                ],
+                "additionalProperties": false
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "operator_without_expiry": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          }
+        },
+        "required": [
+          "personal",
+          "agent",
+          "operator_without_expiry"
+        ],
+        "additionalProperties": false
+      },
+      "ApplyCredentialLifetimesResponse": {
+        "type": "object",
+        "properties": {
+          "personal": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "agent": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 9007199254740991
+          },
+          "expires_at": {
+            "type": "string",
+            "format": "date-time",
+            "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+          },
+          "receipt_id": {
+            "anyOf": [
+              {
+                "type": "string",
+                "format": "uuid",
+                "pattern": "^([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[1-8][0-9a-fA-F]{3}-[89abAB][0-9a-fA-F]{3}-[0-9a-fA-F]{12}|00000000-0000-0000-0000-000000000000|ffffffff-ffff-ffff-ffff-ffffffffffff)$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        },
+        "required": [
+          "personal",
+          "agent",
+          "expires_at",
           "receipt_id"
         ],
         "additionalProperties": false
@@ -38221,6 +38345,19 @@
                   }
                 ],
                 "description": "When the key last authenticated a request, recorded at most once a minute. A use made while another request is writing a session with the key is recorded on the next use instead, so it can lag by more. Null means no use has been recorded since last-use recording began, not that the key was never used."
+              },
+              "lifetime_applied_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "When an admin applied the maximum lifetime to this key, which had no expiry until then, and gave it the `expires_at` it has. Null on every other key."
               }
             },
             "required": [
@@ -38235,7 +38372,8 @@
               "created_at",
               "expires_at",
               "revoked_at",
-              "last_used_at"
+              "last_used_at",
+              "lifetime_applied_at"
             ],
             "additionalProperties": false
           },
@@ -38392,6 +38530,19 @@
                     }
                   ],
                   "description": "When the key last authenticated a request, recorded at most once a minute. A use made while another request is writing a session with the key is recorded on the next use instead, so it can lag by more. Null means no use has been recorded since last-use recording began, not that the key was never used."
+                },
+                "lifetime_applied_at": {
+                  "anyOf": [
+                    {
+                      "type": "string",
+                      "format": "date-time",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                    },
+                    {
+                      "type": "null"
+                    }
+                  ],
+                  "description": "When an admin applied the maximum lifetime to this key, which had no expiry until then, and gave it the `expires_at` it has. Null on every other key."
                 }
               },
               "required": [
@@ -38406,7 +38557,8 @@
                 "created_at",
                 "expires_at",
                 "revoked_at",
-                "last_used_at"
+                "last_used_at",
+                "lifetime_applied_at"
               ],
               "additionalProperties": false
             }
@@ -38562,6 +38714,19 @@
                   }
                 ],
                 "description": "When the key last authenticated a request, recorded at most once a minute. A use made while another request is writing a session with the key is recorded on the next use instead, so it can lag by more. Null means no use has been recorded since last-use recording began, not that the key was never used."
+              },
+              "lifetime_applied_at": {
+                "anyOf": [
+                  {
+                    "type": "string",
+                    "format": "date-time",
+                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))T(?:(?:[01]\\d|2[0-3]):[0-5]\\d:[0-5]\\d(?:\\.\\d+)?(?:Z))$"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ],
+                "description": "When an admin applied the maximum lifetime to this key, which had no expiry until then, and gave it the `expires_at` it has. Null on every other key."
               }
             },
             "required": [
@@ -38576,7 +38741,8 @@
               "created_at",
               "expires_at",
               "revoked_at",
-              "last_used_at"
+              "last_used_at",
+              "lifetime_applied_at"
             ],
             "additionalProperties": false
           },
@@ -62428,8 +62594,8 @@
         "tags": [
           "Workspace settings"
         ],
-        "summary": "Set how many days authorization decisions are kept (admin only)",
-        "description": "At least 30 days; the default is 90. Rows older than this are deleted by the reconciler. A change writes a `set_audit_retention` receipt in the same transaction, with `audit_retention_days_before` (null when no value had been stored, not the default it stood for) and `audit_retention_days_after` in its result; setting the value already stored writes one too, and a refused change writes none. The current value is `workspace.settings.audit_retention_days` in GET /v1/auth/me.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "summary": "Set the audit log's retention window in days (admin only)",
+        "description": "At least 30 days; the default is 90. It sets the window the audit log lists; no audit row is deleted when it passes. A change writes a `set_audit_retention` receipt in the same transaction, with `audit_retention_days_before` (null when no value had been stored, not the default it stood for) and `audit_retention_days_after` in its result; setting the value already stored writes one too, and a refused change writes none. The current value is `workspace.settings.audit_retention_days` in GET /v1/auth/me.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -78442,7 +78608,7 @@
           "Installation settings"
         ],
         "summary": "Change how long a sign-in or a kind of API key may live",
-        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Names the kinds to change; the rest stay. Each takes 1 to 365 days, or `null` for no maximum; `org_admin_key_max_days` takes no `null`. A sign-in is judged from when it was made, against the value as it stands: lowering `web_session_max_days` holds at the next request of every session, and one already older signs in again. A key's maximum is put on keys issued from then on: no key that exists is changed, whatever expiry it has or lacks. One transaction and one `set_credential_lifetimes` receipt holding every kind's days `before` and `after`; saving the values already stored writes one too.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Names the kinds to change; the rest stay. Each takes 1 to 365 days, or `null` for no maximum; `org_admin_key_max_days` takes no `null`. A sign-in is judged from when it was made, against the value as it stands: lowering `web_session_max_days` holds at the next request of every session, and one already older signs in again. A key's maximum is put on keys issued from then on: no key that exists is changed, whatever expiry it has or lacks, until an admin applies the lifetimes to the keys with none (POST /v1/credential-lifetimes/existing-keys/apply). One transaction and one `set_credential_lifetimes` receipt holding every kind's days `before` and `after`; saving the values already stored writes one too.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
         "security": [
           {
             "cookieSession": []
@@ -78574,6 +78740,359 @@
           },
           "403": {
             "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "408": {
+            "description": "- `REQUEST_TIMEOUT`: The request body did not arrive in full within 15 seconds. The connection is closed; resend the request (with the same `Idempotency-Key`).",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "REQUEST_TIMEOUT"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/credential-lifetimes/existing-keys": {
+      "get": {
+        "operationId": "previewCredentialLifetimeApply",
+        "tags": [
+          "Installation settings"
+        ],
+        "summary": "The keys with no expiry that applying the lifetimes would move",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Counts the live keys of the admin's workspace that have no expiry, by kind, with the latest recorded use among them: what POST /v1/credential-lifetimes/existing-keys/apply would give an expiry now. A kind whose maximum is `null` is `null`, as apply leaves its keys alone. `operator_without_expiry` counts the key CLI's live keys with no expiry across the installation; apply never moves them and nothing else shows them. It changes nothing.\n\n**Auth:** cookie session only; no scope.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [],
+        "responses": {
+          "200": {
+            "description": "The keys with no expiry, by kind.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "personal": {
+                    "count": 3,
+                    "last_used_at": "2026-12-15T08:30:00.000Z"
+                  },
+                  "agent": {
+                    "count": 1,
+                    "last_used_at": null
+                  },
+                  "operator_without_expiry": 2
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/CredentialLifetimeApplyPreview"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "FORBIDDEN"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "503": {
+            "description": "- `BACKEND_UNAVAILABLE`: Storage is unavailable or the request exceeded its 30-second deadline. Retry the same request, with the same `Idempotency-Key`, after `Retry-After`.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/RetryAfter"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "BACKEND_UNAVAILABLE"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/v1/credential-lifetimes/existing-keys/apply": {
+      "post": {
+        "operationId": "applyCredentialLifetimes",
+        "tags": [
+          "Installation settings"
+        ],
+        "summary": "Give the keys with no expiry one 30 days out",
+        "description": "A workspace admin (`installation.settings.manage`), signed in; an API key is 403 whatever its scopes. Every live personal and agent key of the admin's workspace that has no expiry gets one 30 days from now, for each kind whose maximum is not `null`, so no key ends on the day this is pressed. Keys with an expiry, however far, revoked keys and the key CLI's keys stay as they are. Each key moved carries `lifetime_applied_at`, from which its owner's key list tells them: a personal key's issuer, an agent key's admins. Nothing is sent outside the console. One transaction and one `apply_credential_lifetimes` receipt with how many keys of each kind moved and their `expires_at`; when none had to move nothing is written and `receipt_id` is null.\n\n**Auth:** cookie session only; no scope. **Idempotency-Key:** ignored.",
+        "security": [
+          {
+            "cookieSession": []
+          }
+        ],
+        "parameters": [
+          {
+            "name": "X-Requested-With",
+            "in": "header",
+            "required": false,
+            "description": "Required with a cookie session: the literal `werft-web`.",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "werft-web"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "How many keys of each kind moved, and their expiry.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "example": {
+                  "personal": 3,
+                  "agent": 1,
+                  "expires_at": "2027-01-16T03:00:00.000Z",
+                  "receipt_id": "0d6f0f6e-3a7b-4c1d-9e2f-5a6b7c8d9e0f"
+                },
+                "schema": {
+                  "$ref": "#/components/schemas/ApplyCredentialLifetimesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "- `UNAUTHORIZED`: No credential, a malformed bearer token, an unknown or revoked API key, or a missing or expired session cookie.",
+            "headers": {
+              "X-Request-Id": {
+                "$ref": "#/components/headers/RequestId"
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "allOf": [
+                    {
+                      "$ref": "#/components/schemas/ApiErrorResponse"
+                    },
+                    {
+                      "type": "object",
+                      "properties": {
+                        "error": {
+                          "type": "object",
+                          "properties": {
+                            "code": {
+                              "type": "string",
+                              "enum": [
+                                "UNAUTHORIZED"
+                              ]
+                            }
+                          }
+                        }
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "- `FORBIDDEN`: CSRF: a cookie-authenticated request lacks `X-Requested-With: werft-web` or is cross-site (`Sec-Fetch-Site`, `Origin`); API-key requests never need the header. Credential: an API key was sent; this operation takes a cookie session only. Permission: where the description names who may call it, the signed-in member is not one of them. The caller is not a signed-in admin: a member, or an API key whatever it holds.",
             "headers": {
               "X-Request-Id": {
                 "$ref": "#/components/headers/RequestId"
@@ -95905,7 +96424,7 @@
           "Sessions"
         ],
         "summary": "Read the destinations the egress proxy refused the session",
-        "description": "Each host and port the egress proxy refused the session's engine, oldest first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. One item per turn and destination however often it was refused, with the first refusal's `reason`: `not_listed` for an address no allowed address covers, else why a request to an allowed address was refused, with its `method` and, for a git clone or fetch, the `hint` `git_fetch`. `turn_id` is null for a refusal outside a turn. The host and port are kept, never a path. The items stay after the attempt ends and go with the workspace's audit retention (`audit_retention_days`). A session the caller may not read is 404; one they may read is 403 unless they are an admin or an admin of the session's agent (`egress_denial.read`). API keys are refused. Reading changes nothing.\n\n**Auth:** cookie session only; no scope.",
+        "description": "Each host and port the egress proxy refused the session's engine, oldest first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. One item per turn and destination however often it was refused, with the first refusal's `reason`: `not_listed` for an address no allowed address covers, else why a request to an allowed address was refused, with its `method` and, for a git clone or fetch, the `hint` `git_fetch`. `turn_id` is null for a refusal outside a turn. The host and port are kept, never a path. The items stay after the attempt ends, and after the workspace's audit retention (`audit_retention_days`) passes. A session the caller may not read is 404; one they may read is 403 unless they are an admin or an admin of the session's agent (`egress_denial.read`). API keys are refused. Reading changes nothing.\n\n**Auth:** cookie session only; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -111550,7 +112069,7 @@
           "Workspace settings"
         ],
         "summary": "Network access: the destinations the egress proxy refused",
-        "description": "The host and port the egress proxy refused the workspace's sessions because they are not allowed, one line per agent, host and port: `agent_id` (null for sessions without an agent), `first_denied_at`, `last_denied_at` and `denied_turns`, the recorded turns it was refused in (each turn and destination counts once, however often within it; the same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `denied_turns` and `last_denied_at` go by what was recorded). The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line goes with the workspace's audit retention (`audit_retention_days`) of its last refusal. Owners and admins (`egress_denial.read` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.\n\n**Auth:** cookie session only; no scope.",
+        "description": "The host and port the egress proxy refused the workspace's sessions because they are not allowed, one line per agent, host and port: `agent_id` (null for sessions without an agent), `first_denied_at`, `last_denied_at` and `denied_turns`, the recorded turns it was refused in (each turn and destination counts once, however often within it; the same attempt refused the same destination again within 5 seconds of the proxy's earlier answer is recorded once, so `denied_turns` and `last_denied_at` go by what was recorded). The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line stays after the workspace's audit retention (`audit_retention_days`) passes its last refusal. Owners and admins (`egress_denial.read` on the workspace); anyone else is 403. API keys are refused. Reading changes nothing.\n\n**Auth:** cookie session only; no scope.",
         "security": [
           {
             "cookieSession": []
@@ -111774,7 +112293,7 @@
           "Agents"
         ],
         "summary": "Network access: the destinations the egress proxy refused the agent",
-        "description": "The host and port the egress proxy refused the agent's sessions because they are not allowed, one line per host and port, as GET /v1/workspace/egress-denials lists them for this agent. The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line goes with the workspace's audit retention (`audit_retention_days`) of its last refusal. Owners, admins and the agent's admins (`egress_denial.read` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.\n\n**Auth:** cookie session only; no scope.",
+        "description": "The host and port the egress proxy refused the agent's sessions because they are not allowed, one line per host and port, as GET /v1/workspace/egress-denials lists them for this agent. The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line stays after the workspace's audit retention (`audit_retention_days`) passes its last refusal. Owners, admins and the agent's admins (`egress_denial.read` on the agent); anyone else is 403. API keys are refused. An id that is no agent of this workspace, or a deleted one, is 404. Reading changes nothing.\n\n**Auth:** cookie session only; no scope.",
         "security": [
           {
             "cookieSession": []

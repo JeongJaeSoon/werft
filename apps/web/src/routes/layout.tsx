@@ -314,7 +314,20 @@ function PageTrail({ groups }: { readonly groups: readonly NavGroup[] }) {
       </PageBreadcrumb>
     );
   }
-  if (!here || !leaf) return null;
+  if (!leaf) return null;
+  // A session is opened from the work side; it leads back to the person's own.
+  if (SESSION_PATH.test(pathname)) {
+    return (
+      <PageBreadcrumb label={t("shell.breadcrumb")}>
+        <PageBreadcrumbLink asChild>
+          <Link to="/sessions" search={{ relation: "started" }}>
+            {t("shell.mySessions")}
+          </Link>
+        </PageBreadcrumbLink>
+      </PageBreadcrumb>
+    );
+  }
+  if (!here) return null;
   // A screen under an item leads back to the item's list, in the sidebar
   // item's own words.
   return (

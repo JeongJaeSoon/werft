@@ -1,5 +1,6 @@
 import { createRoute, OpenAPIHono, type RouteConfig } from "@hono/zod-openapi";
 import {
+  API_KEY_APPLY_GRACE_DAYS,
   type ApiErrorCode,
   acceptInviteRequestSchema,
   acceptInviteResponseSchema,
@@ -47,6 +48,7 @@ import {
   apiErrorResponseSchema,
   apiKeyIdParamsSchema,
   apiRootResponseSchema,
+  applyCredentialLifetimesResponseSchema,
   assignOwnerlessAgentAdminResponseSchema,
   auditExportLineSchema,
   auditReadRequestSchema,
@@ -102,6 +104,7 @@ import {
   createTeamRequestSchema,
   createWorkspaceMcpServerRequestSchema,
   credentialBindingParamsSchema,
+  credentialLifetimeApplyPreviewSchema,
   credentialLifetimesResponseSchema,
   decideEgressAllowRequestSchema,
   deleteAgentResponseSchema,
@@ -800,6 +803,8 @@ const responseComponents = {
   UpdateLoginSettingsResponse: updateLoginSettingsResponseSchema,
   CredentialLifetimesResponse: credentialLifetimesResponseSchema,
   UpdateCredentialLifetimesResponse: updateCredentialLifetimesResponseSchema,
+  CredentialLifetimeApplyPreview: credentialLifetimeApplyPreviewSchema,
+  ApplyCredentialLifetimesResponse: applyCredentialLifetimesResponseSchema,
   ListMyLoginMethodsResponse: listMyLoginMethodsResponseSchema,
   UnlinkMyLoginMethodResponse: unlinkMyLoginMethodResponseSchema,
   ListLoginSessionsResponse: listLoginSessionsResponseSchema,
@@ -1468,7 +1473,7 @@ const WORKSPACE_MCP_MANAGERS =
 const EGRESS_DESTINATION_MANAGERS =
   "Workspace owners and admins signed in to the console as a person; anyone else, and any API key, is 403.";
 const EGRESS_DENIAL_LINES =
-  "The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line goes with the workspace's audit retention (`audit_retention_days`) of its last refusal.";
+  "The latest refused first (ties by agent, host and port, descending), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. The host and port are kept, never a path, with why: `reasons`, `methods` and `hints` each say once what is among the line's refusals. `not_listed` is an address no allowed address covers; the other reasons are of an allowed address the proxy read a request to and refused (`method`, `path`, `blocked`, `traversal`, `rule_error`, `websocket`), or whose certificate the tool did not finish TLS with (`tls_handshake_failed`). A host longer than a DNS name may be is refused before any connection and kept cut to its first 253 characters. The hint `git_fetch` says a git clone or fetch was among them. A line stays after the workspace's audit retention (`audit_retention_days`) passes its last refusal.";
 const EXAMPLE_EGRESS_DENIAL_SUMMARY = {
   agent_id: EXAMPLE_AGENT_ID,
   host: "api.example.com",
@@ -2478,9 +2483,9 @@ export const API_ROUTE_DECLARATIONS = [
     path: "/v1/workspaces/{id}/audit-retention",
     operationId: "setAuditRetention",
     tag: "Workspace settings",
-    summary: "Set how many days authorization decisions are kept (admin only)",
+    summary: "Set the audit log's retention window in days (admin only)",
     description:
-      "At least 30 days; the default is 90. Rows older than this are deleted by the reconciler. A change writes a `set_audit_retention` receipt in the same transaction, with `audit_retention_days_before` (null when no value had been stored, not the default it stood for) and `audit_retention_days_after` in its result; setting the value already stored writes one too, and a refused change writes none. The current value is `workspace.settings.audit_retention_days` in GET /v1/auth/me.",
+      "At least 30 days; the default is 90. It sets the window the audit log lists; no audit row is deleted when it passes. A change writes a `set_audit_retention` receipt in the same transaction, with `audit_retention_days_before` (null when no value had been stored, not the default it stood for) and `audit_retention_days_after` in its result; setting the value already stored writes one too, and a refused change writes none. The current value is `workspace.settings.audit_retention_days` in GET /v1/auth/me.",
     auth: "session",
     body: "AuditRetentionRequest",
     success: { status: 200, schema: "AuditRetentionResponse" },
@@ -4073,7 +4078,7 @@ export const API_ROUTE_DECLARATIONS = [
     operationId: "updateCredentialLifetimes",
     tag: "Installation settings",
     summary: "Change how long a sign-in or a kind of API key may live",
-    description: `${SETTINGS_MANAGERS} Names the kinds to change; the rest stay. Each takes 1 to 365 days, or \`null\` for no maximum; \`org_admin_key_max_days\` takes no \`null\`. A sign-in is judged from when it was made, against the value as it stands: lowering \`web_session_max_days\` holds at the next request of every session, and one already older signs in again. A key's maximum is put on keys issued from then on: no key that exists is changed, whatever expiry it has or lacks. One transaction and one \`set_credential_lifetimes\` receipt holding every kind's days \`before\` and \`after\`; saving the values already stored writes one too.`,
+    description: `${SETTINGS_MANAGERS} Names the kinds to change; the rest stay. Each takes 1 to 365 days, or \`null\` for no maximum; \`org_admin_key_max_days\` takes no \`null\`. A sign-in is judged from when it was made, against the value as it stands: lowering \`web_session_max_days\` holds at the next request of every session, and one already older signs in again. A key's maximum is put on keys issued from then on: no key that exists is changed, whatever expiry it has or lacks, until an admin applies the lifetimes to the keys with none (POST /v1/credential-lifetimes/existing-keys/apply). One transaction and one \`set_credential_lifetimes\` receipt holding every kind's days \`before\` and \`after\`; saving the values already stored writes one too.`,
     auth: "session",
     body: "UpdateCredentialLifetimesRequest",
     requestExample: { web_session_max_days: 30, agent_key_max_days: null },
@@ -4091,6 +4096,52 @@ export const API_ROUTE_DECLARATIONS = [
       },
     },
     errors: [400, 401, 403, 503],
+    idempotent: false,
+  },
+  {
+    method: "get",
+    path: "/v1/credential-lifetimes/existing-keys",
+    operationId: "previewCredentialLifetimeApply",
+    tag: "Installation settings",
+    summary: "The keys with no expiry that applying the lifetimes would move",
+    description: `${SETTINGS_MANAGERS} Counts the live keys of the admin's workspace that have no expiry, by kind, with the latest recorded use among them: what POST /v1/credential-lifetimes/existing-keys/apply would give an expiry now. A kind whose maximum is \`null\` is \`null\`, as apply leaves its keys alone. \`operator_without_expiry\` counts the key CLI's live keys with no expiry across the installation; apply never moves them and nothing else shows them. It changes nothing.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "CredentialLifetimeApplyPreview",
+      description: "The keys with no expiry, by kind.",
+      example: {
+        personal: { count: 3, last_used_at: "2026-12-15T08:30:00.000Z" },
+        agent: { count: 1, last_used_at: null },
+        operator_without_expiry: 2,
+      },
+    },
+    errors: [401, 403, 503],
+  },
+  {
+    method: "post",
+    path: "/v1/credential-lifetimes/existing-keys/apply",
+    operationId: "applyCredentialLifetimes",
+    tag: "Installation settings",
+    summary: "Give the keys with no expiry one 30 days out",
+    description: `${SETTINGS_MANAGERS} Every live personal and agent key of the admin's workspace that has no expiry gets one ${API_KEY_APPLY_GRACE_DAYS} days from now, for each kind whose maximum is not \`null\`, so no key ends on the day this is pressed. Keys with an expiry, however far, revoked keys and the key CLI's keys stay as they are. Each key moved carries \`lifetime_applied_at\`, from which its owner's key list tells them: a personal key's issuer, an agent key's admins. Nothing is sent outside the console. One transaction and one \`apply_credential_lifetimes\` receipt with how many keys of each kind moved and their \`expires_at\`; when none had to move nothing is written and \`receipt_id\` is null.`,
+    auth: "session",
+    success: {
+      status: 200,
+      schema: "ApplyCredentialLifetimesResponse",
+      description: "How many keys of each kind moved, and their expiry.",
+      example: {
+        personal: 3,
+        agent: 1,
+        expires_at: "2027-01-16T03:00:00.000Z",
+        receipt_id: "0d6f0f6e-3a7b-4c1d-9e2f-5a6b7c8d9e0f",
+      },
+    },
+    errors: [401, 403, 503],
+    errorNotes: {
+      FORBIDDEN:
+        "The caller is not a signed-in admin: a member, or an API key whatever it holds.",
+    },
     idempotent: false,
   },
   {
@@ -5986,7 +6037,7 @@ export const API_ROUTE_DECLARATIONS = [
     tag: "Sessions",
     summary: "Read the destinations the egress proxy refused the session",
     description:
-      "Each host and port the egress proxy refused the session's engine, oldest first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. One item per turn and destination however often it was refused, with the first refusal's `reason`: `not_listed` for an address no allowed address covers, else why a request to an allowed address was refused, with its `method` and, for a git clone or fetch, the `hint` `git_fetch`. `turn_id` is null for a refusal outside a turn. The host and port are kept, never a path. The items stay after the attempt ends and go with the workspace's audit retention (`audit_retention_days`). A session the caller may not read is 404; one they may read is 403 unless they are an admin or an admin of the session's agent (`egress_denial.read`). API keys are refused. Reading changes nothing.",
+      "Each host and port the egress proxy refused the session's engine, oldest first (ties by id), `limit` per page (default 50, at most 100). Pass `next_cursor` back as `cursor` for the next page; it is null on the last one. A cursor that does not decode to a position in that order answers 400. One item per turn and destination however often it was refused, with the first refusal's `reason`: `not_listed` for an address no allowed address covers, else why a request to an allowed address was refused, with its `method` and, for a git clone or fetch, the `hint` `git_fetch`. `turn_id` is null for a refusal outside a turn. The host and port are kept, never a path. The items stay after the attempt ends, and after the workspace's audit retention (`audit_retention_days`) passes. A session the caller may not read is 404; one they may read is 403 unless they are an admin or an admin of the session's agent (`egress_denial.read`). API keys are refused. Reading changes nothing.",
     auth: "session",
     query: "ListSessionEgressDenialsQuery",
     success: {

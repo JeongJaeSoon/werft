@@ -771,7 +771,8 @@ export const workerCredentials = pgTable(
 // its `egress_report` token: host and port only (no path seen in a tunnel),
 // one row per turn (null outside one), host:port, method and reason, counting
 // how often that refusal came again; as many rows as the attempt meets
-// refusals, kept past it for audit retention (expireEgressDenials).
+// refusals, kept past the attempt and past audit retention: nothing deletes a
+// row, and the apps' role may not.
 export const egressDenials = pgTable(
   "egress_denials",
   {

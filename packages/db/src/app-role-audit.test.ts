@@ -8,7 +8,6 @@ import {
 } from "@werft-ai/contracts";
 import { migratedPGlite } from "@werft-ai/testkit/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { expireByAuditRetention } from "./access-control/index.ts";
 import { APP_ROLE, ensureAppRole } from "./app-role.ts";
 import type { Database } from "./queries.ts";
 import * as schema from "./schema.ts";
@@ -21,11 +20,8 @@ import {
 const APP_PASSWORD = randomBytes(18).toString("base64url");
 const INSUFFICIENT_PRIVILEGE = "42501";
 const AUDIT_TABLES = ["authz_decisions", "tool_call_audits"] as const;
-// An hour either side of a number of days, in hours: a row a day off would
-// not tell a function that keeps a day more from one that keeps what the API
-// states.
+// An hour past a number of days, in hours.
 const justPast = (days: number) => days * 24 + 1;
-const justWithin = (days: number) => days * 24 - 1;
 
 // The first database of a process pays for every migration.
 beforeAll(async () => {
@@ -101,12 +97,23 @@ const receipt = (db: PGlite) =>
     "INSERT INTO receipts (id, owner_id, operation, target_ref) VALUES (gen_random_uuid(), 'owner', 'set_audit_retention', '{}')",
   );
 
+const egressDenial = async (db: PGlite) => {
+  // Its session and attempt are not under test.
+  await db.query("SET session_replication_role = replica");
+  await db.query(
+    "INSERT INTO egress_denials (id, session_id, attempt_id, host, port, created_at) VALUES (gen_random_uuid(), gen_random_uuid(), 'att_1', 'refused.invalid', 443, now() - make_interval(hours => $1::int))",
+    [justPast(AUDIT_RETENTION_DEFAULT_DAYS)],
+  );
+  await db.query("RESET session_replication_role");
+};
+
 describe("audit rows and the role the apps connect as", () => {
-  test.each([...AUDIT_TABLES, "receipts"] as const)(
+  test.each([...AUDIT_TABLES, "receipts", "egress_denials"] as const)(
     "a row of %s is not its to delete, though it reads and writes there",
     async (table) => {
       const db = await prepared();
       if (table === "receipts") await receipt(db);
+      else if (table === "egress_denials") await egressDenial(db);
       else await row(db, table, null, justPast(AUDIT_RETENTION_DEFAULT_DAYS));
       expect(await refusal(db, `DELETE FROM ${table}`)).toBe(
         INSUFFICIENT_PRIVILEGE,
@@ -206,170 +213,29 @@ describe("audit rows and the role the apps connect as", () => {
   });
 
   test.each([...AUDIT_TABLES])(
-    "as that role, the rows of %s past their workspace's retention go by the function and the rest stay: the floor and the default are the ones the API states",
+    "as that role, the old retention function of %s returns no row and deletes none, past the floor, the default or any setting",
     async (table) => {
       const db = await prepared();
       const atFloor = await workspace(db, {
         audit_retention_days: AUDIT_RETENTION_MIN_DAYS,
       });
-      const unset = await workspace(db, {});
       // Written past the API, which refuses a value under the floor.
       const underFloor = await workspace(db, { audit_retention_days: 1 });
-      const gone = [
+      const made = [
         await row(db, table, atFloor, justPast(AUDIT_RETENTION_MIN_DAYS)),
-        await row(db, table, unset, justPast(AUDIT_RETENTION_DEFAULT_DAYS)),
         await row(db, table, underFloor, justPast(AUDIT_RETENTION_MIN_DAYS)),
         await row(db, table, null, justPast(AUDIT_RETENTION_DEFAULT_DAYS)),
-      ];
-      const kept = [
-        await row(db, table, atFloor, justWithin(AUDIT_RETENTION_MIN_DAYS)),
-        await row(db, table, unset, justWithin(AUDIT_RETENTION_DEFAULT_DAYS)),
-        await row(db, table, underFloor, justWithin(AUDIT_RETENTION_MIN_DAYS)),
-        await row(db, table, null, justWithin(AUDIT_RETENTION_DEFAULT_DAYS)),
-      ];
-      const apps = drizzle(db, { schema }) as unknown as Database;
-      const expire = (dryRun: boolean) =>
-        asApps(db, () =>
-          expireByAuditRetention(
-            apps,
-            table === "authz_decisions"
-              ? schema.authzDecisions
-              : schema.toolCallAudits,
-            { limit: 100, dryRun },
-          ),
-        );
-      const left = async () =>
+        await row(db, table, null, justPast(AUDIT_RETENTION_DEFAULT_DAYS * 4)),
+      ].sort();
+      const returned = await asApps(db, () =>
+        db.query(`SELECT id FROM ${table}_expire(100) AS id`),
+      );
+      expect(returned.rows).toEqual([]);
+      expect(
         (await db.query<{ id: string }>(`SELECT id FROM ${table}`)).rows
           .map(({ id }) => id)
-          .sort();
-
-      expect(await expire(true)).toBe(gone.length);
-      expect(await left()).toEqual([...gone, ...kept].sort());
-      expect(await expire(false)).toBe(gone.length);
-      expect(await left()).toEqual([...kept].sort());
-      expect(await expire(false)).toBe(0);
-    },
-  );
-
-  test.each([...AUDIT_TABLES])(
-    "the function of %s deletes no more than it is asked for, oldest first, and nothing for no number",
-    async (table) => {
-      const db = await prepared();
-      const oldest = await row(
-        db,
-        table,
-        null,
-        justPast(AUDIT_RETENTION_DEFAULT_DAYS + 9),
-      );
-      const older = await row(
-        db,
-        table,
-        null,
-        justPast(AUDIT_RETENTION_DEFAULT_DAYS + 5),
-      );
-      const old = await row(
-        db,
-        table,
-        null,
-        justPast(AUDIT_RETENTION_DEFAULT_DAYS),
-      );
-      const expired = (limit: string) =>
-        asApps(db, () =>
-          db.query<{ id: string }>(
-            `SELECT id FROM ${table}_expire(${limit}) AS id`,
-          ),
-        ).then(({ rows }) => rows.map(({ id }) => id).sort());
-      expect(await expired("NULL")).toEqual([]);
-      expect(await expired("2")).toEqual([oldest, older].sort());
-      expect(await expired("2")).toEqual([old]);
-    },
-  );
-
-  // Rows dated from the clock the function reads, made by the statement that
-  // calls it: the function runs on the time that statement began, and a
-  // VOLATILE function sees what the statement wrote before the call.
-  const EXACT = {
-    authz_decisions: `INSERT INTO authz_decisions (id, at, owner_id, workspace_id, surface, action, resource_kind, outcome, reason_code, policy_version, request_id)
-      SELECT gen_random_uuid(), statement_timestamp() - make_interval(days => a.days) - a.past * interval '1 microsecond', 'owner', a.ws, '{"kind":"api"}', 'session.read', 'session', 'deny', 'role', 'v1', a.label
-      FROM (VALUES ($2::int, 0, $1::uuid, 'floor'), ($2, 1, $1, 'past floor'), ($3::int, 0, NULL, 'default'), ($3, 1, NULL, 'past default')) AS a(days, past, ws, label)
-      RETURNING id, request_id AS label`,
-    tool_call_audits: `INSERT INTO tool_call_audits (at, workspace_id, owner_id, session_id, turn_id, attempt_id, call_key, phase, tool_name, decision, basis, source, record_version)
-      SELECT statement_timestamp() - make_interval(days => a.days) - a.past * interval '1 microsecond', a.ws, 'owner', gen_random_uuid(), 1, 'att_1', a.label, 'decided', 'Bash', 'allow', 'trusted_tool', 'worker_report', 1
-      FROM (VALUES ($2::int, 0, $1::uuid, 'floor'), ($2, 1, $1, 'past floor'), ($3::int, 0, NULL, 'default'), ($3, 1, NULL, 'past default')) AS a(days, past, ws, label)
-      RETURNING id, call_key AS label`,
-  } as const;
-
-  test.each([...AUDIT_TABLES])(
-    "the function of %s keeps a row exactly as old as the floor or the default and takes one a microsecond older",
-    async (table) => {
-      const db = await prepared();
-      const atFloor = await workspace(db, {
-        audit_retention_days: AUDIT_RETENTION_MIN_DAYS,
-      });
-      const { rows } = await asApps(db, () =>
-        db.query<{ label: string }>(
-          `WITH made AS (${EXACT[table]}), n AS (SELECT count(*)::int AS n FROM made)
-           SELECT made.label FROM n CROSS JOIN LATERAL ${table}_expire(n.n) AS gone(id) JOIN made ON made.id = gone.id ORDER BY 1`,
-          [atFloor, AUDIT_RETENTION_MIN_DAYS, AUDIT_RETENTION_DEFAULT_DAYS],
-        ),
-      );
-      expect(rows.map(({ label }) => label)).toEqual([
-        "past default",
-        "past floor",
-      ]);
-      expect(await count(db, `SELECT count(*)::int AS n FROM ${table}`)).toBe(
-        2,
-      );
-    },
-  );
-
-  test.each([...AUDIT_TABLES])(
-    "the function of %s reads its own tables and clock, whatever schema the caller puts first",
-    async (table) => {
-      const db = await prepared();
-      const long = await workspace(db, { audit_retention_days: 365 });
-      const expired = await row(
-        db,
-        table,
-        null,
-        justPast(AUDIT_RETENTION_DEFAULT_DAYS),
-      );
-      const young = await row(db, table, null, 24);
-      const kept = await row(
-        db,
-        table,
-        long,
-        justPast(AUDIT_RETENTION_DEFAULT_DAYS),
-      );
-      // Look-alikes a caller could put ahead: empty tables, and a clock a
-      // thousand days on.
-      await db.query("CREATE SCHEMA shadow");
-      for (const name of [table, "workspaces"])
-        await db.query(
-          `CREATE TABLE shadow.${name} (LIKE public.${name} INCLUDING ALL)`,
-        );
-      await db.query(
-        "CREATE FUNCTION shadow.statement_timestamp() RETURNS timestamptz LANGUAGE sql AS $$ SELECT pg_catalog.statement_timestamp() + interval '1000 days' $$",
-      );
-      await db.query(`GRANT USAGE ON SCHEMA shadow TO ${APP_ROLE}`);
-      const gone = await asApps(db, async () => {
-        await db.query("SET search_path = shadow, pg_catalog, public");
-        try {
-          return (
-            await db.query<{ id: string }>(
-              `SELECT id FROM public.${table}_expire(100) AS id`,
-            )
-          ).rows.map(({ id }) => id);
-        } finally {
-          await db.query("RESET search_path");
-        }
-      });
-      expect(gone).toEqual([expired]);
-      expect(
-        (await db.query<{ id: string }>(`SELECT id FROM public.${table}`)).rows
-          .map(({ id }) => id)
           .sort(),
-      ).toEqual([young, kept].sort());
+      ).toEqual(made);
     },
   );
 
@@ -434,6 +300,26 @@ describe("audit rows and the role the apps connect as", () => {
       INSUFFICIENT_PRIVILEGE,
     );
     expect(await refusal(db, "DELETE FROM receipts")).toBe(
+      INSUFFICIENT_PRIVILEGE,
+    );
+  });
+
+  test("under a release before the one that keeps audit rows, whose reconciler still deletes egress refusals, they stay its to delete until the function carries the mark", async () => {
+    const db = await database();
+    await db.query(
+      "COMMENT ON FUNCTION authz_decisions_expire(integer) IS NULL",
+    );
+    await ensureAppRole(db, { role: APP_ROLE, password: APP_PASSWORD });
+    expect(await refusal(db, "DELETE FROM egress_denials")).toBeNull();
+    expect(await refusal(db, "DELETE FROM authz_decisions")).toBe(
+      INSUFFICIENT_PRIVILEGE,
+    );
+    // The mark is the kept-rows migration's own text.
+    await db.query(
+      "COMMENT ON FUNCTION authz_decisions_expire(integer) IS 'audit rows kept: deletes nothing'",
+    );
+    await ensureAppRole(db, { role: APP_ROLE, password: APP_PASSWORD });
+    expect(await refusal(db, "DELETE FROM egress_denials")).toBe(
       INSUFFICIENT_PRIVILEGE,
     );
   });

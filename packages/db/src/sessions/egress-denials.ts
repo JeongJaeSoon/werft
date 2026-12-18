@@ -7,7 +7,6 @@ import {
 } from "@werft-ai/contracts";
 import type { EgressDenialReadStore } from "@werft-ai/platform";
 import { and, asc, desc, eq, gt, isNull, sql } from "drizzle-orm";
-import { pastAuditRetention } from "../access-control/index.ts";
 import { agentIdOfRelease, unarchivedAgents } from "../agents/index.ts";
 import {
   decodeCreatedAtCursor,
@@ -208,31 +207,6 @@ export function recordEgressDenial(
   });
 }
 
-/**
- * Refusals past their workspace's audit retention, by the rule the tool call
- * audits follow (expireByAuditRetention): a refusal is a record of what the
- * session tried, kept as long as the record of what it was allowed to do.
- * Unlike those tables the apps' role may delete these rows itself, so no
- * migration function stands in between.
- */
-export async function expireEgressDenials(
-  db: Database,
-  input: { limit: number; dryRun: boolean },
-): Promise<number> {
-  const expired = sql`
-    SELECT d.id FROM ${egressDenials} d
-    JOIN ${sessions} s ON s.id = d.session_id
-    WHERE ${pastAuditRetention(sql`d.created_at`, sql`s.workspace_id`)}
-    ORDER BY d.created_at
-    LIMIT ${input.limit}`;
-  const result = await db.execute<{ id: string }>(
-    input.dryRun
-      ? expired
-      : sql`DELETE FROM ${egressDenials} WHERE id IN (${expired} FOR UPDATE OF d SKIP LOCKED) RETURNING id`,
-  );
-  return rowsOf<{ id: string }>(result).length;
-}
-
 export function createPostgresEgressDenialRead(
   db: Database,
 ): EgressDenialReadStore {
@@ -323,8 +297,7 @@ const iso = (value: Date | string) => new Date(value).toISOString();
 
 /**
  * A workspace's refusals folded into one line per agent, host and port,
- * read off the rows themselves (no table of their own), so a line goes when
- * audit retention takes its last row.
+ * read off the rows themselves (no table of their own).
  */
 async function summaries(
   db: Database,
