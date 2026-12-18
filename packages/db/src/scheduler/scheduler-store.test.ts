@@ -2559,8 +2559,27 @@ describe("PostgresSchedulerStore", () => {
       .update(sessions)
       .set({ executionId: `exec-${bound}` })
       .where(eq(sessions.id, bound));
+    // Turn 2 still open when its worker left: checkpoint 1 is short of it.
+    const [running, needsInput] = [await detached(), await detached()];
+    for (const [sessionId, status] of [
+      [running, "running"],
+      [needsInput, "needs_input"],
+    ] as const) {
+      await db.insert(turns).values({
+        sessionId,
+        sequence: 2,
+        message: "turn 2",
+        status,
+        startedAt: new Date(),
+        deliveryStartedAt: new Date(),
+      });
+    }
     const kept = {
       recent: await detached({ updatedAt: new Date() }),
+      // The whole day counts, to the minute.
+      aMinuteShortOfADay: await detached({
+        updatedAt: new Date(Date.now() - DAY_MS + 60_000),
+      }),
       // No turn ran and nothing was captured: the volume is all there is.
       noRestorePoint: await insertUnassigned({
         updatedAt: new Date(Date.now() - DAY_MS - 60_000),
@@ -2571,6 +2590,8 @@ describe("PostgresSchedulerStore", () => {
       }),
       uncovered,
       queued,
+      running,
+      needsInput,
       // A restore stops before it clears the tree it replaces.
       restoreFailed: await detached({ restoreFailureCount: 1 }),
       legacyPod: await detached({ podId: "pod-1" }),
@@ -2599,6 +2620,7 @@ describe("PostgresSchedulerStore", () => {
     ).toEqual(
       new Set([
         kept.recent,
+        kept.aMinuteShortOfADay,
         kept.noRestorePoint,
         kept.restoreFailed,
         kept.legacyPod,
