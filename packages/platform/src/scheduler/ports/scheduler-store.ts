@@ -162,9 +162,15 @@ export type StoredLaunchIntent = Omit<
   | "launchSpec"
   | "issueBootstrapNonce"
   | "bootstrapCredentialState"
+  | "forPerson"
 > & {
   image: string | null;
   resources: ExecutionResources | null;
+  /**
+   * Whose share the launch was reserved for; null on a launch reserved
+   * before it was kept. Absent where a store does not read it.
+   */
+  queueOwner?: QueueOwnerKey | null;
 };
 
 /**

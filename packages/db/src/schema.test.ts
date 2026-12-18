@@ -200,6 +200,7 @@ describe("database schema", () => {
       "login_providers",
       "login_settings",
       "lost_checkpoint_notices",
+      "mcp_account_asks",
       "member_team_members",
       "member_teams",
       "memberships",

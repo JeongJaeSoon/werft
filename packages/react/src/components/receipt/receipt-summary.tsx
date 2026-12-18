@@ -55,6 +55,7 @@ export const RECEIPT_OPERATION_LABEL: Record<ReceiptOperation, string> = {
   revoke_api_key: "API key 폐기",
   create_team: "팀 생성",
   rename_team: "팀 이름 변경",
+  set_team_managing_channel: "팀 관리 책임 Slack 채널 지정",
   delete_team: "팀 삭제",
   add_team_member: "팀에 추가됨",
   remove_team_member: "팀에서 빠짐",

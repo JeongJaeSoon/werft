@@ -20,6 +20,7 @@ import {
   sessionEventPayloadSchema,
   sessionEventSchema,
   slackBlockActionsPayloadSchema,
+  slackEphemeralBlockActionsPayloadSchema,
   slackEventCallbackSchema,
   slackEventEnvelopeSchema,
   slackInteractionPayloadSchema,
@@ -741,6 +742,7 @@ function objectsAt(schema: Zod, value: unknown, path: Path): Zod[] {
 // Slack's own payloads: read as Slack sends them, written by no build of ours.
 const SLACK_PAYLOADS: readonly unknown[] = [
   slackBlockActionsPayloadSchema,
+  slackEphemeralBlockActionsPayloadSchema,
   slackViewSubmissionPayloadSchema,
   slackInteractionPayloadSchema,
   slackUrlVerificationSchema,

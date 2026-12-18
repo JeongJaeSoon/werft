@@ -3,6 +3,7 @@ import { interfaceAddresses } from "./address-report.ts";
 import { createAdmission, type WaitRoom } from "./admission.ts";
 import { tracked } from "./answer-body.ts";
 import {
+  budgetRefusalLog,
   isBudgetRefusal,
   type PackagesOff,
   packagesOffOf,
@@ -631,13 +632,13 @@ export function startCredentialProxy(
     }
   }
 
-  // A billed call's open in the exchange ledger: "open" lets it go upstream, "budget" is the session's limit, and
+  // A billed call's open in the exchange ledger: "open" lets it go upstream, a budget's refusal comes back as its body, and
   // anything else, an older API's 404 included, is "failed".
   async function openLedger(
     body: Readonly<Record<string, unknown>>,
     signal: AbortSignal,
     title: boolean,
-  ): Promise<"open" | "budget" | "failed"> {
+  ): Promise<"open" | "failed" | object> {
     try {
       const response = await fetch(exchangesUrl, {
         method: "POST",
@@ -666,7 +667,7 @@ export function startCredentialProxy(
       ) {
         return "open";
       }
-      if (response.status === 403 && isBudgetRefusal(answer)) return "budget";
+      if (response.status === 403 && isBudgetRefusal(answer)) return answer;
       logger.warn("Exchange ledger did not open the call", {
         status: response.status,
         state: typeof state === "string" ? state : null,
@@ -1795,10 +1796,8 @@ export function startCredentialProxy(
                   opened = true;
                   return null;
                 }
-                if (answer === "budget") {
-                  logger.warn("Provider call refused: session budget", {
-                    session_id: sessionId,
-                  });
+                if (typeof answer === "object") {
+                  logger.warn(...budgetRefusalLog(answer, sessionId));
                   return budgetExceededReply();
                 }
                 // The API may have opened it and lost only its answer.

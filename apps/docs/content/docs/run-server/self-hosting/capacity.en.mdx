@@ -54,6 +54,8 @@ Memory is 2 × peak rounded up to 512MiB increments. Session counts assume a nod
 sessions per node = floor((node allocatable memory - sum of other Pod requests on the node) / worker.memoryMb)
 ```
 
+With `worker.memoryRequestMb` set, put it in place of `worker.memoryMb` ([Lowering the memory request, and priority](#메모리-request-낮추기와-우선순위선택)).
+
 With a dedicated worker node group (`worker.nodeSelector`, `worker.tolerations`), other Pod requests are mostly DaemonSets. Counting DaemonSet requests as 0 on a node with 30GiB allocatable gives:
 
 | `worker.memoryMb` | Sessions/node |
@@ -87,7 +89,7 @@ These rules keep a yield from losing work.
 <a id="작은-노드와-시험-설치" />
 #### Small nodes and trial installs
 
-A worker Pod's requests equal its limits, so it reserves all of `worker.memoryMb` even while idle. A node therefore runs about this many at once:
+By default a worker Pod's requests equal its limits, so it reserves all of `worker.memoryMb` even while idle. A node therefore runs about this many at once:
 
 ```text
 concurrent working sessions ≈ node allocatable / worker.memoryMb
@@ -112,12 +114,54 @@ Charts newer than 0.4.0 include `values-small-node.example.yaml` with the same c
 
 2048MiB keeps the half-limit rule from step 1 for small transcripts only. Resume peaks for 64–150MiB transcripts were 726–839MiB, so transcripts up to about 150MiB stay within half (1024MiB). Resuming a larger transcript with no compaction can reach the limit; the worker then restarts repeatedly until the session becomes `recovery_required`. Use the default for production installations that handle large transcripts.
 
-Setting requests below limits is not supported (② below). Several busy workers could be OOM-killed at once, and dying mid-turn is worse than waiting for room.
+To lower only the request and keep the limit, see the next section.
+
+<a id="메모리-request-낮추기와-우선순위선택" />
+#### Lowering the memory request, and priority (optional)
+
+In a default install a worker Pod's memory request and limit are both `worker.memoryMb` (Guaranteed QoS). With a smaller `worker.memoryRequestMb` the Pod is Burstable: the node counts only the request toward its room, and the worker can still use up to `worker.memoryMb` as before (the container's memory limit stays). A node holds more sessions; in exchange, when the node runs short of memory, the kubelet evicts workers using more than their request, and their turns are cut.
+
+```yaml
+worker:
+  memoryMb: 4608
+  memoryRequestMb: 1024
+  priorityClasses:
+    enabled: true
+config:
+  limits:
+    EXECUTION_SLOT_LIMIT: 20
+```
+
+- `worker.memoryRequestMb` is a whole number from 1 to `worker.memoryMb`; outside that, including 0 or a fraction, the install fails. Left empty, request and limit are equal as before. It applies from the next launch; running workers do not change.
+- Set the request above the resume peak. Resume peaks for 64–150MiB transcripts were 726–839MiB, so at 1024 a node filled by requests did not overflow when all resumed at once. At 768 (below the peak), 3 of 11 were evicted. To cover 512MiB transcripts (peak about 1970MiB), use 2048.
+- CPU counts too. The CPU request stays `worker.cpus` (default 1), so on a node with fewer vCPUs than (allocatable ÷ memory request), CPU fills first. A 16GiB, 4 vCPU node held 3 workers even at 1024.
+- The slot count (`EXECUTION_SLOT_LIMIT`) does not read memory. Raise slots by the room gained. With more slots than node room, the sessions left over wait like [Sessions waiting for room](/run-server/self-hosting/recover#서버에-빈-곳을-기다리는-세션).
+- With `worker.priorityClasses.enabled: true` the chart creates two PriorityClasses. The worker of a launch reserved for a person's turn (the web input, a personal API key, a person's post in Slack) gets `<release>-worker-person-…` (value 0); the worker of a launch reserved for a routine, a Slack bot, a service key or the agent's own work gets `<release>-worker-background-…` (value -1000). Priority is set at launch: a worker started for background work stays background until it stops, even if a person then talks to it.
+- Both PriorityClasses have `preemptionPolicy: Never`. No running worker is pushed out to make room, since waiting is better than cutting a turn short. Instead, when a node has room again a waiting person's worker goes in ahead of a waiting background worker, and under memory pressure the kubelet evicts background workers using more than their request first. The person class is 0 so that a worker never ranks above the chart's other Pods (api, scheduler and so on, 0 by default).
+- A PriorityClass is cluster-scoped, so an installer with namespace-only permissions cannot create it. That is why the default is off.
+- Kernel OOM does not look at priority. If node memory fills at once before the kubelet evicts, the kernel kills Burstable containers with smaller requests first (`oom_score_adj` about 975 for Burstable, -997 for Guaranteed).
+
+Measured (one kind node, Kubernetes 1.37, test Pods with a worker's limits):
+
+| `worker.memoryRequestMb` | Workers on a 16GiB, 18 vCPU node | 16GiB, 4 vCPU node |
+|---|---|---|
+| empty (4608) | 3 | 3 |
+| 2048 | 7 | – |
+| 1536 | 10 | – |
+| 1024 | 15 | 3 (CPU fills first) |
+| 768 | 17 (CPU fills first) | – |
+
+| Memory pressure scene (8GiB allocatable) | Result |
+|---|---|
+| Request 1024; 3 person and 3 background workers grow to 1700MiB | The kubelet evicted two background workers; all three person workers stayed |
+| A person's worker arrives at a node filled by requests | It waits (no preemption). When one background worker went, it went in ahead of a waiting background worker |
+| 7 workers at request 1024 peak at 848MiB at once | No eviction |
+| 11 workers at request 768 peak at 848MiB at once | 3 evicted |
 
 <a id="설치-때-노드-크기-경고선택" />
 #### Node size warning at startup (optional)
 
-With `scheduler.nodeCapacityCheck.enabled: true` in your values, the scheduler reads the nodes worker Pods may land on at startup (nodes that `worker.nodeSelector` and `worker.tolerations` select and that are not cordoned). For each node whose allocatable memory cannot hold two workers, it logs the warning `Node holds fewer than 2 workers` with the fields `node`, `allocatable_mib`, `worker_memory_mb`, and `workers_fit`.
+With `scheduler.nodeCapacityCheck.enabled: true` in your values, the scheduler reads the nodes worker Pods may land on at startup (nodes that `worker.nodeSelector` and `worker.tolerations` select and that are not cordoned). For each node whose allocatable memory cannot hold two workers' memory requests (`worker.memoryRequestMb`, or `worker.memoryMb` when empty), it logs the warning `Node holds fewer than 2 workers` with the fields `node`, `allocatable_mib`, `worker_memory_mb` (that request), and `workers_fit`.
 
 ```bash
 kubectl -n werft logs deploy/werft-scheduler | grep -E 'Node capacity check|Node holds fewer'
@@ -145,7 +189,7 @@ To run more turns at once, raise both the request and the limit in `conversation
 | Approach | Change | Benefit | Cost |
 |---|---|---|---|
 | ① Lower `worker.memoryMb` | Change one values entry (`WORKER_MEMORY_MB`, effective next launch) | More sessions/node: 3584MiB allows 8 on a 30GiB node | Less headroom for large uncompacted resumes. To keep the half-limit rule, lower the transcript limit too (about 400MiB at 3584MiB, estimated). The limit is a code constant, requiring a build |
-| ② (Currently unsupported) Set `requests` below `limits` | Lower worker Pod requests relative to limits in the chart | Many more small sessions/node. Measured resume peaks for 64–150MiB transcripts were 726–839MiB | Chart and scheduler currently create only requests = limits Pods; code changes are required. QoS becomes Burstable, and simultaneous large resumes can cause node-pressure OOM kills or eviction |
+| ② Set `requests` below `limits` with `worker.memoryRequestMb` | Lower only the worker Pod's memory request with one values entry ([Lowering the memory request, and priority](#메모리-request-낮추기와-우선순위선택)) | Many more sessions/node: at 1024MiB a 16GiB node goes from 3 to 15 (with vCPUs to spare) | QoS becomes Burstable: when node memory runs short, workers using more than their request are evicted and their turns cut. `worker.priorityClasses.enabled` makes background work go first |
 | ③ Expand the node group | Add worker nodes or increase node size | More total sessions with the same per-session guarantees | Higher cost, no code changes |
 | ④ (Currently unsupported) Size Pods per session | Scheduler chooses memory from the transcript size to restore | Small Pods for small sessions; large Pods only where needed | Requires code changes. Scheduler must know checkpoint size before launch, and handle transcripts growing inside a running Pod |
 
@@ -168,7 +212,7 @@ Restore the same checkpoint on new workers before and after the change. Compare 
 <a id="자주-막히는-곳" />
 ## Troubleshooting
 
-Raising only the transcript limit can cause restarts and recovery_required. Overcommit with requests below limits and per-session Pod sizing are currently unsupported.
+Raising only the transcript limit can cause restarts and recovery_required. If worker Pods end `Evicted` after setting `worker.memoryRequestMb`, raise the request above the resume peak or add nodes. Per-session Pod sizing is currently unsupported.
 
 <a id="되돌리기" />
 ## Roll back

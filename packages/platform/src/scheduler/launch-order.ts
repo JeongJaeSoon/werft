@@ -238,7 +238,19 @@ export type PlannedLaunch = {
 
 export type LaunchPlan = { launches: PlannedLaunch[] };
 
-const isPerson = (owner: QueueOwnerKey) => owner.startsWith("user:");
+export const isPerson = (owner: QueueOwnerKey) => owner.startsWith("user:");
+
+/**
+ * Whether a launch's worker is a person's work: the owner it was reserved
+ * for is a person, by the line's own `isPerson`. A launch reserved before
+ * its owner was kept counts as a person's, so nothing a person may wait on
+ * is put behind background work.
+ */
+export function launchForPerson(
+  owner: QueueOwnerKey | null | undefined,
+): boolean {
+  return owner == null || isPerson(owner);
+}
 
 const later = (a: Date, b: Date | null) => (b !== null && b > a ? b : a);
 
