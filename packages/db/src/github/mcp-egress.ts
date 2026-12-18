@@ -123,40 +123,38 @@ function routineActorOf(
   };
 }
 
-/** An allow list: a person's turn is the person's, and a missing or unknown kind names nothing. */
+/**
+ * An allow list: a person's turn is the person's, and a missing or unknown
+ * kind names nothing. The agent's own turn is not on it: one at or after a
+ * run of its routine is refused a write before a receipt is made, and one
+ * before the run is not that run's.
+ */
 const ROUTINE_NAMING_REQUESTER_KINDS = new Set<string>([
   "routine",
-  "agent",
   "api_key",
   "slack_bot",
 ]);
 
 /**
- * The routine a session was opened by, for a call's receipt to name: the run
- * the running turn follows, else (no run at that turn) only the routine of
- * the agent's latest run on the session. Nothing when no routine of this
- * agent ran there, or when the running turn's requester kind is not in
+ * The routine run the running turn belongs to, for a call's receipt to name:
+ * the agent's latest run on the session at or before that turn. Nothing when
+ * no turn is running, when no run of this agent's routines began by that
+ * turn, or when the turn's requester kind is not in
  * ROUTINE_NAMING_REQUESTER_KINDS.
  */
 async function routineOfCall(
   db: Database,
   input: { sessionId: string; agentId: string | null; turnId: string | null },
 ): Promise<{ routine_id?: string; routine_run_id?: string }> {
-  if (input.agentId === null) return {};
-  if (input.turnId !== null) {
-    const [turn] = await db
-      .select({ requesterKind: turns.requesterKind })
-      .from(turns)
-      .where(
-        and(
-          eq(turns.sessionId, input.sessionId),
-          eq(turns.sequence, Number(input.turnId)),
-        ),
-      )
-      .limit(1);
-    if (!ROUTINE_NAMING_REQUESTER_KINDS.has(turn?.requesterKind ?? "")) {
-      return {};
-    }
+  if (input.agentId === null || input.turnId === null) return {};
+  const turn = Number(input.turnId);
+  const [asked] = await db
+    .select({ requesterKind: turns.requesterKind })
+    .from(turns)
+    .where(and(eq(turns.sessionId, input.sessionId), eq(turns.sequence, turn)))
+    .limit(1);
+  if (!ROUTINE_NAMING_REQUESTER_KINDS.has(asked?.requesterKind ?? "")) {
+    return {};
   }
   const runs = await db
     .select({
@@ -173,15 +171,12 @@ async function routineOfCall(
       ),
     )
     .orderBy(sql`${routineRuns.turnSequence} DESC NULLS LAST`);
-  const turn = input.turnId === null ? null : Number(input.turnId);
   const run = runs.find(
-    (r) => turn !== null && r.turnSequence !== null && r.turnSequence <= turn,
+    (r) => r.turnSequence !== null && r.turnSequence <= turn,
   );
-  const routineId = run?.routineId ?? runs[0]?.routineId;
-  return {
-    ...(routineId === undefined ? {} : { routine_id: routineId }),
-    ...(run === undefined ? {} : { routine_run_id: run.id }),
-  };
+  return run === undefined
+    ? {}
+    : { routine_id: run.routineId, routine_run_id: run.id };
 }
 
 export function createPostgresGitHubMcpStore(db: Database): GitHubMcpStore {

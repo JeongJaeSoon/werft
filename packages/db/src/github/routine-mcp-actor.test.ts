@@ -170,11 +170,11 @@ async function callReceipt(attemptId: string) {
 }
 
 describe("the record a call leaves in a session a routine opened", () => {
-  test("an api_key or slack_bot turn's accepted receipt names the routine, its run and the agent", async () => {
-    const { routine, runId } = await routineRun();
-    await startedBy(null);
-    const attemptId = crypto.randomUUID();
-    for (const kind of ["api_key", "slack_bot"]) {
+  for (const kind of ["api_key", "slack_bot"]) {
+    test(`an ${kind} turn's accepted receipt names the routine, its run and the agent`, async () => {
+      const { routine, runId } = await routineRun();
+      await startedBy(null);
+      const attemptId = crypto.randomUUID();
       await runningTurn(attemptId, { kind, id: crypto.randomUUID() });
       const row = await callReceipt(attemptId);
       expect(row.result).toEqual({
@@ -189,28 +189,50 @@ describe("the record a call leaves in a session a routine opened", () => {
         actor_user_id: null,
         agent_id: world.agentId,
       });
+    });
+  }
+
+  test("a turn before the routine's run names no routine, only the agent", async () => {
+    await routineRun(2);
+    await startedBy(null);
+    const attemptId = crypto.randomUUID();
+    for (const kind of ["api_key", "slack_bot"]) {
+      await runningTurn(attemptId, { kind, id: crypto.randomUUID() });
+      const row = await callReceipt(attemptId);
+      expect(row.result).toEqual({
+        attempt_id: attemptId,
+        server_id: "github",
+        tool: "dispatch_workflow",
+      });
+      expect(row.actor).toMatchObject({ agent_id: world.agentId });
     }
   });
 
-  test("names the routine alone when no run follows the running turn, and nothing when no routine of the agent ran there", async () => {
-    const { routine } = await routineRun(2);
-    await startedBy(null);
-    const attemptId = crypto.randomUUID();
-    await runningTurn(attemptId, { kind: "api_key", id: crypto.randomUUID() });
-    const base = {
-      attempt_id: attemptId,
-      server_id: "github",
-      tool: "dispatch_workflow",
-    };
-    expect((await callReceipt(attemptId)).result).toEqual({
-      ...base,
-      routine_id: routine.id,
-    });
-    // A session no routine of its agent opened.
+  test("names no routine when no routine of the agent ran on the session", async () => {
+    const { routine } = await routineRun();
     await db.delete(routineRuns).where(eq(routineRuns.routineId, routine.id));
     await routineRun(1, await otherAgent());
     await startedBy(await person());
-    expect((await callReceipt(attemptId)).result).toEqual(base);
+    const attemptId = crypto.randomUUID();
+    await runningTurn(attemptId, { kind: "api_key", id: crypto.randomUUID() });
+    expect((await callReceipt(attemptId)).result).toEqual({
+      attempt_id: attemptId,
+      server_id: "github",
+      tool: "dispatch_workflow",
+    });
+  });
+
+  test("names no routine when no turn is running", async () => {
+    await routineRun();
+    await startedBy(null);
+    const attemptId = crypto.randomUUID();
+    const row = await callReceipt(attemptId);
+    expect(row.result).toEqual({
+      attempt_id: attemptId,
+      server_id: "github",
+      tool: "dispatch_workflow",
+    });
+    expect(row.actor).toMatchObject({ agent_id: world.agentId });
   });
 
   test("a run of the agent's routine on another session alone names no routine here", async () => {
@@ -303,6 +325,30 @@ describe("the record a call leaves in a session a routine opened", () => {
       const attemptId = crypto.randomUUID();
       await runningTurn(attemptId, { kind: "user", id: await person() });
       expect((await callReceipt(attemptId)).result).toEqual(bare(attemptId));
+    });
+
+    test("the agent's own turn names no routine, in a run or before it", async () => {
+      await routineRun(2);
+      await secondTurn();
+      await startedBy(null);
+      const attemptId = crypto.randomUUID();
+      for (const sequence of [1, 2]) {
+        await runningTurn(
+          attemptId,
+          { kind: "agent", id: world.agentId },
+          sequence,
+        );
+        expect((await callReceipt(attemptId)).result).toEqual(bare(attemptId));
+        await db
+          .update(turns)
+          .set({ status: "completed" })
+          .where(
+            and(
+              eq(turns.sessionId, world.sessionId),
+              eq(turns.sequence, sequence),
+            ),
+          );
+      }
     });
 
     test("a routine's own turn names the routine and its run", async () => {
