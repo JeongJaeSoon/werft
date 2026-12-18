@@ -54,11 +54,15 @@ const settingsReads = (connections: readonly SettingsConnection[]) => ({
 });
 
 // An installation with a connection that lists a model, unless a test says not.
-const renderAt: typeof harness.renderAt = (path, routes) =>
-  harness.renderAt(path, {
-    ...settingsReads([CONNECTION]),
-    ...routes,
-  });
+const renderAt: typeof harness.renderAt = (path, routes, ...rest) =>
+  harness.renderAt(
+    path,
+    {
+      ...settingsReads([CONNECTION]),
+      ...routes,
+    },
+    ...rest,
+  );
 
 const owner: MemberView = {
   user_id: USER_ID,
@@ -803,6 +807,31 @@ describe("홈 요약", () => {
         );
       },
     );
+
+    test("옛 화면이 모르는 새 Slack 조치 값도 홈이 깨지지 않고 일반 문구로 보인다", async () => {
+      // Production only warns on an answer outside the contract; strict mode
+      // would refuse the value before the page ever saw it.
+      renderAt(
+        "/",
+        {
+          ...homeRoutes(),
+          "GET /v1/agents": listed(["some_future_action" as Action]),
+        },
+        "ko",
+        "warn",
+      );
+      const todo = await screen.findByRole("region", { name: "지금 할 일" });
+      expect(todoRows(todo)).toEqual([
+        {
+          title: "Slack 설정 확인 필요",
+          note: "에이전트 0 · 에이전트의 Slack 탭에서 상태를 확인하세요",
+          fix: "/agents/5a6b7c8d-9e0f-4a1b-8c2d-3e4f5a6b7c80?tab=slack",
+        },
+      ]);
+      expect(
+        within(todo).getByRole("link", { name: "Slack 탭 열기: 에이전트 0" }),
+      ).toBeTruthy();
+    });
 
     test("승인을 기다리는 비공개 채널이 있는 에이전트는 채널 승인 대기 행으로 보이고, 승인 전에는 답하지 않는다고 적는다", async () => {
       renderAt("/", {

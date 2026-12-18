@@ -93,7 +93,12 @@ import { LoadFailure } from "../components/load-failure.tsx";
 import { MyTeams } from "../components/my-teams.tsx";
 import { PrivateChannelsPending } from "../components/private-channels-pending.tsx";
 import { StatusScreen } from "../components/status-screen.tsx";
-import { errorKey, type MessageKey, useI18n } from "../i18n/i18n.tsx";
+import {
+  errorKey,
+  knownCodeLabel,
+  type MessageKey,
+  useI18n,
+} from "../i18n/i18n.tsx";
 import { expiryState } from "./api-keys.tsx";
 import { useInstallationLimits } from "./execution-now.tsx";
 import { HomeTimeline } from "./home-timeline.tsx";
@@ -1104,18 +1109,19 @@ function SlackTodoRow({
   readonly action: AgentSlackAction;
 }) {
   const { t } = useI18n();
+  const cta = knownCodeLabel(t, "home.todo.cta", action);
   return (
     <RowListItem>
       <RowLines>
         <Heading level={3} className="font-medium text-control">
           {t("home.todo.slack", {
-            reason: t(`agents.slackAction.${action}`),
+            reason: knownCodeLabel(t, "agents.slackAction", action),
           })}
         </Heading>
         <Text variant="meta" className="[overflow-wrap:anywhere]">
           {t("home.todo.note", {
             agent: agent.name,
-            effect: t(`home.todo.effect.${action}`),
+            effect: knownCodeLabel(t, "home.todo.effect", action),
           })}
         </Text>
       </RowLines>
@@ -1125,11 +1131,11 @@ function SlackTodoRow({
           params={{ id: agent.id }}
           search={{ tab: "slack" }}
           aria-label={t("home.todo.ctaName", {
-            action: t(`home.todo.cta.${action}`),
+            action: cta,
             agent: agent.name,
           })}
         >
-          {t(`home.todo.cta.${action}`)}
+          {cta}
         </Link>
       </RowAction>
     </RowListItem>
