@@ -3256,6 +3256,13 @@
       "when": 1797582446758,
       "tag": "0586_mcp_connection_auth_kinds",
       "breakpoints": true
+    },
+    {
+      "idx": 587,
+      "version": "7",
+      "when": 1797584813371,
+      "tag": "0587_mcp_account_asks",
+      "breakpoints": true
     }
   ]
 }
