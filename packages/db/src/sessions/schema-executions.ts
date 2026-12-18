@@ -670,25 +670,6 @@ export const workerStartupTotals = pgTable(
   ],
 );
 
-// Settled turns by status and duration rounded up to whole seconds (`upto`:
-// -1 untimed, 3601 past an hour), kept by triggers on `turns` as they change.
-export const turnSettledTotals = pgTable(
-  "turn_settled_totals",
-  {
-    status: text().notNull(),
-    upto: integer().notNull(),
-    turns: bigint({ mode: "number" }).notNull(),
-    seconds: numeric().notNull(),
-  },
-  (table) => [
-    primaryKey({ columns: [table.status, table.upto] }),
-    check(
-      "turn_settled_totals_upto_check",
-      sql`${table.upto} BETWEEN -1 AND 3601`,
-    ),
-  ],
-);
-
 // The slot count each scheduler pass writes and the API reads, and why. One
 // row (id always true); machine columns are null unless it came from them.
 export const executionSeats = pgTable(
