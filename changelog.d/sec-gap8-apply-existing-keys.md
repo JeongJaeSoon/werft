@@ -4,4 +4,4 @@
 
 ### 운영자가 할 일
 
-- **올려도 key는 달라지지 않는다.**(JeongJaeSoon/werft#3631) migration `0565_api_key_lifetime_applied`가 `api_keys`에 빈 열 하나를 더할 뿐이고, admin이 적용하기 전에는 어떤 key의 만료도 바뀌지 않는다. 앞선 릴리스는 이 열을 읽지 않으므로 되돌려도 따로 할 일은 없고, 그사이 적용으로 받은 만료는 남는다.
+- **올려도 key는 달라지지 않는다.**(JeongJaeSoon/werft#3631) migration `0577_api_key_lifetime_applied`가 `api_keys`에 빈 열 하나를 더할 뿐이고, admin이 적용하기 전에는 어떤 key의 만료도 바뀌지 않는다. 앞선 릴리스는 이 열을 읽지 않으므로 되돌려도 따로 할 일은 없고, 그사이 적용으로 받은 만료는 남는다.

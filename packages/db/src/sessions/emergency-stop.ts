@@ -8,7 +8,7 @@ import {
   receiptActorOf,
 } from "@werft-ai/platform";
 import { and, eq, inArray, sql } from "drizzle-orm";
-import { settleTurnPushIntents } from "../action/push-intents.ts";
+import { settleTurnPushIntents } from "../action/index.ts";
 import {
   INPUT_RECEIPT_OPERATIONS,
   OPEN_TURN_STATUSES,
