@@ -63,20 +63,73 @@ export function typecheckTargets(root = repoRoot): Target[] {
   return found.sort((a, b) => rank(a) - rank(b));
 }
 
-async function run(target: Target) {
+type Result = {
+  name: string;
+  exitCode: number | null;
+  seconds: number;
+  output: string;
+};
+
+async function run(target: Target): Promise<Result> {
   const started = performance.now();
-  const child = Bun.spawn(target.command, {
-    cwd: target.cwd,
-    stdout: "pipe",
-    stderr: "pipe",
-  });
-  const [out, err, exitCode] = await Promise.all([
-    new Response(child.stdout).text(),
-    new Response(child.stderr).text(),
-    child.exited,
-  ]);
-  const seconds = (performance.now() - started) / 1000;
-  return { name: target.name, exitCode, seconds, output: out + err };
+  const seconds = () => (performance.now() - started) / 1000;
+  try {
+    const child = Bun.spawn(target.command, {
+      cwd: target.cwd,
+      stdout: "pipe",
+      stderr: "pipe",
+    });
+    const [out, err, exitCode] = await Promise.all([
+      new Response(child.stdout).text(),
+      new Response(child.stderr).text(),
+      child.exited,
+    ]);
+    return {
+      name: target.name,
+      exitCode,
+      seconds: seconds(),
+      output: out + err,
+    };
+  } catch (error) {
+    // A command that cannot start is a failed target, not a crashed pool.
+    return {
+      name: target.name,
+      exitCode: null,
+      seconds: seconds(),
+      output: String(error),
+    };
+  }
+}
+
+// Runs the targets `jobs` at a time, prints each failure after the rest have
+// finished, and returns the process exit code: 0 only when every target passed.
+export async function runAll(
+  targets: Target[],
+  jobs: number,
+  io: Pick<Console, "log" | "error"> = console,
+) {
+  const queue = [...targets];
+  const started = performance.now();
+  const failed: Result[] = [];
+  const worker = async () => {
+    for (let target = queue.shift(); target; target = queue.shift()) {
+      const result = await run(target);
+      if (result.exitCode === 0)
+        io.log(`ok ${result.name} ${result.seconds.toFixed(1)}s`);
+      else failed.push(result);
+    }
+  };
+  await Promise.all(Array.from({ length: jobs }, worker));
+  for (const result of failed) {
+    io.error(
+      `\nFAILED ${result.name} (exit ${result.exitCode ?? "none"}, ${result.seconds.toFixed(1)}s)\n${result.output}`,
+    );
+  }
+  const total = ((performance.now() - started) / 1000).toFixed(1);
+  io.log(
+    `${failed.length === 0 ? "all passed" : `${failed.length} failed: ${failed.map((r) => r.name).join(", ")}`} in ${total}s`,
+  );
+  return failed.length === 0 ? 0 : 1;
 }
 
 if (import.meta.main) {
@@ -90,27 +143,7 @@ if (import.meta.main) {
     console.error("--jobs needs a positive integer");
     process.exit(2);
   }
-  const queue = typecheckTargets();
-  console.log(`${queue.length} typecheck targets, ${jobs} at a time`);
-  const started = performance.now();
-  const failed: Awaited<ReturnType<typeof run>>[] = [];
-  const worker = async () => {
-    for (let target = queue.shift(); target; target = queue.shift()) {
-      const result = await run(target);
-      if (result.exitCode === 0)
-        console.log(`ok ${result.name} ${result.seconds.toFixed(1)}s`);
-      else failed.push(result);
-    }
-  };
-  await Promise.all(Array.from({ length: jobs }, worker));
-  for (const result of failed) {
-    console.error(
-      `\nFAILED ${result.name} (exit ${result.exitCode}, ${result.seconds.toFixed(1)}s)\n${result.output}`,
-    );
-  }
-  const total = ((performance.now() - started) / 1000).toFixed(1);
-  console.log(
-    `${failed.length === 0 ? "all passed" : `${failed.length} failed: ${failed.map((r) => r.name).join(", ")}`} in ${total}s`,
-  );
-  process.exit(failed.length === 0 ? 0 : 1);
+  const targets = typecheckTargets();
+  console.log(`${targets.length} typecheck targets, ${jobs} at a time`);
+  process.exit(await runAll(targets, jobs));
 }

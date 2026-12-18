@@ -243,6 +243,220 @@ test("the typecheck runs every package that has a typecheck script, plus root an
   expect(names.slice(0, HEAVIEST_FIRST.length)).toEqual(HEAVIEST_FIRST);
 });
 
+const PACKAGE_TYPECHECK = ["bun", "run", "typecheck"];
+// What `bun run typecheck:packages`, `typecheck:root` and
+// `typecheck:test-imports` ran before one script ran them all.
+const TYPECHECK_COMMANDS: Record<string, string[]> = {
+  root: ["node_modules/.bin/tsc", "-p", "."],
+  tests: ["bun", "scripts/typecheck-test-imports.ts"],
+  "apps/control-host": PACKAGE_TYPECHECK,
+  "apps/docs": PACKAGE_TYPECHECK,
+  "apps/egress-proxy": PACKAGE_TYPECHECK,
+  "apps/web": PACKAGE_TYPECHECK,
+  "apps/worker": PACKAGE_TYPECHECK,
+  "packages/adapters/chat/slack": PACKAGE_TYPECHECK,
+  "packages/adapters/execution/kubernetes": PACKAGE_TYPECHECK,
+  "packages/adapters/execution/local-docker": PACKAGE_TYPECHECK,
+  "packages/adapters/forge/github": PACKAGE_TYPECHECK,
+  "packages/adapters/runtimes/claude": PACKAGE_TYPECHECK,
+  "packages/adapters/runtimes/claude-codec": PACKAGE_TYPECHECK,
+  "packages/adapters/runtimes/codec-kit": PACKAGE_TYPECHECK,
+  "packages/adapters/runtimes/codecs": PACKAGE_TYPECHECK,
+  "packages/adapters/runtimes/registry": PACKAGE_TYPECHECK,
+  "packages/client": PACKAGE_TYPECHECK,
+  "packages/contracts": PACKAGE_TYPECHECK,
+  "packages/core": PACKAGE_TYPECHECK,
+  "packages/db": PACKAGE_TYPECHECK,
+  "packages/observability": PACKAGE_TYPECHECK,
+  "packages/platform": PACKAGE_TYPECHECK,
+  "packages/react": PACKAGE_TYPECHECK,
+  "packages/runtime-core": PACKAGE_TYPECHECK,
+  "packages/sdk": PACKAGE_TYPECHECK,
+  "packages/storage": PACKAGE_TYPECHECK,
+  "packages/system": PACKAGE_TYPECHECK,
+  "packages/testkit": PACKAGE_TYPECHECK,
+  "packages/ui": PACKAGE_TYPECHECK,
+};
+
+test("every typecheck target runs the command it ran before the script existed, in the folder it ran in", async () => {
+  const { typecheckTargets } = await import("../scripts/typecheck.ts");
+  const root = join(import.meta.dir, "..");
+  const targets = typecheckTargets();
+  expect(Object.keys(TYPECHECK_COMMANDS)).toHaveLength(29);
+  expect(
+    Object.fromEntries(targets.map((target) => [target.name, target.command])),
+  ).toEqual(TYPECHECK_COMMANDS);
+  for (const target of targets) {
+    expect(target.cwd).toBe(
+      target.name === "root" || target.name === "tests"
+        ? root
+        : join(root, target.name),
+    );
+  }
+});
+
+describe("the typecheck pool", () => {
+  const sh = (name: string, script: string) => ({
+    name,
+    cwd: tmpdir(),
+    command: ["sh", "-c", script],
+  });
+  async function runPool(
+    targets: ReturnType<typeof sh>[],
+    jobs = 2,
+  ): Promise<{ code: number; lines: string[] }> {
+    const { runAll } = await import("../scripts/typecheck.ts");
+    const lines: string[] = [];
+    const code = await runAll(targets, jobs, {
+      log: (line: string) => void lines.push(line),
+      error: (line: string) => void lines.push(line),
+    });
+    return { code, lines };
+  }
+
+  test("exits 0 when every target passes", async () => {
+    const { code, lines } = await runPool([sh("a", "true"), sh("b", "true")]);
+    expect(code).toBe(0);
+    expect(lines.filter((line) => line.startsWith("ok "))).toHaveLength(2);
+    expect(lines.at(-1)).toStartWith("all passed in ");
+  });
+
+  test("exits 1 when one target fails, keeps the others running and prints its output", async () => {
+    const { code, lines } = await runPool(
+      [
+        sh("bad", "echo out-text; echo err-text >&2; exit 2"),
+        sh("a", "true"),
+        sh("b", "true"),
+      ],
+      1,
+    );
+    expect(code).toBe(1);
+    expect(lines.filter((line) => line.startsWith("ok "))).toHaveLength(2);
+    const failure = lines.find((line) => line.includes("FAILED bad"));
+    expect(failure).toContain("FAILED bad (exit 2,");
+    expect(failure).toContain("out-text");
+    expect(failure).toContain("err-text");
+    expect(lines.at(-1)).toStartWith("1 failed: bad in ");
+  });
+
+  test("exits 1 when a target is killed by a signal", async () => {
+    const { code, lines } = await runPool([
+      sh("killed", "kill -9 $$"),
+      sh("a", "true"),
+    ]);
+    expect(code).toBe(1);
+    expect(lines.some((line) => line.includes("FAILED killed (exit "))).toBe(
+      true,
+    );
+    expect(lines.at(-1)).toStartWith("1 failed: killed in ");
+  });
+
+  test("exits 1 when a target's command cannot start, and the others still run", async () => {
+    const { code, lines } = await runPool([
+      { name: "gone", cwd: tmpdir(), command: ["/nonexistent/typecheck-tool"] },
+      sh("a", "true"),
+    ]);
+    expect(code).toBe(1);
+    const failure = lines.find((line) => line.includes("FAILED gone"));
+    expect(failure).toContain("FAILED gone (exit none,");
+    expect(failure).toContain("/nonexistent/typecheck-tool");
+    expect(lines.some((line) => line.startsWith("ok a "))).toBe(true);
+    expect(lines.at(-1)).toStartWith("1 failed: gone in ");
+  });
+
+  test("runs as many targets at a time as it was given jobs, no more and no fewer", async () => {
+    const dir = mkdtempSync(join(tmpdir(), "typecheck-pool-"));
+    try {
+      const marks = join(dir, "marks");
+      const targets = ["a", "b", "c", "d"].map((name) =>
+        sh(name, `echo s >> ${marks}; sleep 0.3; echo e >> ${marks}`),
+      );
+      const { code } = await runPool(targets, 2);
+      expect(code).toBe(0);
+      let running = 0;
+      let most = 0;
+      for (const mark of readFileSync(marks, "utf8")
+        .split("\n")
+        .filter(Boolean)) {
+        running += mark === "s" ? 1 : -1;
+        most = Math.max(most, running);
+      }
+      expect(most).toBe(2);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("scripts/typecheck.ts as a command", () => {
+  // The script finds its repository from its own place, so a copy inside a
+  // small repository of its own runs against that one.
+  function fakeRepo() {
+    const dir = mkdtempSync(join(tmpdir(), "typecheck-repo-"));
+    const put = (file: string, text: string, mode?: number) => {
+      mkdirSync(join(dir, file, ".."), { recursive: true });
+      writeFileSync(join(dir, file), text, { mode });
+    };
+    put(
+      "package.json",
+      JSON.stringify({ workspaces: ["apps/*", "packages/*"] }),
+    );
+    for (const folder of ["apps/control-host", "apps/web", "packages/db"]) {
+      put(
+        `${folder}/package.json`,
+        JSON.stringify({ scripts: { typecheck: "true" } }),
+      );
+    }
+    put("node_modules/.bin/tsc", "#!/bin/sh\nexit 0\n", 0o755);
+    put("scripts/typecheck-test-imports.ts", "");
+    put(
+      "scripts/typecheck.ts",
+      readFileSync(join(import.meta.dir, "../scripts/typecheck.ts"), "utf8"),
+    );
+    return dir;
+  }
+  const typecheck = (dir: string, ...args: string[]) =>
+    Bun.spawnSync([process.execPath, "scripts/typecheck.ts", ...args], {
+      cwd: dir,
+    });
+
+  test("exits 0 when every target passes and 1 when one fails", () => {
+    const dir = fakeRepo();
+    try {
+      const passed = typecheck(dir, "--jobs", "2");
+      expect(passed.stdout.toString()).toContain(
+        "5 typecheck targets, 2 at a time",
+      );
+      expect(passed.exitCode).toBe(0);
+      writeFileSync(
+        join(dir, "packages/db/package.json"),
+        JSON.stringify({ scripts: { typecheck: "echo db-broke; exit 2" } }),
+      );
+      const failed = typecheck(dir, "--jobs", "2");
+      expect(failed.exitCode).toBe(1);
+      expect(failed.stderr.toString()).toContain("FAILED packages/db");
+      expect(failed.stderr.toString()).toContain("db-broke");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  test("refuses a --jobs that is not a positive integer", () => {
+    const dir = fakeRepo();
+    try {
+      for (const jobs of ["0", "abc", "1.5", "-1"]) {
+        const result = typecheck(dir, `--jobs=${jobs}`);
+        expect(result.exitCode).toBe(2);
+        expect(result.stderr.toString()).toContain(
+          "--jobs needs a positive integer",
+        );
+      }
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 test("required check only accepts verified product or documentation results", () => {
   const job = workflow.jobs.check;
   expect(job?.needs).toEqual([
