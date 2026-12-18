@@ -12,6 +12,7 @@ import type {
 import type { StructuredLogger } from "@werft-ai/observability";
 import {
   type BackgroundWaits,
+  type DrainState,
   type ExecutionRef,
   type PersonWait,
   type PersonWaits,
@@ -132,32 +133,41 @@ export async function sessionUncovered(
 }
 
 /**
- * Whether a replacement drain leaves the worker of a launch unasked
- * (`replacementWaits`), under the launch and session locks that drain
- * holds. How long it has been idle is on the database's clock, from
+ * What a replacement drain answers when it leaves the worker of a launch
+ * unasked (`replacementWaits`), under the launch and session locks that
+ * drain holds; null when it is to ask. Unasked, nothing is written: the
+ * request alone makes an idle worker stop its background work and capture
+ * once. How long it has been idle is on the database's clock, from
  * `idleSince`.
  */
 export async function replacementLeavesUnasked(
   tx: Database,
-  launch: { executionId: string; sessionId: string },
+  launch: { executionId: string },
+  session: { id: string } | undefined,
   facts: Pick<ReplacementDrainFacts, "asked" | "busy" | "waitMs">,
-): Promise<boolean> {
+): Promise<DrainState | null> {
   // Nothing is read of a worker no answer would leave alone.
-  if (!replacementWaits({ ...facts, uncovered: true, idleForMs: 0 })) {
-    return false;
+  if (
+    session === undefined ||
+    !replacementWaits({ ...facts, uncovered: true, idleForMs: 0 })
+  ) {
+    return null;
   }
-  const uncovered = await sessionUncovered(tx, launch.sessionId);
+  const uncovered = await sessionUncovered(tx, session.id);
   const [row] = await tx
     .select({ idleForSec: idleForSec() })
     .from(workerLaunches)
     .innerJoin(sessions, eq(sessions.executionId, workerLaunches.executionId))
     .where(eq(workerLaunches.executionId, launch.executionId))
     .limit(1);
-  return replacementWaits({
+  const waits = replacementWaits({
     ...facts,
     uncovered,
     idleForMs: Math.round(Number(row?.idleForSec ?? 0) * 1_000),
   });
+  return waits
+    ? { awaitsCheckpoint: true, busy: false, overdue: false, requestedForMs: 0 }
+    : null;
 }
 
 /**

@@ -812,27 +812,10 @@ export function createPostgresSchedulerStore(
           session !== undefined &&
           session.restoreAttemptId === launch.claimedAttemptId;
         const busy = open.length > 0 || startingUp;
-        // Unasked, nothing is written: the request alone makes an idle
-        // worker stop its background work and capture once.
-        if (
-          session !== undefined &&
-          (await replacementLeavesUnasked(
-            tx,
-            { executionId: ref.executionId, sessionId: session.id },
-            {
-              asked: launch.drainRequestedAt !== null,
-              busy,
-              waitMs: uncoveredWaitMs,
-            },
-          ))
-        ) {
-          return {
-            awaitsCheckpoint: true,
-            busy: false,
-            overdue: false,
-            requestedForMs: 0,
-          };
-        }
+        const asked = launch.drainRequestedAt !== null;
+        const facts = { asked, busy, waitMs: uncoveredWaitMs };
+        const unasked = await replacementLeavesUnasked(tx, ref, session, facts);
+        if (unasked) return unasked;
         const [requested] = await tx
           .update(workerLaunches)
           .set({
