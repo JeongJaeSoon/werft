@@ -5,12 +5,23 @@ import {
   stoppedBackgroundCommands,
   TURN_EMERGENCY_STOPPED_REASON,
 } from "@werft-ai/contracts";
-import { and, desc, eq, isNotNull, lt, ne, sql } from "drizzle-orm";
+import { and, asc, desc, eq, isNotNull, lt, ne, sql } from "drizzle-orm";
 import { followUpFact } from "../action/index.ts";
 import type { Database } from "../queries.ts";
-import { events, type PrependSkipReason, sessions, turns } from "../schema.ts";
+import {
+  attempts,
+  events,
+  type PrependSkipReason,
+  sessions,
+  turns,
+} from "../schema.ts";
 import { cutTurnAfterRetrySince } from "./cut-turn-retry-since.ts";
 import { cutTurnTrace } from "./cut-turn-trace.ts";
+import {
+  lostWakeupLine,
+  pendingWakeups,
+  WAKEUP_NOTICE,
+} from "./session-wakeups.ts";
 import type { SessionSourceParticipation } from "./source-participation.ts";
 
 const notBeforeInput = sql`coalesce(${turns.terminalReason}, '') NOT IN (${sql.join(
@@ -91,15 +102,63 @@ export async function deliveredTurnInput(
     followUpFact(input.turn.message);
   const { text, record } = await cutOffInput(tx, input, sources);
   const stopped = await stoppedBackground(tx, input.turn);
+  const lost = await lostWakeups(tx, input.turn);
   const message =
     text === null ? own : `${CUT_OFF_INPUT_LINE}\n\n${text}\n\n${own}`;
-  return {
-    message:
-      stopped === null
-        ? message
-        : `${stoppedBackgroundLine(stopped)}\n\n${message}`,
-    record,
-  };
+  const lines = [
+    ...(lost.length === 0 ? [] : [lostWakeupLine(lost)]),
+    ...(stopped === null ? [] : [stoppedBackgroundLine(stopped)]),
+  ];
+  return { message: [...lines, message].join("\n\n"), record };
+}
+
+/**
+ * The wakeups the engine before this turn's had set and never ran, when this
+ * turn is the first a new attempt takes: they lived in the engine's process
+ * and went with it, told dropped or not. Read from the stored notices, so
+ * every delivery of the turn says the same; a later turn of the same attempt
+ * says nothing.
+ */
+async function lostWakeups(
+  tx: Database,
+  turn: DeliveredTurn,
+): Promise<string[]> {
+  const [before] = await tx
+    .select({ attemptId: turns.attemptId })
+    .from(turns)
+    .where(
+      and(
+        eq(turns.sessionId, turn.sessionId),
+        lt(turns.sequence, turn.sequence),
+        isNotNull(turns.deliveryStartedAt),
+        ne(turns.status, "cancelled"),
+      ),
+    )
+    .orderBy(desc(turns.sequence))
+    .limit(1);
+  if (before?.attemptId == null) return [];
+  const [latest] = await tx
+    .select({ id: attempts.id })
+    .from(attempts)
+    .where(eq(attempts.sessionId, turn.sessionId))
+    .orderBy(desc(attempts.startedAt))
+    .limit(1);
+  if (latest === undefined || latest.id === before.attemptId) return [];
+  const notices = await tx
+    .select({ payload: events.payload })
+    .from(events)
+    .where(
+      and(
+        eq(events.sessionId, turn.sessionId),
+        eq(events.attemptId, before.attemptId),
+        WAKEUP_NOTICE,
+      ),
+    )
+    .orderBy(asc(events.id));
+  return pendingWakeups(
+    notices.map((row) => row.payload),
+    false,
+  );
 }
 
 /**
