@@ -5,45 +5,15 @@ import type {
 } from "@werft-ai/contracts";
 import type { Principal, SurfaceBindingRecord } from "@werft-ai/platform";
 import { receiptActorOf } from "@werft-ai/platform";
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { and, eq, isNull } from "drizzle-orm";
 import { findPgError } from "../control-shared.ts";
 import type { Database } from "../queries.ts";
 import { surfaceBindings } from "../schema.ts";
 import { insertPrincipalReceipt } from "../sessions/index.ts";
-import { bindingModeRead } from "../surface/index.ts";
 
-export const columns = {
-  id: surfaceBindings.id,
-  workspaceId: surfaceBindings.workspaceId,
-  agentId: surfaceBindings.agentId,
-  installationId: surfaceBindings.installationId,
-  channelId: surfaceBindings.externalSurfaceId,
-  channelKind: surfaceBindings.surfaceKind,
-  mode: bindingModeRead(),
-  listen: surfaceBindings.listen,
-  m1JudgmentsPerHour: surfaceBindings.m1JudgmentsPerHour,
-  reportMode: surfaceBindings.reportMode,
-  ceilingActions: surfaceBindings.ceilingActions,
-  ceilingDisclosure: surfaceBindings.ceilingDisclosure,
-  home: surfaceBindings.home,
-  memoryWritePolicy: surfaceBindings.memoryWritePolicy,
-  status: surfaceBindings.status,
-  approvedAt: surfaceBindings.approvedAt,
-  membershipState: surfaceBindings.membership,
-  membershipError: surfaceBindings.membershipError,
-  muted: surfaceBindings.muted,
-  externalShared: surfaceBindings.externalShared,
-  sharingObservedAt: surfaceBindings.externalSharedAt,
-  emergencyStoppedAt: surfaceBindings.emergencyStoppedAt,
-  emergencyStoppedBy: surfaceBindings.emergencyStoppedBy,
-  emergencyStopReason: surfaceBindings.emergencyStopReason,
-  emergencyStoppedByName: sql<string | null>`(
-    SELECT u.display_name FROM users u
-    WHERE u.id = ${surfaceBindings.emergencyStoppedBy})`,
-  revision: surfaceBindings.revision,
-  createdAt: surfaceBindings.createdAt,
-  revokedAt: surfaceBindings.revokedAt,
-};
+// The statuses a deletion or a lost channel changes: a binding in use, one
+// waiting, one the bot left. A revoked, gone or legacy row stays.
+export const ACTIVE_OR_LEFT = new Set(["ready", "pending_approval", "left"]);
 
 /** The live binding of an install's channel, or its DM row (`null`). */
 export function channelOf(installationId: string, channelId: string | null) {
