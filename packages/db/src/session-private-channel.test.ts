@@ -369,7 +369,7 @@ describe("private_channel sessions on the reads", () => {
       await usage.usageSummaryGroups(filter, period, "user"),
       await usage.usageBreakdown(filter, period, "agent"),
       await usage.usageBreakdown(filter, period, "model"),
-      await usage.usageSeries(filter, period),
+      await usage.usageSeries(filter, period, "day"),
     ];
     for (const record of labelled) {
       const text = JSON.stringify(record);

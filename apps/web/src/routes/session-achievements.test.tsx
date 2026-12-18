@@ -155,7 +155,7 @@ function routes(
 /** The achievements sit in the session's outputs tab. */
 async function openCard() {
   await (await setupUser()).click(
-    await screen.findByRole("tab", { name: /^성과물/ }),
+    await screen.findByRole("tab", { name: /^결과물/ }),
   );
   return screen.findByRole("region", { name: /^성과$/ });
 }
@@ -478,8 +478,8 @@ describe("session achievements", () => {
       ),
     );
     const user = await setupUser();
-    await user.click(await screen.findByRole("tab", { name: /^성과물/ }));
-    const panel = await screen.findByRole("tabpanel", { name: /^성과물/ });
+    await user.click(await screen.findByRole("tab", { name: /^결과물/ }));
+    const panel = await screen.findByRole("tabpanel", { name: /^결과물/ });
     const retry = await within(panel).findByRole("button", {
       name: "다시 시도",
     });
@@ -504,9 +504,9 @@ describe("session achievements", () => {
       expect(api.calls.some((call) => call.path === ACHIEVEMENTS)).toBe(true),
     );
     await (await setupUser()).click(
-      await screen.findByRole("tab", { name: /^성과물/ }),
+      await screen.findByRole("tab", { name: /^결과물/ }),
     );
-    await screen.findByRole("tabpanel", { name: /^성과물/ });
+    await screen.findByRole("tabpanel", { name: /^결과물/ });
     expect(screen.queryByRole("region", { name: /^성과$/ }) === null).toBe(
       true,
     );

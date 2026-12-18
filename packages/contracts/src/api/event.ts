@@ -23,7 +23,7 @@ export const SESSION_EVENT_NAMES = [
 export const SSE_SCHEMA_VERSION = 1;
 /**
  * The `error` event code for a provider call a monthly budget account
- * refused; `data.budget_owner` (`user` or `team`) says whose. Written once
+ * refused; `data.budget_owner` (`user`, `team` or `agent`) says whose. Written once
  * per turn. Carried as an extra field: the worker sends `error` events too,
  * and a field the schema named would refuse a value an older worker sent.
  */

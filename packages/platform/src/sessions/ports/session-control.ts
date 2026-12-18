@@ -6,7 +6,10 @@ import type {
   ResumeSessionResponse,
 } from "@werft-ai/contracts";
 import type { Principal } from "../../access-control/index.ts";
-import type { InputLimits } from "./session-unit-of-work.ts";
+import type {
+  EmergencyStoppedRefusal,
+  InputLimits,
+} from "./session-unit-of-work.ts";
 
 export type TerminateSessionInput = {
   principal: Principal;
@@ -90,9 +93,9 @@ export type RecoveryDecisionResult =
   // start_fresh or retry_restore on a session stopped for a deleted source:
   // a close is the only decision left.
   | { outcome: "source_deleted" }
-  // start_fresh or retry_restore on a session whose Slack channel is
-  // emergency-stopped, as for resume.
-  | { outcome: "emergency_stopped" }
+  // start_fresh or retry_restore on a session whose Slack channel, agent or
+  // workspace is emergency-stopped, as for resume.
+  | EmergencyStoppedRefusal
   // start_fresh on a session an admin stopped, as for resume.
   | { outcome: "admin_terminated" }
   // retry_restore on a session its failed restores did not stop: restoring
@@ -179,8 +182,9 @@ export type ResumeSessionResult =
   // GC has claimed the stopped session's workspace and not yet settled the
   // removal; the same request succeeds once it has.
   | { outcome: "workspace_reclaiming" }
-  // Its Slack channel is emergency-stopped until it is turned on again.
-  | { outcome: "emergency_stopped" }
+  // Its Slack channel, agent or workspace is emergency-stopped until that is
+  // turned on again.
+  | EmergencyStoppedRefusal
   // Paused for heavy token use with its spend past the session's limits:
   // it stays paused until an admin raises them.
   | { outcome: "budget_exceeded" }
