@@ -25,6 +25,7 @@ import {
   apiConnectionHosts,
   apiConnectionKeys,
   apiConnections,
+  memberships,
   secretValues,
   workspaces,
 } from "../../schema.ts";
@@ -352,12 +353,18 @@ describe("API connections as stored", () => {
 
   test("dropping a person's keys takes theirs in every workspace and leaves the rest", async () => {
     const { ws } = await world();
+    const elsewhere = (await world()).ws;
     const conn = await connection(ws);
+    const farConn = await connection(elsewhere);
     const leaver = await person(db, ws, "member");
     const stays = await person(db, ws, "member");
+    await db
+      .insert(memberships)
+      .values({ workspaceId: elsewhere, userId: idOf(leaver), role: "member" });
     await put(ws, conn, WORKSPACE);
     await put(ws, conn, userOf(leaver));
     await put(ws, conn, userOf(stays));
+    await put(elsewhere, farConn, userOf(leaver));
     const subject = userOf(leaver);
     if (subject.kind !== "user") throw new Error("not a person");
 
@@ -365,7 +372,9 @@ describe("API connections as stored", () => {
       dropApiConnectionKeysOf(tx, null, subject),
     );
 
-    expect(dropped).toBe(1);
+    expect(dropped).toBe(2);
+    expect(await subjectsOf(farConn)).toEqual([]);
+    expect(await secretOwnersOf(farConn)).toEqual([]);
     expect(await subjectsOf(conn)).toEqual(
       [`user:${idOf(stays)}`, "workspace"].sort(),
     );
@@ -554,6 +563,10 @@ describe("API connections as stored", () => {
       encodeURIComponent(value),
     ]);
 
+    // Scan before planting the marker: the marker overwrites two columns the
+    // code under test could also write a key into.
+    expect(await holders(forms)).toEqual([]);
+
     // The scan finds what is there: a marker planted in a text and a byte column.
     const marker = randomBytes(12).toString("hex");
     await db
@@ -568,6 +581,5 @@ describe("API connections as stored", () => {
       "api_connections.name",
       "secret_values.nonce",
     ]);
-    expect(await holders(forms)).toEqual([]);
   });
 });
